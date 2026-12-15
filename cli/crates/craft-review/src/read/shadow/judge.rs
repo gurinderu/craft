@@ -23,8 +23,8 @@ pub(super) struct Ground<'a> {
     pub delta: &'a [String],
     pub profiles: &'a [Profile],
     pub reopened: BTreeSet<&'a str>,
-    /// The ids this round's recall holds, its records' and those their stores know them by.
-    pub recalled: BTreeSet<&'a str>,
+    /// What this round's recall says of the records a prior read held.
+    pub gone: super::memory::Gone<'a>,
 }
 
 /// Judges the finished `run`'s reads `now` against its prior round's, and prices what would have
@@ -69,14 +69,7 @@ pub(super) fn judge_with(
             delta: &run.read.shadow.delta,
             profiles: &profiles,
             reopened: reopened_files(&run.chain),
-            recalled: run
-                .memory
-                .decisions
-                .iter()
-                .flat_map(|d| {
-                    std::iter::once(d.id.as_str()).chain(d.stores.iter().map(String::as_str))
-                })
-                .collect(),
+            gone: gone_of(&run.memory),
         };
         for e in &now.entries {
             judge_entry(&ground, e, &mut found);
@@ -86,6 +79,25 @@ pub(super) fn judge_with(
         found.saving_unknown = unknown;
     }
     run.read.shadow.found = Some(found);
+}
+
+/// What this round's recall `memory` says of the records a prior read held ([`super::memory::Gone`]).
+fn gone_of(memory: &crate::memory::Memory) -> super::memory::Gone<'_> {
+    let decisions = &memory.decisions;
+    let recalled = decisions
+        .iter()
+        .flat_map(|d| std::iter::once(d.id.as_str()).chain(d.stores.iter().map(String::as_str)))
+        .collect();
+    let out_of_force = memory
+        .out_of_force
+        .iter()
+        .chain(decisions.iter().flat_map(|d| &d.supersedes))
+        .map(String::as_str)
+        .collect();
+    super::memory::Gone {
+        recalled,
+        out_of_force,
+    }
 }
 
 /// The files of the prior findings that regressed or were reopened this round: their site changed

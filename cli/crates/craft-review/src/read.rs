@@ -1,6 +1,7 @@
 //! What a round read, kept for the round after it (realm @nick/craft, node #89): each lens task's
 //! files as its profile was given them, the brief it judged by, its model and whether its read was
-//! complete — its answer came, its dispatch left no hole and it read its rubric. The binary keeps
+//! complete — its answer came, its dispatch left no hole, it read its rubric and marked every line
+//! of its consumers list it was shown. The binary keeps
 //! an entry as each lens task settles and files the round's read in `round.json`, with each file's
 //! blob at the head read; a later round of the branch compares its own reads against it to say
 //! what it would have skipped ([`shadow`]), and skips nothing.
@@ -24,7 +25,7 @@ pub use shadow::Shadow;
 
 /// One file a lens read: its path, its blob at the head read (empty: none there, a file the change
 /// deleted, or git could not say), the digest of the memory records over it the lens was handed
-/// (empty: none) and those records by id and date, which the shadow judges by.
+/// (empty: none) and those records as the shadow judges them.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct ReadFile {
@@ -37,13 +38,23 @@ pub struct ReadFile {
     pub records: Vec<Held>,
 }
 
-/// A memory record over a file a lens read: its id and the date it names.
+/// A memory record over a file a lens read: its id, the date it names, and what it is — its kind,
+/// scope, the lenses a rule names and whether it records a deferral —, which a later round tells an
+/// edit of it by.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Held {
     pub id: String,
     #[serde(skip_serializing_if = "String::is_empty")]
     pub when: String,
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub kind: String,
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub scope: String,
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub lens: String,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub deferred: bool,
 }
 
 /// What one profile's lens read in one task.
@@ -69,7 +80,8 @@ pub struct ReadEntry {
     /// whose answering is unknown never repeats another.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub answered: Option<Answered>,
-    /// Its answer came and it read its rubric; [`filed`] clears it for a dispatch left a hole.
+    /// Its answer came, it read its rubric and marked every line of its consumers list; [`filed`]
+    /// clears it for a dispatch left a hole.
     pub complete: bool,
 }
 

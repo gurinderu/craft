@@ -1,21 +1,33 @@
 //! What a run's host says of itself once, for every attempt line it writes (realm @nick/craft,
-//! node #89): its version, and the model it answers a request that names none with. No host says
-//! which model answered, so a later round's shadow knows a lens's model by what was asked of which
-//! host; what a host cannot say stays unknown, never guessed.
+//! node #89): its version, and the model it runs a task on whose request names none — the task's
+//! agent's own model, else the configuration's. No host says which model answered, so a later
+//! round's shadow knows a lens's model by what was asked of which host; what a host cannot say
+//! stays unknown, never guessed.
 
-use std::io::Read;
+use std::collections::BTreeMap;
 use std::path::Path;
-use std::process::{Command, Stdio};
-use std::time::{Duration, Instant};
+use std::process::Command;
+use std::time::Duration;
+
+use craft_review::cancel::Cancel;
 
 use super::HostKind;
 use super::host::Host;
 
-/// The host's version and its default model, each `None` when it could not say.
+/// Each agent a host lists by the model it names of its own, `None` when it names none and runs
+/// on the configuration's.
+pub(crate) type AgentModels = BTreeMap<String, Option<String>>;
+
+/// The host's version and the models it runs a task naming none on, each `None` when it could not
+/// say.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub(crate) struct Identity {
     pub(crate) version: Option<String>,
+    /// The configuration's model, which an agent naming none of its own runs on.
     pub(crate) default_model: Option<String>,
+    /// The agents' own models, as the preflight's agent list names them; `None` when no list was
+    /// read.
+    pub(crate) agent_models: Option<AgentModels>,
 }
 
 /// What OpenCode 2.x is asked its configuration by, on a private server of its own.
@@ -26,136 +38,128 @@ const STANDALONE_CONFIG: [&str; 3] = ["--standalone", "debug", "config"];
 const SAY_WITHIN: Duration = Duration::from_secs(30);
 
 /// What `command` printed for `args`, run in `cwd` with craft's environment and the plugin root
-/// `root`, as the run's tasks are, when it ran, succeeded and finished within [`SAY_WITHIN`]; a
-/// process past it is killed.
-fn said(command: &Path, args: &[&str], at: (&Path, &Path)) -> Option<String> {
-    said_within(command, args, at, SAY_WITHIN)
-}
-
-/// [`said`] within `limit`. The command runs in a process group of its own: OpenCode
-/// `--standalone` starts a private server, and an installation that wraps its binary in another
-/// process (npm's) leaves the client a grandchild; past the limit the whole group is killed, and a
-/// member still holding the output once the command exited is killed too, so nothing it started
-/// outlives the ask.
+/// `root`, as the run's tasks are, when it succeeded within `limit` and no stop came through
+/// `cancel`. It runs detached, in a session of its own: OpenCode `--standalone` starts a private
+/// server, and an installation that wraps its binary in another process (npm's) leaves the client
+/// a grandchild; past the limit, on the stop, or still holding the output once the command exited,
+/// the whole group is stopped ([`crate::hook::bounded::output_until`]).
 fn said_within(
     command: &Path,
     args: &[&str],
     (cwd, root): (&Path, &Path),
-    limit: Duration,
+    (limit, cancel): (Duration, &Cancel),
 ) -> Option<String> {
     let mut cmd = Command::new(command);
     cmd.args(args)
         .current_dir(cwd)
-        .env("CLAUDE_PLUGIN_ROOT", root)
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null());
-    isolate(&mut cmd);
-    let mut child = cmd.spawn().ok()?;
-    let mut out = child.stdout.take()?;
-    let (send, read) = std::sync::mpsc::channel();
-    std::thread::spawn(move || {
-        let mut text = String::new();
-        let _gone = send.send(out.read_to_string(&mut text).ok().map(|_| text));
-    });
-    let deadline = Instant::now() + limit;
-    let status = loop {
-        match child.try_wait() {
-            Ok(Some(status)) => break status,
-            Ok(None) if Instant::now() < deadline => std::thread::sleep(Duration::from_millis(25)),
-            // Past the limit, or not to be waited on: the group, its leader not yet reaped.
-            Ok(None) | Err(_) => {
-                kill_group(&mut child);
-                let _reaped = child.wait();
-                return None;
-            }
-        }
-    };
-    let left = deadline.saturating_duration_since(Instant::now());
-    if let Ok(text) = read.recv_timeout(left.max(Duration::from_millis(200))) {
-        return text.filter(|_| status.success());
-    }
-    // A member of the group still holds the output, which pins the group's id: killed.
-    kill_group(&mut child);
-    None
+        .env("CLAUDE_PLUGIN_ROOT", root);
+    craft_review::cancel::detached(&mut cmd);
+    let out = crate::hook::bounded::output_until(cmd, limit, cancel).ok()?;
+    out.status
+        .success()
+        .then(|| String::from_utf8_lossy(&out.stdout).into_owned())
 }
 
-/// Puts the command in a process group of its own.
-#[cfg(unix)]
-fn isolate(cmd: &mut Command) {
-    use std::os::unix::process::CommandExt;
-    cmd.process_group(0);
+/// Whether every tier a task may name maps to a model of the host's: then no request names none.
+fn all_named(host: &Host) -> bool {
+    super::models::TIERS
+        .iter()
+        .all(|t| host.models.contains_key(*t))
 }
 
-#[cfg(not(unix))]
-fn isolate(_cmd: &mut Command) {}
-
-/// Kills `child`'s process group, every process it started with it.
-#[cfg(unix)]
-fn kill_group(child: &mut std::process::Child) {
-    use nix::sys::signal::{Signal, killpg};
-    use nix::unistd::Pid;
-    match i32::try_from(child.id()) {
-        Ok(pid) => {
-            let _gone = killpg(Pid::from_raw(pid), Signal::SIGKILL);
-        }
-        Err(_) => {
-            let _killed = child.kill();
-        }
-    }
+fn two(id: &Identity) -> bool {
+    id.version
+        .as_deref()
+        .and_then(super::opencode::major_of)
+        .is_some_and(|m| m >= 2)
 }
 
-#[cfg(not(unix))]
-fn kill_group(child: &mut std::process::Child) {
-    let _killed = child.kill();
-}
-
-/// The identity of `host` as it runs in `repo` under the plugin root `root`, its version `known`
-/// as the run read it already — OpenCode's preflight; craft asks Codex and pi for nothing beyond
-/// their tasks, so theirs stays unknown and every read of theirs is kept. A delegated OpenCode
-/// runs each task in the session that called craft, whose version and model craft cannot ask:
-/// both unknown.
-pub(crate) fn of(host: &Host, (repo, root): (&Path, &Path), known: Option<String>) -> Identity {
+/// The identity of `host` as it runs in `repo` under the plugin root `root`, what its preflight
+/// read already kept — OpenCode's version and its agents' own models —, a stop asked through
+/// `cancel` ending the ask. Only a 2.x OpenCode is asked more: its configuration's model, on a
+/// private server of its own (`--standalone`), never the user's background service, which a plain
+/// `opencode debug config` connects to (observed on 2.5.1); not when every tier maps to a model.
+/// craft asks Codex and pi for nothing beyond their tasks, nor a 1.x OpenCode, which has no such
+/// flag, so theirs stays unknown and every read of theirs is kept. A delegated OpenCode runs each
+/// task in the session that delegated it, whose model is that session's: both unknown.
+pub(crate) fn of(host: &Host, (repo, root): (&Path, &Path), cancel: &Cancel) -> Identity {
     if host.delegate.is_some() {
         return Identity::default();
     }
-    let version = known
+    let mut id = host.identity.clone();
+    id.version = id
+        .version
         .map(|v| craft_review::plain::line(v.trim()))
         .filter(|v| !v.is_empty());
-    // On a private server of its own (`--standalone`, 2.x): never the user's background service,
-    // which a plain `opencode debug config` connects to (observed on 2.5.1). A 1.x OpenCode, which
-    // has no such flag, is asked nothing.
-    let two = version
-        .as_deref()
-        .and_then(super::opencode::major_of)
-        .is_some_and(|m| m >= 2);
-    let default_model = (host.kind == HostKind::OpenCode && two)
-        .then(|| said(&host.command, &STANDALONE_CONFIG, (repo, root)))
-        .flatten()
+    if host.kind == HostKind::OpenCode && two(&id) && !all_named(host) {
+        id.default_model = said_within(
+            &host.command,
+            &STANDALONE_CONFIG,
+            (repo, root),
+            (SAY_WITHIN, cancel),
+        )
         .and_then(|c| opencode_default(&c));
-    Identity {
-        version,
-        default_model,
     }
+    id
 }
 
 impl Identity {
-    /// The version a run read already, nothing asked yet.
-    pub(crate) fn known(version: Option<String>) -> Self {
+    /// What a preflight read: the version and the agents' own models, nothing asked yet.
+    pub(crate) fn known(version: Option<String>, agent_models: Option<AgentModels>) -> Self {
         Self {
             version,
             default_model: None,
+            agent_models,
         }
     }
 
-    /// The one note of a run whose OpenCode, asked, could not say what reads are judged by: every
-    /// read of it is kept by the shadow; `None` when it said all, or was asked nothing.
+    /// The model a task on `agent` runs on when its request names none: the agent's own, else the
+    /// configuration's; `None` when unknown — no agent list read, an agent it does not name, or a
+    /// configuration that named none.
+    pub(crate) fn default_for(&self, agent: Option<&str>) -> Option<String> {
+        let Some(agent) = agent else {
+            return self.default_model.clone();
+        };
+        match self.agent_models.as_ref()?.get(agent)? {
+            Some(own) => Some(own.clone()),
+            None => self.default_model.clone(),
+        }
+    }
+
+    /// The one note of a run whose OpenCode could not say what its reads are judged by, saying
+    /// which reads the shadow keeps for it; `None` when it said all a task may need, or is not
+    /// OpenCode run by craft.
     pub(crate) fn note(&self, host: &Host) -> Option<String> {
-        let asked = host.kind == HostKind::OpenCode && host.delegate.is_none();
-        let unsaid = self.version.is_none() || self.default_model.is_none();
-        (asked && unsaid).then(|| {
-            "the host did not say its version or default model: the shadow of narrowing keeps every read of this run".to_owned()
-        })
+        if host.kind != HostKind::OpenCode || host.delegate.is_some() {
+            return None;
+        }
+        if self.version.is_none() {
+            return Some("OpenCode did not say its version: the shadow of narrowing keeps every read of this run".to_owned());
+        }
+        if all_named(host) {
+            return None;
+        }
+        let (unsaid, kept) = if !two(self) {
+            (
+                "OpenCode 1.x is not asked the model it runs a task on",
+                "whose request names no model",
+            )
+        } else if self.agent_models.is_none() {
+            (
+                "OpenCode's agents could not be listed, so the model it runs a task on is unknown",
+                "whose request names no model",
+            )
+        } else if self.default_model.is_none() {
+            (
+                "OpenCode did not say the model of its configuration, which an agent naming none of its own runs on",
+                "whose request and agent name no model",
+            )
+        } else {
+            return None;
+        };
+        Some(format!(
+            "{unsaid}: the shadow of narrowing keeps every read of a task {kept}"
+        ))
     }
 }
 

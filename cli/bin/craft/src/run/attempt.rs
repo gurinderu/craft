@@ -70,11 +70,11 @@ impl From<Spent> for Said {
     }
 }
 
-/// The `attempt` line of `task`'s process, run on `model` (`None`, the host's default) by `host`,
-/// what it `said` of itself.
+/// The `attempt` line of `task`'s process, run on `model` (`None`, the one the host runs its
+/// `agent` on) by `host`, what it `said` of itself.
 pub(crate) fn attempt(
     task: &Task,
-    host: (&Host, Option<&str>),
+    host: (&Host, Option<&str>, Option<&str>),
     said: &Said,
     outcome: &Outcome,
 ) -> Option<Line> {
@@ -83,11 +83,20 @@ pub(crate) fn attempt(
 
 /// The `attempt` line of a process of `task` refused for its request rate and asked again, with
 /// what its host still said it `spent`.
-pub(crate) fn refused(task: &Task, host: (&Host, Option<&str>), spent: Spent) -> Line {
+pub(crate) fn refused(
+    task: &Task,
+    host: (&Host, Option<&str>, Option<&str>),
+    spent: Spent,
+) -> Line {
     line(task, host, &Said::from(spent), "refused")
 }
 
-fn line(task: &Task, (host, model): (&Host, Option<&str>), said: &Said, got: &str) -> Line {
+fn line(
+    task: &Task,
+    (host, model, agent): (&Host, Option<&str>, Option<&str>),
+    said: &Said,
+    got: &str,
+) -> Line {
     Line::Attempt(Attempt {
         id: task.id.clone(),
         label: task.label.clone(),
@@ -95,11 +104,10 @@ fn line(task: &Task, (host, model): (&Host, Option<&str>), said: &Said, got: &st
         tier: task.model.clone(),
         model: model.map(str::to_owned),
         host_version: host.identity.version.clone(),
-        default_model: host
-            .identity
-            .default_model
-            .clone()
-            .filter(|_| model.is_none()),
+        default_model: model
+            .is_none()
+            .then(|| host.identity.default_for(agent))
+            .flatten(),
         models: said.models.clone(),
         // A total past what a count holds is unknown, never a clamped number (#892).
         tokens: said.spent.usage.and_then(|u| {

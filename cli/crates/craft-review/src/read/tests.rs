@@ -96,9 +96,14 @@ fn a_task_a_stop_put_back_and_a_resume_answered_is_read_as_it_ended() {
 fn each_read_file_carries_the_digest_of_the_memory_records_over_it() {
     let mut r = run();
     r.context.memory = serde_json::from_value(json!({"records": [
-        {"id": "m1", "kind": "decision", "title": "t", "reason": "r", "scope": "b.rs", "when": "2026-12-01", "files": ["b.rs"]}
+        {"id": "m1", "kind": "question", "title": "t", "reason": "r", "scope": "b.rs", "when": "2026-12-01", "lens": "errors", "files": ["b.rs"]}
     ]}))
     .unwrap();
+    r.memory.decisions = vec![crate::memory::PriorDecision {
+        id: "m1".into(),
+        deferred: true,
+        ..crate::memory::PriorDecision::default()
+    }];
     r.tasks = vec![lens("a", None, TaskState::Answered)];
     keep(std::path::Path::new("/nowhere"), &mut r, &["a".to_owned()]);
     let memory: Vec<(&str, bool)> = r.read.entries[0]
@@ -113,8 +118,15 @@ fn each_read_file_carries_the_digest_of_the_memory_records_over_it() {
     );
     let held = &r.read.entries[0].files[1].records;
     assert_eq!(
-        (held.len(), held[0].id.as_str(), held[0].when.as_str()),
-        (1, "m1", "2026-12-01")
+        held,
+        &[crate::read::Held {
+            id: "m1".into(),
+            when: "2026-12-01".into(),
+            kind: "question".into(),
+            scope: "b.rs".into(),
+            lens: "errors".into(),
+            deferred: true,
+        }]
     );
     assert!(r.read.entries[0].files[0].records.is_empty());
 }
@@ -336,4 +348,27 @@ fn a_failed_task_a_stop_may_hold_and_an_unread_ledger_leave_no_attempt_to_credit
     keep(dir.path(), &mut r, &["g".to_owned()]);
     let g = r.read.entries.iter().rfind(|e| e.task == "g").unwrap();
     assert!(g.answered.is_none(), "{g:?}");
+}
+
+#[test]
+fn a_lens_that_left_lines_of_its_consumers_list_unmarked_did_not_read_completely() {
+    let mut r = run();
+    let mut left = lens("a", None, TaskState::Answered);
+    left.marks.consumers = vec!["src/c.rs:3".into()];
+    left.marks.unmarked = vec!["src/c.rs:3".into()];
+    let mut marked = lens("b", None, TaskState::Answered);
+    marked.marks.consumers = vec!["src/c.rs:3".into()];
+    r.tasks = vec![left, marked];
+    keep(
+        std::path::Path::new("/nowhere"),
+        &mut r,
+        &["a".to_owned(), "b".to_owned()],
+    );
+    let complete: Vec<(&str, bool)> = r
+        .read
+        .entries
+        .iter()
+        .map(|e| (e.task.as_str(), e.complete))
+        .collect();
+    assert_eq!(complete, [("a", false), ("b", true)]);
 }

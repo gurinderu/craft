@@ -18,9 +18,10 @@ fn hex(bytes: &[u8]) -> String {
 /// names, by what does not follow from the head and range it read: the template its prompt is
 /// rendered from, its brief with its refinements, its rubric skill, craft's version, its profile,
 /// whether the run is strict, each external system at its revision, the repository rules by
-/// `rules` — each file's path and blob ([`rule_sources`]) — and the rest of its prompt's inputs
-/// that craft's content or the run's options give ([`crate::prompts::briefing`]). Empty when the
-/// lens is not the profile's or a content file is missing.
+/// `rules` — each file's path and blob ([`rule_sources`]) —, the consumers list where its prompt
+/// carries it or its metrics table ([`consumers_part`]), and the rest of its prompt's inputs that
+/// craft's content or the run's options give ([`crate::prompts::briefing`]). Empty when the lens
+/// is not the profile's or a content file is missing.
 #[must_use]
 pub fn brief_digest(
     ctx: &PromptContext,
@@ -51,15 +52,32 @@ pub fn brief_digest(
         .map(|p| (p.system.as_str(), p.rev.as_str()))
         .collect();
     let exact = (&profile.id, ctx.strict, rules, systems);
-    let briefed = json!([
-        template,
-        brief,
-        profile.rubric_of(lens),
-        version,
-        exact,
-        inputs
-    ]);
-    hex(&Sha256::digest(briefed.to_string().as_bytes()))
+    let mut briefed = vec![
+        json!(template),
+        json!(brief),
+        json!(profile.rubric_of(lens)),
+        json!(version),
+        json!(exact),
+        json!(inputs),
+    ];
+    if profile.id == crate::consumers::PROFILE || spec.metrics {
+        briefed.push(consumers_part(&ctx.consumers));
+    }
+    hex(&Sha256::digest(json!(briefed).to_string().as_bytes()))
+}
+
+/// The consumers list as a lens is briefed by it — its consumers block (the Rust profile's lenses)
+/// or its metrics table: what the list was built from (the code graph answered or why not, a stale
+/// index among the reasons), what it cut (unasked, truncated, unlisted, unsearched, capped) and its
+/// lines, the metrics read beside them — everything but the run directory's file it is kept in.
+/// None of it follows from the head and range alone: the graph may answer one round and not the
+/// next, and a time bound cut one round's list (realm @nick/craft, node #89).
+fn consumers_part(c: &crate::consumers::Consumers) -> serde_json::Value {
+    let mut v = serde_json::to_value(c).unwrap_or_default();
+    if let Some(o) = v.as_object_mut() {
+        o.remove("file");
+    }
+    v
 }
 
 /// Each of `paths`, the repository rules a plan names (repository-relative), with its blob at

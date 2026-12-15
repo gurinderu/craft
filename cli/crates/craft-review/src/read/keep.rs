@@ -16,8 +16,13 @@ fn model_of(task: &Task) -> String {
         .unwrap_or_default()
 }
 
-/// The memory records over `file` among those the lenses were handed, by id and date.
-fn held_over(slot: &crate::memory::Slot, file: &str) -> Vec<Held> {
+/// The memory records over `file` among those the lenses were handed, as the shadow judges them;
+/// whether each records a deferral is read from the run's own records `all`.
+fn held_over(
+    slot: &crate::memory::Slot,
+    all: &[crate::memory::PriorDecision],
+    file: &str,
+) -> Vec<Held> {
     let mut held: Vec<Held> = slot
         .records
         .iter()
@@ -25,6 +30,10 @@ fn held_over(slot: &crate::memory::Slot, file: &str) -> Vec<Held> {
         .map(|r| Held {
             id: r.id.clone(),
             when: r.when.clone(),
+            kind: r.kind.name().to_owned(),
+            scope: r.scope.clone(),
+            lens: r.lens.clone(),
+            deferred: all.iter().any(|d| d.id == r.id && d.deferred),
         })
         .collect();
     held.sort_by(|a, b| a.id.cmp(&b.id));
@@ -73,7 +82,7 @@ fn entries_of(
                     .into_iter()
                     .map(|path| ReadFile {
                         memory: memory_digest(&run.context.memory, &path),
-                        records: held_over(&run.context.memory, &path),
+                        records: held_over(&run.context.memory, &run.memory.decisions, &path),
                         path,
                         blob: String::new(),
                     })
@@ -81,7 +90,8 @@ fn entries_of(
                 brief,
                 model: model_of(task),
                 answered: by.cloned(),
-                complete: answered && rubric,
+                // A lens that left lines of its consumers list unmarked did not finish its read.
+                complete: answered && rubric && task.marks.unmarked.is_empty(),
             }
         })
         .collect()

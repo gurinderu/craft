@@ -9,6 +9,7 @@ use std::path::Path;
 
 use super::HostKind;
 use super::host::Host;
+use super::identity::Identity;
 use super::opencode;
 use super::reads::readable;
 
@@ -35,6 +36,7 @@ pub(crate) fn host_in(
     })?;
     Ok(Host {
         agents: readable(ready.agents, &ready.reads, root, log),
+        identity: Identity::known(Some(ready.version), ready.models),
         ..host.clone()
     })
 }
@@ -79,6 +81,18 @@ esac
         assert_eq!(
             there.agents,
             Some(vec!["build".into(), "review-task".into()])
+        );
+        assert_eq!(
+            there.identity,
+            Identity::known(
+                Some("opencode v2.2.7\n".into()),
+                Some(
+                    [("build".to_owned(), None), ("review-task".to_owned(), None)]
+                        .into_iter()
+                        .collect()
+                )
+            ),
+            "what the preflight there said, for the run's attempt lines"
         );
         let why = host_in(&host, &worktree, Path::new("/craft"), &|_| {}).unwrap_err();
         for want in [

@@ -11,7 +11,7 @@
 //! Beside it: the role hooks ([`role`]), and `craft hook pr-reply`, the `PreToolUse` refusal of a
 //! reply to a PR whose fix commits no craft review read ([`role::reply`], realm @nick/craft, #838).
 
-mod bounded;
+pub(crate) mod bounded;
 mod counts;
 mod github;
 mod input;

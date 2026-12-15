@@ -123,6 +123,27 @@ fn agents_of(list: &serde_json::Value) -> Option<Vec<String>> {
     Some(ids)
 }
 
+/// Each agent `opencode debug agents` lists (2.x) by the model it names of its own — `{providerID,
+/// id}`, as 2.5.1 resolves an agent's `model` (observed), or a `provider/model` string —, `None`
+/// for one naming none, which runs on the configuration's; `None` when the list cannot be read.
+fn models_of(list: &serde_json::Value) -> Option<super::identity::AgentModels> {
+    let own = |a: &serde_json::Value| -> Option<String> {
+        let m = a.get("model")?;
+        if let Some(named) = m.as_str() {
+            return Some(named.to_owned()).filter(|n| !n.is_empty());
+        }
+        let provider = m.get("providerID")?.as_str()?;
+        let id = m.get("id")?.as_str()?;
+        Some(format!("{provider}/{id}"))
+    };
+    let models = list
+        .as_array()?
+        .iter()
+        .filter_map(|a| Some((a.get("id")?.as_str()?.to_owned(), own(a))))
+        .collect();
+    Some(models)
+}
+
 /// The agents a 1.x `run --agent` runs as named, from `opencode agent list`: one `<name> (<mode>)`
 /// line each, between the permission tables it prints. A `subagent` is left out — 1.19.5 runs the
 /// default agent, which writes, in its place (observed) — so a task of one runs on `review-task`.
@@ -144,6 +165,8 @@ pub(crate) struct Ready {
     pub(crate) reads: Reads,
     /// What `opencode --version` said.
     pub(crate) version: String,
+    /// The agents' own models, where 2.x lists them.
+    pub(crate) models: Option<super::identity::AgentModels>,
 }
 
 /// Why a review cannot run on an opencode without `review-task`.
@@ -198,6 +221,7 @@ pub(crate) fn preflight(command: &Path, repo: &Path, log: &dyn Fn(&str)) -> Resu
         .filter(|_| major >= 2)
         .and_then(|s| serde_json::from_str::<serde_json::Value>(s).ok());
     let reads = json.as_ref().map(reads_of).unwrap_or_default();
+    let models = json.as_ref().and_then(models_of);
     let agents = match &json {
         Some(list) => agents_of(list),
         None => said
@@ -217,6 +241,7 @@ pub(crate) fn preflight(command: &Path, repo: &Path, log: &dyn Fn(&str)) -> Resu
         agents,
         reads,
         version,
+        models,
     })
 }
 

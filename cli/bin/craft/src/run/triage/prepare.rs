@@ -73,7 +73,6 @@ pub(super) fn prepare(mut a: RunArgs, sink: &Sink) -> Result<Prepared> {
     if let Some(why) = unreachable {
         bail!("{why}");
     }
-    let host = crate::run::identified(host, (&repo, &root), sink);
     let here = Some(root.display().to_string());
     // Before any step, this command drives the run: its resume lines name it (node #856) — told
     // by the resume's step, under the run's lock (node #947).

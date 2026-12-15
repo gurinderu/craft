@@ -87,6 +87,7 @@ use clap::ValueEnum;
 use drive::Driver;
 use events::{Event, Sink};
 use host::Host;
+use identity::Identity;
 use protocol::InProcess;
 use round::RoundCtx;
 
@@ -215,20 +216,6 @@ fn refused(sink: &Sink, why: &str) -> Result<ExitCode> {
 /// The host and what it runs with, or why it cannot be used: opencode is asked first which
 /// agents it has — or, with `--delegate`, takes those `--agents` names and runs no opencode.
 /// The root is the one given, else the one a resumed run `saved` ([`root_among`]).
-/// `host` with what it says of itself for the run's attempt lines ([`identity::of`]), asked in
-/// `repo` — the checkout its tasks start in; a pull request's worktree the review's start lays is
-/// not known yet, and its committed OpenCode configuration is taken to be its repository's — under
-/// the plugin root `root` once the run is past every refusal — a run refused before
-/// its first task asks its host nothing more — and a host that could not say noted once.
-pub(crate) fn identified(mut host: Host, (repo, root): (&Path, &Path), sink: &Sink) -> Host {
-    let known = host.identity.version.take();
-    host.identity = identity::of(&host, (repo, root), known);
-    if let Some(note) = host.identity.note(&host) {
-        sink.log(&format!("⚠️ {note}"));
-    }
-    host
-}
-
 fn ready(
     args: &HostArgs,
     roots: (Option<&Path>, Option<&Path>),
@@ -247,7 +234,7 @@ fn ready_among(
     found: args::Finders<'_>,
 ) -> Result<(NonZeroUsize, Host, PathBuf), String> {
     let (concurrency, mut host) = concurrency_of(args).and_then(|c| Ok((c, host_of(args)?)))?;
-    let mut known = None;
+    let mut known = Identity::default();
     let root = if args.delegate {
         if host.kind != HostKind::OpenCode || !sink.json() {
             return Err("--delegate is opencode's alone, with --events json".into());
@@ -264,12 +251,12 @@ fn ready_among(
         let ready = opencode::preflight(&host.command, repo, &|l| sink.log(l))?;
         let root = root_among(given, saved, Some(&|l| sink.log(l)), found)?;
         host.agents = reads::readable(ready.agents, &ready.reads, &root, &|l| sink.log(l));
-        known = Some(ready.version);
+        known = Identity::known(Some(ready.version), ready.models);
         root
     } else {
         root_among(given, saved, None, found)?
     };
-    host.identity = identity::Identity::known(known);
+    host.identity = known;
     // Said once the host is ready, so a refusal before it stays the stream's one event.
     sink.log(&format!("craft plugin root: {}", root.display()));
     Ok((concurrency, host, root))
@@ -339,7 +326,6 @@ pub async fn run(mut args: RunArgs) -> Result<ExitCode> {
     if let Some(why) = unreachable {
         return refused(&sink, &why);
     }
-    let host = identified(host, (&here, &root), &sink);
     let told = rerun::given(&args.host);
     let rerun = told.clone().rooted(&here);
     let comment = args.start.comment;

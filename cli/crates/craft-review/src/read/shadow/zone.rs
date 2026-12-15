@@ -67,7 +67,7 @@ fn matches(
         "the lens's model changed"
     } else {
         return answered(e, p).map_or_else(
-            || super::memory::moved(f, pf, &g.before.at, &g.recalled).map_or(Ok(()), Err),
+            || super::memory::moved(f, pf, &g.before.at, &g.gone).map_or(Ok(()), Err),
             |why| Err(why.to_owned()),
         );
     };

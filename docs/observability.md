@@ -479,22 +479,32 @@ any task carries no price, never zero. The report says the same in "Would narrow
 is skipped: every lens still runs. A read repeats one only at the same head and range, by the same
 model tier, asked of the same host in the same way: no host says which model answered, so the
 attempt line whose answer was taken (the one answered since the task was last asked) names the
-host, its version, the model the request named or, naming none, the default the host says it
-answers with, and the models a host says answered where one does; any of them unknown keeps the
-read. Only OpenCode 2.x is asked: its version as its preflight reads it, and its default once per run by
-`opencode --standalone debug config` — a private server, never the user's background service —,
-run where its tasks run and bounded in time, a failure noted once; a 1.x OpenCode is asked nothing. Codex
-and pi are asked nothing beyond their tasks, and the Claude Code workflow writes no attempt lines,
-so there every read is kept and the shadow measures nothing. The instructions must match too:
-craft's content and version, the run's options, the profile, the repository rules by each file's
-blob and each external system at its revision. What follows from the head and range (the consumers
-list, metrics, design seed, prose, spec), this run's model text (the scout's intent, hot files and
-wording of the rules) and the re-review framing are not compared. Memory keeps a read only when a
-record over its file is new since the prior read (one it did not hold, dated on or after the day it
-started) or one it held is in this round's recall yet superseded or no longer in force; a record the
-recall simply missed in one round, or dated otherwise in its copy, is recall noise. The security
-floor — security and each profile's safety lens — is never narrowed, and a round after fix commits
-keeps every read.
+host, its version, the model the request named or, naming none, the model the host runs the task's
+agent on, and the models a host says answered where one does; any of them unknown keeps the read.
+Only OpenCode 2.x is asked, once per run, after the run's start: its version as its preflight
+reads it; each agent's own model from the agent list its preflight already reads (`opencode debug
+agents`, an agent configured with a `model` of its own); and, for an agent without one, the
+configuration's `model` by `opencode --standalone debug config` — a private server, never the
+user's background service —, run where the tasks run, bounded in time and stopped with the run, a
+failure noted once. An agent the list does not name, or a list that could not be read, leaves the
+model unknown. A 1.x OpenCode and a delegated one are asked nothing; Codex and pi are asked nothing
+beyond their tasks; and the Claude Code workflow writes no attempt lines, so there every read is
+kept and the shadow measures nothing. The instructions must match too: craft's content and
+version, the run's options, the profile, the repository rules by each file's blob, each external
+system at its revision, and for a lens briefed by the consumers list (the Rust profile's) or its
+metrics table, the list itself — whether the code graph answered and why not, what it cut and its
+lines, all but the run directory's file it is kept in: the graph may answer one round and not the
+next, and a time bound cuts a list. A lens that left lines of its consumers list unmarked did not
+read completely. What follows from the head and range alone (design seed, prose, spec), this run's
+model text (the scout's intent, hot files and wording of the rules) and the re-review framing are
+not compared. Memory keeps a read when a record over its file is new since the prior read (one it
+did not hold, dated on or after the day it started); when a record it held was edited (its kind,
+scope, lenses or deferral changed, or its date moved to on or after that day); or when a record it
+held no longer reaches the file and this round's recall still holds it or names it out of force —
+withdrawn or superseded (its `inactive` list, or a recalled record's `supersedes`), or stale. A
+record the recall simply missed in one round, or dated before that day in its copy, is recall
+noise. The security floor — security and each profile's safety lens — is never narrowed, and a
+round after fix commits keeps every read.
 
 Known gap: `enrich-cost` sums `agent-*.jsonl` transcripts in the workflow run directory. Claude Code
 2.1.286 on Linux was observed to write only `agent-*.meta.json` and `journal.jsonl` there, so no record

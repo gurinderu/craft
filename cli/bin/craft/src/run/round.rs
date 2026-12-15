@@ -142,7 +142,10 @@ pub(crate) async fn run_round<B: AgentBackend + 'static>(
         stopped: AtomicBool::new(false),
     });
     let named = Named::of(&requests, &ran, tasks);
-    let asked: Vec<Option<String>> = requests.iter().map(|r| r.model.clone()).collect();
+    let asked: Vec<Sent> = requests
+        .iter()
+        .map(|r| (r.model.clone(), r.agent.clone()))
+        .collect();
     let (events, heard) = tokio::sync::mpsc::unbounded_channel();
     let mut stop = ctx.stop.clone();
     let stopped = async move {
@@ -160,7 +163,7 @@ pub(crate) async fn run_round<B: AgentBackend + 'static>(
     let replies = stopped_replies(batch, &heard.started);
     let (mut attempts, gave_up) = asked_again(&heard.refused, (&ran, tasks), (ctx.host, &asked));
     let mut host_errors = Vec::new();
-    for ((i, reply), model) in ran.into_iter().zip(replies).zip(&asked) {
+    for ((i, reply), (model, agent)) in ran.into_iter().zip(replies).zip(&asked) {
         if let Some(task) = tasks.get(i) {
             let said = said_of(&reply, gave_up.get(&i));
             let reported = reply
@@ -168,7 +171,7 @@ pub(crate) async fn run_round<B: AgentBackend + 'static>(
                 .err()
                 .and_then(|e| super::provider::reported(ctx.host, e));
             let o = outcome_of(task, reply, ctx.host);
-            let host = (ctx.host, model.as_deref());
+            let host = (ctx.host, model.as_deref(), agent.as_deref());
             attempts.extend(attempt(task, host, &said, &o));
             host_errors.extend(host_error(&task.id, &o, reported));
             outcomes.insert(i, o);
@@ -219,13 +222,16 @@ fn said_of(reply: &Result<AgentReply, AgentError>, gave_up: Option<&Spent>) -> S
     }
 }
 
+/// The model and the agent a request named, each `None` for none.
+type Sent = (Option<String>, Option<String>);
+
 /// The `refused` attempts of the runs the batch asked again, in the order refused, each of the
 /// task its request `ran` for; and what the run the pace gave up on spent, by the index of the task
 /// its request ran for.
 fn asked_again(
     set_aside: &[Refused],
     (ran, tasks): (&[usize], &[Task]),
-    (host, asked): (&Host, &[Option<String>]),
+    (host, asked): (&Host, &[Sent]),
 ) -> (Vec<craft_step::ledger::Line>, BTreeMap<usize, Spent>) {
     let mut lines = Vec::new();
     let mut gave_up = BTreeMap::new();
@@ -236,8 +242,10 @@ fn asked_again(
             continue;
         }
         if let Some(task) = tasks.get(i) {
-            let model = asked.get(index).and_then(Option::as_deref);
-            lines.push(refused(task, (host, model), spent));
+            let (model, agent) = asked
+                .get(index)
+                .map_or((None, None), |(m, a)| (m.as_deref(), a.as_deref()));
+            lines.push(refused(task, (host, model, agent), spent));
         }
     }
     (lines, gave_up)

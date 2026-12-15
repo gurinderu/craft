@@ -101,6 +101,11 @@ pub struct Memory {
     /// question for the owner each.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub owner_questions: Vec<String>,
+    /// Every id of a record the recall named out of force — withdrawn or superseded (its
+    /// `inactive`), or left out as stale —, which the shadow of narrowing keeps a read for
+    /// (realm @nick/craft, node #89).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub out_of_force: Vec<String>,
 }
 
 impl Memory {
@@ -130,6 +135,7 @@ impl Memory {
             asked: Asked::default(),
             lens_aside: Vec::new(),
             owner_questions: Vec::new(),
+            out_of_force: Vec::new(),
         };
         out.set_refused(m.refused);
         out

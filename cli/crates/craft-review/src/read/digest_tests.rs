@@ -114,30 +114,79 @@ fn cut_list(file: &str, gap: &str) -> crate::consumers::Consumers {
 }
 
 #[test]
-fn what_follows_from_the_head_and_this_run_s_own_paths_leave_the_brief_as_it_was() {
+fn this_run_s_own_paths_leave_the_brief_as_it_was() {
     let with = |list: crate::consumers::Consumers, dir: &str| {
         let mut c = ctx();
         c.consumers = list;
         c.sources.prepared = vec![system("v1", dir)];
         LENSES.map(|l| digest(&c, l, &plan("i"), &rules("b1")))
     };
-    let one = cut_list("/runs/r1/consumers.json", "g (not asked: the time bound)");
+    let gap = "g (not asked: the time bound)";
+    let one = cut_list("/runs/r1/consumers.json", gap);
     let block = crate::consumers::lens_block(&one).unwrap();
     assert!(
         block.contains("/runs/r1/consumers.json"),
         "the cut block names its run's file: {block}"
     );
-    let rust = crate::profile::Profile::load("rust").unwrap();
-    let table = crate::complexity::lens_table(&one, &rust, "src");
-    assert!(
-        table.contains("time bound"),
-        "the metrics table says what its run did not read: {table}"
-    );
-    let two = cut_list("/runs/r2/consumers.json", "h (not asked: the time bound)");
+    let two = cut_list("/runs/r2/consumers.json", gap);
     assert_eq!(
         with(one, "/runs/r1/sources/k"),
         with(two, "/runs/r2/sources/k"),
-        "the same head and range, read by two runs"
+        "the same list, read by two runs"
+    );
+}
+
+/// An edit of a consumers list.
+type Edit = fn(&mut crate::consumers::Consumers);
+
+#[test]
+fn a_consumers_list_built_otherwise_at_one_head_moves_the_brief_of_a_lens_it_briefs() {
+    let with = |list: crate::consumers::Consumers| {
+        let mut c = ctx();
+        c.consumers = list;
+        LENSES.map(|l| digest(&c, l, &plan("i"), &rules("b1")))
+    };
+    let whole = || {
+        let mut l = cut_list("/runs/r2/consumers.json", "");
+        l.graph_unasked.clear();
+        l.metrics_unread.clear();
+        l.sources = vec!["name search".into(), crate::consumers::GRAPH.into()];
+        l
+    };
+    let full = with(whole());
+    let changes: [(&str, Edit); 4] = [
+        ("cut by the time bound", |l| {
+            l.graph_unasked = vec!["g (not asked: the time bound)".into()];
+        }),
+        ("built without the graph", |l| {
+            l.sources = vec!["name search".into()];
+            l.graph_skipped = "the graph's index is older than the base".into();
+        }),
+        ("a caller line fewer", |l| {
+            l.symbols[0].sites.pop();
+        }),
+        ("capped", |l| l.capped = 3),
+    ];
+    for (what, change) in changes {
+        let mut l = whole();
+        change(&mut l);
+        let now = with(l);
+        for (lens, (a, b)) in LENSES.iter().zip(full.iter().zip(&now)) {
+            assert_ne!(a, b, "{what}: {lens}");
+        }
+    }
+    let general = crate::profile::Profile::load("general").unwrap();
+    let errors = |list: crate::consumers::Consumers| {
+        let mut c = ctx();
+        c.consumers = list;
+        super::brief_digest(&c, (&general, "errors"), &plan("i"), "src", &rules("b1"))
+    };
+    let mut cut = whole();
+    cut.capped = 3;
+    assert_eq!(
+        errors(whole()),
+        errors(cut),
+        "a lens the list does not brief"
     );
 }
 
