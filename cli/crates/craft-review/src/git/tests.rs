@@ -1,7 +1,7 @@
 use std::path::Path;
 use std::process::Command;
 
-use super::unchanged_since;
+use super::{commit_of, unchanged_since};
 
 pub(crate) fn git(dir: &Path, args: &[&str]) -> String {
     let out = Command::new("git")
@@ -157,4 +157,24 @@ fn a_since_is_spelled_to_git_as_its_kind_says() {
         (exact.revs(), met.revs()),
         (vec!["s"], vec!["--merge-base", "b"])
     );
+}
+
+/// A revision is read as the commit it names, in full; an option or a name naming none is none.
+#[test]
+fn a_revision_is_its_commit_and_an_option_none() {
+    let t = tempfile::tempdir().unwrap();
+    let d = t.path();
+    git(d, &["init", "-q", "-b", "main"]);
+    std::fs::write(d.join("a"), "a\n").unwrap();
+    git(d, &["add", "."]);
+    git(d, &["commit", "-qm", "one"]);
+    let head = git(d, &["rev-parse", "HEAD"]);
+    assert_eq!(commit_of(d, "main").as_deref(), Some(head.as_str()));
+    assert_eq!(
+        commit_of(d, head.get(..8).unwrap()).as_deref(),
+        Some(head.as_str())
+    );
+    assert_eq!(commit_of(d, ""), None);
+    assert_eq!(commit_of(d, "nothing-here"), None);
+    assert_eq!(commit_of(d, "--all"), None);
 }

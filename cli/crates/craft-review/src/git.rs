@@ -232,7 +232,7 @@ pub fn has_commit(cwd: &Path, commit: &str) -> bool {
 /// The commit `rev` names, in full; `None` when it names none.
 #[must_use]
 pub fn commit_of(cwd: &Path, rev: &str) -> Option<String> {
-    if rev.is_empty() || rev.starts_with('-') {
+    if rev.starts_with('-') {
         return None;
     }
     let spec = format!("{rev}^{{commit}}");

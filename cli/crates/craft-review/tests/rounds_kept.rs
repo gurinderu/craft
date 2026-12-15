@@ -175,3 +175,29 @@ fn a_fresh_delta_from_a_rounds_head_steps_past_a_newer_restart_marker() {
     .unwrap();
     assert_eq!(adjudicators(&s), 2, "{:?}", ids(&s));
 }
+
+/// A `fresh` delta whose base is the head of no round starts a chain of its own, naming the open
+/// findings of the round it leaves behind.
+#[test]
+fn a_fresh_delta_from_no_rounds_head_starts_its_own_chain() {
+    let repo = repo();
+    let runs = tempfile::tempdir().unwrap();
+    round_one(repo.path(), runs.path());
+    let between = commit(repo.path(), "src/other.rs", "pub fn g() -> u8 { 0 }\n");
+    commit(repo.path(), "src/lib.rs", "pub fn f() -> u8 { 0 }\n");
+    let s = step::start(&StartOptions {
+        base: Some(between),
+        fresh: true,
+        delta: true,
+        ..at(repo.path(), runs.path(), "r2")
+    })
+    .unwrap();
+    assert_eq!(adjudicators(&s), 0, "{:?}", ids(&s));
+    let done = drive(&runs.path().join("r2"), s, &[]);
+    let rr = &done["reReview"];
+    assert_eq!(
+        (&done["round"], &rr["chained"], &rr["notCarried"]["open"]),
+        (&json!(1), &json!(false), &json!(3)),
+        "{rr}"
+    );
+}
