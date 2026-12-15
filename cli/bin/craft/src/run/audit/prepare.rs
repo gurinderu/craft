@@ -74,6 +74,7 @@ pub(super) fn prepare(mut a: RunArgs, sink: &Sink) -> Result<Prepared> {
     if let Some(why) = unreachable {
         bail!("{why}");
     }
+    let host = crate::run::identified(host, (&repo, &root), sink);
     // Before any step, this command drives the run: its resume lines name it (node #856) — told
     // by the resume's step, under the run's lock (node #947).
     let told = resume.as_ref().map(|_| craft_step::stop::Told {

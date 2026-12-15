@@ -215,6 +215,18 @@ fn refused(sink: &Sink, why: &str) -> Result<ExitCode> {
 /// The host and what it runs with, or why it cannot be used: opencode is asked first which
 /// agents it has — or, with `--delegate`, takes those `--agents` names and runs no opencode.
 /// The root is the one given, else the one a resumed run `saved` ([`root_among`]).
+/// `host` with what it says of itself for the run's attempt lines ([`identity::of`]), asked in
+/// `repo` under the plugin root `root` once the run is past every refusal — a run refused before
+/// its first task asks its host nothing more — and a host that could not say noted once.
+pub(crate) fn identified(mut host: Host, (repo, root): (&Path, &Path), sink: &Sink) -> Host {
+    let known = host.identity.version.take();
+    host.identity = identity::of(&host, (repo, root), known);
+    if let Some(note) = host.identity.note(&host) {
+        sink.log(&format!("⚠️ {note}"));
+    }
+    host
+}
+
 fn ready(
     args: &HostArgs,
     roots: (Option<&Path>, Option<&Path>),
@@ -255,10 +267,7 @@ fn ready_among(
     } else {
         root_among(given, saved, None, found)?
     };
-    host.identity = identity::of(&host, (repo, &root), known);
-    if let Some(note) = host.identity.note(&host) {
-        sink.log(&format!("⚠️ {note}"));
-    }
+    host.identity = identity::Identity::known(known);
     // Said once the host is ready, so a refusal before it stays the stream's one event.
     sink.log(&format!("craft plugin root: {}", root.display()));
     Ok((concurrency, host, root))
@@ -328,6 +337,7 @@ pub async fn run(mut args: RunArgs) -> Result<ExitCode> {
     if let Some(why) = unreachable {
         return refused(&sink, &why);
     }
+    let host = identified(host, (&repo, &root), &sink);
     let told = rerun::given(&args.host);
     let rerun = told.clone().rooted(&here);
     let comment = args.start.comment;

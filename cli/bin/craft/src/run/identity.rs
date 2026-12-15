@@ -99,6 +99,14 @@ pub(crate) fn of(host: &Host, (repo, root): (&Path, &Path), known: Option<String
 }
 
 impl Identity {
+    /// The version a run read already, nothing asked yet.
+    pub(crate) fn known(version: Option<String>) -> Self {
+        Self {
+            version,
+            default_model: None,
+        }
+    }
+
     /// The one note of a run whose OpenCode, asked, could not say what reads are judged by: every
     /// read of it is kept by the shadow; `None` when it said all, or was asked nothing.
     pub(crate) fn note(&self, host: &Host) -> Option<String> {
