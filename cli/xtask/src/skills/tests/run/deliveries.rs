@@ -242,3 +242,25 @@ fn a_source_of_names_that_is_gone_or_holds_nothing_is_a_misconfiguration_not_a_p
         "FAIL  integrations/opencode/agents/ :: no files found — nothing was checked (this is a misconfiguration, not a pass)"
     );
 }
+
+#[test]
+fn a_host_root_that_is_gone_or_holds_no_script_is_a_misconfiguration_not_a_pass() {
+    let root = copy_of(&SHIPPED);
+    let p = root.path();
+    let shared = p.join("integrations/shared");
+    fs::remove_dir_all(&shared).unwrap();
+    put(p, "integrations/shared/README.md", "the memory skill\n");
+    assert_eq!(
+        problems(p),
+        [
+            "FAIL  shipped host code :: integrations/shared/: no scripts found — nothing was checked (this is a misconfiguration, not a pass)"
+        ]
+    );
+    fs::remove_dir_all(&shared).unwrap();
+    let got = problems(p);
+    assert_eq!(got.len(), 1, "{got:?}");
+    assert!(
+        got[0].starts_with("FAIL  shipped host code :: integrations/shared/: cannot be read: "),
+        "{got:?}"
+    );
+}
