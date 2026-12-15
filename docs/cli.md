@@ -23,6 +23,18 @@ run says on stderr which root it uses. The line a run prints to continue it — 
 command that last ran it with its `--models`, `--thinking`, `--host-bin`, `--concurrency` and `--no-preflight`, so it
 works copied as is.
 
+## Rounds of one branch
+
+A review of a branch builds on the branch's newest earlier round whose head is on `HEAD`'s history: its lenses
+read the commits since that round's head, and every finding that round left open is judged again. A re-review of
+fix commits is `--base <the last reviewed commit> --delta --full-every 0 --depth light`, with no `--fresh`.
+`--fresh` starts a new chain — unless it comes with `--delta` and the base is the head of a round of the branch:
+then the run continues that round's chain, and its report says so. A run that does start a new chain names, in
+its report's Re-review section and its record's `reReview.notCarried`, the open findings of the newest round it
+did not carry, those at Medium and above by title and file. A delta round lists the earlier findings still
+standing in files it did not read. A run that stops INCOMPLETE leaves its round link with what it has: the next
+round builds on it, judges again every finding it carried, and reads again from where its lenses started.
+
 ## A delta after merging the trunk
 
 A delta round (`--delta --base <the last reviewed commit>`, or a re-review's fix commits) whose range holds a merge

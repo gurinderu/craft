@@ -35,7 +35,7 @@ plugin root, for working on craft itself.
 | `repo` | The absolute path of the checkout to review; default this session's. |
 | `base` | Where the diff starts; default its merge-base with origin's default branch. |
 | `depth` | `full` (default) or `light`, the default of a `delta` round: the diff-scoped lenses, one round, Medium and above verified. |
-| `fresh` | `true` starts a new chain of rounds. Without it a run builds on the branch's newest earlier review: it reads only the commits since that review's head and judges again each finding it left open. |
+| `fresh` | `true` starts a new chain of rounds, and its report names the open findings of the branch's newest review it did not carry — but a `delta` whose `base` is that review's head continues its chain. Without it a run builds on the branch's newest earlier review: it reads only the commits since that review's head and judges again each finding it left open. |
 | `delta` | `true`: only the fix commits since `base`, an earlier review's commit; a clean round is Warning, never Approve. |
 | `fullEvery` | Every N-th round reads the whole diff again; `0` never; default 3. |
 | `path` | Only the change under this directory or file. |
@@ -75,9 +75,11 @@ go to a subagent, each with its line pasted verbatim into the brief:
 
 When you dispatch a reviewer agent this repository defines, it and the repository's rules stand,
 and the same diff range also goes through the `craft:review` workflow here — at once, in parallel
-when the reviewer runs in the background: `{ base: <the same base>, fresh: true, fullEvery: 0 }`,
-with `delta: true` when that range is only the fix commits since an earlier review (so a clean run
-does not approve; step 7 of `craft:addressing-findings` first checks for a merge since that review), and `repo: "<absolute path>"` when the branch lives in another checkout or
+when the reviewer runs in the background: `{ base: <the same base>, fullEvery: 0 }` at full depth
+for the branch's first craft round; once the branch has one, the fix commits since an earlier review
+go as a chained delta, `{ base: <that review's commit>, delta: true, fullEvery: 0, depth: 'light' }`
+with no `fresh`, so the run judges again every finding the earlier round left open and a clean one
+does not approve (step 7 of `craft:addressing-findings` first checks for a merge since that review); and `repo: "<absolute path>"` when the branch lives in another checkout or
 worktree than this session's directory. When both are back, fold the engine's findings into the
 reviewer's verdict under the repository's rules: a Medium-or-higher finding from either side stays
 open until it is closed. Once the run has ended, fold its cost into its records as

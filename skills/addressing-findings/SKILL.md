@@ -76,29 +76,29 @@ not one of them: it is the main session's (→ "Who triages").
                their word. Then check `git rev-list --merges <that commit>..HEAD`; if it lists a
                merge (trunk or another branch merged in since the review), the diff from that commit
                carries the merged code too, not the fix commits only: say so and ask the human: the
-               whole PR (`base: <trunk>`, still `fresh: true`), or the fix commits named, or a base
-               after the merge. Both checks come first on every host. In Claude Code run the
-               `craft:review` workflow, on a diff in any language (each file under its profile), with
-               `{ base: <that commit>, fresh: true, delta: true, fullEvery: 0, depth: 'light', extraLenses: [] }`
-               when the findings did not come from its last round on this branch (a human's PR
-               review, any other review): `fresh` keeps it from chaining to an older run on the
-               branch, which would widen the scan and carry that run's settled findings,
+               whole PR (`base: <trunk>`, `fullEvery: 1`: still chained, its lenses read the whole
+               diff again), or the fix commits named, or a base after the merge.
+               Both checks come first on every host. In Claude Code run the `craft:review` workflow,
+               on a diff in any language (each file under its profile), with
+               `{ base: <that commit>, delta: true, fullEvery: 0, depth: 'light', extraLenses: [] }`
+               — no `fresh`: when the branch has an earlier `craft:review` round on its history the
+               run chains to the newest one, reads the commits since that round's head and judges
+               again every finding that round left open (a `fresh` run would drop them, and its
+               report names what it dropped); with none it reads from `<that commit>`.
                `depth: 'light'` runs the diff-scoped lenses once and verifies Medium and above (a
-               chained run still adjudicates every finding its previous round left open),
+               chained run still adjudicates every finding its previous round left open, and its
+               report names the earlier findings in files the delta did not touch),
                `extraLenses: []` keeps the light pass from running the repository's own reviewers
                over the fix commits, and `delta` tells it the run covers only the fix commits, so a
                clean one reads Warning, never Approve (Approve comes only from a full review; the
                whole-PR base above drops `delta`, and the binary refuses `delta` before anything runs
                when its base reaches back to or past where the branch leaves trunk, as no base does
-               with no earlier round of the branch: `delta` needs a base after the merge-base); when
-               they did, chain to that run with
-               `{ base: <trunk>, fullEvery: 0, depth: 'light', extraLenses: [] }` (no `fresh`: it
-               scans the fix commits only and checks again every finding that round left open), which
-               is a delta round already; `{ …, repo: <its absolute path> }` for another checkout. One
-               run per PR. The whole diff only on the human's word, or as the final pass the repo's
-               rules ask for. Never handed to a subagent. On the other hosts the same run takes `--base <that commit>` and
-               `--fresh --delta --full-every 0 --depth light --extra-lenses off` (chained:
-               `--base <trunk>`, without `--fresh --delta`): in OpenCode the `review` tool, the flags
+               with no earlier round of the branch: `delta` needs a base after the merge-base);
+               `{ …, repo: <its absolute path> }` for another checkout. One run per PR. Full depth
+               only for a branch's first round; the whole diff only on the human's word, or as the
+               final pass the repo's rules ask for. Never handed to a subagent. On the other hosts
+               the same run takes `--base <that commit>` and
+               `--delta --full-every 0 --depth light --extra-lenses off`: in OpenCode the `review` tool, the flags
                in its `args`; in Codex the `craft:codex-review` command; in pi the `craft_review` tool
                (its `craft-review` skill). OpenCode's run recalls a pinned MCP store on its `memory-recall` agent; pi's
                and Codex's agents cannot: with one there, recall for the fix commits' paths, write the records (`[]` if none,
