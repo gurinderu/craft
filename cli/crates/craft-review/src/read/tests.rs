@@ -197,7 +197,7 @@ fn a_round_record_with_a_read_loads_old_and_new_and_one_without_loads_with_none(
 }
 
 #[test]
-fn a_read_names_the_models_its_last_answered_attempt_said_answered() {
+fn a_read_names_the_models_only_of_the_one_attempt_whose_answer_it_took() {
     let dir = tempfile::tempdir().unwrap();
     let attempt = |id: &str, got: &str, models: &[&str]| {
         serde_json::from_value::<craft_step::ledger::Line>(json!({"type": "attempt", "id": id,
@@ -208,19 +208,29 @@ fn a_read_names_the_models_its_last_answered_attempt_said_answered() {
         attempt("a", "answered", &["m2", "m1", "m1"]),
         attempt("a", "gone", &["m9"]),
         attempt("b", "unanswered", &["m3"]),
+        // Answered twice: which answer was taken is not known.
+        attempt("c", "answered", &["m1"]),
+        attempt("c", "answered", &["m2"]),
+        // Answered once in the ledger, but asked again: the taken attempt's line may be lost.
+        attempt("d", "answered", &["m1"]),
     ];
     craft_step::ledger::append(dir.path(), &lines).unwrap();
     let mut r = run();
-    r.tasks = vec![
-        lens("a", None, TaskState::Answered),
-        lens("b", None, TaskState::Answered),
-    ];
-    keep(dir.path(), &mut r, &["a".to_owned(), "b".to_owned()]);
+    r.tasks = ["a", "b", "c", "d"]
+        .map(|id| lens(id, None, TaskState::Answered))
+        .into();
+    r.tasks[3].retries = 1;
+    let ids: Vec<String> = ["a", "b", "c", "d"].map(str::to_owned).into();
+    keep(dir.path(), &mut r, &ids);
     let by: Vec<&[String]> = r
         .read
         .entries
         .iter()
         .map(|e| e.answered_by.as_slice())
         .collect();
-    assert_eq!(by, [&["m1".to_owned(), "m2".to_owned()][..], &[][..]]);
+    let none: &[String] = &[];
+    assert_eq!(
+        by,
+        [&["m1".to_owned(), "m2".to_owned()][..], none, none, none]
+    );
 }

@@ -17,10 +17,10 @@ fn model_of(task: &Task) -> String {
         .unwrap_or_default()
 }
 
-/// The models the host said answered each task, by its id, from the last answered attempt the
-/// task ledger in `dir` holds of it; a task with none, or a ledger that does not read, is absent.
-fn answered_by(dir: &Path) -> BTreeMap<String, Vec<String>> {
-    let mut out = BTreeMap::new();
+/// The models the host said answered each attempt of each task that answered, by its id, as the
+/// task ledger in `dir` holds them; a task with none, or a ledger that does not read, is absent.
+fn answered_by(dir: &Path) -> BTreeMap<String, Vec<Vec<String>>> {
+    let mut out: BTreeMap<String, Vec<Vec<String>>> = BTreeMap::new();
     for line in ledger::read(dir).map(|r| r.lines).unwrap_or_default() {
         if let Line::Attempt(a) = line
             && a.got == "answered"
@@ -28,10 +28,22 @@ fn answered_by(dir: &Path) -> BTreeMap<String, Vec<String>> {
             let mut models = a.models;
             models.sort();
             models.dedup();
-            out.insert(a.id, models);
+            out.entry(a.id).or_default().push(models);
         }
     }
     out
+}
+
+/// The models that gave `task` the answer it settled with: known only when it was answered on its
+/// first ask and the ledger holds that one answered attempt. A task asked again — an answer
+/// refused, its id the same — may hold an earlier attempt's line while the line of the attempt
+/// whose answer was taken never landed (a driver killed before writing it), so its models are
+/// unknown, never another attempt's.
+fn answered<'a>(task: &Task, by: &'a BTreeMap<String, Vec<Vec<String>>>) -> &'a [String] {
+    match by.get(&task.id).map(Vec::as_slice) {
+        Some([one]) if task.retries == 0 => one,
+        _ => &[],
+    }
 }
 
 /// The entries of one settled lens `task`, which the models `by` answered: one per profile it carries,
@@ -104,7 +116,7 @@ pub(crate) fn keep(dir: &Path, run: &mut RunState, before: &[String]) {
     let ids: BTreeSet<&str> = settled.iter().map(|t| t.id.as_str()).collect();
     run.read.entries.retain(|e| !ids.contains(e.task.as_str()));
     for t in &settled {
-        let by = answered.get(&t.id).map_or(&[][..], Vec::as_slice);
+        let by = self::answered(t, &answered);
         let entries = entries_of(run, t, &profiles, by);
         run.read.entries.extend(entries);
     }
