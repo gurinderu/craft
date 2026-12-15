@@ -95,7 +95,7 @@ fn scope_line(ctx: &PromptContext) -> Result<String, ContentError> {
     Ok(format!("\n\n{line}"))
 }
 
-/// The scout's STRICT MODE line, which makes it always pick `maintainability`; empty otherwise.
+/// The scout's STRICT MODE line, which tells it the engine adds `maintainability` itself; empty otherwise.
 fn strict_line(ctx: &PromptContext) -> Result<String, ContentError> {
     if !ctx.strict {
         return Ok(String::new());
@@ -132,3 +132,7 @@ pub fn dedup_prompt(ctx: &PromptContext, pool: &[Value]) -> Result<String, Conte
     let body = content::prompt("dedup", &vars([("listing", listing)]))?;
     Ok(format!("{}{body}", repo_directive(&ctx.repo)))
 }
+
+#[cfg(test)]
+#[path = "scout_rules_tests.rs"]
+mod rules_tests;

@@ -125,6 +125,23 @@ fn without_a_root_the_prompt_says_so_and_the_run_is_named_degraded() {
     assert_eq!(block(&ctx(None), "No skill here."), "");
 }
 
+/// A rubric skill is also a whole session's skill (its gate, CI, posting, verdict and dispatch): the
+/// block tells the task those sections are not its own and that the engine runs the gate, found or
+/// not.
+#[test]
+fn the_block_says_the_rubrics_session_sections_are_not_the_tasks_and_no_gate_runs() {
+    let text = "Load the rust-review skill for the rubric.";
+    for ctx in [ctx(Some(&delivery())), ctx(None)] {
+        let block = block(&ctx, text);
+        assert!(block.contains(super::SESSION_SECTIONS), "{block}");
+        assert!(block.contains("run no gate"), "{block}");
+        assert!(
+            block.contains("Craft's engine runs the gate itself"),
+            "{block}"
+        );
+    }
+}
+
 #[test]
 fn named_keeps_the_plugins_skills_and_drops_a_word_naming_none() {
     let text = "As the owning skill says, load the rust-review skill and the sql-review skill.";

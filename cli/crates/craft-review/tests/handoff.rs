@@ -212,3 +212,32 @@ fn answers_given_by_the_host_override_the_files() {
     let s = step::submit(&run, Some(&answers(empty))).unwrap();
     assert_eq!(s["verdict"], json!("Approve"));
 }
+
+/// A Rust lens's prompt file says its rubric's session sections are not its own and the engine runs
+/// the gate, and every task's file ends with its kind's time limit: the scout's 15 minutes, a
+/// lens's 90.
+#[test]
+fn a_rust_lens_is_told_it_runs_no_gate_and_every_task_its_time_limit() {
+    let repo = fixture(true);
+    let (scouted, out) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    let started = step::start(&opts(repo.path(), scouted.path())).unwrap();
+    let scout = prompt_of(&started["tasks"][0]);
+    assert!(
+        scout.ends_with(&craft_step::limit::line("scout")),
+        "{scout}"
+    );
+    let (_, s) = small_run(repo.path(), out.path());
+    for task in s["tasks"].as_array().unwrap() {
+        let prompt = prompt_of(task);
+        assert!(prompt.contains("the rust-review skill"), "{prompt}");
+        assert!(
+            prompt.contains("run no gate") && prompt.contains("are not this task's"),
+            "{prompt}"
+        );
+        assert!(
+            prompt.ends_with(&craft_step::limit::line("lens")),
+            "{prompt}"
+        );
+        assert!(prompt.contains("TIME LIMIT: 90 minutes"), "{prompt}");
+    }
+}

@@ -405,7 +405,8 @@ Every finding (lens or seed) is checked before it can be Confirmed:
   overrides judgement in both directions. Tool-reported seeds can never be refuted on reasoning
   alone — only by the tool demonstrably no longer reporting them.
 - **Adversarial:** skeptics try to REFUTE it (default to refuted when uncertain — except
-  tool-reported seeds, per above). One skeptic by default; three-vote consensus for Critical/High.
+  tool-reported seeds, per above). One skeptic by default; a Critical/High gets a deciding pair —
+  that skeptic plus one authoritative vote — and the rest of its panel only when the two disagree.
 - **Self-verification (anti-hallucination):** re-read the cited `file:line` — does the code
   actually say what the finding claims? A wrong citation drops the finding. A path that is
   test/example-only (not production-reachable) does NOT drop it — it demotes the confirmed
