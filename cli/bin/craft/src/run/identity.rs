@@ -18,12 +18,16 @@ pub(crate) struct Identity {
     pub(crate) default_model: Option<String>,
 }
 
-/// How long the host is given to say one thing of itself.
-const SAY_WITHIN: Duration = Duration::from_secs(20);
+/// What OpenCode 2.x is asked its configuration by, on a private server of its own.
+const STANDALONE_CONFIG: [&str; 3] = ["--standalone", "debug", "config"];
 
-/// What `command` printed for `args`, run in `cwd` as the run's tasks are — craft's environment
-/// and the plugin root `root`, standalone, never attached to a running server —, when it ran,
-/// succeeded and finished within [`SAY_WITHIN`]; a process past it is killed.
+/// How long the host is given to say one thing of itself: a private server takes some seconds to
+/// start (about 4 on 2.5.1, observed).
+const SAY_WITHIN: Duration = Duration::from_secs(30);
+
+/// What `command` printed for `args`, run in `cwd` with craft's environment and the plugin root
+/// `root`, as the run's tasks are, when it ran, succeeded and finished within [`SAY_WITHIN`]; a
+/// process past it is killed.
 fn said(command: &Path, args: &[&str], at: (&Path, &Path)) -> Option<String> {
     said_within(command, args, at, SAY_WITHIN)
 }
@@ -77,8 +81,15 @@ pub(crate) fn of(host: &Host, (repo, root): (&Path, &Path), known: Option<String
     let version = known
         .map(|v| craft_review::plain::line(v.trim()))
         .filter(|v| !v.is_empty());
-    let default_model = (host.kind == HostKind::OpenCode)
-        .then(|| said(&host.command, &["debug", "config"], (repo, root)))
+    // On a private server of its own (`--standalone`, 2.x): never the user's background service,
+    // which a plain `opencode debug config` connects to (observed on 2.5.1). A 1.x OpenCode, which
+    // has no such flag, is asked nothing.
+    let two = version
+        .as_deref()
+        .and_then(super::opencode::major_of)
+        .is_some_and(|m| m >= 2);
+    let default_model = (host.kind == HostKind::OpenCode && two)
+        .then(|| said(&host.command, &STANDALONE_CONFIG, (repo, root)))
         .flatten()
         .and_then(|c| opencode_default(&c));
     Identity {

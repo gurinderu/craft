@@ -481,8 +481,9 @@ model tier, asked of the same host in the same way: no host says which model ans
 attempt line whose answer was taken (the one answered since the task was last asked) names the
 host, its version, the model the request named or, naming none, the default the host says it
 answers with, and the models a host says answered where one does; any of them unknown keeps the
-read. Only OpenCode is asked: its version as its preflight reads it, and its default once per run by
-`opencode debug config`, run where its tasks run and bounded in time, a failure noted once. Codex
+read. Only OpenCode 2.x is asked: its version as its preflight reads it, and its default once per run by
+`opencode --standalone debug config` — a private server, never the user's background service —,
+run where its tasks run and bounded in time, a failure noted once; a 1.x OpenCode is asked nothing. Codex
 and pi are asked nothing beyond their tasks, and the Claude Code workflow writes no attempt lines,
 so there every read is kept and the shadow measures nothing. The instructions must match too:
 craft's content and version, the run's options, the profile, the repository rules by each file's

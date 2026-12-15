@@ -104,7 +104,7 @@ fn stdout_of(command: &Path, args: &[&str], cwd: &Path) -> Result<String, String
 }
 
 /// The major version in `opencode --version`'s words (`opencode v2.2.7`, `1.19.5`).
-fn major_of(said: &str) -> Option<u64> {
+pub(super) fn major_of(said: &str) -> Option<u64> {
     let word = said.split_whitespace().find(|w| {
         w.trim_start_matches('v')
             .starts_with(|c: char| c.is_ascii_digit())

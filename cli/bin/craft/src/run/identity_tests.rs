@@ -24,7 +24,7 @@ fn host(kind: HostKind, command: PathBuf) -> Host {
 fn stub(dir: &Path, config: &str) -> PathBuf {
     let path = dir.join("host");
     let script = format!(
-        "#!/bin/sh\necho \"$* | $(pwd) | $CLAUDE_PLUGIN_ROOT\" >> '{}'\ncase \"$1 $2\" in 'debug config') cat <<'EOF'\n{config}\nEOF\n;; *) exit 1;; esac\n",
+        "#!/bin/sh\necho \"$* | $(pwd) | $CLAUDE_PLUGIN_ROOT\" >> '{}'\ncase \"$1 $2 $3\" in '--standalone debug config') cat <<'EOF'\n{config}\nEOF\n;; *) exit 1;; esac\n",
         dir.join("calls").display()
     );
     write_executable(&path, &script).unwrap();
@@ -63,7 +63,7 @@ fn opencode_is_asked_its_default_once_where_its_tasks_run_and_its_known_version_
     assert_eq!(
         calls(dir.path()),
         [format!(
-            "debug config | {} | {}",
+            "--standalone debug config | {} | {}",
             repo.display(),
             root.display()
         )]
@@ -92,9 +92,31 @@ fn codex_and_pi_are_asked_nothing_and_a_delegated_opencode_nothing_either() {
 fn an_opencode_that_cannot_say_its_default_leaves_it_unknown_with_one_note() {
     let dir = tempfile::tempdir().unwrap();
     let oc = host(HostKind::OpenCode, stub(dir.path(), "not json"));
-    let id = of(&oc, (dir.path(), dir.path()), Some("v".into()));
+    let id = of(
+        &oc,
+        (dir.path(), dir.path()),
+        Some("opencode v2.5.1".into()),
+    );
     assert_eq!(id.default_model, None);
     assert!(id.note(&oc).is_some_and(|n| n.contains("keeps every read")));
+}
+
+#[test]
+fn a_1x_opencode_or_one_of_no_known_version_is_asked_nothing() {
+    let dir = tempfile::tempdir().unwrap();
+    let oc = host(
+        HostKind::OpenCode,
+        stub(
+            dir.path(),
+            r#"[{"type":"document","info":{"model":"p/m"}}]"#,
+        ),
+    );
+    for version in [Some("1.19.5"), None] {
+        let id = of(&oc, (dir.path(), dir.path()), version.map(str::to_owned));
+        assert_eq!(id.default_model, None, "{version:?}");
+        assert!(id.note(&oc).is_some(), "{version:?}: noted");
+    }
+    assert!(calls(dir.path()).is_empty(), "{:?}", calls(dir.path()));
 }
 
 #[test]

@@ -228,6 +228,9 @@ fn a_2x_list_that_is_not_json_is_not_read_as_1x_lines() {
     .unwrap();
     assert_eq!(
         preflight(&path, dir.path(), &|_| {}).unwrap(),
-        Ready::default()
+        Ready {
+            version: "opencode v2.4.3\n".into(),
+            ..Ready::default()
+        }
     );
 }
