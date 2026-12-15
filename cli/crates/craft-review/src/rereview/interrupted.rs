@@ -97,18 +97,11 @@ pub fn file(dir: &Path, run: &RunState) -> std::io::Result<()> {
 }
 
 /// Files the incomplete round link of the run in `dir` from its saved state: why not, when the
-/// state cannot be read or the link written. A state that is gone leaves nothing to say.
+/// link could not be written. A state this binary cannot load holds no chain to link, and says so
+/// through the filing that reads it.
 #[must_use]
 pub fn file_saved(dir: &Path) -> Option<String> {
-    let run = match crate::state::load(dir) {
-        Ok(run) => run,
-        Err(crate::state::StateError::Unreadable { source, .. })
-            if source.kind() == std::io::ErrorKind::NotFound =>
-        {
-            return None;
-        }
-        Err(e) => return Some(format!("the round link of this run was not left: {e}")),
-    };
+    let run = crate::state::load(dir).ok()?;
     file(dir, &run)
         .err()
         .map(|e| format!("the round link of this run was not left: {e}"))
