@@ -40,6 +40,45 @@ fn every_dimension_renders_with_its_scope_the_rules_and_the_answer_it_must_give(
     dimension_prompt(&ctx(None), &s, "unknown-dimension").unwrap_err();
 }
 
+/// A dimension on one of craft's specialist agents is told that agent's own diff, CI, gate and
+/// verdict steps are not its task; one on the host's task agent is told nothing of the kind.
+#[test]
+fn a_dimension_on_a_specialist_agent_is_told_its_diff_and_verdict_steps_do_not_apply() {
+    let s = state(Dimensions::default());
+    let mut on_agents = Vec::new();
+    for name in GENERAL.iter().chain(RUST.iter()) {
+        let p = dimension_prompt(&ctx(None), &s, name).unwrap();
+        let own = dimension_own(&ctx(None), name).unwrap();
+        match crate::dimensions::spec(name).and_then(|d| d.agent) {
+            Some(agent) => {
+                let token = serde_json::to_value(agent).unwrap();
+                let named = format!("if you run as craft's `{}` agent", token.as_str().unwrap());
+                for text in [&p, &own] {
+                    assert!(text.contains(&named), "{name}: {text}");
+                    assert!(text.contains("there is no diff to take"), "{name}");
+                    assert!(text.contains("no verdict or rating of your own"), "{name}");
+                    assert!(
+                        text.contains("The commands this prompt names are the ones to run"),
+                        "{name}"
+                    );
+                    assert!(!text.contains("no gate to run"), "{name}");
+                }
+                on_agents.push(*name);
+            }
+            None => assert!(!p.contains("YOUR AGENT'S OWN STEPS"), "{name}"),
+        }
+    }
+    assert_eq!(
+        on_agents,
+        [
+            "rust-security",
+            "rust-miri",
+            "rust-crate-decomposition",
+            "rust-contracts"
+        ]
+    );
+}
+
 #[test]
 fn the_architecture_dimension_rates_a_broken_repository_rule_at_most_medium() {
     let p = dimension_prompt(&ctx(None), &state(Dimensions::default()), "architecture").unwrap();

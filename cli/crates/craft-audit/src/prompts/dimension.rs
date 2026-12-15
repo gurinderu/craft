@@ -44,6 +44,13 @@ pub fn ships(name: &str) -> bool {
     TEMPLATES.iter().any(|(n, _)| *n == name)
 }
 
+/// What a dimension that runs on one of craft's specialist agents is told of that agent's own steps,
+/// written for a review of a diff by hand: a diff to take, CI to read, a gate, a verdict.
+const AGENT_NOTE: &str = include_str!(concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/../../../content/prompts/audit-dimension-agent.md"
+));
+
 /// What a verifier holding an unused-crate candidate is told.
 const VERIFY_UNUSED: &str = include_str!(concat!(
     env!("CARGO_MANIFEST_DIR"),
@@ -102,9 +109,25 @@ fn rendered(
         ]),
     )?;
     Ok(format!(
-        "{}{body}",
-        prompts::work_directive(&ctx.repo, "audit")
+        "{}{}{body}",
+        prompts::work_directive(&ctx.repo, "audit"),
+        agent_note(name)?
     ))
+}
+
+/// The note of dimension `name` on its agent's own steps, "" when it runs on the host's task agent.
+fn agent_note(name: &str) -> Result<String, ContentError> {
+    let token = crate::dimensions::spec(name)
+        .and_then(|d| d.agent)
+        .and_then(|a| serde_json::to_value(a).ok())
+        .and_then(|v| v.as_str().map(str::to_owned));
+    match token {
+        Some(agent) => Ok(format!(
+            "{}\n\n",
+            render(AGENT_NOTE, &vars([("agent", agent)]))?
+        )),
+        None => Ok(String::new()),
+    }
 }
 
 /// The answer schema of a dimension: the lens's, with `evidence` required.

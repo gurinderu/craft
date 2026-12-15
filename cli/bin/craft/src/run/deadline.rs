@@ -1,20 +1,13 @@
-//! A task's deadline by its kind, as the binary plans the Claude Code driver's
-//! (`craft_step::claude::plan::deadline_ms`): the scout's 15 minutes, a lens's 90 —
-//! a single lens legitimately ran 46 —, an audit dimension's 90 as it reads the whole scope, and 30
-//! for the rest. A task past it is abandoned.
+//! A task's deadline by its kind, the one the binary plans the Claude Code driver's by
+//! (`craft_step::claude::plan::deadline_ms`) and every task's prompt names (`craft_step::limit`):
+//! the scout's 15 minutes, a lens's 90 — a single lens legitimately ran 46 —, an audit dimension's
+//! 90 as it reads the whole scope, and 30 for the rest. A task past it is abandoned.
 
 use std::time::Duration;
 
-const MINUTE: u64 = 60;
-
 /// The deadline of a task of `kind`; the default for a kind not named.
 pub(crate) fn deadline_of(kind: Option<&str>) -> Duration {
-    let minutes = match kind.unwrap_or_default() {
-        "scout" | "recall" | "warmup" => 15,
-        "lens" | "criticLens" | "extra" | "seam" | "dimension" => 90,
-        _ => 30,
-    };
-    Duration::from_secs(minutes * MINUTE)
+    Duration::from_millis(craft_step::claude::plan::deadline_ms(kind))
 }
 
 #[cfg(test)]
