@@ -114,7 +114,11 @@ fn names_skill(body: &[u8], s: &[u8]) -> bool {
     }
     for plugin in PLUGINS {
         let prefixed = [plugin.as_bytes(), b":", s].concat();
-        if indexes_of(body, &prefixed).any(|i| !is_name_byte(body.get(i + prefixed.len()))) {
+        let bounded = |i: usize| {
+            (i == 0 || !is_name_byte(body.get(i - 1)))
+                && !is_name_byte(body.get(i + prefixed.len()))
+        };
+        if indexes_of(body, &prefixed).any(bounded) {
             return true;
         }
     }
