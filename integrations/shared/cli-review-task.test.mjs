@@ -102,6 +102,10 @@ test("a fallback's agent is told its time limit counts from the first run, so le
     String(second),
     /You are this task's second run, after its first agent gave no answer: its time limit of 90 minutes counts from that first run's start, so less than 90 minutes are left to you\.$/,
   )
+  // Whole minutes cut down, as the binary's TIME LIMIT line counts them (craft_step::limit).
+  const odd = sandbox(c => (c.opts['agentType'] ? null : 'done'))
+  await odd.runner.run(task({ ...TYPED, deadlineMs: 5430000 }))
+  assert.match(String(odd.calls[1]?.prompt), /its time limit of 90 minutes/)
   const standIn = sandbox(() => 'done')
   await standIn.runner.run(task({ agent: null, fallback: 'default-degraded', insteadOf: 'craft:rust-reviewer' }))
   assert.doesNotMatch(String(standIn.calls[0]?.prompt), /second run/, 'a plan on the default agent from the start runs its first run')

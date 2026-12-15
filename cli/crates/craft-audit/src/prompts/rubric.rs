@@ -146,10 +146,8 @@ pub(super) fn block(rubric: &Rubric) -> String {
          including related rules, and list its exact absolute path in `rubricRead`. Never substitute \
          a project, configuration or other installation's copy. An unavailable or unread rubric \
          makes this task INCOMPLETE: set blocked.couldNotLook=true and explain in blocked.what; \
-         do not judge without it. ",
+         do not judge without it.\n",
     );
-    out.push_str(skills::SESSION_SECTIONS);
-    out.push_str(".\n");
     for file in &rubric.rubric_files {
         out.push_str(&format!("- `{file}`\n"));
     }

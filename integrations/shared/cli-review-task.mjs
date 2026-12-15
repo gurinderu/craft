@@ -40,7 +40,7 @@ const taskPrompt = t =>
  * @param {Task} t @returns {string}
  */
 const fallbackPrompt = t => {
-  const limitMinutes = Math.max(1, Math.round(t.plan.deadlineMs / 60000))
+  const limitMinutes = Math.max(1, Math.floor(t.plan.deadlineMs / 60000))
   return `${taskPrompt(t)} You are this task's second run, after its first agent gave no answer: its time limit of ${limitMinutes} minutes counts from that first run's start, so less than ${limitMinutes} minutes are left to you.`
 }
 

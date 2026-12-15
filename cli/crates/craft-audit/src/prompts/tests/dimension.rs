@@ -52,11 +52,16 @@ fn a_dimension_on_a_specialist_agent_is_told_its_diff_and_verdict_steps_do_not_a
         match crate::dimensions::spec(name).and_then(|d| d.agent) {
             Some(agent) => {
                 let token = serde_json::to_value(agent).unwrap();
-                let named = format!("runs on craft's `{}` agent", token.as_str().unwrap());
+                let named = format!("if you run as craft's `{}` agent", token.as_str().unwrap());
                 for text in [&p, &own] {
                     assert!(text.contains(&named), "{name}: {text}");
                     assert!(text.contains("there is no diff to take"), "{name}");
-                    assert!(text.contains("no gate to run, no verdict"), "{name}");
+                    assert!(text.contains("no verdict or rating of your own"), "{name}");
+                    assert!(
+                        text.contains("The commands this prompt names are the ones to run"),
+                        "{name}"
+                    );
+                    assert!(!text.contains("no gate to run"), "{name}");
                 }
                 on_agents.push(*name);
             }

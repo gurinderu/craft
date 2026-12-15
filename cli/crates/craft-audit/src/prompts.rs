@@ -187,15 +187,21 @@ pub fn verify_schema() -> Result<Value, ContentError> {
 }
 
 /// A task's prompt as its file holds it: its text (a retry's with why its last answer was
-/// refused), the skill files it names, and the note on saying it could not look.
+/// refused), the skill files it names — a lens's with what of them is not its own —, and the note
+/// on saying it could not look.
 ///
 /// # Errors
 /// When the note's content file is missing.
 pub fn written(_ctx: &PromptContext, task: &Task) -> Result<String, ContentError> {
+    let skills = rubric::block(&task.marks);
+    let scope = if matches!(task.kind, crate::kind::AuditKind::Lens { .. }) && !skills.is_empty() {
+        craft_review::prompts::skills::lens_scope()?
+    } else {
+        String::new()
+    };
     Ok(format!(
-        "{}{}{}",
+        "{}{skills}{scope}{}",
         task.prompt_text(),
-        rubric::block(&task.marks),
         craft_review::blocked::note(&task.schema)?
     ))
 }

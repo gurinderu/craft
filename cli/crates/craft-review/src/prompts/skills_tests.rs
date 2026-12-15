@@ -125,20 +125,27 @@ fn without_a_root_the_prompt_says_so_and_the_run_is_named_degraded() {
     assert_eq!(block(&ctx(None), "No skill here."), "");
 }
 
-/// A rubric skill is also a whole session's skill (its gate, CI, posting, verdict and dispatch): the
-/// block tells the task those sections are not its own and that the engine runs the gate, found or
-/// not.
+/// The block every task naming a skill gets says nothing of the gate: a verifier re-runs a tool on
+/// its cited file. What a lens is told of its rubric's session sections is its own note.
 #[test]
-fn the_block_says_the_rubrics_session_sections_are_not_the_tasks_and_no_gate_runs() {
+fn the_block_leaves_the_gate_alone_and_the_lens_note_says_no_gate_runs() {
     let text = "Load the rust-review skill for the rubric.";
     for ctx in [ctx(Some(&delivery())), ctx(None)] {
         let block = block(&ctx, text);
-        assert!(block.contains(super::SESSION_SECTIONS), "{block}");
-        assert!(block.contains("run no gate"), "{block}");
         assert!(
-            block.contains("Craft's engine runs the gate itself"),
+            !block.contains("gate") && !block.contains("RUBRIC SCOPE"),
             "{block}"
         );
+    }
+    let note = super::lens_scope().unwrap();
+    assert!(note.starts_with("\n\nRUBRIC SCOPE: "), "{note}");
+    for want in [
+        "`cargo clippy`",
+        "are not this lens's",
+        "Run no such gate",
+        "verifies the findings",
+    ] {
+        assert!(note.contains(want), "{want}: {note}");
     }
 }
 

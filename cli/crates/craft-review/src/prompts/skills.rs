@@ -136,11 +136,16 @@ pub fn named(ctx: &PromptContext, prompt: &str) -> Vec<String> {
     found.into_iter().map(|(n, _)| n).chain(missing).collect()
 }
 
-/// What a task told to read a rubric skill whole is told of the skill's sections written for a
-/// whole review session — the gate, CI, posting, the verdict, dispatching agents —, which no task
-/// of the engine acts on: the engine runs the gate before its lenses, or not at all when the run
-/// skips it, and gives the verdict itself.
-pub const SESSION_SECTIONS: &str = "These skills are written for a whole review session as well: their sections on running the mechanical gate (`cargo fmt`, `clippy`, `test`, `nix flake check` and the like), reading CI, posting to a pull request, giving the overall verdict and dispatching agents are not this task's. Craft's engine runs the gate itself, before its lenses, or not at all when the run was asked to skip it, and gives the verdict itself: run no gate, and judge by the skills' rules and checklists";
+/// What a lens told to read its rubric skills whole is told of their sections written for a whole
+/// review session — the project's gate, CI, posting, verifying, the verdict, dispatching agents —,
+/// which the engine does itself (`content/prompts/lens-rubric-scope.md`). Only a lens is told: a
+/// verifier re-runs a tool on its cited file, and an audit dimension runs the tools its prompt names.
+///
+/// # Errors
+/// When the content file is missing.
+pub fn lens_scope() -> Result<String, crate::content::ContentError> {
+    crate::content::text("lens-rubric-scope").map(|t| format!("\n\n{t}"))
+}
 
 /// The block a task's prompt ends with: where each skill it names is, "" when it names none.
 #[must_use]
@@ -150,10 +155,8 @@ pub fn block(ctx: &PromptContext, prompt: &str) -> String {
         return String::new();
     }
     let mut out = String::from(
-        "\n\nSKILL FILES: each skill this task names is a file. Before judging, read each one WHOLE with the Read tool (no Skill tool is needed; never `head`, `sed -n` or a partial range), and list each file you read whole in `rubricRead` when your answer has that field. ",
+        "\n\nSKILL FILES: each skill this task names is a file. Before judging, read each one WHOLE with the Read tool (no Skill tool is needed; never `head`, `sed -n` or a partial range), and list each file you read whole in `rubricRead` when your answer has that field:",
     );
-    out.push_str(SESSION_SECTIONS);
-    out.push(':');
     for (name, f) in &found {
         let dir = f.parent().unwrap_or(f);
         out.push_str(&format!(

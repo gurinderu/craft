@@ -55,14 +55,10 @@ fn related_rules_are_required_recursively_and_missing_files_are_not_ignored() {
 }
 
 #[test]
-fn the_block_says_the_rubrics_session_sections_are_not_the_tasks_and_no_gate_runs() {
+fn the_block_every_kind_gets_leaves_the_gate_alone() {
     let (_d, ctx) = installation();
     let b = block(&required(&ctx, &[], "Load the rust-testing skill."));
-    assert!(
-        b.contains(craft_review::prompts::skills::SESSION_SECTIONS),
-        "{b}"
-    );
-    assert!(b.contains("run no gate"), "{b}");
+    assert!(!b.contains("gate") && !b.contains("RUBRIC SCOPE"), "{b}");
 }
 
 #[test]

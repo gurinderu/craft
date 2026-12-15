@@ -214,8 +214,8 @@ fn answers_given_by_the_host_override_the_files() {
 }
 
 /// A Rust lens's prompt file says its rubric's session sections are not its own and the engine runs
-/// the gate, and every task's file ends with its kind's time limit: the scout's 15 minutes, a
-/// lens's 90.
+/// the gate, a verifier's says nothing of the kind (it re-runs a tool on its cited file), and every
+/// task's file ends with its kind's time limit: the scout's 15 minutes, a lens's 90, a verifier's 30.
 #[test]
 fn a_rust_lens_is_told_it_runs_no_gate_and_every_task_its_time_limit() {
     let repo = fixture(true);
@@ -231,7 +231,7 @@ fn a_rust_lens_is_told_it_runs_no_gate_and_every_task_its_time_limit() {
         let prompt = prompt_of(task);
         assert!(prompt.contains("the rust-review skill"), "{prompt}");
         assert!(
-            prompt.contains("run no gate") && prompt.contains("are not this task's"),
+            prompt.contains("RUBRIC SCOPE: ") && prompt.contains("Run no such gate"),
             "{prompt}"
         );
         assert!(
@@ -240,4 +240,39 @@ fn a_rust_lens_is_told_it_runs_no_gate_and_every_task_its_time_limit() {
         );
         assert!(prompt.contains("TIME LIMIT: 90 minutes"), "{prompt}");
     }
+    let run = out.path().join("run");
+    let mut medium = finding("Medium", 2);
+    medium["title"] = json!("another");
+    // A finding that names a skill hands its verifier that skill's file, as a lens's prompt does.
+    let mut high = finding("High", 1);
+    high["why"] = json!("the rust-review skill's checklist names this case");
+    for id in ["errors", "correctness", "intent", "tests"] {
+        let found = if id == "errors" {
+            vec![high.clone(), medium.clone()]
+        } else {
+            Vec::new()
+        };
+        write_answer(
+            &s,
+            &format!("lens-rust-{id}-r1"),
+            &lens(id, &found).to_string(),
+        );
+    }
+    let s = step::submit(&run, None).unwrap();
+    assert_eq!(ids(&s), ["dedup-rust"]);
+    write_answer(&s, "dedup-rust", r#"{"groups": []}"#);
+    let s = step::submit(&run, None).unwrap();
+    let verifiers = s["tasks"].as_array().unwrap();
+    assert!(!verifiers.is_empty(), "{s}");
+    let mut named = 0;
+    for task in verifiers {
+        let prompt = prompt_of(task);
+        named += usize::from(prompt.contains("SKILL FILES:"));
+        assert!(!prompt.contains("RUBRIC SCOPE"), "{prompt}");
+        assert!(
+            prompt.ends_with(&craft_step::limit::line("verify")),
+            "{prompt}"
+        );
+    }
+    assert!(named > 0, "no verifier was handed a skill's file");
 }
