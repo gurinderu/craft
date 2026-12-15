@@ -47,3 +47,32 @@ fn a_delta_read_across_a_merge_keeps_its_base_and_any_other_record_none() {
         assert_eq!(record_of(step).get("deltaBase"), None, "{step}");
     }
 }
+
+/// A review files its run directory resolved, as the triage and the audit do: `<dir>/` and
+/// `<dir>/./` name `<dir>` (realm @nick/craft, node #984); none stays none.
+#[test]
+fn a_record_names_its_run_directory_resolved_however_the_step_spells_it() {
+    let d = tempfile::tempdir().unwrap();
+    let run = d.path().join("1-1");
+    std::fs::create_dir(&run).unwrap();
+    let want = Js::str(run.canonicalize().unwrap().display().to_string());
+    let base = d.path().display().to_string();
+    for given in [
+        format!("{base}/1-1"),
+        format!("{base}/1-1/"),
+        format!("{base}/./1-1"),
+        format!("{base}/1-1/."),
+    ] {
+        let step = Obj::new()
+            .with("verdict", Js::str("Approve"))
+            .with("run", Js::str(given.as_str()));
+        let r = cli_record(&step, Obj::new(), &At::default());
+        assert_eq!(r.get("cliRun"), Some(&want), "{given}");
+    }
+    for step in [
+        r#"{"verdict":"Approve"}"#,
+        r#"{"verdict":"Approve","run":""}"#,
+    ] {
+        assert_eq!(record_of(step).get("cliRun"), Some(&Js::str("")), "{step}");
+    }
+}

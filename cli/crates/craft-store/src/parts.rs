@@ -20,7 +20,7 @@ mod dirs;
 /// `None` when it names no run directory.
 #[must_use]
 pub fn part_key(r: &Obj) -> Option<String> {
-    let run = r.text_units("cliRun");
+    let run = cli_run(r);
     if run.is_empty() || !crate::retro::is_cli(r) {
         return None;
     }
@@ -30,6 +30,23 @@ pub fn part_key(r: &Obj) -> Option<String> {
         .chain([Js::str(run)])
         .collect();
     Some(Js::Arr(key).compact())
+}
+
+/// The run directory `r` names (`cliRun`), read lexically normalized: `<dir>`, `<dir>/` and
+/// `<dir>/./` name one directory, as a review filed it as given before it filed it resolved (realm
+/// @nick/craft, node #984). A name holding an unpaired surrogate stands as written.
+#[must_use]
+pub fn cli_run(r: &Obj) -> JsString {
+    let run = r.text_units("cliRun");
+    let normal = run
+        .as_str()
+        .map(|s| {
+            crate::git::lexical(std::path::Path::new(s))
+                .display()
+                .to_string()
+        })
+        .filter(|s| !s.is_empty());
+    normal.map_or(run, JsString::from)
 }
 
 /// Whether the record is of a part its host stopped: its verdict INCOMPLETE.

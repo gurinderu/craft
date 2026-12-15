@@ -407,7 +407,7 @@ pub fn add_record(out: &mut Retro, id: &str, r: &Obj) -> Result<(), Utf16Error> 
     )?);
     // Priced at once by its own cost, it holds the directory it names in this view (realm
     // @nick/craft, node #966).
-    let run = r.text_units("cliRun").to_utf8_lossy();
+    let run = crate::parts::cli_run(r).to_utf8_lossy();
     if out.deferred.len() == waiting && !run.is_empty() {
         out.claimed.insert(run);
     }
