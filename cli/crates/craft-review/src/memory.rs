@@ -141,6 +141,19 @@ impl Memory {
         out
     }
 
+    /// Every key of a record the launcher passed (`priorDecisions`): its id and the store's own
+    /// ids, which tell a passed record from a recalled one in the run's merged list.
+    #[must_use]
+    pub fn passed_keys(&self) -> std::collections::BTreeSet<String> {
+        let parsed = record::parse(self.passed.as_ref(), &[], &record::plain_label);
+        parsed
+            .decisions
+            .iter()
+            .flat_map(|d| d.keys().chain(std::iter::once(d.id.as_str())))
+            .map(str::to_owned)
+            .collect()
+    }
+
     /// The refusals, the unreadable launcher list named first.
     fn set_refused(&mut self, refused: Vec<String>) {
         self.refused = self.unread.iter().cloned().chain(refused).collect();

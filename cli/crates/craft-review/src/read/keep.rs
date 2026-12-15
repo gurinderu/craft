@@ -4,7 +4,7 @@ use std::collections::BTreeSet;
 use std::path::Path;
 
 use super::answered::{Answered, Asked, answered, answered_by};
-use super::{Held, ReadEntry, ReadFile, brief_digest, memory_digest, rule_sources};
+use super::{ReadEntry, ReadFile, brief_digest, memory_digest, rule_sources};
 use crate::profile::Profile;
 use crate::state::{RunState, Task, TaskKind, TaskState};
 
@@ -14,30 +14,6 @@ fn model_of(task: &Task) -> String {
         .ok()
         .and_then(|v| v.as_str().map(str::to_owned))
         .unwrap_or_default()
-}
-
-/// The memory records over `file` among those the lenses were handed, as the shadow judges them;
-/// whether each records a deferral is read from the run's own records `all`.
-fn held_over(
-    slot: &crate::memory::Slot,
-    all: &[crate::memory::PriorDecision],
-    file: &str,
-) -> Vec<Held> {
-    let mut held: Vec<Held> = slot
-        .records
-        .iter()
-        .filter(|r| r.files.iter().any(|f| f == file))
-        .map(|r| Held {
-            id: r.id.clone(),
-            when: r.when.clone(),
-            kind: r.kind.name().to_owned(),
-            scope: r.scope.clone(),
-            lens: r.lens.clone(),
-            deferred: all.iter().any(|d| d.id == r.id && d.deferred),
-        })
-        .collect();
-    held.sort_by(|a, b| a.id.cmp(&b.id));
-    held
 }
 
 /// The entries of one settled lens `task`, which `by` answered: one per profile it carries,
@@ -57,8 +33,9 @@ fn entries_of(
         (0, String::new())
     };
     let answered = task.state == TaskState::Answered;
+    let all = super::held::all(&run.memory);
     let rubric = !crate::rubric_read::judged_without(&run.context, task, profiles);
-    members
+    let mut entries: Vec<ReadEntry> = members
         .into_iter()
         .map(|p| {
             let part = Some(slice.as_str()).filter(|s| !s.is_empty());
@@ -82,7 +59,7 @@ fn entries_of(
                     .into_iter()
                     .map(|path| ReadFile {
                         memory: memory_digest(&run.context.memory, &path),
-                        records: held_over(&run.context.memory, &run.memory.decisions, &path),
+                        records: super::held::over(&run.context.memory, &all, &path),
                         path,
                         blob: String::new(),
                     })
@@ -94,7 +71,17 @@ fn entries_of(
                 complete: answered && rubric && task.marks.unmarked.is_empty(),
             }
         })
-        .collect()
+        .collect();
+    // A task over several profiles is one prompt, every member's part in it — its consumers block
+    // and its memory among them: each member read all of it.
+    if entries.len() > 1 {
+        let briefs: Vec<&str> = entries.iter().map(|e| e.brief.as_str()).collect();
+        let whole = super::digest::merged(&briefs);
+        for e in &mut entries {
+            e.brief.clone_from(&whole);
+        }
+    }
+    entries
 }
 
 /// Keeps an entry for each lens task this submit settled (`before`, the ids pending before it),

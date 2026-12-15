@@ -34,10 +34,10 @@ impl Seen {
             .by_run
             .get(&(project.to_owned(), branch.to_owned(), run_name(prior)))?;
         if prior.starts_with('/') {
-            let want = prior.trim_end_matches('/');
+            let want = canonical(prior);
             return runs
                 .iter()
-                .find(|(dir, _)| dir == want)
+                .find(|(dir, _)| *dir == want)
                 .map(|(_, rows)| rows);
         }
         match runs.as_slice() {
@@ -51,10 +51,31 @@ impl Seen {
 /// two rounds chained from different directories of one name are no siblings; else its name.
 fn prior_key(prior: &str) -> String {
     if prior.starts_with('/') {
-        prior.trim_end_matches('/').to_owned()
+        canonical(prior)
     } else {
         run_name(prior)
     }
+}
+
+/// An absolute run directory as one path names it however it was spelled: its links followed where
+/// it still exists, else its `.` and `..` parts and its repeated or trailing separators read away.
+fn canonical(dir: &str) -> String {
+    if let Ok(real) = std::fs::canonicalize(dir) {
+        return real.display().to_string();
+    }
+    let mut out = std::path::PathBuf::new();
+    for part in std::path::Path::new(dir).components() {
+        match part {
+            std::path::Component::CurDir => {}
+            std::path::Component::ParentDir => {
+                out.pop();
+            }
+            other @ (std::path::Component::Prefix(_)
+            | std::path::Component::RootDir
+            | std::path::Component::Normal(_)) => out.push(other),
+        }
+    }
+    out.display().to_string()
 }
 
 /// A run directory by its own name: the record's `cliRun` and a later round's `priorRun` name one
@@ -93,7 +114,7 @@ impl Seen {
         let run = run_name(&dir);
         if !run.is_empty() {
             let at = (project.clone(), field(r, "branch"), run);
-            let dir = dir.trim_end_matches('/').to_owned();
+            let dir = canonical(&dir);
             let runs = self.by_run.entry(at).or_default();
             runs.retain(|(d, _)| *d != dir);
             runs.push((dir, rows.clone()));

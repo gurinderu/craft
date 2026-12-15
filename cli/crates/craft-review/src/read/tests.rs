@@ -99,11 +99,22 @@ fn each_read_file_carries_the_digest_of_the_memory_records_over_it() {
         {"id": "m1", "kind": "question", "title": "t", "reason": "r", "scope": "b.rs", "when": "2026-12-01", "lens": "errors", "files": ["b.rs"]}
     ]}))
     .unwrap();
-    r.memory.decisions = vec![crate::memory::PriorDecision {
-        id: "m1".into(),
+    let decision = |id: &str, store: &str, scope: &str| crate::memory::PriorDecision {
+        id: id.into(),
+        stores: vec![store.into()],
+        kind: crate::memory::RecordKind::Rule,
+        title: "t".into(),
+        scope: scope.into(),
+        when: "2026-12-01".into(),
+        lens: "errors".into(),
         deferred: true,
         ..crate::memory::PriorDecision::default()
-    }];
+    };
+    // `m1` passed by the launcher under its store id, `m2` recalled over no file read.
+    r.memory.decisions = vec![decision("m1", "#9", "b.rs"), decision("m2", "#8", "d.rs")];
+    r.memory.passed = Some(
+        json!([{"id": "m1", "kind": "rule", "title": "t", "body": "b", "scope": "b.rs", "status": "active", "links": ["store: #9"]}]),
+    );
     r.tasks = vec![lens("a", None, TaskState::Answered)];
     keep(std::path::Path::new("/nowhere"), &mut r, &["a".to_owned()]);
     let memory: Vec<(&str, bool)> = r.read.entries[0]
@@ -117,16 +128,26 @@ fn each_read_file_carries_the_digest_of_the_memory_records_over_it() {
         memory_digest(&r.context.memory, "b.rs")
     );
     let held = &r.read.entries[0].files[1].records;
+    let text = held.first().map(|h| h.text.clone()).unwrap_or_default();
+    assert_eq!(text.len(), 64, "the digest of its text");
+    let m1 = crate::read::Held {
+        id: "m1".into(),
+        stores: vec!["#9".into()],
+        when: "2026-12-01".into(),
+        kind: "rule".into(),
+        scope: "b.rs".into(),
+        lens: "errors".into(),
+        deferred: true,
+        text,
+        passed: true,
+    };
+    assert_eq!(held, std::slice::from_ref(&m1));
+    let all = crate::read::filed(&r).0.memory.unwrap();
+    let kept: Vec<(&str, bool)> = all.iter().map(|h| (h.label(), h.passed)).collect();
     assert_eq!(
-        held,
-        &[crate::read::Held {
-            id: "m1".into(),
-            when: "2026-12-01".into(),
-            kind: "question".into(),
-            scope: "b.rs".into(),
-            lens: "errors".into(),
-            deferred: true,
-        }]
+        kept,
+        [("#9", true), ("#8", false)],
+        "the round's whole memory"
     );
     assert!(r.read.entries[0].files[0].records.is_empty());
 }
@@ -371,4 +392,43 @@ fn a_lens_that_left_lines_of_its_consumers_list_unmarked_did_not_read_completely
         .map(|e| (e.task.as_str(), e.complete))
         .collect();
     assert_eq!(complete, [("a", false), ("b", true)]);
+}
+
+/// A settled `errors` task over the Rust and general profiles at once, its run's consumers list
+/// capped at `capped`: what each member's entry says it was briefed by.
+fn merged_briefs(capped: usize) -> Vec<(String, String)> {
+    let mut r = run();
+    let mut general = r.tracks[0].clone();
+    general.profile = "general".into();
+    r.tracks.push(general);
+    r.context.consumers.capped = capped;
+    let mut t = lens("m", None, TaskState::Answered);
+    t.kind = TaskKind::Lens {
+        profile: "rust".into(),
+        lens: "errors".into(),
+        round: 1,
+        slice: None,
+        with: vec!["general".into()],
+    };
+    r.tasks = vec![t];
+    keep(std::path::Path::new("/nowhere"), &mut r, &["m".to_owned()]);
+    r.read
+        .entries
+        .iter()
+        .map(|e| (e.profile.clone(), e.brief.clone()))
+        .collect()
+}
+
+#[test]
+fn every_member_of_a_merged_task_is_briefed_by_the_one_prompt_it_read() {
+    let one = merged_briefs(0);
+    let profiles: Vec<&str> = one.iter().map(|(p, _)| p.as_str()).collect();
+    assert_eq!(profiles, ["rust", "general"]);
+    assert_eq!(one[0].1.len(), 64, "{one:?}");
+    assert_eq!(one[0].1, one[1].1, "one prompt, one brief");
+    let other = merged_briefs(3);
+    assert_ne!(
+        one[1].1, other[1].1,
+        "the general member read the consumers block its Rust member brought"
+    );
 }

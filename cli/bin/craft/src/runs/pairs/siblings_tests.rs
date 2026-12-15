@@ -257,3 +257,37 @@ fn rounds_chained_from_different_directories_of_one_name_are_no_siblings_and_fin
         "a name two runs share: {s:?}"
     );
 }
+
+#[cfg(unix)]
+#[test]
+fn an_absolute_prior_is_its_run_however_the_path_is_spelled() {
+    let tmp = tempfile::tempdir().unwrap();
+    let real = tmp.path().join("runs/r1");
+    std::fs::create_dir_all(&real).unwrap();
+    let link = tmp.path().join("linked");
+    std::os::unix::fs::symlink(tmp.path().join("runs"), &link).unwrap();
+    let rows = json!([row("p.rs", "R0", "c")]);
+    let prior = record(&real.display().to_string(), "0", "h0", "", &rows);
+    for (what, named) in [
+        ("through a link", link.join("r1").display().to_string()),
+        (
+            "with `.` and `..`",
+            format!("{}/./runs/../runs/r1/", tmp.path().display()),
+        ),
+    ] {
+        let a = record("/x/r2", "1", "h", &named, &rows);
+        let b = record("/x/r3", "2", "h", &real.display().to_string(), &rows);
+        let s = pairs_of(&[("r1", &prior), ("r2", &a), ("r3", &b)]);
+        assert_eq!(s.len(), 1, "{what}: one prior, so siblings: {s:?}");
+        assert_eq!(s[0].carried, Some((1, 1)), "{what}: its prior found: {s:?}");
+    }
+    let gone = record("/gone/runs/./r1", "0", "h0", "", &rows);
+    let a = record("/x/r2", "1", "h", "/gone/runs/r1//", &rows);
+    let b = record("/x/r3", "2", "h", "/gone/x/../runs/r1", &rows);
+    let s = pairs_of(&[("r1", &gone), ("r2", &a), ("r3", &b)]);
+    assert_eq!(
+        s[0].carried,
+        Some((1, 1)),
+        "a directory gone, read lexically: {s:?}"
+    );
+}

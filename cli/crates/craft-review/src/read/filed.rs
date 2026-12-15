@@ -37,6 +37,7 @@ pub fn filed(run: &RunState) -> (Read, Option<String>) {
         },
         at: day_of(run.chain.started_at_ms),
         dirty: run.diff.dirty,
+        memory: Some(super::held::all(&run.memory)),
         entries,
         holes: run
             .tracks

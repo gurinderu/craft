@@ -46,6 +46,13 @@ pub struct Attempt {
     /// (`model` `None`); `None` when it cannot say or the request named one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub default_model: Option<String>,
+    /// The host's agent the process ran on; `None` for a host that names none, or unknown.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub agent: Option<String>,
+    /// Where its prompt's body came from: `own` (craft's own agent on the host), `claude-code:<agent>`
+    /// (that Claude Code agent's body in the message), `bare` (none); `None` when unknown.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub body: Option<String>,
     /// The models the host said answered; empty, it said none.
     #[serde(default)]
     pub models: Vec<String>,

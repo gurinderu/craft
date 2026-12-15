@@ -34,6 +34,8 @@ fn every_line_reads_back_as_written_and_unknown_stays_null() {
             model: None,
             host_version: None,
             default_model: None,
+            agent: None,
+            body: None,
             models: Vec::new(),
             tokens,
             cost_usd: None,

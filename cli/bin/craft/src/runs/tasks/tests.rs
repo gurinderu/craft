@@ -28,6 +28,8 @@ fn spent(id: &str, tokens: Option<Tokens>) -> Attempt {
         model: Some("m/asked".into()),
         host_version: None,
         default_model: None,
+        agent: None,
+        body: None,
         models: vec!["m/said".into()],
         tokens,
         cost_usd: None,

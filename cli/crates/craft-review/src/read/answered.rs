@@ -1,8 +1,10 @@
 //! What answered a lens task, as the run's task ledger says of the one attempt answered since the
 //! task was last left open, so a read never names another attempt's. No host says which model
 //! answered (realm @nick/craft, node #89), so a read is known by what was asked of which host: the
-//! host and its version, the model the request named — or, a request naming none, the default the
-//! host said it answers with — and the models the host said answered, where one says them.
+//! host and its version, the host's agent it ran on and where its prompt's body came from — an own
+//! agent's, a Claude Code agent's in the message, none —, the model the request named — or, a
+//! request naming none, the one the host runs that agent on — and the models the host said
+//! answered, where one says them.
 
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -30,6 +32,12 @@ pub struct Answered {
     /// The models the host said answered; empty, it said none.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub models: Vec<String>,
+    /// The host's agent it ran on; empty, a host that names none.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub agent: String,
+    /// Where its prompt's body came from (`own`, `claude-code:<agent>`, `bare`); empty, unknown.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub body: String,
 }
 
 impl Answered {
@@ -43,6 +51,8 @@ impl Answered {
             model: a.model.unwrap_or_default(),
             default_model: a.default_model.unwrap_or_default(),
             models,
+            agent: a.agent.unwrap_or_default(),
+            body: a.body.unwrap_or_default(),
         }
     }
 
@@ -55,6 +65,12 @@ impl Answered {
             Some("the host's version is not known")
         } else if self.host_version != prior.host_version {
             Some("another version of the host ran it")
+        } else if self.body.is_empty() || prior.body.is_empty() {
+            Some("where it ran on the host is not known")
+        } else if self.agent != prior.agent {
+            Some("it ran on another agent of the host")
+        } else if self.body != prior.body {
+            Some("its prompt's body came from elsewhere")
         } else if self.model != prior.model {
             Some("another model was asked for")
         } else if self.model.is_empty()

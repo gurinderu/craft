@@ -80,6 +80,16 @@ fn consumers_part(c: &crate::consumers::Consumers) -> serde_json::Value {
     v
 }
 
+/// The digest of the one prompt a task over several profiles was given, from each member's brief
+/// in the task's order; empty when any of them is, a brief that could not be named.
+#[must_use]
+pub(super) fn merged(briefs: &[&str]) -> String {
+    if briefs.iter().any(|b| b.is_empty()) {
+        return String::new();
+    }
+    hex(&Sha256::digest(json!(briefs).to_string().as_bytes()))
+}
+
 /// Each of `paths`, the repository rules a plan names (repository-relative), with its blob at
 /// `head` in the repository at `top`; one git has no blob for, with the digest of its content in
 /// the working tree (`file:<sha256>`), or nothing when it cannot be read.

@@ -28,12 +28,15 @@ fn entry(lens: &str, files: Vec<ReadFile>) -> ReadEntry {
     }
 }
 
-/// Answered by OpenCode 2.5.1 at its default `m`, asked for no model.
+/// Answered by OpenCode 2.5.1 at its default `m`, asked for no model, on `review-task` with the
+/// Claude Code `rust-reviewer`'s body.
 fn by(m: &str) -> crate::read::Answered {
     crate::read::Answered {
         backend: "opencode".into(),
         host_version: "opencode v2.5.1".into(),
         default_model: m.into(),
+        agent: "review-task".into(),
+        body: "claude-code:rust-reviewer".into(),
         ..crate::read::Answered::default()
     }
 }
@@ -347,7 +350,16 @@ type Answer = fn(&mut crate::read::Answered);
 
 #[test]
 fn a_read_repeats_only_what_was_asked_of_the_same_host() {
-    let cases: [(&str, Answer); 7] = [
+    let cases: [(&str, Answer); 10] = [
+        ("it ran on another agent of the host", |a| {
+            a.agent = "rust-reviewer".into();
+        }),
+        ("its prompt's body came from elsewhere", |a| {
+            a.body = "own".into();
+        }),
+        ("where it ran on the host is not known", |a| {
+            a.body = String::new();
+        }),
         ("another host ran it", |a| {
             a.backend = "pi".into();
         }),
@@ -405,183 +417,62 @@ fn a_read_repeats_only_what_was_asked_of_the_same_host() {
     );
 }
 
-/// A read of `a.rs` holding the memory records `held` (`id`, `when`), its round started on 2026-12-10.
-fn holding(held: &[(&str, &str)]) -> Read {
-    holding_as(
-        &held
-            .iter()
-            .map(|(id, when)| crate::read::Held {
-                id: (*id).into(),
-                when: (*when).into(),
-                kind: "decision".into(),
-                scope: "a.rs".into(),
-                ..crate::read::Held::default()
-            })
-            .collect::<Vec<_>>(),
-    )
-}
-
-fn holding_as(held: &[crate::read::Held]) -> Read {
+/// A read of `a.rs` under the decision `#1` (label `decision-1`), its round's memory holding it.
+fn holding_one() -> Read {
+    let held = crate::read::Held {
+        id: "decision-1".into(),
+        stores: vec!["#1".into()],
+        when: "2026-01-01".into(),
+        kind: "decision".into(),
+        scope: ".".into(),
+        ..crate::read::Held::default()
+    };
     let mut e = entry("errors", vec![file("a.rs", "1")]);
-    e.files[0].records = held.to_vec();
-    if !held.is_empty() {
-        e.files[0].memory = format!("{held:?}");
-    }
+    e.files[0].records = vec![held.clone()];
     let mut r = read("h", vec![e]);
     r.at = "2026-12-10".into();
+    r.memory = Some(vec![held]);
     r
 }
 
-/// The shadow of `now` against `before`, this round's recall holding `recalled` and naming the
-/// ids `out` out of force.
-fn recalling(
-    before: Read,
-    now: &Read,
-    recalled: Vec<crate::memory::PriorDecision>,
-    out: &[&str],
-) -> Found {
-    let mut r = run(begin(Some(prior(before)), &Start::default()));
+/// The shadow of a read no longer under `#1` against one under it, this round's recall holding
+/// `recalled` and naming `out` out of force.
+fn without_one(recalled: Vec<crate::memory::PriorDecision>, out: &[&str]) -> Found {
+    let mut now = holding_one();
+    now.entries[0].files[0].records.clear();
+    now.memory = Some(Vec::new());
+    let mut r = run(begin(Some(prior(holding_one())), &Start::default()));
     r.memory.decisions = recalled;
     r.memory.out_of_force = out.iter().map(|s| (*s).to_owned()).collect();
-    judge(tempfile::tempdir().unwrap().path(), &mut r, now);
+    judge(tempfile::tempdir().unwrap().path(), &mut r, &now);
     r.read.shadow.found.unwrap()
 }
 
-fn decision(id: &str, supersedes: &[&str]) -> crate::memory::PriorDecision {
-    crate::memory::PriorDecision {
-        id: id.into(),
-        supersedes: supersedes.iter().map(|s| (*s).to_owned()).collect(),
+#[test]
+fn the_recall_s_out_of_force_ids_and_what_its_records_supersede_reach_the_judgement() {
+    let gone = "memory record #1 is out of force now";
+    let superseding = crate::memory::PriorDecision {
+        id: "decision-2".into(),
+        supersedes: vec!["#1".into()],
         ..crate::memory::PriorDecision::default()
-    }
-}
-
-/// The shadow of `now` against `before`, this round's recall holding the record ids `recalled`.
-fn recalled(before: Read, now: &Read, recalled: &[&str]) -> Found {
-    let recall = recalled.iter().map(|id| decision(id, &[])).collect();
-    recalling(before, now, recall, &[])
-}
-
-#[test]
-fn memory_keeps_a_read_only_for_a_record_new_since_it_edited_or_out_of_force() {
-    let narrowed = |before: &[(&str, &str)], now: &[(&str, &str)], recall: &[&str]| {
-        recalled(holding(before), &holding(now), recall)
     };
-    // Recall noise: an old record recalled only now, one recalled only before, a date copied
-    // otherwise; and a record held unchanged.
     for (what, f) in [
+        ("named stale or inactive", without_one(Vec::new(), &["#1"])),
         (
-            "an extra old record",
-            narrowed(
-                &[("r1", "2026-01-01")],
-                &[("r1", "2026-01-01"), ("r2", "2025-06-01")],
-                &["r1", "r2"],
-            ),
-        ),
-        (
-            "a record missing from this recall",
-            narrowed(&[("r1", "2026-01-01")], &[], &[]),
-        ),
-        (
-            "a date copied otherwise",
-            narrowed(&[("q1", "2026-11-25")], &[("q1", "2025-11-25")], &["q1"]),
-        ),
-        (
-            "a record the prior read held, dated its day",
-            narrowed(&[("r5", "2026-12-10")], &[("r5", "2026-12-10")], &["r5"]),
-        ),
-        (
-            "a record held unchanged",
-            narrowed(&[("r1", "2026-01-01")], &[("r1", "2026-01-01")], &["r1"]),
-        ),
-    ] {
-        assert_eq!(f.pairs.len(), 1, "{what}: {:?}", f.kept);
-    }
-    for (what, f, why) in [
-        (
-            "a new record dated after",
-            narrowed(&[], &[("r3", "2026-12-11")], &["r3"]),
-            "memory record r3 over it is dated 2026-12-11, not before the prior read",
-        ),
-        (
-            "a new record dated the same day",
-            narrowed(&[], &[("r3", "2026-12-10")], &["r3"]),
-            "memory record r3 over it is dated 2026-12-10, not before the prior read",
-        ),
-        (
-            "a new record with no date",
-            narrowed(&[], &[("r4", "")], &["r4"]),
-            "memory record r4 over it names no date",
-        ),
-        (
-            "a held record re-dated after",
-            narrowed(&[("r1", "2026-01-01")], &[("r1", "2026-12-12")], &["r1"]),
-            "memory record r1 over it is re-dated 2026-12-12, not before the prior read",
-        ),
-        (
-            "a held record that no longer names a date",
-            narrowed(&[("r1", "2026-01-01")], &[("r1", "")], &["r1"]),
-            "memory record r1 over it no longer names a date",
-        ),
-        (
-            "a record still recalled, no longer over it",
-            narrowed(&[("r1", "2026-01-01")], &[], &["r1"]),
-            "memory record r1 no longer reaches it",
-        ),
-    ] {
-        assert!(f.pairs.is_empty(), "{what}: {:?}", f.pairs);
-        assert_eq!(f.kept.get(why), Some(&1), "{what}: {:?}", f.kept);
-    }
-}
-
-#[test]
-fn a_record_out_of_force_keeps_the_read_that_held_it() {
-    let gone = "memory record r1 over it is superseded or no longer in force";
-    let before = || holding(&[("r1", "2026-01-01")]);
-    for (what, f) in [
-        (
-            "superseded by a record recalled now, not over the file",
-            recalling(before(), &holding(&[]), vec![decision("r2", &["r1"])], &[]),
-        ),
-        (
-            "named inactive or stale by this recall",
-            recalling(before(), &holding(&[]), vec![decision("r2", &[])], &["r1"]),
+            "superseded by a record recalled now",
+            without_one(vec![superseding], &[]),
         ),
     ] {
         assert!(f.pairs.is_empty(), "{what}: {:?}", f.pairs);
         assert_eq!(f.kept.get(gone), Some(&1), "{what}: {:?}", f.kept);
     }
-}
-
-/// An edit of a held record.
-type Edit = fn(&mut crate::read::Held);
-
-#[test]
-fn a_held_record_edited_keeps_the_read() {
-    let held = crate::read::Held {
-        id: "r1".into(),
-        when: "2026-01-01".into(),
-        kind: "decision".into(),
-        scope: "a.rs".into(),
-        ..crate::read::Held::default()
-    };
-    let edits: [(&str, Edit); 4] = [
-        ("kind", |h| h.kind = "rule".into()),
-        ("scope", |h| h.scope = "src".into()),
-        ("lenses", |h| h.lens = "errors".into()),
-        ("deferral", |h| h.deferred = true),
-    ];
-    let why = "memory record r1 over it changed its kind, scope, lenses or deferral";
-    for (what, edit) in edits {
-        let mut now = held.clone();
-        edit(&mut now);
-        let f = recalled(
-            holding_as(std::slice::from_ref(&held)),
-            &holding_as(&[now]),
-            &["r1"],
-        );
-        assert!(f.pairs.is_empty(), "{what}: {:?}", f.pairs);
-        assert_eq!(f.kept.get(why), Some(&1), "{what}: {:?}", f.kept);
-    }
+    let missed = without_one(Vec::new(), &[]);
+    assert_eq!(
+        missed.pairs.len(),
+        1,
+        "a recall's miss narrows: {:?}",
+        missed.kept
+    );
 }
 
 #[test]

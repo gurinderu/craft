@@ -1,86 +1,127 @@
-//! Whether the memory over a file moved between two reads of it (realm @nick/craft, node #89). The
-//! records a lens is handed come through the recall, a model's answer, which recalls a record in one
-//! round and not the next, or copies its date otherwise: that is noise, not a change. A read is
-//! kept for memory when a record over its file is new since the prior read — one that read did not
-//! hold, dated on or after the day it started (a day names no hour, so the same day counts) —;
-//! when a record both held was edited — its kind, scope, lenses or deferral changed, or its date
-//! moved to on or after that day —; or when a record that read held is no longer over the file
-//! and this round's recall names it out of force (withdrawn, superseded or stale: [`Gone`]) or
-//! still recalls it.
+//! Whether the memory a lens read under moved between two rounds (realm @nick/craft, node #89).
+//! Each round's read keeps every record of its memory ([`crate::read::Read::memory`]) and the
+//! records over each file, each known by the store's own ids ([`Held::keys`]) — a derived id is
+//! only a label. The rule is one, by those keys, over every record either round held:
+//!
+//! - one the store holds out of force now — stale, withdrawn, superseded or answered, by this
+//!   round's recall (`Ground::out_of_force`) — keeps every read;
+//! - one both rounds held keeps every read when it was edited — its kind, scope, lenses, deferral or
+//!   text changed, or its date moved to on or after the prior round's day, or to none —, or when
+//!   the launcher passed it in one round and not the other;
+//! - one only one round held keeps every read when the launcher passed it — a passed list is no
+//!   model's answer, so its change is real —, or when it is this round's and dated on or after the
+//!   prior round's day, or names none: it may be new;
+//! - and one both rounds held keeps the read of a file it reached in one round and not the other.
+//!
+//! What is left is the recall's noise: a record recalled in one round and simply absent from the
+//! other's recall, unchanged wherever it appears, or dated before the prior round in its copy.
+//! A text edit keeps the read though the lenses judge by a record's kind, scope and lenses: its
+//! title or reason is what a lens weighs a set-aside against, and the recall copies text verbatim,
+//! so a text that moved is taken as an edit. A record out of force that neither round's memory
+//! held reached no lens in either: it moves nothing.
 
 use std::collections::BTreeSet;
 
-use crate::read::{Held, ReadFile};
+use crate::read::{Held, Read, ReadFile};
 
-/// What this round's recall says of the records a prior read held: the ids it recalled (its
-/// records' and those their stores know them by), and those it names out of force — its
-/// `inactive` and `stale` lists, and every id a recalled record supersedes or answers.
-pub(super) struct Gone<'a> {
-    pub recalled: BTreeSet<&'a str>,
-    pub out_of_force: BTreeSet<&'a str>,
+/// Why the memory over `f` moved since the prior read `pf`, the prior round's read `before` and
+/// this one's `now`, this round's recall naming the ids `out_of_force`; `None` when it did not. A
+/// prior read that kept no memory of its round (an earlier craft) is judged by the records' digest.
+pub(super) fn moved(
+    (f, pf): (&ReadFile, &ReadFile),
+    (before, now): (&Read, &Read),
+    out_of_force: &BTreeSet<&str>,
+) -> Option<String> {
+    let (Some(prior), Some(here)) = (before.memory.as_deref(), now.memory.as_deref()) else {
+        return (f.memory != pf.memory).then(|| "the memory records over it changed".to_owned());
+    };
+    whole((prior, here), &before.at, out_of_force).or_else(|| reach(f, pf, (prior, here)))
 }
 
-/// Why the memory over `f` moved since the prior read `pf`, made on the UTC day `prior_at`, by what
-/// this round's recall says (`gone`); `None` when it did not. A prior read that kept no day or no
-/// records (an earlier craft) is judged by the records' digest instead.
-pub(super) fn moved(
-    f: &ReadFile,
-    pf: &ReadFile,
+/// Why a record of either round's memory, `prior` or `here`, keeps every read of this round.
+fn whole(
+    (prior, here): (&[Held], &[Held]),
     prior_at: &str,
-    gone: &Gone<'_>,
+    out_of_force: &BTreeSet<&str>,
 ) -> Option<String> {
-    let legacy = prior_at.is_empty() || (pf.records.is_empty() && !pf.memory.is_empty());
-    if legacy {
-        return (f.memory != pf.memory).then(|| "the memory records over it changed".to_owned());
+    let out = |r: &Held| {
+        r.keys()
+            .chain([r.id.as_str()])
+            .any(|k| out_of_force.contains(k))
+    };
+    if let Some(r) = prior.iter().chain(here).find(|r| out(r)) {
+        return Some(format!("memory record {} is out of force now", r.label()));
     }
-    let had = |id: &str| pf.records.iter().find(|r| r.id == id);
-    for r in &f.records {
-        let why = match had(&r.id) {
-            Some(before) => edited(before, r, prior_at),
+    for r in here {
+        let why = match prior.iter().find(|p| p.same(r)) {
+            Some(p) => edited(p, r, prior_at),
+            None if r.passed => Some(format!(
+                "memory record {} is passed now and was not held before",
+                r.label()
+            )),
             None => new_since(r, prior_at),
         };
         if why.is_some() {
             return why;
         }
     }
-    let has = |id: &str| f.records.iter().any(|r| r.id == id);
-    let left = pf.records.iter().filter(|r| !has(&r.id));
-    for r in left {
-        if gone.out_of_force.contains(r.id.as_str()) {
-            return Some(format!(
-                "memory record {} over it is superseded or no longer in force",
-                r.id
-            ));
-        }
-        if gone.recalled.contains(r.id.as_str()) {
-            return Some(format!("memory record {} no longer reaches it", r.id));
-        }
-    }
-    None
+    prior
+        .iter()
+        .find(|p| p.passed && !here.iter().any(|r| r.same(p)))
+        .map(|p| {
+            format!(
+                "memory record {} was passed to the prior round and is not held now",
+                p.label()
+            )
+        })
 }
 
-/// Why `r`, a record the prior read did not hold, may be new since the day `prior_at`; `None` when
-/// it is dated before it — recall noise.
+/// Why a record both rounds held reached `f` in one round and not the other.
+fn reach(f: &ReadFile, pf: &ReadFile, (prior, here): (&[Held], &[Held])) -> Option<String> {
+    let onto = f
+        .records
+        .iter()
+        .find(|r| !pf.records.iter().any(|p| p.same(r)) && prior.iter().any(|p| p.same(r)));
+    if let Some(r) = onto {
+        return Some(format!("memory record {} now reaches it", r.label()));
+    }
+    pf.records
+        .iter()
+        .find(|p| !f.records.iter().any(|r| r.same(p)) && here.iter().any(|r| r.same(p)))
+        .map(|p| format!("memory record {} no longer reaches it", p.label()))
+}
+
+/// Why `r`, a record only this round held, may be new since the day `prior_at`; `None` when it is
+/// dated before it — recall noise.
 fn new_since(r: &Held, prior_at: &str) -> Option<String> {
     match crate::memory::calendar_day(&r.when) {
         Some(day) if day.as_str() < prior_at => None,
         Some(day) => Some(format!(
-            "memory record {} over it is dated {day}, not before the prior read",
-            r.id
+            "memory record {} is dated {day}, not before the prior round",
+            r.label()
         )),
-        None => Some(format!("memory record {} over it names no date", r.id)),
+        None => Some(format!("memory record {} names no date", r.label())),
     }
 }
 
-/// Why `now`, a record the prior read held as `before`, was edited since the day `prior_at`: its
-/// kind, scope, lenses or deferral changed, or its date moved to on or after that day, or to none;
-/// `None` when it was not — a date moved to before that day is a copy, recall noise.
+/// Why `now`, a record the prior round held as `before`, was edited since the day `prior_at`: its
+/// kind, scope, lenses, deferral or text changed, the launcher passed it in one round only, or its
+/// date moved to on or after that day, or to none; `None` when it was not — a date moved to before
+/// that day is a copy, recall noise.
 fn edited(before: &Held, now: &Held, prior_at: &str) -> Option<String> {
-    let what = (&now.kind, &now.scope, &now.lens, now.deferred);
-    if what != (&before.kind, &before.scope, &before.lens, before.deferred) {
+    let label = now.label();
+    let what = |h: &Held| (h.kind.clone(), h.scope.clone(), h.lens.clone(), h.deferred);
+    if what(now) != what(before) {
         return Some(format!(
-            "memory record {} over it changed its kind, scope, lenses or deferral",
-            now.id
+            "memory record {label} changed its kind, scope, lenses or deferral"
+        ));
+    }
+    if now.text != before.text {
+        return Some(format!("memory record {label} changed its text"));
+    }
+    if now.passed != before.passed {
+        return Some(format!(
+            "memory record {label} was passed in one round and recalled in the other"
         ));
     }
     let day = crate::memory::calendar_day(&now.when);
@@ -90,12 +131,12 @@ fn edited(before: &Held, now: &Held, prior_at: &str) -> Option<String> {
     match day {
         Some(day) if day.as_str() < prior_at => None,
         Some(day) => Some(format!(
-            "memory record {} over it is re-dated {day}, not before the prior read",
-            now.id
+            "memory record {label} is re-dated {day}, not before the prior round"
         )),
-        None => Some(format!(
-            "memory record {} over it no longer names a date",
-            now.id
-        )),
+        None => Some(format!("memory record {label} no longer names a date")),
     }
 }
+
+#[cfg(test)]
+#[path = "memory_tests.rs"]
+mod tests;

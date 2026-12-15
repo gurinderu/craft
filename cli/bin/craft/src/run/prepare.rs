@@ -8,10 +8,11 @@ use std::collections::BTreeMap;
 use craft_agent::AgentRequest;
 
 use super::HostKind;
+use super::attempt::Placed;
 use super::opencode::{RECALL_AGENT, TASK_AGENT, mcp_recall, placement};
 use super::outcome::Outcome;
 use super::round::RoundCtx;
-use super::task::{Task, rubric_of};
+use super::task::{Rubric, Task, rubric_of};
 
 /// The requests a round runs, and what was settled before any ran.
 #[derive(Default)]
@@ -20,6 +21,8 @@ pub(crate) struct Prepared {
     /// The task each request is, by index.
     pub(crate) ran: Vec<usize>,
     pub(crate) outcomes: BTreeMap<usize, Outcome>,
+    /// How each request was placed, by index as `requests`.
+    pub(crate) placed: Vec<Placed>,
     /// The agents whose body was not found, and how many tasks named each.
     missing: BTreeMap<String, u64>,
     /// The agents the host lacks whose tasks ran on another, and how many.
@@ -36,14 +39,19 @@ pub(crate) fn prepare(tasks: &[Task], ctx: &RoundCtx<'_>) -> Prepared {
         if !rubric.missing().is_empty() {
             *p.missing.entry(rubric.missing().to_owned()).or_default() += 1;
         }
-        if ctx.host.kind == HostKind::OpenCode
-            && let Some(agent) =
-                placement(task, ctx.host.agents.as_deref(), mcp_recall(task, ctx.repo)).degraded
-        {
+        let place = (ctx.host.kind == HostKind::OpenCode)
+            .then(|| placement(task, ctx.host.agents.as_deref(), mcp_recall(task, ctx.repo)));
+        if let Some(agent) = place.as_ref().and_then(|pl| pl.degraded.clone()) {
             *p.moved.entry(agent).or_default() += 1;
         }
+        let own = place.is_some_and(|pl| pl.own);
         match ctx.host.request(task, &rubric.body, (ctx.root, ctx.repo)) {
             Ok(r) => {
+                p.placed.push(Placed {
+                    model: r.model.clone(),
+                    agent: r.agent.clone(),
+                    body: body_source(own, &rubric),
+                });
                 p.requests.push(r);
                 p.ran.push(i);
             }
@@ -60,6 +68,19 @@ pub(crate) fn prepare(tasks: &[Task], ctx: &RoundCtx<'_>) -> Prepared {
         }
     }
     p
+}
+
+/// Where a task's prompt body comes from: craft's own agent on the host (`own`), else the Claude
+/// Code agent's body the message carries, or none (`bare`), as [`super::host::Host::request`]
+/// writes it.
+fn body_source(own: bool, rubric: &Rubric) -> String {
+    if own {
+        "own".to_owned()
+    } else if rubric.body.is_empty() {
+        "bare".to_owned()
+    } else {
+        format!("claude-code:{}", rubric.agent)
+    }
 }
 
 impl Prepared {

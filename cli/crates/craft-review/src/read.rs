@@ -12,6 +12,7 @@ mod answered;
 mod blobs;
 mod digest;
 mod filed;
+mod held;
 mod keep;
 pub mod shadow;
 #[cfg(test)]
@@ -38,13 +39,18 @@ pub struct ReadFile {
     pub records: Vec<Held>,
 }
 
-/// A memory record over a file a lens read: its id, the date it names, and what it is — its kind,
-/// scope, the lenses a rule names and whether it records a deferral —, which a later round tells an
-/// edit of it by.
+/// A memory record of a round: its id — a label, derived where the store named none —, the store's
+/// own ids it is known by from round to round, the date it names, and what it is — its kind,
+/// scope, the lenses a rule names, whether it records a deferral, the digest of its text and
+/// whether the launcher passed it (`priorDecisions`) —, which a later round tells it and an edit
+/// of it by ([`shadow`]).
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Held {
     pub id: String,
+    /// The store's own ids; empty when it named none, and the record is known by its id alone.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub stores: Vec<String>,
     #[serde(skip_serializing_if = "String::is_empty")]
     pub when: String,
     #[serde(skip_serializing_if = "String::is_empty")]
@@ -55,6 +61,30 @@ pub struct Held {
     pub lens: String,
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub deferred: bool,
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub text: String,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub passed: bool,
+}
+
+impl Held {
+    /// What the record is known by from round to round: the store's own ids, else its id.
+    pub fn keys(&self) -> impl Iterator<Item = &str> {
+        let own = self.stores.is_empty().then_some(self.id.as_str());
+        self.stores.iter().map(String::as_str).chain(own)
+    }
+
+    /// Whether `other` is the same record: one key of theirs in common.
+    #[must_use]
+    pub fn same(&self, other: &Self) -> bool {
+        self.keys().any(|k| other.keys().any(|o| o == k))
+    }
+
+    /// The record as a reason names it: its first store id, else its id.
+    #[must_use]
+    pub fn label(&self) -> &str {
+        self.keys().next().unwrap_or_default()
+    }
 }
 
 /// What one profile's lens read in one task.
@@ -134,6 +164,10 @@ pub struct Read {
     /// Tracked files differed from the head: the blobs do not name what the lenses read.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub dirty: bool,
+    /// Every record of the round's memory, recalled or passed, over a file a lens read or not;
+    /// `None` in a read filed before it was kept, which the shadow judges by the records' digest.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub memory: Option<Vec<Held>>,
     pub entries: Vec<ReadEntry>,
     /// The lens dispatches that never returned, what did not run, the coverage gaps and the lenses
     /// a light pass cut, as the round's report names them.

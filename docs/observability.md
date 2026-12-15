@@ -479,8 +479,11 @@ any task carries no price, never zero. The report says the same in "Would narrow
 is skipped: every lens still runs. A read repeats one only at the same head and range, by the same
 model tier, asked of the same host in the same way: no host says which model answered, so the
 attempt line whose answer was taken (the one answered since the task was last asked) names the
-host, its version, the model the request named or, naming none, the model the host runs the task's
-agent on, and the models a host says answered where one does; any of them unknown keeps the read.
+host, its version, the host's agent the task ran on and where its prompt's body came from (`own`,
+craft's own agent; `claude-code:<agent>`, that Claude Code agent's body in the message on
+`review-task`; `bare`, none), the model the request named or, naming none, the model the host runs
+that agent on, and the models a host says answered where one does; any of them unknown or another
+keeps the read.
 Only OpenCode 2.x is asked, once per run, after the run's start: its version as its preflight
 reads it; each agent's own model from the agent list its preflight already reads (`opencode debug
 agents`, an agent configured with a `model` of its own); and, for an agent without one, the
@@ -494,17 +497,26 @@ version, the run's options, the profile, the repository rules by each file's blo
 system at its revision, and for a lens briefed by the consumers list (the Rust profile's) or its
 metrics table, the list itself — whether the code graph answered and why not, what it cut and its
 lines, all but the run directory's file it is kept in: the graph may answer one round and not the
-next, and a time bound cuts a list. A lens that left lines of its consumers list unmarked did not
+next, and a time bound cuts a list. A task over several profiles is one prompt: each member's
+read is briefed by all of it. A lens that left lines of its consumers list unmarked did not
 read completely. What follows from the head and range alone (design seed, prose, spec), this run's
 model text (the scout's intent, hot files and wording of the rules) and the re-review framing are
-not compared. Memory keeps a read when a record over its file is new since the prior read (one it
-did not hold, dated on or after the day it started); when a record it held was edited (its kind,
-scope, lenses or deferral changed, or its date moved to on or after that day); or when a record it
-held no longer reaches the file and this round's recall still holds it or names it out of force —
-withdrawn or superseded (its `inactive` list, or a recalled record's `supersedes`), or stale. A
-record the recall simply missed in one round, or dated before that day in its copy, is recall
-noise. The security floor — security and each profile's safety lens — is never narrowed, and a
-round after fix commits keeps every read.
+not compared.
+
+Memory is compared by one rule over every record either round's memory held — each round's read
+keeps them all (`read.memory`), recalled or passed, and the records over each file —, a record
+known from round to round by the store's own ids, a derived id being only a label. A record out
+of force now (this round's recall names it stale or inactive, or a record it holds supersedes or
+answers it) keeps every read; so does one both rounds held whose kind, scope, lenses, deferral or
+text changed, or whose date moved to on or after the prior round's day (or to none); one the
+launcher passed (`priorDecisions`) in one round and not the other, a list no model wrote; and one
+only this round holds, dated on or after that day or naming none, which may be new. One both
+rounds held keeps the read of a file it reached in one round and not the other. Only a record
+recalled in one round and simply absent from the other's recall, unchanged wherever it appears,
+or dated before that day in its copy, is recall noise. A text edit keeps the read though a lens
+judges by a record's scope: its title and reason are what the lens weighs a set-aside against, and
+the recall copies them verbatim. The security floor — security and each profile's safety lens — is
+never narrowed, and a round after fix commits keeps every read.
 
 Known gap: `enrich-cost` sums `agent-*.jsonl` transcripts in the workflow run directory. Claude Code
 2.1.286 on Linux was observed to write only `agent-*.meta.json` and `journal.jsonl` there, so no record

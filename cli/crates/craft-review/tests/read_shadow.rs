@@ -64,7 +64,7 @@ fn answered_by<'a>(run: &Path, ids: impl Iterator<Item = &'a String>, model: &st
         .map(|id| {
             serde_json::from_value(json!({"type": "attempt", "id": id, "label": id,
                 "backend": "opencode", "tier": "opus", "hostVersion": "opencode v2.5.1",
-                "defaultModel": model, "got": "answered"}))
+                "defaultModel": model, "agent": "review-task", "body": "bare", "got": "answered"}))
             .unwrap()
         })
         .collect();
