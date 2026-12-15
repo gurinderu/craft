@@ -238,4 +238,31 @@ mod tests {
         ];
         assert_eq!(folded(&parts), (vec!["1".into(), "2".into()], 0));
     }
+
+    /// A stopped part's time that is not Unicode cannot be named in what the reader counts: its
+    /// hold refuses it; a finished record's is not held, so not refused.
+    #[test]
+    fn a_stopped_part_whose_time_holds_an_unpaired_surrogate_is_refused() {
+        let mut parts = Parts::default();
+        let stopped = rec(r"1\ud800", "/r/a", "INCOMPLETE");
+        assert!(parts.hold("a", &stopped, true).is_err());
+        let finished = rec(r"1\ud800", "/r/a", "Block");
+        assert_eq!(parts.hold("b", &finished, true), Ok(false));
+    }
+
+    /// `<dir>`, `<dir>/` and `<dir>/./` are one run directory; a name holding an unpaired
+    /// surrogate stands as written (realm @nick/craft, node #984).
+    #[test]
+    fn a_run_directory_is_read_lexically_normalized() {
+        for run in ["/r/1-1", "/r/1-1/", "/r/./1-1", "/r/x/../1-1"] {
+            assert_eq!(
+                cli_run(&rec("1", run, "Block")).as_str(),
+                Some("/r/1-1"),
+                "{run}"
+            );
+        }
+        let odd = cli_run(&rec("1", r"/r/\ud800/", "Block"));
+        assert_eq!(odd, rec("1", r"/r/\ud800/", "Block").text_units("cliRun"));
+        assert!(cli_run(&rec("1", "", "Block")).is_empty());
+    }
 }

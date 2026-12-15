@@ -220,3 +220,37 @@ fn a_view_that_counts_an_own_priced_copy_prices_its_directory_from_no_ledger() {
         map(&[("a1.json", "record"), ("g.json", "-")])
     );
 }
+
+/// Low 3 over copies no CLI driver filed, which the retro prices at once rather than defers: A1,
+/// priced by its own cost, still holds its directory in a view of the blocks, so G takes no ledger
+/// beside it.
+#[test]
+fn a_view_that_counts_an_own_priced_copy_priced_at_once_prices_its_directory_from_no_ledger() {
+    let claude_code = |ts: &str, verdict: &str, cost: bool| {
+        let mut r = review(ts, verdict, cost, Some("h"));
+        r.as_object_mut().unwrap().remove("driver");
+        r["runtime"] = json!("claude-code");
+        r
+    };
+    let d = store(&[
+        (
+            "a1.json",
+            0,
+            claude_code("2026-12-10T10-00-00Z", "Block", true),
+        ),
+        (
+            "a2.json",
+            0,
+            claude_code("2026-12-11T10-00-00Z", "Warning", false),
+        ),
+        ("g.json", 0, triage("2026-12-12T10-00-00Z", "Block")),
+    ]);
+    assert_eq!(
+        priced(d.path(), &[]),
+        map(&[("a2.json", "-"), ("g.json", "ledger")])
+    );
+    assert_eq!(
+        priced(d.path(), &["--verdict", "block"]),
+        map(&[("a1.json", "record"), ("g.json", "-")])
+    );
+}
