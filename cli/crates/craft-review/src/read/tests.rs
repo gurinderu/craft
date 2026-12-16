@@ -432,3 +432,24 @@ fn every_member_of_a_merged_task_is_briefed_by_the_one_prompt_it_read() {
         "the general member read the consumers block its Rust member brought"
     );
 }
+
+#[test]
+fn a_filed_read_says_why_its_recall_did_not_read_the_store() {
+    let mut r = run();
+    assert_eq!(
+        crate::read::filed(&r).0.memory_unread,
+        "",
+        "read whole, or none asked"
+    );
+    r.memory.source.recall_died = Some("the recall agent died".into());
+    assert_eq!(
+        crate::read::filed(&r).0.memory_unread,
+        "the recall agent died"
+    );
+    r.memory.source.recall_died = None;
+    r.memory.source.pinned_unavailable = Some("pinned backend unavailable".into());
+    assert_eq!(
+        crate::read::filed(&r).0.memory_unread,
+        "pinned backend unavailable"
+    );
+}

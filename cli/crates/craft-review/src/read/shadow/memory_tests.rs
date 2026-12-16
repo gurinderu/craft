@@ -264,3 +264,18 @@ fn a_prior_round_that_kept_no_memory_is_judged_by_the_records_digest() {
         Some("the memory records over it changed")
     );
 }
+
+#[test]
+fn a_round_whose_recall_did_not_read_the_store_keeps_every_read() {
+    let out = BTreeSet::new();
+    for (prior_unread, now_unread) in [("the recall agent died", ""), ("", "queryError: x")] {
+        let (mut before, mut now) = (round(&[]), round(&[r1()]));
+        before.memory_unread = prior_unread.into();
+        now.memory_unread = now_unread.into();
+        assert_eq!(
+            moved((&a(&[]), &a(&[])), (&before, &now), &out).as_deref(),
+            Some("a round's memory recall did not read the store"),
+            "{prior_unread:?} {now_unread:?}"
+        );
+    }
+}

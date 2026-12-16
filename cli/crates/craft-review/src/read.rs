@@ -168,6 +168,10 @@ pub struct Read {
     /// `None` in a read filed before it was kept, which the shadow judges by the records' digest.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub memory: Option<Vec<Held>>,
+    /// Why the round's memory is not the store's — its recall died, failed a query, was cut short
+    /// or could not reach a pinned store —; empty when it read the store, or asked none.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub memory_unread: String,
     pub entries: Vec<ReadEntry>,
     /// The lens dispatches that never returned, what did not run, the coverage gaps and the lenses
     /// a light pass cut, as the round's report names them.

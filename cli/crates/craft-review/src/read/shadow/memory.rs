@@ -13,6 +13,9 @@
 //!   prior round's day, or names none: it may be new;
 //! - and one both rounds held keeps the read of a file it reached in one round and not the other.
 //!
+//! A round whose recall did not read the store — it died, a query failed, the store was cut short
+//! or could not be reached — keeps every read: its memory is unknown, not empty.
+//!
 //! What is left is the recall's noise: a record recalled in one round and simply absent from the
 //! other's recall, unchanged wherever it appears, or dated before the prior round in its copy.
 //! A text edit keeps the read though the lenses judge by a record's kind, scope and lenses: its
@@ -32,6 +35,10 @@ pub(super) fn moved(
     (before, now): (&Read, &Read),
     out_of_force: &BTreeSet<&str>,
 ) -> Option<String> {
+    // A round whose recall did not read the store holds a memory no record names: unknown.
+    if !before.memory_unread.is_empty() || !now.memory_unread.is_empty() {
+        return Some("a round's memory recall did not read the store".to_owned());
+    }
     let (Some(prior), Some(here)) = (before.memory.as_deref(), now.memory.as_deref()) else {
         return (f.memory != pf.memory).then(|| "the memory records over it changed".to_owned());
     };

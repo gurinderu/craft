@@ -38,6 +38,7 @@ pub fn filed(run: &RunState) -> (Read, Option<String>) {
         at: day_of(run.chain.started_at_ms),
         dirty: run.diff.dirty,
         memory: Some(super::held::all(&run.memory)),
+        memory_unread: unread(&run.memory.source),
         entries,
         holes: run
             .tracks
@@ -66,6 +67,21 @@ pub fn filed(run: &RunState) -> (Read, Option<String>) {
             .collect(),
     };
     (read, note)
+}
+
+/// Why the recall did not read the memory store whole, as its source says; empty when it did, or
+/// none was asked.
+fn unread(s: &crate::memory::MemorySource) -> String {
+    [
+        &s.recall_died,
+        &s.query_error,
+        &s.truncated,
+        &s.recall_degraded,
+        &s.pinned_unavailable,
+    ]
+    .into_iter()
+    .find_map(Option::clone)
+    .unwrap_or_default()
 }
 
 /// Whether `e`'s dispatch never returned.

@@ -511,7 +511,9 @@ answers it) keeps every read; so does one both rounds held whose kind, scope, le
 text changed, or whose date moved to on or after the prior round's day (or to none); one the
 launcher passed (`priorDecisions`) in one round and not the other, a list no model wrote; and one
 only this round holds, dated on or after that day or naming none, which may be new. One both
-rounds held keeps the read of a file it reached in one round and not the other. Only a record
+rounds held keeps the read of a file it reached in one round and not the other. A round whose
+recall did not read the store (it died, a query failed, the store was cut short or out of reach;
+`read.memoryUnread`) keeps every read: its memory is unknown, not empty. Only a record
 recalled in one round and simply absent from the other's recall, unchanged wherever it appears,
 or dated before that day in its copy, is recall noise. A text edit keeps the read though a lens
 judges by a record's scope: its title and reason are what the lens weighs a set-aside against, and
