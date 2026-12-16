@@ -1546,7 +1546,7 @@
       }
     },
     {
-      "name": "a finding its verifiers say is more than test strength keeps the raise",
+      "name": "a panel split on test strength marks nothing and keeps the raise",
       "finding": {
         "severity": "Medium",
         "title": "t",

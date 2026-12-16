@@ -103,6 +103,17 @@ fn a_finding_its_verifiers_say_is_more_than_test_strength_keeps_its_severity() {
 }
 
 #[test]
+fn a_security_or_data_loss_harm_is_never_held() {
+    for level in ["security", "data-loss"] {
+        let f = finding(&json!({"harmLevel": level}));
+        let out = settled(&f, &[Some(vote(true, level)), Some(vote(true, level))]);
+        assert_eq!(out[MARK], true, "{out}");
+        assert_eq!(out["severity"], "High", "{out}");
+        assert!(!why(&out).contains("held at Low"), "{out}");
+    }
+}
+
+#[test]
 fn only_a_strict_majority_of_the_votes_marks_it() {
     let f = finding(&json!({}));
     let split = [

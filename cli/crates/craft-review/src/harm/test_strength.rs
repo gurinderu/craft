@@ -2,7 +2,8 @@
 //! judged correct, held at Low whatever floor or verified harm raised it, so it never holds the
 //! verdict (realm @nick/craft, nodes #895, #986). The verifier says so in `testStrengthOnly`; a
 //! finding naming wrong behaviour, a lost record, a security or data-loss path, or a promised
-//! behaviour with no test at all is not this class, and its verifier answers false.
+//! behaviour with no test at all is not this class, and its verifier answers false. A finding whose
+//! harm level is security or data-loss is never held, whatever its votes say.
 
 use serde_json::{Map, Value};
 
@@ -14,6 +15,8 @@ const VOTE: &str = "testStrengthOnly";
 pub(crate) const MARK: &str = "testStrengthAtCorrectCode";
 /// The most such a finding is allowed.
 const HELD: &str = "Low";
+/// The harm levels a finding keeps its severity at, held or not.
+const NEVER_HELD: [&str; 2] = ["security", "data-loss"];
 
 /// Whether a strict majority of the shaped `votes` judge the finding test strength at correct code.
 pub(crate) fn judged(votes: &[&Value]) -> bool {
@@ -40,14 +43,15 @@ pub(crate) fn marked(f: &Value) -> Value {
     Value::Object(out)
 }
 
-/// `f` held at Low, with a note saying why, when it carries the mark and sits above Low; else
-/// unchanged.
+/// `f` held at Low, with a note saying why, when it carries the mark, sits above Low and names no
+/// security or data-loss harm; else unchanged.
 pub(crate) fn hold(f: &Value) -> Value {
     let severity = text(f, "severity").unwrap_or("");
     let above = severity_rank(severity)
         .zip(severity_rank(HELD))
         .is_some_and(|(at, held)| at < held);
-    if f.get(MARK) != Some(&Value::Bool(true)) || !above {
+    let kept = text(f, "harmLevel").is_some_and(|l| NEVER_HELD.contains(&l));
+    if f.get(MARK) != Some(&Value::Bool(true)) || !above || kept {
         return f.clone();
     }
     let mut out = f.as_object().cloned().unwrap_or_default();

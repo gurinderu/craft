@@ -82,7 +82,8 @@ Two refinements:
   out. Report it as a weak assertion whose regression is the broken promise and whose harm is
   `intent-unmet`, at Medium (should-fix) whatever lower severity the regression alone would take,
   so it is verified in a light pass too. A plain coverage gap — the change is pinned by a test,
-  only not from every side — stays Low.
+  only not from every side — stays Low. When its verifiers judge the code that test covers
+  correct as written, it is a test-strength finding at correct code and is held at Low (below).
 
 ## Borderline findings stay in
 
