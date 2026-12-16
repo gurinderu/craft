@@ -102,3 +102,30 @@ fn past_the_rule_bound_a_run_given_no_reviewed_paths_says_so() {
         "{paths}"
     );
 }
+
+/// A rule of a title over 200 chars covers a finding, its note showing the title clipped and its
+/// `ruleTitle` keeping all of it (realm @nick/craft, node #987).
+#[test]
+fn a_long_rule_title_is_clipped_in_the_covered_note_and_kept_whole_beside_it() {
+    let title = format!("{}clones are fine", "in the request path ".repeat(12));
+    let rule = PriorDecision {
+        id: "rule-a".into(),
+        kind: RecordKind::Rule,
+        title: title.clone(),
+        scope: ".".into(),
+        reason: "r".into(),
+        ..PriorDecision::default()
+    };
+    let f = super::covered_as(&finding("a.rs", "Low"), &rule, "how", "why");
+    let note = f["why"].as_str().unwrap();
+    let clipped = super::judge::clip(&title, super::WHY_MAX);
+    assert!(
+        clipped.ends_with('…') && crate::js::len(&clipped) <= 201,
+        "{clipped}"
+    );
+    assert!(
+        note.contains(&format!("COVERED BY PROJECT RULE: {clipped} (rule rule-a)")),
+        "{note}"
+    );
+    assert_eq!(f["ruleTitle"], title.as_str());
+}

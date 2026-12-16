@@ -86,7 +86,8 @@ finding's anchor. The review rewords titles every round, so the engine matches a
 file inside `scope`, its line and its lens: within 3 lines and the same lens it matches outright;
 a near miss (within 15 lines, the same lens, or shared title words) goes to a judge, an older record
 without `line` and `lens` included. Only when the judge gives no verdict does a near-verbatim title
-match on its own. A line counts only
+match on its own; a pair past the judge's bound sets nothing aside — its finding stays raised and
+the report names it with its record. A line counts only
 when `scope` is the finding's own file: under a directory or `.` scope only the lens and the title
 words count, so give the file as scope whenever the finding has one. A gate tool's finding (lens
 `tool` or the tool's name — clippy-pedantic, semgrep, statix…) matches outright only when `toolRule`
@@ -316,10 +317,11 @@ the fix: it never judges silently without the project's memory.
    apart, up to 100 of their own, so the decisions never push a rule out. Past 60 changed paths the
    recall lists them by directory; past a judge's bound (40 pairs for the match judge, 400 over
    several prompts for the rule judge) it sees those of the reviewed paths first, each finding's
-   closest record before any finding's second. Record a decision with the finding's file, line and
+   closest record before any finding's second; a finding of a pair past the match judge's bound stays
+   raised, the pair and its record named. Record a decision with the finding's file, line and
    lens so it matches without the judge. A record that does not fit (a missing title or reason, no `id` and
    no `kind` or `scope` to derive one from, a field past
-   its bound, a control character in `id`, `scope` or `commit`, a scope outside the repo or holding
+   its bound — the title has none on reading: a longer one is applied whole and shown clipped —, a control character in `id`, `scope` or `commit`, a scope outside the repo or holding
    characters other than letters, digits and `._@+/ -` — a scope `path:N` or `path:N-M` is read as
    `path` and line `N` instead),
    is refused and named — the report's **Prior decisions not applied** section — narrow the recall.

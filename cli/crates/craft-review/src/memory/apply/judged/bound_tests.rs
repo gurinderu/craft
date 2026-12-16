@@ -92,3 +92,66 @@ fn past_the_bound_a_run_given_no_reviewed_paths_says_so_and_one_given_them_names
         "{paths}"
     );
 }
+
+/// `PAIRS_MAX + 1` Medium findings whose titles are the record's own, each disputed with it, and
+/// what the matching made of them with no answer from the judge.
+fn past_the_bound() -> (Asked, super::Matched) {
+    let title = "nothing guards deletion of a referenced group";
+    let findings: Vec<Value> = (0..=PAIRS_MAX)
+        .map(|i| json!({"severity": "Medium", "title": title, "file": "src/g.rs", "line": 100 + i, "tier": "confirmed", "why": "w"}))
+        .collect();
+    let ds = [record("decision-g", "src/g.rs", "agent")];
+    let plans: Vec<Plan> = (0..findings.len())
+        .map(|_| Plan {
+            sure: None,
+            disputed: vec![0],
+        })
+        .collect();
+    let a = Asked::new(&findings, &ds, &plans, &|_, _| false, &[]);
+    let m = super::matched(&findings, &ds, &plans, &a, None);
+    (a, m)
+}
+
+#[test]
+fn past_the_bound_a_pair_sets_nothing_aside_while_an_asked_one_unanswered_falls_back_to_its_title()
+{
+    let (a, m) = past_the_bound();
+    let (cut, _) = a.ranked[PAIRS_MAX];
+    assert_eq!(
+        m.matches[cut], None,
+        "the finding past the bound stays raised"
+    );
+    for &(fi, _) in &a.pairs {
+        let how = m.matches[fi].as_ref().map(|x| x.how.as_str());
+        assert!(
+            how.is_some_and(|h| h.starts_with("matched by title")),
+            "finding {fi}: {how:?}"
+        );
+    }
+}
+
+#[test]
+fn past_the_bound_the_line_counts_the_pairs_findings_and_records_and_names_them() {
+    let (a, m) = past_the_bound();
+    let (cut, _) = a.ranked[PAIRS_MAX];
+    let line = m
+        .refused
+        .iter()
+        .find(|r| r.contains("past the judge's bound"))
+        .unwrap();
+    assert!(
+        line.starts_with(
+            "1 disputed record–finding pair(s) past the judge's bound of 40 were not judged — "
+        ),
+        "{line}"
+    );
+    assert!(line.contains("so these findings stay raised"), "{line}");
+    assert!(
+        line.contains(&format!("@ src/g.rs:{} ~ decision-g", 100 + cut)),
+        "{line}"
+    );
+    assert!(
+        line.ends_with("; over 1 finding(s), the 1 record(s) not judged against them: decision-g"),
+        "{line}"
+    );
+}

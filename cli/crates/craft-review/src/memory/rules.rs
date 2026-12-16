@@ -281,7 +281,11 @@ pub(super) fn covered_as(f: &Value, d: &PriorDecision, how: &str, key: &str) -> 
     noted(
         f,
         key,
-        &format!("COVERED BY PROJECT RULE: {} (rule {})", d.title, d.id),
+        &format!(
+            "COVERED BY PROJECT RULE: {} (rule {})",
+            judge::clip(&d.title, WHY_MAX),
+            d.id
+        ),
         &[
             ("priorTier", Value::from(tier)),
             ("priorDecision", Value::from(d.id.as_str())),
