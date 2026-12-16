@@ -69,6 +69,7 @@ async fn successful_permissions_are_not_refusals() {
 async fn an_approval_request_or_denial_still_vetoes_success() {
     let tmp = tempfile::tempdir().unwrap();
     for line in [
+        "Tool requires approval for private-marker",
         "Tool read_file is NOT allowed",
         "Permission required to read_file",
         "Requesting approval for run_command",
@@ -99,7 +100,8 @@ async fn assert_refusal(dir: &Path, line: &str) {
     let agy = host(dir, &format!("echo '{line}' >&2\necho '{GOOD}'"));
     let reply = agy.run(&request(dir)).await;
     assert!(
-        matches!(&reply, Err(AgentError::NoAnswer { stderr, .. }) if stderr == line),
+        matches!(&reply, Err(AgentError::NoAnswer { stderr, stdout, .. })
+            if stderr == "Tool requires approval" && stdout.is_empty()),
         "{line}: {reply:?}"
     );
 }

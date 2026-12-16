@@ -28,8 +28,8 @@ fn usage(raw: &Value) -> Option<Usage> {
     })
 }
 
-fn notice(stderr: &str) -> Option<&str> {
-    stderr.lines().find(|line| {
+fn has_notice(stderr: &str) -> bool {
+    stderr.lines().any(|line| {
         line.to_ascii_lowercase()
             .replace("request-review", "mode")
             .split([';', ',', '.'])
@@ -203,7 +203,7 @@ pub(super) fn read(output: &Output, shaped: bool) -> Result<AgentReply, AgentErr
     let failure = stream
         .tool_error
         .as_deref()
-        .or_else(|| notice(&stderr))
+        .or_else(|| has_notice(&stderr).then_some("Tool requires approval"))
         .or(stream.failure)
         .or_else(|| (shaped && structured.is_none()).then_some("agy gave no structured object"))
         .or_else(|| (!shaped && text.is_none()).then_some("agy gave no response"));
