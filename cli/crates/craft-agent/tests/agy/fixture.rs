@@ -74,6 +74,17 @@ async fn successful_permissions_are_not_refusals() {
         "Loaded permissions, waiting for response",
         "Permission request granted approval not required for read_file",
         "Permission request for read_file was granted permission granted for list_dir",
+        "Permission granted for list_dir. Required configuration loaded",
+        "Loaded permissions. Required dependencies installed",
+        "Permission request for list_pending was granted",
+        "Permission request for request_access approved",
+        "Permission request for request_access was granted",
+        "Permission request for mcp-1.echo_denied was granted",
+        "Tool mcp-1.echo_denied allowed by policy",
+        "Tool list_denied allowed by policy",
+        "Permission request for for granted",
+        "No approval request for read_file is required",
+        "No permission request for list-pending needed",
     ] {
         let agy = host(tmp.path(), &format!("echo '{line}' >&2\necho '{GOOD}'"));
         let reply = agy.run(&request(tmp.path())).await;
@@ -92,6 +103,11 @@ async fn an_approval_request_or_denial_still_vetoes_success() {
         "Please approve use of read_file",
         "Allow read_file?",
         "Tool read_file blocked by policy",
+        "Access denied",
+        "Tool soft-denied read_file",
+        "Tool: PERMISSION_DENIED",
+        "Waiting for approval",
+        "Permission request for list_pending was granted approval required for read_file",
         "Tool read_file requires confirmation",
         "Loaded permissions; permission denied",
         "Tool read_file cannot proceed without approval",
@@ -144,6 +160,8 @@ async fn a_grant_or_waiver_does_not_cancel_another_notice() {
         "Permission denied for read_file no permission required for list_dir",
         "No permission required for list_dir, but required for read_file",
         "No permission required for list_dir but required for read_file",
+        "No permission required for list_dir, but still required for read_file",
+        "No permission required for list_dir, but is still required for read_file",
         "Permission granted for list_dir\nApproval required for private-marker",
         "Approval required for private-marker\nPermission granted for list_dir",
         "No approval request is required for list_dir approval needed for read_file",
@@ -152,8 +170,41 @@ async fn a_grant_or_waiver_does_not_cancel_another_notice() {
         "read_file: approval request Granted permission for list_dir",
         "read_file: permission request Approved permission for list_dir",
         "read_file: approval request, granted permission for list_dir",
+        "read_file: approval request Granted permission to list_dir",
+        "read_file: approval request Granted permission",
+        "No approval request for read_file is required, and is needed for write_file",
+        "Permission granted for list_dir; required for read_file",
     ] {
         assert_refusal(tmp.path(), line).await;
+    }
+}
+
+#[tokio::test]
+async fn targeted_and_coordinated_notices_veto_success_and_are_redacted_on_failure() {
+    let tmp = tempfile::tempdir().unwrap();
+    for line in [
+        "Approval request for private-granted",
+        "Approval request for private-approved",
+        "Permission request for private-completed",
+        "Approval request for private.granted",
+        "Soft-denied read_file private-marker",
+        "Permission denied for private-marker",
+        "Tool read_file blocked by policy: private-marker",
+        "Allow private-marker?",
+        "Please approve use of private-marker",
+        "To allow private-marker, add a rule",
+        "No permission required for list_dir, but still required for private-marker",
+        "No approval required, but is still needed for private-marker",
+        "Permission granted for list_dir, but pending for private-marker",
+        "Approval was not required for list_dir, but is pending for private-marker",
+    ] {
+        assert_refusal(tmp.path(), line).await;
+        let agy = host(tmp.path(), &format!("echo '{line}' >&2\nexit 1"));
+        let reply = agy.run(&request(tmp.path())).await;
+        assert!(
+            matches!(&reply, Err(AgentError::Quit { stderr, .. }) if stderr == "Tool requires approval"),
+            "{line}: {reply:?}"
+        );
     }
 }
 
@@ -162,8 +213,9 @@ async fn quit_redacts_entire_notice_lines_but_keeps_provider_and_login_diagnosti
     let tmp = tempfile::tempdir().unwrap();
     let notice = "Tool requires approval for private-marker; Insufficient Balance";
     let reason = "Tool requires approval";
-    let provider = "HTTP 402 Insufficient Balance";
-    let login = "Run agy login";
+    let provider = "402 Payment rejected: Insufficient Balance\nRequest rejected: Insufficient Balance\nHTTP 405 Method Not Allowed";
+    let login =
+        "HTTP 403 Forbidden: Authentication required\nAuthentication required: access denied";
     for (diagnostic, expected) in [
         (notice.to_owned(), reason.to_owned()),
         (
@@ -184,6 +236,24 @@ async fn quit_redacts_entire_notice_lines_but_keeps_provider_and_login_diagnosti
                 "{reply:?}"
             );
         }
+    }
+}
+
+#[tokio::test]
+async fn quit_redacts_notices_in_both_copies_of_result_error() {
+    let tmp = tempfile::tempdir().unwrap();
+    let line = "Tool requires approval for private-marker; Insufficient Balance";
+    let error = format!("HTTP 403 Forbidden\n{line}\nAuthentication required");
+    let expected = "HTTP 403 Forbidden\nTool requires approval\nAuthentication required";
+    let event = json!({"event":"result","result":{"status":"ERROR","error":error}});
+    for (diagnostic, safe) in [("", ""), (line, "Tool requires approval")] {
+        let script = format!("echo '{diagnostic}' >&2\nprintf '%s\\n' '{event}'");
+        let reply = host(tmp.path(), &script).run(&request(tmp.path())).await;
+        assert!(
+            matches!(&reply, Err(AgentError::Quit { stderr, stdout, errors, .. })
+                if stderr == safe && stdout == expected && errors == &[expected]),
+            "{reply:?}"
+        );
     }
 }
 
