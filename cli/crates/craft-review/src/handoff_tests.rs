@@ -1,4 +1,4 @@
-//! The note on a rubric's session sections rides only on a lens handed a rubric skill's file.
+//! The note on a rubric's session sections rides only on a lens whose prompt names a skill.
 
 use serde_json::json;
 
@@ -22,8 +22,9 @@ fn lens(id: &str, prompt: &str) -> Task {
     )
 }
 
-/// A lens naming a skill is told what of its rubric is not its own; a lens naming none is handed
-/// no skill file and so no such note: there is no rubric to scope.
+/// A lens naming a skill is given the skill block — here with no path known, as no plugin root is
+/// set — and told what of its rubric is not its own; a lens naming none gets no skill block and so
+/// no such note: there is no rubric to scope.
 #[test]
 fn only_a_lens_handed_a_skill_file_is_told_what_of_its_rubric_is_not_its_own() {
     let mut run: RunState = serde_json::from_value(json!({
