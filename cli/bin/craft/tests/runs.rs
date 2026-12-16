@@ -616,4 +616,11 @@ fn stats_count_a_resumed_run_by_its_newest_copy_the_first_read_on_a_tie() {
         ("b.json", copy("2026-11-01T10-00-00Z", "Warning")),
     ]);
     assert_eq!((&v["warning"], &v["block"]), (&json!(0), &json!(1)), "{v}");
+    // Times compared as UTF-16 code units, the fold's order, which UTF-8 bytes reverse past the
+    // Basic Multilingual Plane: U+FF01 is the newer.
+    let v = verdicts(&[
+        ("a.json", copy("2026-11-01T10-00-00Z\u{1f600}", "Block")),
+        ("b.json", copy("2026-11-01T10-00-00Z\u{ff01}", "Warning")),
+    ]);
+    assert_eq!((&v["warning"], &v["block"]), (&json!(1), &json!(0)), "{v}");
 }

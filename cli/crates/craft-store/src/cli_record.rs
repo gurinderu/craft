@@ -18,6 +18,19 @@ fn text(v: Option<&Js>) -> Js {
         .unwrap_or_else(|| Js::str(""))
 }
 
+/// The run directory resolved, as the triage and the audit file theirs.
+///
+/// `<dir>/` and `<dir>/./` name the one directory `<dir>` does (realm @nick/craft, node #984);
+/// none, or a name holding an unpaired surrogate, as given.
+fn run_dir(v: Option<&Js>) -> Js {
+    v.and_then(Js::as_str)
+        .filter(|s| !s.is_empty())
+        .map_or_else(
+            || text(v),
+            |run| Js::str(crate::monitor::path_name(std::path::Path::new(run))),
+        )
+}
+
 fn strings(v: Option<&Js>) -> Js {
     let a = v.and_then(Js::as_arr).unwrap_or(&[]);
     Js::Arr(a.iter().filter(|x| x.is_string()).cloned().collect())
@@ -205,7 +218,7 @@ pub fn cli_record(step: &Obj, stats: Obj, at: &At<'_>) -> Obj {
         .with("kind", Js::str("workflow"))
         .with("name", Js::str(ENGINE))
         .with("driver", Js::str(DRIVER))
-        .with("cliRun", text(step.get("run")))
+        .with("cliRun", run_dir(step.get("run")))
         .with("nested", Js::Bool(at.via.is_some()))
         .with("via", at.via.map_or(Js::Null, Js::str))
         .with("depth", Js::str(at.depth))

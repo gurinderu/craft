@@ -441,3 +441,27 @@ fn a_newer_copy_refused_falls_back_to_an_older_trusted_one() {
         "{said}"
     );
 }
+
+/// A path in a refusal's reason is the cache's to name, so it is spelled: a line break or a control
+/// in it cannot forge a second log line (realm @nick/craft, node #976).
+#[test]
+fn a_refusal_spells_the_paths_it_names_on_one_line() {
+    let d = tempfile::tempdir().unwrap();
+    let cache = d.path().join("xdg");
+    let generation = lay(&cache, "a", "1", "1.2.3");
+    let planted = generation.join("node_modules/craft-opencode/skills/x\n- forged\u{7}");
+    std::fs::write(&planted, "x").unwrap();
+    chmod(&planted, 0o666);
+    let heard = RefCell::new(Vec::new());
+    let got = cached(Some(cache), None, "1.2.3", &|l| {
+        heard.borrow_mut().push(l.to_owned());
+    });
+    assert_eq!(got, None);
+    let said = heard.borrow().join("\n");
+    assert_eq!(heard.borrow().len(), 1, "{said}");
+    assert!(!said.contains(['\n', '\u{7}']), "{said:?}");
+    assert!(
+        said.contains("x\\u000a- forged\\u0007 may be written by another user"),
+        "{said}"
+    );
+}
