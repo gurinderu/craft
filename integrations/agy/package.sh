@@ -12,14 +12,14 @@ test -n "$version"
 while [ "$out" != / ] && [ "${out%/}" != "$out" ]; do out=${out%/}; done
 name=${out##*/}
 cd -P "${out%/*}/"
+warn() {
+  (trap '' PIPE XFSZ; printf 'craft: %s\n' "$1" >&2) || :
+}
 if [ -z "$name" ] || [ -e "./$name" ] || [ -L "./$name" ]; then
-  echo "craft: destination already exists: $out" >&2
+  warn "destination already exists: $out"
   exit 1
 fi
 
-warn() {
-  printf 'craft: %s\n' "$1" >&2 || :
-}
 enter_empty() {
   cd -P "$1"
   if [ -L "$2" ] || ! [ . -ef "$2" ]; then
@@ -40,7 +40,6 @@ if ! (exec 3<. && [ . -ef /dev/fd/3 ]); then
   exit 1
 fi
 interrupted=0
-trap '' PIPE
 trap 'interrupted=1' HUP INT TERM
 stage=$(mktemp -d "$parent/.craft-agy.XXXXXXXXXX")
 enter_empty "$stage" "$stage"
@@ -52,17 +51,26 @@ remove_stage() {
   fi
 }
 trap remove_stage EXIT
-mkdir -m 700 "./$name"
+mkdir -m 700 "./$name" || {
+  status=$?
+  # mkdir may have created its child before failing in this private, empty stage.
+  if [ . -ef /dev/fd/3 ] && [ -d "./$name" ] && [ ! -L "./$name" ]; then
+    rmdir "./$name" || :
+  fi
+  exit "$status"
+}
 enter_empty "./$name" "../$name"
 test .. -ef /dev/fd/3
+still_staged() {
+  [ .. -ef /dev/fd/3 ] && [ . -ef "../$name" ] && [ ! -L "../$name" ]
+}
 # Only clean our own build, relative to the directory we entered. Never
 # recursively remove a path looked up again through the public parent.
 discard() {
   trap '' HUP INT TERM
-  rm -rf ./plugin.json ./skills ./run.sh ./launch.md ./craft
-  if [ .. -ef /dev/fd/3 ] && [ . -ef "../$name" ]; then
-    cd -P ..
-    rmdir "./$name"
+  rm -rf ./plugin.json ./skills ./run.sh ./launch.md ./craft || :
+  if still_staged && cd -P ..; then
+    rmdir "./$name" || :
   fi
   remove_stage
 }
@@ -84,16 +92,15 @@ for file in craft-cli.sh craft-fetch.sh craft-fetch-http.sh; do
 done
 # Publication commits when the destination is this working directory.
 # mv -n can silently skip a move; a late signal cannot undo a completed one.
-test .. -ef /dev/fd/3
-test . -ef "../$name"
-test ! -L "../$name"
+still_staged
 trap '' HUP INT TERM
 trap remove_stage EXIT
 mv -n "../$name" "$parent" || :
-if ! [ . -ef "$parent/$name" ] || [ -L "$parent/$name" ]; then
-  warn "destination was not published: $out"
+if ! [ . -ef "$parent/$name" ] || ! [ .. -ef "$parent" ] || [ -L "$parent/$name" ]; then
   # A consumer may already have taken the published package.
-  if [ .. -ef /dev/fd/3 ] && [ . -ef "../$name" ]; then trap discard EXIT; fi
+  trap - EXIT
+  if still_staged; then discard; else remove_stage; fi
+  warn "destination was not published: $out"
   exit 1
 fi
 exit 0

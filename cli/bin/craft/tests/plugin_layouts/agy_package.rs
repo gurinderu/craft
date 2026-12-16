@@ -36,15 +36,18 @@ fn failed_copy_frees_only_its_own_destination_for_retry() {
 }
 
 fn intercept(parent: &Path, tool: &str, script: &str) -> Command {
+    intercept_with(parent, tool, script, Command::new("sh"))
+}
+
+fn intercept_with(parent: &Path, tool: &str, script: &str, mut cmd: Command) -> Command {
     let bin = parent.join("bin");
     fs::create_dir(&bin).unwrap();
     common::write_executable(&bin.join(tool), &format!("#!/bin/sh\nset -eu\n{script}\n")).unwrap();
     let path = env::var_os("PATH").unwrap();
-    let mut cmd = Command::new("sh");
     cmd.arg(checkout().join("integrations/agy/package.sh"))
         .arg("-package")
         .current_dir(parent)
-        .env("OUT", parent.join("-package"))
+        .env("OUT", parent.canonicalize().unwrap().join("-package"))
         .env(
             "PATH",
             env::join_paths(std::iter::once(bin).chain(env::split_paths(&path))).unwrap(),
@@ -117,15 +120,20 @@ echo "$stage" > "$OUT.path"
 "#;
 
 #[test]
-fn failed_copy_leaves_a_substitute_stage_intact() {
-    let tmp = tempfile::tempdir().unwrap();
-    let script = format!("{REPLACE_STAGE}exit 42");
-    let out = intercept(tmp.path(), "cp", &script).output().unwrap();
-    assert_eq!(out.status.code(), Some(42));
-    let stage = fs::read_to_string(tmp.path().join("-package.path")).unwrap();
-    assert!(Path::new(stage.trim()).join("-package/theirs").is_file());
-    assert!(!tmp.path().join("-package").exists());
-    assert!(!tmp.path().join("-package.old/-package").exists());
+fn failed_copy_or_publication_leaves_a_substitute_stage_intact() {
+    for (tool, code) in [("cp", 42), ("mv", 1)] {
+        let tmp = tempfile::tempdir().unwrap();
+        let script = format!("{REPLACE_STAGE}exit 42");
+        let out = intercept(tmp.path(), tool, &script).output().unwrap();
+        assert_eq!(out.status.code(), Some(code));
+        if tool == "mv" {
+            assert!(String::from_utf8_lossy(&out.stderr).contains("destination was not published"));
+        }
+        let stage = fs::read_to_string(tmp.path().join("-package.path")).unwrap();
+        assert!(Path::new(stage.trim()).join("-package/theirs").is_file());
+        assert!(!tmp.path().join("-package").exists());
+        assert!(!tmp.path().join("-package.old/-package").exists());
+    }
 }
 
 #[test]
@@ -161,7 +169,8 @@ fn empty_replacement_survives_success() {
     assert!(out.status.success(), "{out:?}");
     let stage = fs::read_to_string(tmp.path().join("-package.path")).unwrap();
     assert!(Path::new(stage.trim()).is_dir());
-    assert!(String::from_utf8_lossy(&out.stderr).contains(stage.trim()));
+    let path = fs::canonicalize(stage.trim()).unwrap();
+    assert!(String::from_utf8_lossy(&out.stderr).contains(path.to_str().unwrap()));
 }
 
 #[test]
@@ -185,11 +194,20 @@ fn a_package_taken_after_publication_is_no_longer_ours_to_clean() {
         } else {
             ":"
         };
-        let script = format!("PATH=${{PATH#*:}}\nmv \"$@\"\nmv \"$OUT\" \"$OUT.taken\"\n{after}");
+        let script = format!(
+            "PATH=${{PATH#*:}}\nmv \"$@\"\nmkdir \"$OUT.taken\"\nmv \"$OUT\" \"$OUT.taken/\"\n{after}"
+        );
         let out = intercept(tmp.path(), "mv", &script).output().unwrap();
         assert_eq!(out.status.code(), Some(1));
         assert!(String::from_utf8_lossy(&out.stderr).contains("destination was not published"));
-        assert!(tmp.path().join("-package.taken/plugin.json").is_file());
+        let taken = tmp.path().join("-package.taken/-package");
+        assert!(taken.join("plugin.json").is_file());
+        assert!(
+            taken
+                .join("craft/integrations/shared/craft-cli.sh")
+                .is_file()
+        );
+        assert!(taken.join("skills/craft-review/SKILL.md").is_file());
         assert_eq!(tmp.path().join("-package/theirs").is_file(), replacement);
         assert_eq!(
             fs::read_dir(tmp.path()).unwrap().count(),
@@ -228,6 +246,35 @@ fn alias_to_the_build_does_not_count_as_publication() {
 }
 
 #[test]
+fn a_disappearing_alias_cannot_certify_a_skipped_move() {
+    let tmp = tempfile::tempdir().unwrap();
+    // Let the real -ef follow the link, then remove it before the next observation.
+    let hook = tmp.path().join("interleave");
+    fs::write(
+        &hook,
+        r#"
+function [ {
+    builtin [ "$@" || return 1
+    if [[ $2 == -ef && $3 == "$OUT" ]]; then
+        unlink "$OUT"
+        mkdir "$OUT"
+        touch "$OUT/theirs"
+    fi
+}
+"#,
+    )
+    .unwrap();
+    let mut shell = Command::new("bash");
+    shell.env("BASH_ENV", hook);
+    let out = intercept_with(tmp.path(), "mv", "ln -s \"$(pwd -P)\" \"$OUT\"", shell)
+        .output()
+        .unwrap();
+    assert!(tmp.path().join("-package/theirs").is_file(), "{out:?}");
+    assert_eq!(out.status.code(), Some(1));
+    assert_eq!(fs::read_dir(tmp.path()).unwrap().count(), 3);
+}
+
+#[test]
 fn cleanup_failure_warns_after_publication() {
     let tmp = tempfile::tempdir().unwrap();
     let out = intercept(tmp.path(), "rmdir", "exit 1").output().unwrap();
@@ -237,12 +284,88 @@ fn cleanup_failure_warns_after_publication() {
 }
 
 #[test]
-fn diagnostic_write_errors_do_not_change_publication_or_skip_cleanup() {
+fn failed_setup_discards_only_an_empty_child_and_preserves_status() {
+    for create in [":", "PATH=${PATH#*:} mkdir \"$@\""] {
+        let tmp = tempfile::tempdir().unwrap();
+        let script = format!("{create}\nexit 42");
+        let out = intercept(tmp.path(), "mkdir", &script).output().unwrap();
+        assert_eq!(out.status.code(), Some(42));
+        assert_eq!(fs::read_dir(tmp.path()).unwrap().count(), 1);
+    }
+    let tmp = tempfile::tempdir().unwrap();
+    let script =
+        "PATH=${PATH#*:} mkdir \"$@\"\ntouch ./-package/theirs\npwd -P > \"$OUT.stage\"\nexit 42";
+    let out = intercept(tmp.path(), "mkdir", script).output().unwrap();
+    assert_eq!(out.status.code(), Some(42));
+    let stage = fs::read_to_string(tmp.path().join("-package.stage")).unwrap();
+    assert!(Path::new(stage.trim()).join("-package/theirs").is_file());
+    assert!(String::from_utf8_lossy(&out.stderr).contains(stage.trim()));
+}
+
+#[test]
+fn failed_discard_reports_the_stage_without_masking_the_copy_failure() {
+    for tool in ["rm", "rmdir"] {
+        let tmp = tempfile::tempdir().unwrap();
+        let mut cmd = intercept(tmp.path(), "cp", "exit 42");
+        common::write_executable(&tmp.path().join("bin").join(tool), "#!/bin/sh\nexit 7\n")
+            .unwrap();
+        let out = cmd.output().unwrap();
+        assert_eq!(out.status.code(), Some(42));
+        assert!(String::from_utf8_lossy(&out.stderr).contains("could not remove private stage:"));
+        assert!(!tmp.path().join("-package").exists());
+        assert!(package(&checkout(), &tmp.path().join("-package")));
+    }
+}
+
+#[test]
+fn a_full_diagnostic_log_cannot_interrupt_cleanup() {
     for (tool, status) in [("mv", 1), ("rmdir", 0)] {
         let tmp = tempfile::tempdir().unwrap();
+        let mut shell = Command::new("sh");
+        shell.args([
+            "-c",
+            "ulimit -c 0 && ulimit -f 8192 && exec sh \"$@\"",
+            "limit",
+        ]);
+        let log = fs::File::options()
+            .create_new(true)
+            .append(true)
+            .open(tmp.path().join("log"))
+            .unwrap();
+        log.set_len(16 * 1024 * 1024).unwrap();
+        let result = intercept_with(tmp.path(), tool, "exit 1", shell)
+            .stderr(log)
+            .status()
+            .unwrap();
+        assert_eq!(result.code(), Some(status));
+        assert_eq!(
+            tmp.path().join("-package/plugin.json").is_file(),
+            status == 0
+        );
+        if status != 0 {
+            assert_eq!(fs::read_dir(tmp.path()).unwrap().count(), 2);
+        }
+    }
+}
+
+#[test]
+fn diagnostic_write_errors_do_not_change_publication_or_skip_cleanup() {
+    for (tool, status, pipe) in [
+        ("mv", 1, false),
+        ("rmdir", 0, false),
+        ("mv", 1, true),
+        ("rmdir", 0, true),
+    ] {
+        let tmp = tempfile::tempdir().unwrap();
         let mut cmd = intercept(tmp.path(), tool, "exit 1");
-        let readonly = fs::File::open(tmp.path().join("bin").join(tool)).unwrap();
-        assert_eq!(cmd.stderr(readonly).status().unwrap().code(), Some(status));
+        if pipe {
+            let (reader, writer) = std::io::pipe().unwrap();
+            drop(reader);
+            cmd.stderr(writer);
+        } else {
+            cmd.stderr(fs::File::open(tmp.path().join("bin").join(tool)).unwrap());
+        }
+        assert_eq!(cmd.status().unwrap().code(), Some(status));
         assert_eq!(
             tmp.path().join("-package/plugin.json").is_file(),
             status == 0
