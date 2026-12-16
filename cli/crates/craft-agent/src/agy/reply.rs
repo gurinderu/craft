@@ -31,13 +31,36 @@ fn usage(raw: &Value) -> Option<Usage> {
 fn notice(stderr: &str) -> Option<&str> {
     stderr.lines().find(|line| {
         line.to_ascii_lowercase()
+            .replace("request-review", "mode")
             .split([';', ',', '.'])
             .any(refusal)
     })
 }
 
+fn permission(word: &str) -> bool {
+    matches!(
+        word,
+        "permission" | "permissions" | "approval" | "confirmation" | "consent"
+    )
+}
+
+fn predicate<'a>(words: &mut impl Iterator<Item = &'a str>) -> Option<&'a str> {
+    match words.next() {
+        Some("is" | "was" | "are" | "were") => words.next(),
+        word => word,
+    }
+}
+
+fn resolved_request<'a>(mut rest: impl Iterator<Item = &'a str>) -> bool {
+    match predicate(&mut rest) {
+        Some("granted" | "approved") => true,
+        Some("not") => matches!(rest.next(), Some("required" | "needed")),
+        _ => false,
+    }
+}
+
 fn refusal(line: &str) -> bool {
-    let words = line
+    let mut words = line
         .split(|c: char| !c.is_ascii_alphabetic())
         .filter(|w| !w.is_empty());
     let has = |set: &[&str]| words.clone().any(|w| set.contains(&w));
@@ -52,55 +75,41 @@ fn refusal(line: &str) -> bool {
     ]) {
         return true;
     }
-    if has(&["not", "never", "cannot", "isn", "wasn", "must"])
-        && has(&[
-            "allow",
-            "allowed",
-            "permitted",
-            "approved",
-            "granted",
-            "authorized",
-        ])
-    {
-        return true;
-    }
     if has(&["allow", "approve", "confirm"]) && (line.contains('?') || has(&["please", "to"])) {
         return true;
     }
-    if !has(&[
-        "permission",
-        "permissions",
-        "approval",
-        "confirmation",
-        "consent",
-    ]) {
-        return false;
+    let mentions_permission = words.clone().any(permission);
+    let mut pending = line.contains('?') || has(&["cannot", "missing", "unable", "without"]);
+    let mut negated = has(&["never", "cannot", "isn", "wasn", "must"]);
+    let grant = has(&[
+        "allow",
+        "allowed",
+        "permitted",
+        "approved",
+        "granted",
+        "authorized",
+    ]);
+
+    // Consume only the waived requirement or resolved request. A second
+    // notice can follow on the same line without any punctuation.
+    while let Some(word) = words.next() {
+        let mut rest = words.clone();
+        match word {
+            "no" if rest.next().is_some_and(permission) => {
+                if !matches!(predicate(&mut rest), Some("required" | "needed")) {
+                    return true;
+                }
+                words = rest;
+            }
+            "not" if matches!(rest.next(), Some("required" | "needed")) => words = rest,
+            "not" => negated = true,
+            "request" if resolved_request(rest) => {}
+            "ask" | "asking" | "needs" | "needed" | "requires" | "required" | "request"
+            | "requested" | "requesting" | "awaiting" | "pending" | "waiting" => pending = true,
+            _ => {}
+        }
     }
-    if line.contains('?')
-        || has(&["cannot", "missing", "unable", "without"])
-        || line.contains("no permission")
-    {
-        return true;
-    }
-    if has(&["granted", "approved"])
-        || line.contains("not required")
-        || line.contains("no approval required")
-    {
-        return false;
-    }
-    has(&[
-        "ask",
-        "asking",
-        "needs",
-        "needed",
-        "requires",
-        "required",
-        "requested",
-        "requesting",
-        "awaiting",
-        "pending",
-        "waiting",
-    ]) || (has(&["request"]) && !line.contains("request-review"))
+    (negated && grant) || (mentions_permission && pending)
 }
 
 fn tool_error(info: &Value) -> String {

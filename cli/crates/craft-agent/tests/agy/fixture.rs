@@ -47,7 +47,14 @@ async fn successful_permissions_are_not_refusals() {
         "Tool read_file permitted",
         "Permission mode: request-review",
         "No approval required",
+        "No permission required for read_file",
+        "No approval is required for read_file",
+        "Permission is not required for read_file",
+        "Permission granted for list_dir approval not required for read_file",
+        "Approval not required for read_file permission granted for list_dir",
         "Permission request granted",
+        "Approval request was approved",
+        "Permission request is not required",
         "Approval is not required",
         "Request completed",
         "Tool authorized by policy",
@@ -75,17 +82,48 @@ async fn an_approval_request_or_denial_still_vetoes_success() {
         "Approval request for read_file",
         "Tool read_file is not authorized",
         "No permission to use read_file",
+        "No permission to read",
+        "Permission not granted",
+        "Permission request was not granted",
+        "Permission denied",
         "Permission must be granted before use",
         "To allow run_command, add a rule",
         "Tool action failed: approval pending",
         "Approval needed; other permissions granted",
     ] {
-        let agy = host(tmp.path(), &format!("echo '{line}' >&2\necho '{GOOD}'"));
-        assert!(
-            matches!(agy.run(&request(tmp.path())).await,
-            Err(AgentError::NoAnswer {stderr, ..}) if stderr == line),
-            "{line}"
-        );
+        assert_refusal(tmp.path(), line).await;
+    }
+}
+
+async fn assert_refusal(dir: &Path, line: &str) {
+    let agy = host(dir, &format!("echo '{line}' >&2\necho '{GOOD}'"));
+    let reply = agy.run(&request(dir)).await;
+    assert!(
+        matches!(&reply, Err(AgentError::NoAnswer { stderr, .. }) if stderr == line),
+        "{line}: {reply:?}"
+    );
+}
+
+#[tokio::test]
+async fn a_grant_or_waiver_does_not_cancel_another_notice() {
+    let tmp = tempfile::tempdir().unwrap();
+    for line in [
+        "Permission granted for list_dir but approval required for read_file",
+        "Approval required for read_file but permission granted for list_dir",
+        "Permission granted for list_dir approval required for read_file",
+        "Approval required for read_file permission granted for list_dir",
+        "Permission not required for list_dir read_file requires approval",
+        "Read_file requires approval permission not required for list_dir",
+        "No approval required for list_dir permission required for read_file",
+        "Permission required for read_file no approval required for list_dir",
+        "Permission request granted approval request for read_file",
+        "Approval request for read_file permission request granted",
+        "Permission mode: request-review approval request for read_file",
+        "No permission required for list_dir no permission to read",
+        "Permission granted for list_dir permission not granted for read_file",
+        "Permission denied for read_file no permission required for list_dir",
+    ] {
+        assert_refusal(tmp.path(), line).await;
     }
 }
 
