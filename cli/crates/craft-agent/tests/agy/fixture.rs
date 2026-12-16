@@ -1,8 +1,8 @@
 use std::path::Path;
 use std::time::Duration;
 
-use craft_agent::AgentRequest;
 use craft_agent::agy::Agy;
+use craft_agent::{AgentBackend, AgentError, AgentRequest};
 use serde_json::json;
 
 use super::common;
@@ -32,3 +32,172 @@ pub(super) fn request(dir: &Path) -> AgentRequest {
 }
 
 pub(super) const GOOD: &str = r#"{"event":"result","result":{"status":"SUCCESS","structured_output":{"a":"ok"},"usage":{"input_tokens":10415,"output_tokens":657,"cache_read_tokens":8113,"thinking_tokens":616,"total_tokens":11072}}}"#;
+
+// Synthetic diagnostics and boundary cases, not captures of an authenticated run.
+#[tokio::test]
+async fn successful_permissions_are_not_refusals() {
+    let tmp = tempfile::tempdir().unwrap();
+    for line in [
+        "Loaded permissions",
+        "Loaded permissions.allow",
+        "Access to workspace granted",
+        "Tool read_file allowed by policy",
+        "Permission granted",
+        "Approval granted",
+        "Tool read_file permitted",
+        "Permission mode: request-review",
+        "No approval required",
+        "Permission request granted",
+        "Approval is not required",
+        "Request completed",
+        "Tool authorized by policy",
+    ] {
+        let agy = host(tmp.path(), &format!("echo '{line}' >&2\necho '{GOOD}'"));
+        let reply = agy.run(&request(tmp.path())).await;
+        assert!(reply.is_ok(), "{line}: {reply:?}");
+    }
+}
+
+#[tokio::test]
+async fn an_approval_request_or_denial_still_vetoes_success() {
+    let tmp = tempfile::tempdir().unwrap();
+    for line in [
+        "Tool read_file is NOT allowed",
+        "Permission required to read_file",
+        "Requesting approval for run_command",
+        "Please approve use of read_file",
+        "Allow read_file?",
+        "Tool read_file blocked by policy",
+        "Tool read_file requires confirmation",
+        "Loaded permissions; permission denied",
+        "Tool read_file cannot proceed without approval",
+        "Permission to run_command?",
+        "Approval request for read_file",
+        "Tool read_file is not authorized",
+        "No permission to use read_file",
+        "Permission must be granted before use",
+        "To allow run_command, add a rule",
+        "Tool action failed: approval pending",
+        "Approval needed; other permissions granted",
+    ] {
+        let agy = host(tmp.path(), &format!("echo '{line}' >&2\necho '{GOOD}'"));
+        assert!(
+            matches!(agy.run(&request(tmp.path())).await,
+            Err(AgentError::NoAnswer {stderr, ..}) if stderr == line),
+            "{line}"
+        );
+    }
+}
+
+#[tokio::test]
+async fn only_a_safe_tool_name_reaches_the_error() {
+    let tmp = tempfile::tempdir().unwrap();
+    let long = "x".repeat(64);
+    for (name, expected) in [
+        (json!("run_command"), "run_command"),
+        (json!("mcp-1.echo"), "mcp-1.echo"),
+        (json!(""), ""),
+        (json!(long), long.as_str()),
+        (json!(format!("{long}x")), ""),
+        (json!("bad\nname"), ""),
+        (json!("bad\u{1b}name"), ""),
+        (json!(null), ""),
+    ] {
+        let event = json!({"event":"step_update","step_update":{"tool_info":{
+            "error":{"type":"denied","message":"secret"},"name":name,
+            "parameters":{"CommandLine":"secret"},"output":"secret"
+        }}});
+        let agy = host(tmp.path(), &format!("printf '%s\\n' '{event}' '{GOOD}'"));
+        let Err(AgentError::NoAnswer { stderr, stdout, .. }) = agy.run(&request(tmp.path())).await
+        else {
+            panic!("accepted a tool error: {event}");
+        };
+        assert!(stdout.is_empty());
+        assert_eq!(
+            stderr,
+            format!("agy reported a tool error: {expected}").trim_end_matches(": ")
+        );
+    }
+}
+
+const MIB: usize = 1024 * 1024;
+
+#[expect(clippy::unwrap_used, reason = "a failed boundary probe fails the test")]
+async fn check_limit(which: &str, stdout: &str, stderr: &str) {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    let agy = host(dir, "cat stdout\ncat stderr >&2");
+    let req = request(dir);
+    std::fs::write(dir.join("stdout"), stdout).unwrap();
+    std::fs::write(dir.join("stderr"), stderr).unwrap();
+    agy.run(&req).await.unwrap();
+    let (file, data) = if which == "stderr" {
+        ("stderr", stderr)
+    } else {
+        ("stdout", stdout)
+    };
+    std::fs::write(dir.join(file), format!(" {data}")).unwrap();
+    let error = agy.run(&req).await.unwrap_err().to_string();
+    assert!(
+        error.contains(which) && error.contains("limit") && error.len() < 160,
+        "{error}"
+    );
+}
+
+#[tokio::test]
+async fn stdout_budget_includes_every_line_even_after_success() {
+    let mut data = GOOD.to_owned();
+    data.push('\n');
+    let padding = format!("{}\n", " ".repeat(65535));
+    while data.len() + padding.len() <= 16 * MIB {
+        data.push_str(&padding);
+    }
+    data.push_str(&" ".repeat(16 * MIB - data.len()));
+    check_limit("stdout", &data, "").await;
+}
+
+#[tokio::test]
+async fn stderr_has_its_own_budget() {
+    check_limit("stderr", GOOD, &"x".repeat(MIB)).await;
+}
+
+#[tokio::test]
+async fn even_an_ignored_step_has_an_event_budget() {
+    let step = r#"{"event":"step_update","step_update":{"text_delta":""}}"#;
+    let data = format!("{step}{}\n{GOOD}", " ".repeat(2 * MIB - step.len()));
+    check_limit("event", &data, "").await;
+}
+
+#[tokio::test]
+async fn an_unterminated_event_aborts_while_stdin_is_still_blocked() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    std::fs::write(dir.join("event"), vec![b'x'; 2 * MIB + 1]).unwrap();
+    let agy = host(
+        dir,
+        r#"while [ "$1" != --json-schema ]; do shift; done
+echo "$2" > schema_path
+exec 2>/dev/null
+trap ': > stopped; exit 0' TERM
+sleep 30 &
+cat event
+wait
+exit 1"#,
+    );
+    let mut req = request(dir);
+    req.prompt = "p".repeat(2 * MIB);
+    let error = agy.run(&req).await.unwrap_err().to_string();
+    assert!(
+        error.contains("event") && error.contains("limit"),
+        "{error}"
+    );
+    let path = std::fs::read_to_string(dir.join("schema_path")).unwrap();
+    assert!(!Path::new(path.trim()).exists());
+    tokio::time::timeout(Duration::from_secs(5), async {
+        while !dir.join("stopped").exists() {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .unwrap();
+}

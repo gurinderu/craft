@@ -29,33 +29,97 @@ fn usage(raw: &Value) -> Option<Usage> {
 }
 
 fn notice(stderr: &str) -> Option<&str> {
-    const WORDS: &[&str] = &[
-        "permission",
-        "permissions",
+    stderr.lines().find(|line| {
+        line.to_ascii_lowercase()
+            .split([';', ',', '.'])
+            .any(refusal)
+    })
+}
+
+fn refusal(line: &str) -> bool {
+    let words = line
+        .split(|c: char| !c.is_ascii_alphabetic())
+        .filter(|w| !w.is_empty());
+    let has = |set: &[&str]| words.clone().any(|w| set.contains(&w));
+    if has(&[
         "denied",
         "denial",
-        "allow",
-        "allowed",
-        "approval",
-        "approve",
         "blocked",
         "forbidden",
         "refused",
         "rejected",
-        "permitted",
         "disallowed",
-    ];
-    stderr.lines().find(|line| {
-        line.to_ascii_lowercase()
-            .split(|c: char| !c.is_ascii_alphabetic())
-            .any(|word| WORDS.contains(&word))
-    })
+    ]) {
+        return true;
+    }
+    if has(&["not", "never", "cannot", "isn", "wasn", "must"])
+        && has(&[
+            "allow",
+            "allowed",
+            "permitted",
+            "approved",
+            "granted",
+            "authorized",
+        ])
+    {
+        return true;
+    }
+    if has(&["allow", "approve", "confirm"]) && (line.contains('?') || has(&["please", "to"])) {
+        return true;
+    }
+    if !has(&[
+        "permission",
+        "permissions",
+        "approval",
+        "confirmation",
+        "consent",
+    ]) {
+        return false;
+    }
+    if line.contains('?')
+        || has(&["cannot", "missing", "unable", "without"])
+        || line.contains("no permission")
+    {
+        return true;
+    }
+    if has(&["granted", "approved"])
+        || line.contains("not required")
+        || line.contains("no approval required")
+    {
+        return false;
+    }
+    has(&[
+        "ask",
+        "asking",
+        "needs",
+        "needed",
+        "requires",
+        "required",
+        "requested",
+        "requesting",
+        "awaiting",
+        "pending",
+        "waiting",
+    ]) || (has(&["request"]) && !line.contains("request-review"))
+}
+
+fn tool_error(info: &Value) -> String {
+    let name = info.get("name").and_then(Value::as_str).filter(|s| {
+        (1..=64).contains(&s.len())
+            && s.bytes()
+                .all(|c| c.is_ascii_alphanumeric() || matches!(c, b'_' | b'-' | b'.'))
+    });
+    match name {
+        Some(name) => format!("agy reported a tool error: {name}"),
+        None => "agy reported a tool error".to_owned(),
+    }
 }
 
 #[derive(Default)]
 struct Stream {
     result: Option<Value>,
     failure: Option<&'static str>,
+    tool_error: Option<String>,
 }
 
 impl Stream {
@@ -80,11 +144,10 @@ impl Stream {
                 if self.result.is_none()
                     && event.get("step_update").is_some_and(Value::is_object) =>
             {
-                if event
-                    .pointer("/step_update/tool_info/error")
-                    .is_some_and(|e| !e.is_null())
+                if let Some(info) = event.pointer("/step_update/tool_info")
+                    && info.get("error").is_some_and(|e| !e.is_null())
                 {
-                    self.failure = Some("agy reported a tool error");
+                    self.tool_error.get_or_insert_with(|| tool_error(info));
                 }
             }
             _ => self.failure = Some("unexpected agy event"),
@@ -128,7 +191,10 @@ pub(super) fn read(output: &Output, shaped: bool) -> Result<AgentReply, AgentErr
         .get("response")
         .and_then(Value::as_str)
         .filter(|s| !s.trim().is_empty());
-    let failure = notice(&stderr)
+    let failure = stream
+        .tool_error
+        .as_deref()
+        .or_else(|| notice(&stderr))
         .or(stream.failure)
         .or_else(|| (shaped && structured.is_none()).then_some("agy gave no structured object"))
         .or_else(|| (!shaped && text.is_none()).then_some("agy gave no response"));

@@ -11,6 +11,10 @@ use serde_json::json;
 
 use crate::{AgentBackend, AgentError, AgentReply, AgentRequest, subprocess};
 
+const STDOUT_BYTES: usize = 16 * 1024 * 1024;
+const STDERR_BYTES: usize = 1024 * 1024;
+const EVENT_BYTES: usize = 2 * 1024 * 1024;
+
 /// One fresh headless invocation per task, using the host's login.
 #[derive(Clone, Debug)]
 pub struct Agy {
@@ -72,7 +76,8 @@ impl AgentBackend for Agy {
             stdin: input.as_bytes(),
             env: &[],
         };
-        let output = tokio::time::timeout(self.timeout, subprocess::output(spawn))
+        let run = subprocess::bounded_output(spawn, STDOUT_BYTES, STDERR_BYTES, EVENT_BYTES);
+        let output = tokio::time::timeout(self.timeout, run)
             .await
             .map_err(|_elapsed| AgentError::TimedOut(self.timeout))??;
         reply::read(&output, request.schema.is_some())
