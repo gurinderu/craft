@@ -150,6 +150,20 @@ async fn assert_refusal(dir: &Path, line: &str) {
 }
 
 #[tokio::test]
+async fn only_notices_outside_a_proxy_page_veto_a_valid_answer() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    let page = "403: <html>Tool requires approval</html>";
+    let agy = host(dir, &format!("echo '{page}' >&2\necho '{GOOD}'"));
+    let reply = agy.run(&request(dir)).await.unwrap();
+    assert_eq!(reply.structured, Some(json!({"a":"ok"})));
+
+    let notice = "Tool requires approval for private-marker";
+    assert_refusal(dir, &format!("{page}\n{notice}")).await;
+    assert_refusal(dir, &format!("{notice}\n{page}")).await;
+}
+
+#[tokio::test]
 async fn a_grant_or_waiver_does_not_cancel_another_notice() {
     let tmp = tempfile::tempdir().unwrap();
     for line in [
@@ -241,6 +255,12 @@ const NOTICES: &[&str] = &[
     "Access denied for model <private-marker>: Authentication required",
     "HTTP 403 Forbidden: Tool requires approval for private-marker",
     "403 Access denied for private-marker",
+    "403 Permission denied for private-marker",
+    "403 Forbidden on all requests for private-marker",
+    "403 Forbidden for private-marker on all requests",
+    "403 Access denied while processing requests: private-marker",
+    "403 Access denied for private-marker while processing requests",
+    "403 Forbidden on all requests; Tool requires approval for private-marker",
     "4030 Access denied",
     "mcp Access denied",
     "HTTP 405 Method Not Allowed: private-marker",
@@ -287,6 +307,9 @@ async fn quit_redacts_statuses_questions_and_targeted_denials_in_all_copies() {
 async fn quit_preserves_standalone_host_diagnostics_in_all_copies() {
     let tmp = tempfile::tempdir().unwrap();
     for diagnostic in [
+        "403 Permission denied",
+        "403 Forbidden on all requests",
+        "403 Access denied while processing requests",
         "HTTP 403 PERMISSION_DENIED: Authentication required",
         "403 Permission denied: authentication failed or timed out",
         "HTTP/2 403 Forbidden: Authentication required",
@@ -300,6 +323,18 @@ async fn quit_preserves_standalone_host_diagnostics_in_all_copies() {
     ] {
         assert_diagnostics(tmp.path(), diagnostic, diagnostic).await;
     }
+}
+
+#[tokio::test]
+async fn a_provider_status_does_not_expose_an_adjacent_notice_in_any_quit_copy() {
+    let tmp = tempfile::tempdir().unwrap();
+    let notice = "403 Permission denied for private-marker";
+    assert_diagnostics(
+        tmp.path(),
+        &format!("{notice}\n403 Permission denied\n{notice}"),
+        "Tool requires approval\n403 Permission denied\nTool requires approval",
+    )
+    .await;
 }
 
 #[tokio::test]

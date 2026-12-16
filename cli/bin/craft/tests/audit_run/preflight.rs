@@ -147,10 +147,45 @@ fn private_probe(stream: &str, notice: &str, reason: &str) {
 const FAILED: &str = r#"{"event":"result","result":{"status":"ERROR"}}"#;
 const NOTICE: &str = "Tool requires approval for private-marker";
 
+fn assert_marker_absent(b: &Bench, out: &std::process::Output) {
+    assert!(!stdout(out).contains("private-marker"));
+    assert!(!String::from_utf8_lossy(&out.stderr).contains("private-marker"));
+    assert!(
+        !read(&b.path("run/state.json"))
+            .to_string()
+            .contains("private-marker")
+    );
+}
+
 #[test]
 fn agy_permission_warning_does_not_publish_the_original_notice() {
     for stream in [OK, FAILED] {
         private_probe(stream, NOTICE, "Tool requires approval");
+    }
+    let targeted = "403 Permission denied for private-marker";
+    private_probe(FAILED, targeted, "Tool requires approval");
+    private_probe(&agy_failure(targeted), "", "Tool requires approval");
+}
+
+#[test]
+fn agy_standalone_permission_denied_stops_the_probe_on_either_channel() {
+    for line in [
+        "403 Permission denied",
+        "403 Forbidden on all requests",
+        "403 Access denied while processing requests",
+    ] {
+        for (error, stderr) in [(line, NOTICE), (NOTICE, line)] {
+            let b = Bench::new();
+            let out = agy_probe(&b, &agy_failure(error), stderr);
+            b.expect(&out, 1);
+            let said = stdout(&out);
+            assert_eq!(b.calls(), ["probe"], "{error} / {stderr}: {said}");
+            assert!(
+                said.contains("refused before any task ran") && said.contains(line),
+                "{said}"
+            );
+            assert_marker_absent(&b, &out);
+        }
     }
 }
 
@@ -171,13 +206,7 @@ fn agy_a_separate_balance_refusal_survives_notice_redaction() {
     b.expect(&out, 1);
     assert_eq!(b.calls(), ["probe"]);
     assert!(stdout(&out).contains("balance or quota: 402 Payment Required"));
-    assert!(!stdout(&out).contains("private-marker"));
-    assert!(!String::from_utf8_lossy(&out.stderr).contains("private-marker"));
-    assert!(
-        !read(&b.path("run/state.json"))
-            .to_string()
-            .contains("private-marker")
-    );
+    assert_marker_absent(&b, &out);
 }
 
 #[expect(clippy::unwrap_used, reason = "fixture failures must fail the test")]
@@ -218,9 +247,17 @@ fn agy_failure(error: &str) -> String {
     serde_json::json!({"event":"result","result":{"status":"ERROR","error":error}}).to_string()
 }
 
+const HTTP_RATE: &str = "HTTP 429 Too Many Requests\r\n\r\n<html>private-marker</html>";
+const HTTP_LOGIN: &str = "HTTP 403 Forbidden: Authentication required\n<html>private-marker</html>";
+const COMMENTED: &str = "<html>private-marker</html><!-- gateway -->\n402 Payment Required";
+
 #[test]
 fn agy_proxy_pages_neither_stop_nor_pace_a_task_or_disclose_the_body() {
     for (error, stderr) in [
+        (HTTP_RATE, ""),
+        ("", HTTP_RATE),
+        (HTTP_LOGIN, ""),
+        ("", HTTP_LOGIN),
         ("429: <body>private-marker</body>", ""),
         (
             "403 Request Blocked\r\n<body>Insufficient Balance private-marker</body>",
@@ -250,14 +287,8 @@ fn agy_proxy_pages_neither_stop_nor_pace_a_task_or_disclose_the_body() {
             .unwrap();
         assert_eq!(first["got"], "unanswered", "{error} {stderr}");
         assert!(!events.contains("its next task starts in"));
-        assert!(!events.contains("private-marker"));
-        assert!(!stdout(&out).contains("private-marker"));
+        assert_marker_absent(&b, &out);
         assert!(!ledger.contains("private-marker"));
-        assert!(
-            !read(&b.path("run/state.json"))
-                .to_string()
-                .contains("private-marker")
-        );
         b.expect(&out, 0);
     }
 }
@@ -265,6 +296,8 @@ fn agy_proxy_pages_neither_stop_nor_pace_a_task_or_disclose_the_body() {
 #[test]
 fn agy_stderr_and_result_pages_do_not_supply_a_probe_refusal() {
     for page in [
+        HTTP_RATE,
+        HTTP_LOGIN,
         "403 Request Blocked\n<body>Insufficient Balance private-marker</body>",
         "502 Bad Gateway <html>Authentication required private-marker</html>",
         "429: <body>private-marker</body>",
@@ -280,6 +313,8 @@ fn agy_stderr_and_result_pages_do_not_supply_a_probe_refusal() {
 fn agy_independent_refusals_survive_a_proxy_page_on_either_channel() {
     let page = "403: <body>Tool requires approval\nInsufficient Balance private-marker\n</body>";
     for (message, stderr) in [
+        (COMMENTED.to_owned(), String::new()),
+        (String::new(), COMMENTED.to_owned()),
         (page.to_owned(), "402".to_owned()),
         ("402".to_owned(), page.to_owned()),
         (format!("{page}\n402"), String::new()),
@@ -290,8 +325,21 @@ fn agy_independent_refusals_survive_a_proxy_page_on_either_channel() {
         b.expect(&out, 1);
         assert_eq!(b.calls(), ["probe"]);
         assert!(stdout(&out).contains("balance or quota: 402"));
-        assert!(!stdout(&out).contains("private-marker"));
-        assert!(!String::from_utf8_lossy(&out.stderr).contains("private-marker"));
+        assert_marker_absent(&b, &out);
+    }
+}
+
+#[test]
+fn agy_a_task_keeps_the_balance_refusal_after_a_page_and_trailing_comment() {
+    for (error, stderr) in [(COMMENTED, ""), ("", COMMENTED)] {
+        let b = Bench::new();
+        let out = agy_first_task(&b, error, stderr);
+        b.expect(&out, 1);
+        assert!(stdout(&out).contains("balance or quota: 402 Payment Required"));
+        assert_marker_absent(&b, &out);
+        assert_eq!(read(&b.path("run/state.json"))["stopped"]["cause"], "limit");
+        let ledger = std::fs::read_to_string(b.path("run/tasks.jsonl")).unwrap();
+        assert!(!ledger.contains("private-marker"));
     }
 }
 

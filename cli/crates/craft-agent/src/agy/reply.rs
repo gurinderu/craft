@@ -5,6 +5,7 @@ use std::process::Output;
 
 use serde_json::Value;
 
+use super::page::diagnostics;
 use crate::{AgentError, AgentReply, Spent, Usage};
 
 fn usage(raw: &Value) -> Option<Usage> {
@@ -137,6 +138,12 @@ fn access_error(reason: &str) -> bool {
 }
 
 fn provider_refusal(reason: &str) -> bool {
+    if let Some(head) = reason
+        .strip_suffix(" on all requests")
+        .or_else(|| reason.strip_suffix(" while processing requests"))
+    {
+        return access_error(head);
+    }
     let (head, target) = reason.split_once(" for ").unwrap_or((reason, ""));
     access_error(head)
         && (matches!(target, "" | "this request")
@@ -172,8 +179,7 @@ fn host_diagnostic(line: &str) -> bool {
     }
 }
 
-fn quit_diagnostics(message: &str) -> String {
-    let message = super::page::diagnostics(message);
+fn redact_notices(message: &str) -> String {
     let mut safe = String::new();
     for line in message.split_inclusive('\n') {
         if notice(line) && !host_diagnostic(line) {
@@ -369,7 +375,7 @@ pub(super) fn read(output: &Output, shaped: bool) -> Result<AgentReply, AgentErr
     }
     let result = stream.result.unwrap_or_default();
     let stderr = String::from_utf8_lossy(&output.stderr);
-    let stderr = stderr.trim();
+    let stderr = diagnostics(stderr.trim());
     let usage = result.get("usage").and_then(usage);
     let error = result.get("error").filter(|e| !e.is_null() && *e != "");
     if !output.status.success()
@@ -377,11 +383,13 @@ pub(super) fn read(output: &Output, shaped: bool) -> Result<AgentReply, AgentErr
         || error.is_some()
     {
         // Never feed tool output or agent prose to the login and provider classifiers.
-        let error = error.and_then(Value::as_str).map(quit_diagnostics);
+        let error = error
+            .and_then(Value::as_str)
+            .map(|s| redact_notices(&diagnostics(s)));
         return Err(AgentError::Quit {
             code: output.status.code(),
             errors: error.iter().cloned().collect(),
-            stderr: quit_diagnostics(stderr),
+            stderr: redact_notices(&stderr),
             stdout: error.unwrap_or_default(),
             spent: Box::new(Spent {
                 usage,
