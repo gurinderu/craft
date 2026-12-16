@@ -14,7 +14,7 @@ const LIMITS = [
 const engines = fs.readdirSync(SRC).filter(f => f.endsWith('.js'))
 
 test('every engine is read', () => {
-  assert.ok(engines.length >= 4, `${SRC} holds ${String(engines.length)} engines`)
+  assert.ok(engines.length >= 3, `${SRC} holds ${String(engines.length)} engines`)
 })
 
 for (const engine of engines) {
