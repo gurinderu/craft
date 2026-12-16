@@ -47,6 +47,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 pub use anchor::Pull;
+pub(crate) use anchor::calendar_date as calendar_day;
 pub use apply::{Applied, Scope};
 pub use asked::{Asked, MatchAsked};
 pub(crate) use before::SKIPPED;
@@ -100,6 +101,11 @@ pub struct Memory {
     /// question for the owner each.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub owner_questions: Vec<String>,
+    /// Every id of a record the recall named out of force — withdrawn or superseded (its
+    /// `inactive`), or left out as stale —, which the shadow of narrowing keeps a read for
+    /// (realm @nick/craft, node #89).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub out_of_force: Vec<String>,
 }
 
 impl Memory {
@@ -129,9 +135,23 @@ impl Memory {
             asked: Asked::default(),
             lens_aside: Vec::new(),
             owner_questions: Vec::new(),
+            out_of_force: Vec::new(),
         };
         out.set_refused(m.refused);
         out
+    }
+
+    /// Every key of a record the launcher passed (`priorDecisions`): its id and the store's own
+    /// ids, which tell a passed record from a recalled one in the run's merged list.
+    #[must_use]
+    pub fn passed_keys(&self) -> std::collections::BTreeSet<String> {
+        let parsed = record::parse(self.passed.as_ref(), &[], &record::plain_label);
+        parsed
+            .decisions
+            .iter()
+            .flat_map(|d| d.keys().chain(std::iter::once(d.id.as_str())))
+            .map(str::to_owned)
+            .collect()
     }
 
     /// The refusals, the unreadable launcher list named first.

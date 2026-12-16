@@ -192,7 +192,7 @@ pub(crate) fn today() -> String {
 
 /// The UTC day of the ISO date `when` is (a timestamp's zone applied, `isoMoment`), or of the
 /// `YYYY-MM-DD` it starts with when words follow it; `None` when neither names a real day.
-fn calendar_date(when: &str) -> Option<String> {
+pub(crate) fn calendar_date(when: &str) -> Option<String> {
     if let Some((day, _)) = moment(when) {
         return Some(day);
     }

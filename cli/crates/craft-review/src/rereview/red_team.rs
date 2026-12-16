@@ -76,6 +76,7 @@ pub fn tasks(
 pub fn take(chain: &mut Chain, tasks: &[Task]) -> Vec<String> {
     let mut notes = Vec::new();
     let [mut overturned, mut died, mut invalid] = [0; 3];
+    let mut reopened = Vec::new();
     for t in tasks {
         let TaskKind::RedTeam { prior } = t.kind else {
             continue;
@@ -106,7 +107,9 @@ pub fn take(chain: &mut Chain, tasks: &[Task]) -> Vec<String> {
         let attack = prompts::sanitize(&format!("(red-team) {attack}"));
         p.row.why = format!("{} — fix incomplete: {attack}", base_why(&p.row.why));
         p.fate = Fate::StillOpen;
+        reopened.push(prior);
     }
+    chain.reopened.extend(reopened);
     let ran = tasks
         .iter()
         .filter(|t| matches!(t.kind, TaskKind::RedTeam { .. }))

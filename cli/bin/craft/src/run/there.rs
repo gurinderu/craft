@@ -9,6 +9,7 @@ use std::path::Path;
 
 use super::HostKind;
 use super::host::Host;
+use super::identity::Identity;
 use super::opencode;
 use super::reads::readable;
 
@@ -35,6 +36,7 @@ pub(crate) fn host_in(
     })?;
     Ok(Host {
         agents: readable(ready.agents, &ready.reads, root, log),
+        identity: Identity::known(Some(ready.version)),
         ..host.clone()
     })
 }
@@ -64,6 +66,7 @@ esac
             command,
             agents: Some(vec!["build".into(), "review-task".into()]),
             delegate: None,
+            identity: crate::run::identity::Identity::default(),
         }
     }
 
@@ -78,6 +81,11 @@ esac
         assert_eq!(
             there.agents,
             Some(vec!["build".into(), "review-task".into()])
+        );
+        assert_eq!(
+            there.identity,
+            Identity::known(Some("opencode v2.2.7\n".into())),
+            "what the preflight there said, for the run's attempt lines"
         );
         let why = host_in(&host, &worktree, Path::new("/craft"), &|_| {}).unwrap_err();
         for want in [
@@ -97,6 +105,7 @@ esac
             command: "/no/opencode".into(),
             agents: Some(vec!["review-task".into()]),
             delegate: Some(super::super::delegate::Delegate::new(|_| true, |_| {})),
+            identity: crate::run::identity::Identity::default(),
             ..project_scoped(dir.path())
         };
         let there = host_in(
@@ -119,6 +128,7 @@ esac
             command: "/no/pi".into(),
             agents: None,
             delegate: None,
+            identity: crate::run::identity::Identity::default(),
         };
         let there = host_in(&host, Path::new("/nowhere"), Path::new("/craft"), &|_| {}).unwrap();
         assert_eq!(there.command, host.command);

@@ -18,6 +18,25 @@ pub(crate) fn pending(run: &RunState) -> Vec<String> {
     ledger::pending_ids(&run.tasks)
 }
 
+/// The changed files of `profile`'s part a lens was given: its slice's (`slice`), else the
+/// profile's whole part.
+pub(crate) fn own_files(run: &RunState, profile: &str, slice: Option<&str>) -> Vec<String> {
+    let own = match slice {
+        Some(key) => run
+            .units
+            .slices(profile)
+            .iter()
+            .find(|s| s.key == key)
+            .map(|s| s.files.clone()),
+        None => run
+            .tracks
+            .iter()
+            .find(|t| t.profile == profile)
+            .map(|t| t.files.clone()),
+    };
+    own.unwrap_or_default()
+}
+
 /// The changed files a lens task was given as its own: its slice's, else its profiles' whole
 /// parts; `None` for a task of another kind.
 fn files_of(run: &RunState, task: &Task) -> Option<Vec<String>> {
@@ -27,23 +46,10 @@ fn files_of(run: &RunState, task: &Task) -> Option<Vec<String>> {
     } else {
         None
     };
-    let mut files: Vec<String> = Vec::new();
-    for p in members {
-        let own = match slice {
-            Some(key) => run
-                .units
-                .slices(p)
-                .iter()
-                .find(|s| s.key == key)
-                .map(|s| s.files.clone()),
-            None => run
-                .tracks
-                .iter()
-                .find(|t| t.profile == p)
-                .map(|t| t.files.clone()),
-        };
-        files.extend(own.unwrap_or_default());
-    }
+    let mut files: Vec<String> = members
+        .into_iter()
+        .flat_map(|p| own_files(run, p, slice))
+        .collect();
     files.sort();
     files.dedup();
     Some(files)

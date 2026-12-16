@@ -253,7 +253,7 @@ pub fn cli_record(step: &Obj, stats: Obj, at: &At<'_>) -> Obj {
     if let Some(rounds) = objects(step.get("lensRounds")) {
         r.set("lensRounds", Js::Arr(rounds));
     }
-    for k in ["seedYield", "unattributedYield"] {
+    for k in ["seedYield", "unattributedYield", "narrowedShadow"] {
         if let Some(o) = is_obj(step.get(k)) {
             r.set(k, Js::Obj(o.clone()));
         }

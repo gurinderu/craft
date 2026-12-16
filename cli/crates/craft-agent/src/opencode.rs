@@ -62,6 +62,28 @@ impl OpenCode {
         argv
     }
 
+    /// What this OpenCode printed for `args`, one of its own commands (`debug config`), spawned as
+    /// each run's `opencode run` is — the same CLI, environment and directory `cwd`, through the
+    /// same subprocess, in a process group of its own stopped when the future is dropped — so it
+    /// reaches the server a run reaches; `None` when it failed or outlived `limit`.
+    pub async fn said(&self, args: &[&str], cwd: &Path, limit: Duration) -> Option<String> {
+        let args: Vec<String> = args.iter().map(|a| (*a).to_owned()).collect();
+        let spawn = subprocess::Spawn {
+            program: &self.command,
+            args: &args,
+            cwd,
+            env: &self.env,
+            stdin: b"",
+        };
+        let out = tokio::time::timeout(limit, subprocess::output(spawn))
+            .await
+            .ok()?
+            .ok()?;
+        out.status
+            .success()
+            .then(|| String::from_utf8_lossy(&out.stdout).into_owned())
+    }
+
     /// Deletes the run's session, and its child sessions with it: opencode's `session delete`
     /// takes a session's children along. Best effort — a session already gone or a host without
     /// the command leaves nothing to report, and the answer is read already either way. It runs in

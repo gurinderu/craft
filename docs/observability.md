@@ -462,6 +462,69 @@ To take the measurement: on a clean working tree, run a review on a branch; then
 or editing anything**, run it again with `fullEvery=1` so the second round scans the full diff too;
 enrich both records with `enrich-cost --run-id <each run's wf_ id>`; and run `craft runs round-pairs`.
 
+Sibling runs: two rounds of one branch on the same `head` that chained from the same prior round
+(`reReview.priorRun`) — a full repeat beside a narrowed one — are listed apart (`siblingPair` in
+NDJSON), their findings compared by the ledger's identity of a finding (file and rule, the exact
+matcher without a rule), never by wording: how many both found and how many each found alone, beside
+each one's cost where it is usable (a partial cost, a lower bound only, is unknown). A row the shared prior round's record already held is carried by
+both whatever they read, so it is counted apart (`carried`), `null` when that record is not in the
+store and every row was compared.
+
+A round chained onto a prior round that filed its read carries `narrowedShadow`: what a round reading
+only what the prior round did not read completely would have skipped — `pairs` (lens tasks), `files`,
+`reasons` by count, `kept` (file reads it would still run, by why), `held` (why nothing narrows at
+all: a release, a scheduled full rescan, a dirty tree, a prior round with no read), and `savingUsd`,
+each task's price from its task ledger shared out over its files — `null` with `savingUnknown` when
+any task carries no price, never zero. The report says the same in "Would narrow (shadow)". Nothing
+is skipped: every lens still runs. A read repeats one only at the same head and range, by the same
+model tier, asked of the same host in the same way: no host says which model answered, so the
+attempt line whose answer was taken (the one answered since the task was last asked) names the
+host, its version, the host's agent the task ran on and where its prompt's body came from (`own`,
+craft's own agent; `claude-code:<agent>`, that Claude Code agent's body in the message on
+`review-task`; `bare`, none), the model the request named or, naming none, the model the host runs
+that agent on, and the models a host says answered where one does; any of them unknown or another
+keeps the read.
+Only OpenCode 2.x is asked, once per run, after the run's start: its version as its preflight
+reads it, and the models its tasks run on — each agent's own (`opencode debug agents`, an agent
+configured with a `model` of its own) and, for an agent without one, the configuration's
+(`opencode debug config`). Both are asked exactly as each task's `opencode run` is run: the same
+CLI, environment and directory, no flag of their own — so they reach the server a task reaches:
+a running one, or, with none running, the persistent OpenCode service they start themselves
+(`debug config` and `debug agents` resolve a server with autostart, as `session delete` after a
+task does; `opencode run` does not), which the run's tasks then attach to —, bounded in time and
+stopped with the run, a failure noted once. A task run any other way than the host was asked (another CLI, environment
+or directory) may have reached another server, so its model is unknown; so is the model of an
+agent the list does not name, or of every agent when the list could not be read. The version is
+the CLI's own (`--version` asks no server). A 1.x OpenCode and a delegated one are asked nothing; Codex and pi are asked nothing
+beyond their tasks; and the Claude Code workflow writes no attempt lines, so there every read is
+kept and the shadow measures nothing. The instructions must match too: craft's content and
+version, the run's options, the profile, the repository rules by each file's blob, each external
+system at its revision, and for a lens briefed by the consumers list (the Rust profile's) or its
+metrics table, the list itself — whether the code graph answered and why not, what it cut and its
+lines, all but the run directory's file it is kept in: the graph may answer one round and not the
+next, and a time bound cuts a list. A task over several profiles is one prompt: each member's
+read is briefed by all of it. A lens that left lines of its consumers list unmarked did not
+read completely. What follows from the head and range alone (design seed, prose, spec), this run's
+model text (the scout's intent, hot files and wording of the rules) and the re-review framing are
+not compared.
+
+Memory is compared by one rule over every record either round's memory held — each round's read
+keeps them all (`read.memory`), recalled or passed, and the records over each file —, a record
+known from round to round by the store's own ids, a derived id being only a label. A record out
+of force now (this round's recall names it stale or inactive, or a record it holds supersedes or
+answers it) keeps every read; so does one both rounds held whose kind, scope, lenses, deferral or
+text changed, or whose date moved to on or after the prior round's day (or to none); one the
+launcher passed (`priorDecisions`) in one round and not the other, a list no model wrote; and one
+only this round holds, dated on or after that day or naming none, which may be new. One both
+rounds held keeps the read of a file it reached in one round and not the other. A round whose
+recall did not read the store (it died, a query failed, the store was cut short or out of reach;
+`read.memoryUnread`) keeps every read: its memory is unknown, not empty. Only a record
+recalled in one round and simply absent from the other's recall, unchanged wherever it appears,
+or dated before that day in its copy, is recall noise. A text edit keeps the read though a lens
+judges by a record's scope: its title and reason are what the lens weighs a set-aside against, and
+the recall copies them verbatim. The security floor — security and each profile's safety lens — is
+never narrowed, and a round after fix commits keeps every read.
+
 Known gap: `enrich-cost` sums `agent-*.jsonl` transcripts in the workflow run directory. Claude Code
 2.1.286 on Linux was observed to write only `agent-*.meta.json` and `journal.jsonl` there, so no record
 can be enriched on that harness yet, and every pair reads `no real cost`.

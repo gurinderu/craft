@@ -239,6 +239,14 @@ impl Profile {
             .find(|l| l.id == id)
     }
 
+    /// Whether `lens` is of the profile's security floor: the security lens, or its safety lens
+    /// (`rust:safety`, `nix:injection`, `sql:sql-queries` …), which no composition holds or turns
+    /// off and no narrowing skips.
+    #[must_use]
+    pub fn security_floor(&self, lens: &str) -> bool {
+        lens == SECURITY || self.safety_lens == lens
+    }
+
     /// Whether `lens` is metrics-or-nothing: it judges only the graph's numbers, so one that never
     /// returned is a coverage gap that caps the verdict, not a review that could not run.
     #[must_use]
