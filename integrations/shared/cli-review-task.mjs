@@ -33,6 +33,17 @@ const SAID_MAX = 200
 const taskPrompt = t =>
   `Read the file ${t.promptFile} and do exactly what it says: it is your whole task — run no gate, give no verdict and write no run record of your own beyond what it asks. When done, write your final answer as JSON matching the schema in ${t.schemaFile} to ${t.answerFile} (create the directory if needed) and nothing else — without a Write tool, through Bash with a quoted heredoc: \`cat > ${shq(t.answerFile)} <<'JSON'\` — then reply with the single word done. That file is the only answer read: an answer in your reply or in the final report you hand back (SubagentHandback) is never read, so write the file first, then hand back only the word done.`
 
+/**
+ * What a fallback's agent is told beside the task: it is the task's second run, and the time limit its prompt file
+ * names (craft_step::limit) counts from the first run's start, so less of it is left. With no clock in the sandbox
+ * (integrations/shared/agent-deadline.mjs) what is left is not known, only that it is less.
+ * @param {Task} t @returns {string}
+ */
+const fallbackPrompt = t => {
+  const limitMinutes = Math.max(1, Math.floor(t.plan.deadlineMs / 60000))
+  return `${taskPrompt(t)} You are this task's second run, after its first agent gave no answer: its time limit of ${limitMinutes} minutes counts from that first run's start, so less than ${limitMinutes} minutes are left to you.`
+}
+
 /** A code point that is half a pair, standing alone. @param {string} c */
 const lone = c => c.length === 1 && c >= '\ud800' && c <= '\udfff'
 
@@ -87,13 +98,13 @@ export function taskRunner(sb, stopped = () => false, arose = () => {}) {
     else seen[at] = o
   }
   /**
-   * One run of `t`, said once it came back.
-   * @param {Task} t @param {'named' | 'default'} on @param {string | undefined} as @param {TaskOpts} opts @returns {Promise<Outcome>}
+   * One run of `t`, said once it came back; `prompt` what its agent is told, the task's own by default.
+   * @param {Task} t @param {'named' | 'default'} on @param {string | undefined} as @param {TaskOpts} opts @param {string} [prompt] @returns {Promise<Outcome>}
    */
-  async function attempt(t, on, as, opts) {
+  async function attempt(t, on, as, opts, prompt = taskPrompt(t)) {
     const at = { id: t.id, on, ...(as === undefined ? {} : { agent: as }) }
     try {
-      const got = await dispatch(taskPrompt(t), opts)
+      const got = await dispatch(prompt, opts)
       if (deadlineFired(got)) {
         observe({ ...at, got: 'deadline' })
         return { deadline: true }
@@ -162,7 +173,7 @@ export function taskRunner(sb, stopped = () => false, arose = () => {}) {
     const failed = 'threw' in named ? `threw (${saidOf(named.threw).replace(/\s+/g, ' ').slice(0, 160)})` : 'returned no result'
     sb.log(`⚠️ task agent '${t.label}' on ${name} ${failed} — re-running it once on the default agent type, as its plan falls back`)
     standIn(t, name)
-    const fell = await attempt(t, 'default', name, opts)
+    const fell = await attempt(t, 'default', name, opts, fallbackPrompt(t))
     // After a null, a fallback that throws leaves the task as the plan's agent left it.
     if (!('threw' in fell) || 'threw' in named) return outcomeOf(fell)
     sb.log(`⚠️ task agent '${t.label}' on the default agent type threw (${saidOf(fell.threw).slice(0, 160)}) — keeping what ${name} answered`)

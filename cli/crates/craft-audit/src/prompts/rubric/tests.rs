@@ -55,6 +55,13 @@ fn related_rules_are_required_recursively_and_missing_files_are_not_ignored() {
 }
 
 #[test]
+fn the_block_every_kind_gets_leaves_the_gate_alone() {
+    let (_d, ctx) = installation();
+    let b = block(&required(&ctx, &[], "Load the rust-testing skill."));
+    assert!(!b.contains("gate") && !b.contains("RUBRIC SCOPE"), "{b}");
+}
+
+#[test]
 fn every_kind_requires_all_installed_paths_even_without_a_named_agent() {
     let (_d, ctx) = installation();
     for kind in [

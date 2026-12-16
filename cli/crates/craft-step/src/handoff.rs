@@ -101,7 +101,8 @@ fn file_safe(id: &str) -> bool {
 }
 
 /// Writes every pending task's prompt, as the kind renders it (`prompt`: a retry's carries why its
-/// last answer was refused), and its schema, and makes the answers directory.
+/// last answer was refused) and ended by its time limit ([`crate::limit::line`]), and its schema,
+/// and makes the answers directory.
 ///
 /// # Errors
 /// When a task id is not file-safe, the kind cannot render a prompt, or a file cannot be written.
@@ -127,7 +128,7 @@ where
             "{}\n",
             serde_json::to_string_pretty(&task.schema).map_err(HandoffError::from)?
         );
-        let prompt = prompt(task)?;
+        let prompt = format!("{}{}", prompt(task)?, crate::limit::line(task.kind.tag()));
         for (path, text) in [(prompt_path, prompt), (schema_path, schema)] {
             std::fs::write(&path, text)
                 .map_err(|source| HandoffError::Unwritable { path, source })?;
@@ -138,7 +139,20 @@ where
 
 #[cfg(test)]
 mod tests {
-    use super::{HandoffError, answer_file, file_safe, prompt_file, schema_file};
+    use super::{HandoffError, answer_file, file_safe, prompt_file, schema_file, write_pending};
+
+    #[test]
+    fn a_written_prompt_ends_with_its_kinds_time_limit() {
+        let dir = tempfile::tempdir().unwrap();
+        let task = crate::test_kind::task();
+        write_pending(dir.path(), std::slice::from_ref(&task), |t| {
+            Ok::<_, HandoffError>(t.prompt.clone())
+        })
+        .unwrap();
+        let written = std::fs::read_to_string(prompt_file(dir.path(), &task.id).unwrap()).unwrap();
+        assert_eq!(written, format!("p{}", crate::limit::line("plain")));
+        assert!(written.contains("TIME LIMIT: 30 minutes"), "{written}");
+    }
 
     #[test]
     fn ids_are_held_to_file_names() {

@@ -189,10 +189,6 @@ catalogued in `cli/crates/craft-audit/src/dimensions/catalog.rs`; their briefs l
 `content/prompts/audit-dimension-rust-{tests-cov,contracts}.md`; their prompt and protocol
 regressions are `cli/crates/craft-audit/src/{prompts/tests/dimension,step/tests/dimensions}/rust_completeness.rs`.
 
-`integrations/claude-code/workflows/rust-audit.js` is a one-release stub of the retired Rust crate audit (its answer in
-`integrations/shared/retired-rust-audit.mjs`): it runs nothing, files no record and names `craft:audit`; dropped after one
-release.
-
 `integrations/claude-code/workflows/triage-findings.js` drives the craft binary's triage (`integrations/shared/cli-triage-*.mjs`) and returns the answer the binary words on the step it ended with (`cli/crates/craft-triage/src/step/answer.rs`): the
 binary gathers findings (craft agents + GitHub PR comments), sifts out what
 the project's memory already settled, validates the rest, dedups and conflict-checks them, and
@@ -350,8 +346,6 @@ from `plugin/tui/`, the directory `install.sh` links as `plugins/craft-review-fo
 a symlink `install.sh` that also installs the plugin's locked dependencies; on 2.x the package `opencode plugin add git+https://github.com/gurinderu/craft#opencode-v<version>`
 installs, from the `opencode-plugin` branch's `opencode-v<version>` tag, whose plugin (2.x reads no agents, commands or skills folder in a package) registers the agents, commands
 (`/craft-review` — 2.x has a built-in `/review` —, `/audit`, `/triage-findings`) and skills itself through `plugin-content.ts` and `frontmatter.ts`).
-`commands/rust-audit.md` is a one-release stub of the retired `/rust-audit`: it runs nothing and names `/audit`; dropped
-after one release.
 When the repository pins an MCP store (`CRAFT_MEMORY`, else a `craft-memory:` line, read by `cli/crates/craft-review/src/memory/pin.rs`, which also names the pin in every recall prompt), the memory recall of a review, a triage or an audit runs on `agents/memory-recall.md`, not on `review-task` (any other backend's stays on `review-task`): read-only and offered only the tools whose names read — read, glob, skill and a memory store's search, look, list, get, read and recall tools, every other tool closed by its file's `tools` (last match wins on 2.x, observed on 2.4.3) and cut from its 2.x requests by `light-agent.ts`'s `offers` —, network-shaped (`web`, `fetch`, `http`, `url`, `send`, `post`, `email`, `slack` and the like) and host tools (`opencode_*`, `automation_*`) closed last; it reads nothing outside the repository but craft's skills — `external_directory` denied in its file, the package's `skills/**` opened after it on 2.x by `lens-permissions.ts`, its prompt and schema in its message rather than run files (`own` in `cli/bin/craft/src/run/opencode.rs`), and no skill file named there, wherever the binary found craft: the task carries the memory skill's recall (`RECALL_SKILL` in `cli/bin/craft/src/run/host.rs`); the repository's instructions cut by `light-agent.ts` on 2.x and `light-agent-v1.ts` on 1.x; the binary places it there (`cli/bin/craft/src/run/opencode.rs`), on `review-task` said degraded when the host does not list it; a repository that pins an MCP store on a host whose recall cannot reach it (pi, Codex, an OpenCode without `memory-recall`) has a new run given neither `--prior-decisions` nor `--no-recall` refused before any task, and a resume whose recall is still pending and whose start gave no records refused there too, told to resume where the recall reaches the store (`cli/bin/craft/src/run/pinned.rs` and `pinned/resumed.rs`).
 Single source of truth: the skills are not duplicated. The design spec
 that shaped this layer has been removed.
@@ -640,7 +634,7 @@ task names (`integrations/claude-code/agents/`) before the task's prompt.
 ## Gate
 
 `just gate` runs the root `justfile`'s `gate` group, every step in order, a failed one included, and exits non-zero
-when any failed (`npm run gate` is its alias for one release). Its runner is `cargo xtask gate` (`cli/xtask`, aliased in `cli/.cargo/config.toml`, a
+when any failed. Its runner is `cargo xtask gate` (`cli/xtask`, aliased in `cli/.cargo/config.toml`, a
 workspace member the release never builds: it builds `-p craft`, `release-please.yml` and `native-builds.yml`); `cargo xtask gate-steps`, a step of its own, fails
 when a check `package.json`, `integrations/shared/check-*.mjs`, CI's `test` job, AGENTS.md "Commands" or the justfile
 names is neither a step nor excluded with its reason. Each step is `npm run --silent <package.json script>` or
