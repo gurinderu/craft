@@ -210,3 +210,46 @@ fn the_usage_limit_stops_then_a_resume_on_another_host_keeps_the_recorded_runtim
     assert_eq!(read(&b.path("run/record.json"))["runtime"], "codex");
     assert_eq!(b.index().len(), 2);
 }
+
+#[test]
+fn agy_reaches_verification_but_never_approves_a_soft_denial() {
+    let b = Bench::new();
+    let out = b.start("agy", "medium");
+    b.expect(&out, 0);
+    assert_eq!(result(&out)["verdict"], "Block");
+    assert!(b.calls().iter().any(|c| c["kind"] == "verify"));
+    assert_eq!(read(&b.path("run/record.json"))["runtime"], "agy");
+    let b = Bench::new();
+    let out = b.start("agy", "denied");
+    b.expect(&out, 1);
+    let said = stdout(&out);
+    assert!(
+        said.contains("INCOMPLETE") && said.contains("requires approval"),
+        "{said}"
+    );
+    let ledger = std::fs::read_to_string(b.path("run/tasks.jsonl")).unwrap();
+    let entries = ledger
+        .lines()
+        .map(|l| serde_json::from_str::<serde_json::Value>(l).unwrap());
+    let mut attempts = entries.filter(|e| e["type"] == "attempt").peekable();
+    assert!(attempts.peek().is_some());
+    for entry in attempts {
+        assert_eq!(entry["backend"], "agy");
+        assert_eq!(entry["got"], "unanswered");
+        assert_eq!(entry["tokens"]["total"], 110);
+        assert!(entry["costUsd"].is_null());
+    }
+}
+
+#[test]
+fn agy_stops_on_the_limit_and_can_resume() {
+    let b = Bench::new();
+    let stopped = b.start("agy", "limit");
+    b.expect(&stopped, 1);
+    assert!(
+        stdout(&stopped).contains(&b.hint("agy")),
+        "{}",
+        stdout(&stopped)
+    );
+    b.expect(&b.resume("agy", "ok"), 0);
+}

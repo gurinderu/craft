@@ -99,7 +99,7 @@ pub(super) fn host_words(host: &Host, e: &AgentError) -> Option<String> {
             HostKind::Codex,
             AgentError::Quit { stderr, .. } | AgentError::NoAnswer { stderr, .. },
         ) => Some(codex_errors(stderr)),
-        (HostKind::Pi, AgentError::Quit { stderr, errors, .. }) => {
+        (HostKind::Pi | HostKind::Agy, AgentError::Quit { stderr, errors, .. }) => {
             Some(format!("{}\n{stderr}", errors.join("\n")))
         }
         (HostKind::Pi, AgentError::NoAnswer { stderr, .. }) => Some(stderr.clone()),

@@ -100,7 +100,7 @@ fn last_said(text: &str) -> Option<String> {
 fn last_words(host: &Host, stderr: &str, stdout: &str) -> Option<String> {
     match host.kind {
         HostKind::OpenCode => last_said(stdout).or_else(|| last_line(stderr)),
-        HostKind::Codex | HostKind::Pi => last_line(stderr),
+        HostKind::Codex | HostKind::Agy | HostKind::Pi => last_line(stderr),
     }
 }
 

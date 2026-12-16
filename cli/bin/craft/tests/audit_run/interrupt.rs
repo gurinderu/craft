@@ -7,9 +7,9 @@ use crate::ours;
 
 /// The audit started with a host that hangs, its processes carrying `mark`, sent `signal` once the
 /// host runs: its output, and whether the host was ever running.
-fn signalled(b: &Bench, signal: &str, mark: &str) -> (Output, bool) {
+fn signalled(b: &Bench, signal: &str, mark: &str, backend: &str) -> (Output, bool) {
     let mut child = b
-        .command("codex", "hang")
+        .command(backend, "hang")
         .env(ours::MARK, mark)
         .arg("--cwd")
         .arg(b.path("repo"))
@@ -57,17 +57,21 @@ fn host_left(b: &Bench, mark: &str) -> Vec<String> {
 
 #[test]
 fn a_signal_stops_the_host_filing_its_stop_then_a_resume_finishes() {
-    for (signal, code) in [("-TERM", 143), ("-INT", 130)] {
+    for (signal, code, backend) in [
+        ("-TERM", 143, "codex"),
+        ("-INT", 130, "codex"),
+        ("-TERM", 143, "agy"),
+    ] {
         let b = Bench::new();
         let mark = ours::fresh();
-        let (out, ready) = signalled(&b, signal, &mark);
+        let (out, ready) = signalled(&b, signal, &mark, backend);
         assert!(ready, "host never started");
         let left = host_left(&b, &mark);
         assert!(left.is_empty(), "the host outlived craft: {left:?}");
         b.expect(&out, code);
         let said = stdout(&out);
         assert!(
-            said.contains(&format!("To resume it: {}.", b.hint("codex"))),
+            said.contains(&format!("To resume it: {}.", b.hint(backend))),
             "{said}"
         );
         // The stop's record is named once: no word denying a record beside it (realm
@@ -83,7 +87,7 @@ fn a_signal_stops_the_host_filing_its_stop_then_a_resume_finishes() {
         assert_eq!(b.index().len(), 1);
         assert!(!b.path("run/record.json").exists());
         assert_eq!(read(&b.path("run/state.json"))["tasks"][0]["retries"], 0);
-        b.expect(&b.resume("codex", "ok"), 0);
+        b.expect(&b.resume(backend, "ok"), 0);
         assert_eq!(b.index().len(), 2);
     }
 }

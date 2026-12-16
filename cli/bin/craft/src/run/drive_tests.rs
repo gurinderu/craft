@@ -254,6 +254,7 @@ case "$input" in *RATE*) mkdir -p '{log}/answered'; touch '{log}/answered/'$$;; 
 case "$input" in
   *FAIL-ONCE*) if [ ! -f '{log}/failed-once' ]; then touch '{log}/failed-once'; echo boom >&2; exit 1; fi;;
   *FAIL*) echo boom >&2; exit 1;;
+  *AGY-LOGIN*) echo '{{"event":"result","result":{{"status":"ERROR","error":"authentication failed or timed out"}}}}'; exit 1;;
   *NOLOGIN*) echo 'ERROR: unexpected status 401 Unauthorized: Missing bearer or basic authentication in header, url: x' >&2; echo 'No API key found for x' >&2; exit 1;;
   *MAX-RATE-TEXT*) echo '{MAX_RATE}' >&2; exit 1;;
   *MAX-RATE*) printf '%s\n' '{MAX_RATE_EVENT}'; exit 1;;
@@ -341,6 +342,10 @@ impl Bench {
         )
         .unwrap();
         let (read, answer) = match kind {
+            HostKind::Agy => (
+                "input=$(cat)",
+                r#"echo '{"event":"result","result":{"status":"SUCCESS","structured_output":{"answer":"ok"}}}'"#,
+            ),
             HostKind::Codex => (CODEX_READ, CODEX_ANSWER),
             HostKind::Pi => (PI_READ, PI_ANSWER),
             HostKind::OpenCode => (OPENCODE_READ, OPENCODE_ANSWER),
@@ -496,6 +501,22 @@ fn called(log: &Path) -> usize {
             })
             .count()
     })
+}
+
+#[tokio::test]
+async fn agy_login_failure_in_the_envelope_stops_before_the_next_task() {
+    let mut bench = Bench::new(HostKind::Agy);
+    bench.concurrency = 1;
+    let fake = bench.fake(vec![Spec("a", "AGY-LOGIN", None), Spec("b", "do b", None)]);
+    let answer = bench.drive(&fake).await;
+    assert!(
+        !answer.finished
+            && answer.text.contains("agy is not logged in")
+            && answer.text.contains("agy login"),
+        "{}",
+        answer.text
+    );
+    assert_eq!(bench.calls().len(), 1);
 }
 
 #[tokio::test]

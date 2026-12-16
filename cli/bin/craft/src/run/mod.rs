@@ -1,4 +1,4 @@
-//! `craft review run --backend codex|pi|opencode`: the whole review in one command, the binary
+//! `craft review run --backend codex|pi|opencode|agy`: the whole review in one command, the binary
 //! itself driving its step protocol (realm @nick/craft, nodes #453, #499) — each task run as its
 //! own process of the host's CLI, under one concurrency limit, the answers handed in, until the
 //! verdict. Progress goes to stderr, as lines or, with `--events json`, as events (#506); the
@@ -94,6 +94,8 @@ use round::RoundCtx;
 pub enum HostKind {
     /// `codex exec`, read-only and ephemeral, one per task.
     Codex,
+    /// Google Antigravity CLI, one headless process per task.
+    Agy,
     /// `pi -p`, isolated and with read-only tools, one per task.
     Pi,
     /// Craft's read-only agents: one `opencode run` per task, or a child session with `--delegate`.
@@ -127,7 +129,7 @@ pub struct HostArgs {
     #[arg(long, value_enum)]
     pub backend: HostKind,
     /// At most this many task processes at once, 1 to 16; absent, `CRAFT_<HOST>_CONCURRENCY`
-    /// (`CODEX`, `PI`, `OPENCODE`), else 4.
+    /// (`CODEX`, `PI`, `OPENCODE`, `AGY`), else 4.
     #[arg(long, value_parser = clap::value_parser!(u8).range(1..=16))]
     pub concurrency: Option<u8>,
     /// The host's model for the binary's Claude tiers: one name for every tier, or
@@ -141,7 +143,7 @@ pub struct HostArgs {
     /// haiku low. A model `--models` names with its own `:<level>` keeps it.
     #[arg(long)]
     pub thinking: Option<String>,
-    /// The host CLI to run; absent, `CRAFT_<HOST>_BIN`, else `codex`, `pi` or `opencode` on the
+    /// The host CLI to run; absent, `CRAFT_<HOST>_BIN`, else `codex`, `pi`, `opencode` or `agy` on the
     /// PATH.
     #[arg(long)]
     pub host_bin: Option<PathBuf>,

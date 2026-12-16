@@ -506,6 +506,7 @@ async fn round_of(ctx: &RoundCtx<'_>, round: (&[Task], usize), pace: &mut Pace) 
     )];
     let command = ctx.host.command.clone();
     match ctx.host.kind {
+        HostKind::Agy => run_round(super::host::agy(command, ctx.root), round, ctx, pace).await,
         HostKind::Codex => {
             let codex = Codex {
                 command,

@@ -200,11 +200,13 @@ fn marked(host: &Host, e: &AgentError, marks: &[Marks]) -> Option<Marked> {
                 page: page(&line),
             }
         }
-        (HostKind::Pi, AgentError::Quit { errors, .. }) => {
+        (HostKind::Pi | HostKind::Agy, AgentError::Quit { errors, .. }) => {
             let last = errors.last()?;
             Marked {
                 status: first(&LEADING_STATUS, last),
-                typed: false,
+                // Antigravity's result.error names a bad slug before contacting the provider
+                // (realm @nick/craft, node #994).
+                typed: host.kind == HostKind::Agy && last.starts_with("invalid model selection ("),
                 page: page(last),
             }
         }
@@ -221,7 +223,7 @@ fn own_refusal(kind: HostKind, e: &AgentError) -> Option<String> {
     };
     let re = match kind {
         HostKind::Codex => CODEX_REFUSAL.as_ref()?,
-        HostKind::Pi | HostKind::OpenCode => OWN_REFUSAL.as_ref()?,
+        HostKind::Pi | HostKind::Agy | HostKind::OpenCode => OWN_REFUSAL.as_ref()?,
     };
     plain::lines(stderr)
         .rfind(|l| re.is_match(l) && !codex_own(l))

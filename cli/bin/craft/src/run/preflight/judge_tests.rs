@@ -45,6 +45,26 @@ fn opencode_judged(h: &Host, printed: &str) -> Judged {
     judged(h, &outcome, &marks)
 }
 
+#[test]
+fn agy_invalid_model_selection_stops_the_run_before_dispatch() {
+    let message = "invalid model selection (--model \"absent\" --effort \"\"): model absent is not recognized as a known model or custom model in settings\nAvailable models:\n  Gemini";
+    let answer = quit("", &[message.to_owned()]);
+    assert!(refused(&judged(&host(HostKind::Agy), &answer, &[])).contains("absent"));
+    assert!(matches!(judged(&host(Pi), &answer, &[]), Judged::Noted(_)));
+}
+
+#[test]
+fn agy_paces_a_rate_refusal_but_stops_for_an_empty_balance() {
+    let h = host(HostKind::Agy);
+    let probe = |error: &str| judged(&h, &quit("", &[error.to_owned()]), &[]);
+    assert!(matches!(probe("429 Too Many Requests"), Judged::Said(_)));
+    assert!(matches!(
+        probe("402: Insufficient Balance"),
+        Judged::Limit(_)
+    ));
+    assert!(matches!(probe("503: unavailable"), Judged::Noted(_)));
+}
+
 fn refused(j: &Judged) -> &str {
     let Judged::Refused(w) = j else {
         panic!("not refused: {j:?}")

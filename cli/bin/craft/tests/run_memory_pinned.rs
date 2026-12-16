@@ -342,3 +342,10 @@ fn the_review_recall_prompt_names_the_backend_the_environment_pins() {
     );
     assert!(!prompt.contains("pins `mcp iskron"), "{prompt}");
 }
+
+#[test]
+fn agy_refuses_pinned_memory_before_starting_any_task() {
+    let tmp = tempfile::tempdir().unwrap();
+    let out = review(tmp.path(), "agy", "[]", &[]);
+    refused(tmp.path(), &out, "agy tasks deny MCP tools");
+}

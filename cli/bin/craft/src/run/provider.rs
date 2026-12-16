@@ -114,7 +114,7 @@ pub(crate) fn usage_cap_of(host: &Host, e: &AgentError) -> Option<String> {
 pub(crate) fn reported(host: &Host, e: &AgentError) -> Option<String> {
     match (host.kind, e) {
         (_, AgentError::Failed { subtype }) => runtime_words(subtype),
-        (HostKind::OpenCode | HostKind::Pi, AgentError::Quit { errors, .. }) => {
+        (HostKind::OpenCode | HostKind::Agy | HostKind::Pi, AgentError::Quit { errors, .. }) => {
             errors.iter().rev().find_map(|e| one_line(e))
         }
         (
