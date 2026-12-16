@@ -54,7 +54,7 @@ fn agy_invalid_model_selection_stops_the_run_before_dispatch() {
 }
 
 #[test]
-fn agy_paces_a_rate_refusal_but_stops_for_an_empty_balance() {
+fn agy_classifies_rate_as_said_balance_as_limit_and_server_error_as_noted() {
     let h = host(HostKind::Agy);
     let probe = |error: &str| judged(&h, &quit("", &[error.to_owned()]), &[]);
     assert!(matches!(probe("429 Too Many Requests"), Judged::Said(_)));
@@ -63,6 +63,45 @@ fn agy_paces_a_rate_refusal_but_stops_for_an_empty_balance() {
         Judged::Limit(_)
     ));
     assert!(matches!(probe("503: unavailable"), Judged::Noted(_)));
+    assert!(matches!(probe("4020 Payment Required"), Judged::Noted(_)));
+    assert!(matches!(probe("402 Payment Required"), Judged::Limit(_)));
+}
+
+#[test]
+fn agy_no_answer_notes_only_the_plain_bounded_backend_diagnostic() {
+    let probe = |stderr: String| {
+        let error = AgentError::NoAnswer {
+            stderr,
+            stdout: "private tool output".into(),
+            spent: Spent::default(),
+        };
+        judged(&host(HostKind::Agy), &Err(error), &[])
+    };
+    assert_eq!(
+        probe("\x1b[31minvalid agy event\x1b[0m\n".into()),
+        Judged::Noted("invalid agy event".into())
+    );
+    assert_eq!(probe("x".repeat(301)), Judged::Noted("x".repeat(300)));
+    assert_eq!(probe(" ".into()), Judged::Noted("no reply".into()));
+}
+
+#[test]
+fn agy_leading_markup_after_a_status_leaves_the_model_unchecked() {
+    let h = host(HostKind::Agy);
+    let probe = |error: &str| judged(&h, &quit("", &[error.to_owned()]), &[]);
+    for error in [
+        "403: <body>gateway denied the request</body>",
+        "403 \n <h1>Denied</h1>",
+        "403:<title>Forbidden</title>",
+        "403<gateway/>",
+        "403 Forbidden: <html>denied</html>",
+    ] {
+        assert!(matches!(probe(error), Judged::Noted(_)), "{error}");
+    }
+    assert!(matches!(
+        probe("403: model <x> is unavailable"),
+        Judged::Refused(_)
+    ));
 }
 
 fn refused(j: &Judged) -> &str {

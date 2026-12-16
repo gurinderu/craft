@@ -85,6 +85,7 @@ static REFUSAL_TYPE: LazyLock<Option<Regex>> =
 /// A page a proxy answered in the provider's place — Cloudflare's challenge among them —, never the
 /// provider's word on the model.
 static PAGE: LazyLock<Option<Regex>> = LazyLock::new(|| Regex::new(r"(?i)<html|<!doctype").ok());
+static AGY_PAGE: LazyLock<Option<Regex>> = LazyLock::new(|| Regex::new(r"^\d{3}\s*:?\s*<").ok());
 
 /// The 4xx statuses that refuse nothing for good: a timeout, a conflict, too early, the rate, a
 /// client's closed request.
@@ -98,6 +99,10 @@ pub(crate) fn judged(
     marks: &[Marks],
 ) -> Judged {
     let e = match outcome {
+        // An unusable agy stream need not contain a model reply (realm @nick/craft, node #995).
+        Err(AgentError::NoAnswer { stderr, .. }) if host.kind == HostKind::Agy => {
+            return Judged::Noted(one_line(stderr).unwrap_or_else(|| "no reply".into()));
+        }
         // A reply with no answer block, or refused tool uses, still came from the model.
         Ok(_) | Err(AgentError::NoAnswer { .. } | AgentError::Denied { .. }) => {
             return Judged::Fine;
@@ -207,7 +212,9 @@ fn marked(host: &Host, e: &AgentError, marks: &[Marks]) -> Option<Marked> {
                 // Antigravity's result.error names a bad slug before contacting the provider
                 // (realm @nick/craft, node #994).
                 typed: host.kind == HostKind::Agy && last.starts_with("invalid model selection ("),
-                page: page(last),
+                page: page(last)
+                    || (host.kind == HostKind::Agy
+                        && AGY_PAGE.as_ref().is_some_and(|re| re.is_match(last))),
             }
         }
         _ => return None,
