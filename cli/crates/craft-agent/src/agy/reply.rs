@@ -6,6 +6,7 @@ use std::process::Output;
 use serde_json::Value;
 
 use super::page::diagnostics;
+use crate::opencode::stream::BALANCE_CODES;
 use crate::{AgentError, AgentReply, Spent, Usage};
 
 fn usage(raw: &Value) -> Option<Usage> {
@@ -46,27 +47,79 @@ fn negation(word: &str) -> bool {
     matches!(word, "never" | "cannot" | "isn" | "wasn" | "must")
 }
 
+fn question_target(head: &str) -> bool {
+    let prompt = head
+        .rsplit(|c: char| !name_char(c) && !c.is_whitespace())
+        .next()
+        .unwrap_or_default();
+    let mut parts = prompt.split_whitespace().rev();
+    let Some(name) = parts.next() else {
+        return false;
+    };
+    let verb = match parts.next() {
+        Some("tool") => parts.next(),
+        other => other,
+    };
+    matches!(verb, Some("allow" | "approve" | "confirm"))
+        && !name.ends_with('.')
+        && name.chars().all(name_char)
+}
+
+// Read the whole question before sentence or clause punctuation can split
+// a dotted target or its arguments. Each parenthesis is visited once.
+fn approval_question(line: &str) -> bool {
+    let mut depth = 0;
+    let mut parts = line.split_inclusive(['(', ')', '?']).peekable();
+    while let Some(part) = parts.next() {
+        if part.strip_suffix('?').is_some_and(question_target) {
+            return true;
+        }
+        if let Some(head) = part.strip_suffix('(') {
+            if depth > 0 || question_target(head) {
+                depth += 1;
+            }
+        } else if depth > 0 && part.ends_with(')') {
+            depth -= 1;
+            if depth == 0
+                && parts
+                    .peek()
+                    .is_some_and(|s| s.trim_start().starts_with('?'))
+            {
+                return true;
+            }
+        }
+    }
+    false
+}
+
+fn status_code(token: &str) -> bool {
+    token.split_once(['_', '-']).is_some_and(|(head, _)| {
+        (permission(head) || negation(head) || matches!(head, "access" | "soft" | "not"))
+            && refusal(token, true)
+    })
+}
+
 // A label alone is ambiguous: "Tool" can introduce a status instead of a name.
 fn tool_target(previous: &str, token: &str, tail: &str, rest: &str) -> bool {
-    match previous {
-        "allow" | "approve" | "confirm" => tail == "?" || rest.trim_start().starts_with('?'),
-        "" | "tool" if tail == ":" => {
-            let status = token.split_once(['_', '-']).is_some_and(|(head, _)| {
-                (permission(head) || matches!(head, "access" | "soft")) && refusal(token, true)
-            });
-            !status && rest.split_whitespace().next().is_some_and(permission)
-        }
-        "tool" if tail.trim().is_empty() && token != "not" && !negation(token) => {
-            let mut next = rest.split_whitespace();
-            let verb = match next.next() {
-                Some("is" | "was") => next.next(),
-                first => first,
-            };
-            verb.is_some_and(|s| grant(s.trim_end_matches(['.', ',', ';', ':', '!'])))
-                && !next.next().is_some_and(permission)
-        }
-        _ => false,
+    if !matches!(previous, "" | "tool") || permission(token) || status_code(token) {
+        return false;
     }
+    let compound = token.contains(['_', '-', '.']);
+    let mut next = rest.split_whitespace();
+    if tail == ":" {
+        return compound && next.next().is_some_and(permission);
+    }
+    if previous != "tool" || !tail.trim().is_empty() || token == "not" || negation(token) {
+        return false;
+    }
+    let verb = match next.next() {
+        Some("is" | "was") => next.next(),
+        first => first,
+    };
+    let verb = verb
+        .unwrap_or_default()
+        .trim_end_matches(['.', ',', ';', ':', '!']);
+    (grant(verb) || (compound && verb == "completed")) && !next.next().is_some_and(permission)
 }
 
 // Keep target identifiers out of both the word scan and the sentence splitter.
@@ -110,9 +163,9 @@ fn notice_text(line: &str) -> String {
 }
 
 fn notice(line: &str) -> bool {
-    notice_text(line)
-        .split_inclusive(['.', '!', '?'])
-        .any(|sentence| {
+    let text = notice_text(line);
+    approval_question(&text)
+        || text.split_inclusive(['.', '!', '?']).any(|sentence| {
             let mut subject = false;
             sentence.split([';', ',']).any(|clause| {
                 subject = words(clause).any(permission) || (subject && continuation(clause));
@@ -137,6 +190,24 @@ fn access_error(reason: &str) -> bool {
     )
 }
 
+fn model_name(name: &str) -> bool {
+    name.split('/')
+        .all(|part| !part.is_empty() && part.chars().all(name_char))
+}
+
+fn invalid_selection(line: &str) -> bool {
+    let Some((name, echoed)) = line
+        .strip_prefix("invalid model selection (--model \"")
+        .and_then(|s| {
+            s.strip_suffix(" is not recognized as a known model or custom model in settings")
+        })
+        .and_then(|s| s.split_once("\" --effort \"\"): model "))
+    else {
+        return false;
+    };
+    name == echoed && model_name(name)
+}
+
 fn provider_refusal(reason: &str) -> bool {
     if let Some(head) = reason
         .strip_suffix(" on all requests")
@@ -150,13 +221,17 @@ fn provider_refusal(reason: &str) -> bool {
             || target
                 .strip_prefix("model <")
                 .and_then(|s| s.strip_suffix('>'))
-                .is_some_and(|name| name.chars().all(name_char)))
+                .is_some_and(model_name))
 }
 
 // On failure only, keep standalone host diagnostics (realm @nick/craft, nodes #913, #995).
 // Match the whole line: a notice can itself quote a login or balance error.
 fn host_diagnostic(line: &str) -> bool {
-    let lower = line.trim().trim_end_matches('.').to_ascii_lowercase();
+    let line = line.trim().trim_end_matches('.');
+    if invalid_selection(line) {
+        return true;
+    }
+    let lower = line.to_ascii_lowercase();
     let status = status_reason(&lower);
     let reason = status.unwrap_or(&lower);
     let (head, detail) = reason.split_once(':').unwrap_or((reason, ""));
@@ -168,13 +243,17 @@ fn host_diagnostic(line: &str) -> bool {
     };
     let detail = detail.trim();
     match head.trim() {
-        "request rejected" | "payment rejected" => matches!(
-            detail.replace(['_', '-'], " ").as_str(),
-            "insufficient balance" | "insufficient balance error" | "insufficient quota"
-        ),
+        "request rejected" | "payment rejected" => {
+            BALANCE_CODES.contains(&detail)
+                || matches!(
+                    detail.replace(['_', '-'], " ").as_str(),
+                    "insufficient balance" | "insufficient balance error" | "insufficient quota"
+                )
+        }
         "method not allowed" => status.is_some() && detail.is_empty(),
         reason if login(reason) => access_error(detail),
         reason if login(detail) => access_error(reason),
+        reason if access_error(detail) => status.is_some() && access_error(reason),
         reason => status.is_some() && detail.is_empty() && provider_refusal(reason),
     }
 }

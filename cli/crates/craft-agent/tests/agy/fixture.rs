@@ -83,6 +83,12 @@ async fn successful_permissions_are_not_refusals() {
         "Permission request for mcp-1.echo_denied was granted",
         "Tool mcp-1.echo_denied allowed by policy",
         "Tool list_denied allowed by policy",
+        "Tool list_denied completed",
+        "Tool mcp-1.echo_blocked completed",
+        "Tool mcp-1.echo_blocked was completed.",
+        "Allow tool mcp-1.echo. Ready?",
+        "Allow mcp-1.echo(x). Ready?",
+        "Retry mcp-1.echo(x)?",
         "Tool denied allowed by policy",
         "list_denied: permission granted",
         "Tool blocked was permitted",
@@ -237,6 +243,14 @@ const NOTICES: &[&str] = &[
     "Tool APPROVAL_REQUIRED: private-marker",
     "Tool PERMISSION_NOT_GRANTED",
     "Tool denied: private-marker",
+    "Tool denied: permission for private-marker",
+    "Tool denied, granted access to private-marker",
+    "Tool denied completed: private-marker",
+    "Tool NOT_ALLOWED: permission for private-marker",
+    "Blocked: approval for private-marker",
+    "Tool PERMISSION_DENIED completed: private-marker",
+    "Tool APPROVAL_PENDING granted: private-marker",
+    "Tool permission granted, but pending for private-marker",
     "Tool not allowed: private-marker",
     "Tool never authorized: private-marker",
     "Tool cannot allow private-marker",
@@ -248,6 +262,14 @@ const NOTICES: &[&str] = &[
     "Allow mcp-1.echo?",
     "Approve mcp-1.echo?",
     "Confirm mcp-1.echo?",
+    "Allow mcp-1.echo(private-marker)?",
+    "Allow mcp-1.echo (private-marker)?",
+    "1) Allow mcp-1.echo(private-marker)?",
+    "Allow tool mcp-1.private-marker?",
+    "Approve tool mcp-1.private-marker?",
+    "Confirm tool mcp-1.private-marker?",
+    "Confirm tool mcp-1.echo (private.marker, nested(arg))?",
+    "Warning:Allow mcp-1.private-marker?",
     "Permission granted for list_dir, but denied for private-marker",
     "Permission granted for list_dir, but not granted for private-marker",
     "read_file blocked by policy: private-marker",
@@ -256,6 +278,13 @@ const NOTICES: &[&str] = &[
     "HTTP 403 Forbidden: Tool requires approval for private-marker",
     "403 Access denied for private-marker",
     "403 Permission denied for private-marker",
+    "403 Forbidden for model <x private-marker>",
+    "403 Forbidden for model <vendor//private-marker>",
+    "403 Forbidden for model <vendor/model>: private-marker",
+    "403 Forbidden: Access denied for private-marker",
+    "403 Forbidden for private-marker: Access denied",
+    "Forbidden: Access denied",
+    "Request rejected: billing_error; private-marker",
     "403 Forbidden on all requests for private-marker",
     "403 Forbidden for private-marker on all requests",
     "403 Access denied while processing requests: private-marker",
@@ -315,13 +344,33 @@ async fn quit_preserves_standalone_host_diagnostics_in_all_copies() {
         "HTTP/2 403 Forbidden: Authentication required",
         "Authentication required: access denied",
         "403 access denied",
+        "403 Forbidden: Access denied",
         "403 Forbidden for this request",
         "403 Forbidden for model <x>",
+        "403 Forbidden for model <vendor/model>",
         "402 Payment rejected: insufficient_quota",
         "Request rejected: Insufficient Balance",
+        "Request rejected: billing_error",
+        "Request rejected: creditlimitexceeded",
+        "Request rejected: usage_not_included",
         "HTTP 405 Method Not Allowed",
     ] {
+        assert_refusal(tmp.path(), diagnostic).await;
         assert_diagnostics(tmp.path(), diagnostic, diagnostic).await;
+    }
+}
+
+#[tokio::test]
+async fn a_denial_word_in_the_model_name_preserves_the_preflight_signal() {
+    let tmp = tempfile::tempdir().unwrap();
+    let message = r#"invalid model selection (--model "denied-model" --effort ""): model denied-model is not recognized as a known model or custom model in settings"#;
+    assert_diagnostics(tmp.path(), message, message).await;
+    for malformed in [
+        format!("{message}; Tool denied: private-marker"),
+        message.replace("model denied-model", "model private-marker"),
+        message.replace("denied-model", "denied-model private-marker"),
+    ] {
+        assert_diagnostics(tmp.path(), &malformed, "Tool requires approval").await;
     }
 }
 
