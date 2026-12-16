@@ -75,6 +75,19 @@ impl Pi {
     }
 }
 
+/// A document at the start of the reply, not markup quoted in its text.
+fn opens_document(text: &str) -> bool {
+    let text = text.trim_start_matches(|c: char| c.is_whitespace() || c == '\u{feff}');
+    let Some(tag) = text.strip_prefix('<') else {
+        return false;
+    };
+    let name = tag
+        .split(['>', '/', ' ', '\t', '\n', '\r', '\x0c'])
+        .next()
+        .unwrap_or_default();
+    name.eq_ignore_ascii_case("html") || name.eq_ignore_ascii_case("!doctype")
+}
+
 impl AgentBackend for Pi {
     async fn run(&self, request: &AgentRequest) -> Result<AgentReply, AgentError> {
         let argv = Self::argv(request);
@@ -89,33 +102,37 @@ impl AgentBackend for Pi {
             .await
             .map_err(|_elapsed| AgentError::TimedOut(self.timeout))??;
         let stdout = String::from_utf8_lossy(&output.stdout);
+        let quit = |said, own: Option<String>, spent| AgentError::Quit {
+            code: output.status.code(),
+            stderr: String::from_utf8_lossy(&output.stderr).trim().to_owned(),
+            stdout: said,
+            errors: own.into_iter().collect(),
+            spent: Box::new(spent),
+        };
+        let page = |spent| quit("a proxy returned a page".into(), None, spent);
+        // A script can itself contain a line shaped like an assistant event.
+        if output.status.success() && opens_document(&stdout) {
+            return Err(page(Spent::default()));
+        }
         // pi's own words only: the limit check reads them, and the stream quotes files. Its
         // error is its failed final message, or on a failed exit what it printed with no event;
         // never the agent's final text, which `words` falls back to (realm @nick/craft, node #889).
         let failure = stream::failure(&stdout);
-        let own = failure.clone().or_else(|| {
-            (!output.status.success())
-                .then(|| stream::bare(&stdout))
-                .flatten()
-        });
         // What its assistant messages spent, kept whether or not they answered.
         let (usage, cost_usd) = stream::spend(&stdout);
         let spent = Spent { usage, cost_usd };
-        let quit = |said: String| AgentError::Quit {
-            code: output.status.code(),
-            stderr: String::from_utf8_lossy(&output.stderr).trim().to_owned(),
-            stdout: said,
-            errors: own.iter().cloned().collect(),
-            spent: Box::new(spent),
-        };
         if !output.status.success() {
-            return Err(quit(stream::words(&stdout)));
+            let own = failure.or_else(|| stream::bare(&stdout));
+            return Err(quit(stream::words(&stdout), own, spent));
         }
         // In JSON mode pi exits 0 on a failed response; it stops the run as a failed exit would.
-        if let Some(said) = &failure {
-            return Err(quit(said.clone()));
+        if let Some(said) = failure {
+            return Err(quit(said.clone(), Some(said), spent));
         }
         let (text, identity) = stream::read(&stdout);
+        if opens_document(&text) {
+            return Err(page(spent));
+        }
         let Some(answer) = answer::answer_of(&text) else {
             return Err(subprocess::no_answer(&output, spent));
         };

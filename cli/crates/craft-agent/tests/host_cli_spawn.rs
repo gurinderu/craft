@@ -447,6 +447,84 @@ JSON"#;
     assert_eq!(reply.identity.unwrap().models, ["p/m"]);
 }
 
+fn pi_message(text: &str) -> String {
+    json!({"type":"message_end","message":{
+        "role":"assistant", "provider":"p", "model":"m", "stopReason":"stop",
+        "content":[{"type":"text","text":text}],
+        "usage":{"input":5,"output":6,"cost":{"total":0.5}}
+    }})
+    .to_string()
+}
+
+async fn pi_printing(stdout: &str) -> Result<craft_agent::AgentReply, AgentError> {
+    let dir = tempfile::tempdir()?;
+    let body = format!("cat <<'OUT'\n{stdout}\nOUT");
+    pi(script(dir.path(), "pi", &body)?)
+        .run(&request(dir.path()))
+        .await
+}
+
+async fn check_pi_pages(output: fn(&str) -> String, tokens: Option<u64>) {
+    let nested = format!("<html>\n<script>\n{}\n</script></html>", pi_message("{}"));
+    for page in [
+        r#"<html><script>window.config={"challenge":true}</script></html>"#,
+        "<html>\n<script>window.config={\"challenge\":true}</script>\n</html>",
+        " \u{feff}\r\n<HtmL lang=en>\r\n<script>\r\n{\"challenge\":true}\r\n</script></html>",
+        "<!DocType html>\n```craft-answer\n{\"a\":\"private\"}\n```",
+        "\u{feff}\n<html>private</html>",
+        &nested,
+    ] {
+        let result = pi_printing(&output(page)).await;
+        assert!(
+            matches!(&result, Err(AgentError::Quit { code: Some(0), stdout, stderr, errors, spent })
+                if stdout == "a proxy returned a page" && stderr.is_empty() && errors.is_empty()
+                    && spent.usage.and_then(|u| u.total()) == tokens),
+            "{page}: {result:?}"
+        );
+    }
+}
+
+#[tokio::test]
+async fn pi_rejects_json_in_a_raw_page() {
+    check_pi_pages(str::to_owned, None).await;
+}
+
+#[tokio::test]
+async fn pi_rejects_json_in_a_final_assistant_page() {
+    check_pi_pages(pi_message, Some(11)).await;
+}
+
+#[tokio::test]
+async fn pi_keeps_an_answer_quoting_html() {
+    let answer = json!({"a":"<!doctype html><html><script>{\"challenge\":true}</script></html>"});
+    let bare = pi_printing(&answer.to_string()).await.unwrap();
+    assert_eq!(bare.structured.as_ref(), Some(&answer));
+    for text in [
+        format!("```craft-answer\n{answer}\n```\nExample: {{}}"),
+        format!("<html-parser> {{}} then {answer}"),
+        format!("<!doctypex> {answer}"),
+    ] {
+        let reply = pi_printing(&pi_message(&text)).await.unwrap();
+        assert_eq!(reply.structured.as_ref(), Some(&answer));
+        assert_eq!(reply.text, Some(text));
+        assert_eq!(reply.identity.unwrap().models, ["p/m"]);
+        assert_eq!(reply.usage.unwrap().total(), Some(11));
+        assert_eq!(reply.cost_usd, Some(0.5));
+    }
+}
+
+#[tokio::test]
+async fn pi_plain_text_even_with_an_html_example_is_no_answer() {
+    for text in ["OK", "Example: <html>sample</html>"] {
+        for out in [text.to_owned(), pi_message(text)] {
+            assert!(matches!(
+                pi_printing(&out).await,
+                Err(AgentError::NoAnswer { .. })
+            ));
+        }
+    }
+}
+
 #[tokio::test]
 async fn pi_json_stream_ending_in_an_error_is_a_failure_with_pis_words_despite_exit_zero() {
     let dir = tempfile::tempdir().unwrap();
