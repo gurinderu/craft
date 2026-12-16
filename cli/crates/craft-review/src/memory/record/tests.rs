@@ -89,6 +89,17 @@ fn a_fields_ceiling_counts_utf16_units_as_javascript_does() {
     );
 }
 
+#[test]
+fn a_scope_past_its_ceiling_is_refused() {
+    let mut o = old();
+    o["scope"] = json!(format!("src/{}", "a".repeat(297)));
+    let why = read(&o, "d").unwrap_err();
+    assert!(
+        why.contains("scope is 301 chars, over the 300-char ceiling"),
+        "{why}"
+    );
+}
+
 /// A record of a title over 200 chars (the lightmare one was 203) is applied, its whole title kept
 /// to match by and to derive its id from (realm @nick/craft, node #987).
 #[test]

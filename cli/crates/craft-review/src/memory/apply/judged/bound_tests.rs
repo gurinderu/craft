@@ -155,3 +155,34 @@ fn past_the_bound_the_line_counts_the_pairs_findings_and_records_and_names_them(
         "{line}"
     );
 }
+
+/// A deadnix finding, naming no rule, whose candidate record the judge gave no verdict on and whose
+/// title no tool record shares, is raised and named once, though it is asked about with two.
+#[test]
+fn an_asked_tool_finding_naming_no_rule_left_unjudged_is_raised_and_named_once() {
+    let findings = [
+        json!({"severity": "Low", "title": "unused binding x", "file": "src/g.nix", "line": 12, "lens": "deadnix", "tier": "confirmed", "why": "w"}),
+    ];
+    let mut ds = [
+        record("decision-a", "src/g.nix", "agent"),
+        record("decision-b", "src/g.nix", "agent"),
+    ];
+    for d in &mut ds {
+        d.line = 10;
+        d.lens = "deadnix".into();
+    }
+    let plans = [Plan {
+        sure: None,
+        disputed: vec![0, 1],
+    }];
+    let a = Asked::new(&findings, &ds, &plans, &|_, _| false, &[]);
+    let m = super::matched(&findings, &ds, &plans, &a, None);
+    assert_eq!(m.matches, [None]);
+    let named: Vec<&String> = m
+        .refused
+        .iter()
+        .filter(|r| r.starts_with("1 tool finding(s) naming no rule had a candidate record the judge gave no verdict on"))
+        .collect();
+    assert_eq!(named.len(), 1, "{:?}", m.refused);
+    assert!(named[0].ends_with("src/g.nix:12"), "{}", named[0]);
+}
