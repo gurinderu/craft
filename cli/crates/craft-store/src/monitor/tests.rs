@@ -199,9 +199,10 @@ fn a_name_of_very_many_components_resolves_without_overflowing_the_stack() {
     assert_eq!(got, base.join(rest.trim_end_matches('/')));
 }
 
-/// A trailing slash is dropped before the name is resolved, as `<dir>/` names `<dir>`: after a link
-/// to a file it names the file the link leads to, as `<file>/` names the file, never the link
-/// itself; a name under it keeps its rest as written.
+/// Rust's path components drop a trailing slash before `resolved` resolves the name, though the
+/// system itself refuses `<file>/` (ENOTDIR): `lnk/`, `lnk` leading to a file, names that file as
+/// `lnk` does, never the link itself, and `<file>/` names the file; a name under it keeps its rest
+/// as written.
 #[cfg(unix)]
 #[test]
 fn a_trailing_slash_after_a_link_to_a_file_names_the_file_it_leads_to() {
