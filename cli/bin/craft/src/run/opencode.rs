@@ -104,7 +104,7 @@ fn stdout_of(command: &Path, args: &[&str], cwd: &Path) -> Result<String, String
 }
 
 /// The major version in `opencode --version`'s words (`opencode v2.2.7`, `1.19.5`).
-fn major_of(said: &str) -> Option<u64> {
+pub(super) fn major_of(said: &str) -> Option<u64> {
     let word = said.split_whitespace().find(|w| {
         w.trim_start_matches('v')
             .starts_with(|c: char| c.is_ascii_digit())
@@ -121,6 +121,38 @@ fn agents_of(list: &serde_json::Value) -> Option<Vec<String>> {
         .map(str::to_owned)
         .collect();
     Some(ids)
+}
+
+/// Each agent `opencode debug agents` lists (2.x) by the model it names of its own — `{providerID,
+/// id}`, as 2.5.1 resolves an agent's `model` (observed), or a `provider/model` string —, `None`
+/// for one naming none (no `model`, or `null`), which runs on the configuration's; an agent whose
+/// `model` reads as neither is left out, its model unknown; `None` when the list cannot be read.
+fn models_of(list: &serde_json::Value) -> Option<super::identity::AgentModels> {
+    let own = |m: &serde_json::Value| -> Option<String> {
+        if let Some(named) = m.as_str() {
+            return Some(named.to_owned()).filter(|n| !n.is_empty());
+        }
+        let provider = m.get("providerID")?.as_str()?;
+        let id = m.get("id")?.as_str()?;
+        Some(format!("{provider}/{id}"))
+    };
+    let models = list
+        .as_array()?
+        .iter()
+        .filter_map(|a| {
+            let id = a.get("id")?.as_str()?.to_owned();
+            match a.get("model").filter(|m| !m.is_null()) {
+                None => Some((id, None)),
+                Some(m) => Some((id, Some(own(m)?))),
+            }
+        })
+        .collect();
+    Some(models)
+}
+
+/// [`models_of`] the agent list `said` (`opencode debug agents`, 2.x); `None` when it is no JSON.
+pub(super) fn models_in(said: &str) -> Option<super::identity::AgentModels> {
+    models_of(&serde_json::from_str(said).ok()?)
 }
 
 /// The agents a 1.x `run --agent` runs as named, from `opencode agent list`: one `<name> (<mode>)`
@@ -142,6 +174,8 @@ fn agents_listed(said: &str) -> Option<Vec<String>> {
 pub(crate) struct Ready {
     pub(crate) agents: Option<Vec<String>>,
     pub(crate) reads: Reads,
+    /// What `opencode --version` said.
+    pub(crate) version: String,
 }
 
 /// Why a review cannot run on an opencode without `review-task`.
@@ -211,7 +245,11 @@ pub(crate) fn preflight(command: &Path, repo: &Path, log: &dyn Fn(&str)) -> Resu
     // A 1.x list that could not be read is taken as `review-task` alone: a subagent named to its
     // `run` would run as the writable default agent, so none is ever named there.
     let agents = agents.or_else(|| (major < 2).then(|| vec![TASK_AGENT.to_owned()]));
-    Ok(Ready { agents, reads })
+    Ok(Ready {
+        agents,
+        reads,
+        version,
+    })
 }
 
 #[cfg(test)]

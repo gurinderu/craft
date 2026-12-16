@@ -156,3 +156,18 @@ fn the_recall_ask_carries_no_repository_directive_and_its_cut() {
     assert!(review.prompt.ends_with(&ask.prompt));
     assert_ne!(review.prompt, ask.prompt, "the review adds its directive");
 }
+
+#[test]
+fn the_recall_names_what_it_holds_out_of_force_for_the_shadow() {
+    let mut m = Memory::open(None);
+    let answer = json!({
+        "backend": "b", "why": "w",
+        "decisions": [{"id": "decision-1", "kind": "decision", "title": "t", "body": "b", "scope": ".", "status": "active"}],
+        "inactive": [{"id": "decision-2", "storeId": "s2", "status": "superseded", "date": "2026-01-01"}],
+        "stale": [{"id": "decision-3", "why": "the code moved"}]
+    });
+    m.take_recalled(Some(&answer), crate::memory::RecallCut::default(), &[]);
+    assert_eq!(m.out_of_force, ["decision-2", "decision-3", "s2"]);
+    m.take_recalled(None, crate::memory::RecallCut::default(), &[]);
+    assert!(m.out_of_force.is_empty(), "{:?}", m.out_of_force);
+}

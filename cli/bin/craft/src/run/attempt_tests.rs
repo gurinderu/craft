@@ -3,7 +3,17 @@ use std::path::PathBuf;
 use craft_agent::{AgentError, AgentReply, Identity, Spent, Usage};
 use craft_step::ledger::{Attempt, Line, Tokens};
 
-use super::{Host, Outcome, Said, Task, attempt, refused};
+use super::{Host, Outcome, Placed, Said, Task, attempt, refused};
+
+/// A request placed on `model` (`None`, the host's) and `agent`, with no body.
+fn placed(model: Option<&str>, agent: Option<&str>) -> Placed {
+    Placed {
+        model: model.map(str::to_owned),
+        agent: agent.map(str::to_owned),
+        body: String::new(),
+        via: None,
+    }
+}
 use crate::run::HostKind;
 use crate::run::delegate::Delegate;
 use crate::run::models::thinking_table;
@@ -16,6 +26,7 @@ fn host(kind: HostKind) -> Host {
         command: PathBuf::from("x"),
         agents: None,
         delegate: None,
+        identity: crate::run::identity::Identity::default(),
     }
 }
 
@@ -67,7 +78,7 @@ fn a_spend_the_host_said_is_kept_whole_and_one_it_did_not_say_is_unknown() {
     let said = reply(Some(usage), Some(0.25));
     let a = of(attempt(
         &task(),
-        (&pi, Some("p/m")),
+        (&pi, &placed(Some("p/m"), None)),
         &Said::of(&Ok(said)),
         &Outcome::Answered,
     ));
@@ -92,7 +103,7 @@ fn a_spend_the_host_said_is_kept_whole_and_one_it_did_not_say_is_unknown() {
     let silent = reply(None, None);
     let a = of(attempt(
         &task(),
-        (&codex, None),
+        (&codex, &Placed::default()),
         &Said::of(&Ok(silent)),
         &Outcome::Answered,
     ));
@@ -105,7 +116,12 @@ fn a_spend_the_host_said_is_kept_whole_and_one_it_did_not_say_is_unknown() {
         said: None,
         wrote: None,
     };
-    let a = of(attempt(&task(), (&pi, None), &Said::default(), &failed));
+    let a = of(attempt(
+        &task(),
+        (&pi, &Placed::default()),
+        &Said::default(),
+        &failed,
+    ));
     assert_eq!((a.tokens, a.got.as_str()), (None, "unanswered"));
 }
 
@@ -133,7 +149,12 @@ fn a_spend_said_beside_no_answer_is_kept_and_another_failure_says_none() {
             cost_usd: Some(0.5),
         },
     });
-    let a = of(attempt(&task(), (&pi, None), &Said::of(&none), &unanswered));
+    let a = of(attempt(
+        &task(),
+        (&pi, &Placed::default()),
+        &Said::of(&none),
+        &unanswered,
+    ));
     assert_eq!(
         (a.tokens.map(|t| t.total), a.cost_usd, a.got.as_str()),
         (Some(10), Some(0.5), "unanswered")
@@ -143,7 +164,7 @@ fn a_spend_said_beside_no_answer_is_kept_and_another_failure_says_none() {
     });
     let a = of(attempt(
         &task(),
-        (&pi, None),
+        (&pi, &Placed::default()),
         &Said::of(&failed),
         &unanswered,
     ));
@@ -154,14 +175,19 @@ fn a_spend_said_beside_no_answer_is_kept_and_another_failure_says_none() {
 fn a_task_never_started_ran_no_process_and_a_delegated_one_is_named_apart() {
     let pi = host(HostKind::Pi);
     assert_eq!(
-        attempt(&task(), (&pi, None), &Said::default(), &Outcome::NotStarted),
+        attempt(
+            &task(),
+            (&pi, &Placed::default()),
+            &Said::default(),
+            &Outcome::NotStarted
+        ),
         None
     );
     let mut delegated = host(HostKind::OpenCode);
     delegated.delegate = Some(Delegate::new(|_| true, |_| {}));
     let a = of(attempt(
         &task(),
-        (&delegated, None),
+        (&delegated, &Placed::default()),
         &Said::default(),
         &Outcome::Abandoned,
     ));
@@ -172,7 +198,7 @@ fn a_task_never_started_ran_no_process_and_a_delegated_one_is_named_apart() {
     let own = host(HostKind::OpenCode);
     let a = of(attempt(
         &task(),
-        (&own, None),
+        (&own, &Placed::default()),
         &Said::default(),
         &Outcome::Abandoned,
     ));
@@ -193,7 +219,7 @@ fn a_refused_process_is_its_own_attempt_and_a_denial_keeps_its_spend() {
         }),
         cost_usd: Some(0.5),
     };
-    let Line::Attempt(a) = refused(&task(), (&pi, Some("p/m")), spent) else {
+    let Line::Attempt(a) = refused(&task(), (&pi, &placed(Some("p/m"), None)), spent) else {
         panic!("not an attempt");
     };
     assert_eq!(
@@ -214,12 +240,22 @@ fn a_refused_process_is_its_own_attempt_and_a_denial_keeps_its_spend() {
         spent: Box::new(spent),
     });
     let blocked = Outcome::Blocked("x".into());
-    let a = of(attempt(&task(), (&pi, None), &Said::of(&denied), &blocked));
+    let a = of(attempt(
+        &task(),
+        (&pi, &Placed::default()),
+        &Said::of(&denied),
+        &blocked,
+    ));
     assert_eq!(
         (a.tokens.map(|t| t.total), a.cost_usd),
         (Some(10), Some(0.5))
     );
-    let a = of(attempt(&task(), (&pi, None), &Said::from(spent), &blocked));
+    let a = of(attempt(
+        &task(),
+        (&pi, &Placed::default()),
+        &Said::from(spent),
+        &blocked,
+    ));
     assert_eq!(a.cost_usd, Some(0.5));
     // A failed exit or an error event — every opencode rate refusal's form — keeps its spend too.
     let quit = Err(AgentError::Quit {
@@ -230,7 +266,12 @@ fn a_refused_process_is_its_own_attempt_and_a_denial_keeps_its_spend() {
         spent: Box::new(spent),
     });
     let limit = Outcome::Limit("x".into());
-    let a = of(attempt(&task(), (&pi, None), &Said::of(&quit), &limit));
+    let a = of(attempt(
+        &task(),
+        (&pi, &Placed::default()),
+        &Said::of(&quit),
+        &limit,
+    ));
     assert_eq!(
         (a.tokens.map(|t| t.total), a.cost_usd, a.got.as_str()),
         (Some(10), Some(0.5), "limit")
@@ -247,10 +288,95 @@ fn counts_whose_total_is_past_a_count_leave_the_attempt_s_tokens_unknown() {
     };
     let a = of(attempt(
         &task(),
-        (&pi, None),
+        (&pi, &Placed::default()),
         &Said::of(&Ok(reply(Some(usage), Some(0.25)))),
         &Outcome::Answered,
     ));
     assert_eq!(a.tokens, None, "never a clamped total");
     assert_eq!(a.cost_usd, Some(0.25));
+}
+
+#[test]
+fn a_line_names_the_host_s_version_and_the_model_its_agent_runs_on_only_when_the_request_named_none()
+ {
+    let mut oc = host(HostKind::OpenCode);
+    let via = crate::run::identity::Via::tasks(&oc, std::path::Path::new("/root"), "/r".as_ref());
+    oc.identity = crate::run::identity::Identity {
+        version: Some("opencode v2.5.1".into()),
+        default_model: Some("p/a".into()),
+        agent_models: Some(
+            [
+                ("review-task".to_owned(), Some("p/b".to_owned())),
+                ("memory-recall".to_owned(), None),
+            ]
+            .into_iter()
+            .collect(),
+        ),
+        asked: Some(via.clone()),
+    };
+    let said = Said::of(&Ok(reply(None, None)));
+    let run =
+        |model: Option<&str>, agent: Option<&str>, how: Option<&crate::run::identity::Via>| {
+            let p = Placed {
+                via: how.cloned(),
+                ..placed(model, agent)
+            };
+            let a = of(attempt(&task(), (&oc, &p), &said, &Outcome::Answered));
+            (a.host_version, a.default_model)
+        };
+    let on = |model: Option<&str>, agent: Option<&str>| run(model, agent, Some(&via));
+    let elsewhere = crate::run::identity::Via {
+        cwd: "/worktree".into(),
+        ..via.clone()
+    };
+    assert_eq!(
+        run(None, Some("review-task"), Some(&elsewhere)),
+        (Some("opencode v2.5.1".to_owned()), None),
+        "a task run otherwise than the host was asked: its model unknown"
+    );
+    let v = || Some("opencode v2.5.1".to_owned());
+    assert_eq!(
+        on(None, Some("review-task")),
+        (v(), Some("p/b".into())),
+        "the agent's own"
+    );
+    assert_eq!(
+        on(None, Some("memory-recall")),
+        (v(), Some("p/a".into())),
+        "the configuration's, its agent naming none"
+    );
+    assert_eq!(
+        on(None, Some("unlisted")),
+        (v(), None),
+        "an agent the list does not name"
+    );
+    assert_eq!(on(Some("q/n"), Some("review-task")), (v(), None), "named");
+}
+
+#[test]
+fn a_line_names_the_agent_its_process_ran_on_and_where_its_body_came_from() {
+    let oc = host(HostKind::OpenCode);
+    let said = Said::of(&Ok(reply(None, None)));
+    for (agent, body) in [
+        ("rust-reviewer", "own"),
+        ("review-task", "claude-code:rust-reviewer"),
+        ("review-task", "bare"),
+    ] {
+        let p = Placed {
+            body: body.into(),
+            ..placed(None, Some(agent))
+        };
+        let a = of(attempt(&task(), (&oc, &p), &said, &Outcome::Answered));
+        assert_eq!(
+            (a.agent.as_deref(), a.body.as_deref()),
+            (Some(agent), Some(body))
+        );
+    }
+    let a = of(attempt(
+        &task(),
+        (&oc, &Placed::default()),
+        &said,
+        &Outcome::Answered,
+    ));
+    assert_eq!((a.agent, a.body), (None, None), "none said, none written");
 }

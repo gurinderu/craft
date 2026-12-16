@@ -368,7 +368,9 @@ did not run, the verifications saved, the harm cap, the files no profile covered
 contradictions per chain, sorting, the develop cycles older stores hold (the craft:develop skill is retired) and depth; lenses with
 NOISE; and the runs that did not finish, listed by the same slice. `hooks` (`src/runs/hooks.rs`) reads `~/.craft/hooks.jsonl`, or
 `--log`, per event against the runs the filters keep; `round-pairs` (`src/runs/pairs.rs` over `craft-store`'s `retro/pairs.rs`) pairs
-consecutive review rounds of one branch for the re-review cost; the three held to `content/parity/retro-cases.json` by
+consecutive review rounds of one branch for the re-review cost, and beside them the sibling runs on one head — two
+rounds chained from the same prior round, their findings compared by ledger identity (`src/runs/pairs/siblings.rs` and
+`siblings/`, `tests/runs_siblings.rs`); the three held to `content/parity/retro-cases.json` by
 `tests/retro_parity.rs`. `tasks` (`src/runs/tasks.rs` and `tasks/`) reads each run's task ledger, one row per task or with `--by-lens`
 the sums a lens's price is fitted from. The writes made after a run — `runs enrich-cost | sorting-choice | retro-done` — are
 `src/runs/write.rs` over `craft-store` (below).
@@ -501,7 +503,16 @@ answering what it set aside on a ground it checked (`setAside`, `content/schemas
 raised against a record (`againstRecord`, never set aside by the memory: `memory/against.rs`); a set-aside stands
 before verification only where the record would set the finding aside without the lens, else it is verified, and an
 intent the history cannot show asks the owner (`memory/before/lens.rs` and `lens/`; end to end in `tests/lens_set_aside.rs` over
-`tests/common/flag.rs`)
+`tests/common/flag.rs`); what a round's lenses read is filed in its `round.json` (`read`) — each lens task's files with
+their blobs at the head, its brief digest over what of its prompt does not follow from the head and range
+(`read/digest.rs` over `prompts/briefing.rs`), what answered it as the attempt line whose answer was taken says
+(`read/answered.rs`; the host, its version, the agent and where its body came from, from
+`cli/bin/craft/src/run/prepare.rs`, and the model, with OpenCode asked what it is as its tasks are run by
+`cli/bin/craft/src/run/identity.rs`), the round's whole memory and the records over each file (`read/held.rs`) and
+whether it read completely (`read/keep.rs`, `read/filed.rs`) —, and a later round of the branch measures what a
+narrowing round would have skipped of it, never acting on it (`read/shadow.rs` and `shadow/`, memory judged by one
+rule in `shadow/memory.rs`: the report's "Would narrow (shadow)" and the record's `narrowedShadow`; end to end in
+`tests/read_shadow.rs`)
 (on a re-review a red team attacks each resolved Critical or High prior first;
 the reviewed repository's own reviewing agents run as extra lenses beside the first round — named, or discovered on a light
 pass among the session project's `.claude/agents`; on a large or security-sensitive plan a completeness critic names roster

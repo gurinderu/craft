@@ -143,6 +143,7 @@ pub fn begin(
             }
             let mut quiet = quiet_deferrals(cwd, &record.ledger);
             quiet.extend(super::covered::quiet(cwd, &record.head, &record.ledger));
+            chain.prior_read = record.read;
             chain.prior = Some(PriorRun {
                 dir: dir.display().to_string(),
                 round: record.round,
