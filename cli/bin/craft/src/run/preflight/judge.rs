@@ -11,7 +11,7 @@
 
 use std::sync::LazyLock;
 
-use craft_agent::opencode::stream::{Marks, REFUSAL_TYPES};
+use craft_agent::opencode::stream::{Marks, REFUSAL_TYPES, is_page};
 use craft_agent::{AgentError, AgentReply};
 use craft_review::plain;
 use regex::Regex;
@@ -20,7 +20,7 @@ use super::super::HostKind;
 use super::super::host::Host;
 use super::super::limit::usage_limit_text;
 use super::super::outcome::{child_failure, one_line};
-use super::super::provider::{balance_of, reported, usage_cap_of};
+use super::super::provider::{balance_of, leading_status, reported, usage_cap_of};
 use super::super::rate::{codex_own, refusal_of, whole};
 
 /// What a probe came to.
@@ -71,9 +71,6 @@ static CODEX_STATUS: LazyLock<Option<Regex>> = LazyLock::new(|| {
 static MARKED_STATUS: LazyLock<Option<Regex>> =
     LazyLock::new(|| Regex::new(r"\bstatus (\d{3})\b").ok());
 
-/// pi's failed message, which leads with the provider's status (`402: {…}`, `500 The server…`).
-static LEADING_STATUS: LazyLock<Option<Regex>> = LazyLock::new(|| Regex::new(r"^(\d{3})\b").ok());
-
 /// The mark the opencode plugin writes into a failed child's kind when the provider's body was a
 /// page (`integrations/opencode/plugin/child-failure.ts`).
 const PAGE_MARK: &str = "page";
@@ -85,7 +82,45 @@ static REFUSAL_TYPE: LazyLock<Option<Regex>> =
 /// A page a proxy answered in the provider's place — Cloudflare's challenge among them —, never the
 /// provider's word on the model.
 static PAGE: LazyLock<Option<Regex>> = LazyLock::new(|| Regex::new(r"(?i)<html|<!doctype").ok());
-static AGY_PAGE: LazyLock<Option<Regex>> = LazyLock::new(|| Regex::new(r"^\d{3}\s*:?\s*<").ok());
+
+/// agy's result.error may prefix the body with a status and a reason phrase.
+fn agy_page(message: &str) -> bool {
+    static PREFIX: LazyLock<Option<Regex>> =
+        LazyLock::new(|| Regex::new(r"^\d{3}(?:[ \t]+[A-Za-z][A-Za-z \t-]*[:\r\n]|\s*:?)").ok());
+    let body = PREFIX
+        .as_ref()
+        .and_then(|re| re.find(message))
+        .and_then(|prefix| message.get(prefix.end()..))
+        .unwrap_or(message);
+    is_page(body)
+}
+
+// agy repeats result.error in stdout. On a proxy page only stderr can speak for the host.
+fn proxy_diagnostics(
+    host: &Host,
+    outcome: &Result<AgentReply, AgentError>,
+) -> Option<Result<AgentReply, AgentError>> {
+    let Err(AgentError::Quit {
+        errors,
+        stderr,
+        code,
+        spent,
+        ..
+    }) = outcome
+    else {
+        return None;
+    };
+    if host.kind != HostKind::Agy || !agy_page(errors.last()?) {
+        return None;
+    }
+    Some(Err(AgentError::Quit {
+        code: *code,
+        stderr: stderr.clone(),
+        stdout: String::new(),
+        errors: Vec::new(),
+        spent: spent.clone(),
+    }))
+}
 
 /// The 4xx statuses that refuse nothing for good: a timeout, a conflict, too early, the rate, a
 /// client's closed request.
@@ -98,6 +133,8 @@ pub(crate) fn judged(
     outcome: &Result<AgentReply, AgentError>,
     marks: &[Marks],
 ) -> Judged {
+    let without_page = proxy_diagnostics(host, outcome);
+    let outcome = without_page.as_ref().unwrap_or(outcome);
     let e = match outcome {
         // An unusable agy stream need not contain a model reply (realm @nick/craft, node #995).
         Err(AgentError::NoAnswer { stderr, .. }) if host.kind == HostKind::Agy => {
@@ -137,6 +174,7 @@ pub(crate) fn judged(
         Some(w) => Judged::Noted(format!(
             "its provider's error names no refusal of the model: {w}"
         )),
+        None if without_page.is_some() => Judged::Noted("a proxy returned a page".into()),
         None => Judged::Noted(one_line(&e.to_string()).unwrap_or_else(|| "no reply".into())),
     }
 }
@@ -208,13 +246,11 @@ fn marked(host: &Host, e: &AgentError, marks: &[Marks]) -> Option<Marked> {
         (HostKind::Pi | HostKind::Agy, AgentError::Quit { errors, .. }) => {
             let last = errors.last()?;
             Marked {
-                status: first(&LEADING_STATUS, last),
+                status: leading_status(last),
                 // Antigravity's result.error names a bad slug before contacting the provider
                 // (realm @nick/craft, node #994).
                 typed: host.kind == HostKind::Agy && last.starts_with("invalid model selection ("),
-                page: page(last)
-                    || (host.kind == HostKind::Agy
-                        && AGY_PAGE.as_ref().is_some_and(|re| re.is_match(last))),
+                page: page(last),
             }
         }
         _ => return None,

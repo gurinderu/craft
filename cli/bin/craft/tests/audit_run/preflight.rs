@@ -35,20 +35,21 @@ const BALANCE: &str =
 const OK: &str = r#"{"event":"result","result":{"status":"SUCCESS","response":"OK"}}"#;
 
 #[expect(clippy::unwrap_used, reason = "fixture failures must fail the test")]
-fn agy_probe(b: &Bench, stream: &str) -> std::process::Output {
+fn agy_probe(b: &Bench, stream: &str, notice: &str) -> std::process::Output {
     crate::common::write_executable(
         &b.path("host"),
         r#"#!/bin/sh
 cat > /dev/null
 case " $* " in
   *" --json-schema "*) echo '"task"' >> "$FIXTURE/calls"; echo "$BALANCE"; exit 1;;
-  *) echo '"probe"' >> "$FIXTURE/calls"; printf '%s\n' "$PROBE";;
+  *) echo '"probe"' >> "$FIXTURE/calls"; printf '%s\n' "$NOTICE" >&2; printf '%s\n' "$PROBE";;
 esac
 "#,
     )
     .unwrap();
     b.preflighted("agy", "ok")
         .env("PROBE", stream)
+        .env("NOTICE", notice)
         .env("BALANCE", BALANCE)
         .env_remove("CRAFT_AGY_MODELS")
         .arg("--cwd")
@@ -64,7 +65,7 @@ esac
 fn agy_balance_stops_at_the_probe_or_the_first_task_with_others_waiting() {
     for (stream, calls) in [(BALANCE, vec!["probe"]), (OK, vec!["probe", "task"])] {
         let b = Bench::new();
-        let out = agy_probe(&b, stream);
+        let out = agy_probe(&b, stream, "");
         b.expect(&out, 1);
         let said = stdout(&out);
         assert!(
@@ -72,6 +73,7 @@ fn agy_balance_stops_at_the_probe_or_the_first_task_with_others_waiting() {
             "{said}"
         );
         assert!(said.contains("To resume it:"), "{said}");
+        assert!(!String::from_utf8_lossy(&out.stderr).contains("could not be checked"));
         assert_eq!(b.calls(), calls);
         let state = read(&b.path("run/state.json"));
         assert_eq!(state["stopped"]["cause"], "limit");
@@ -92,7 +94,7 @@ fn agy_unusable_success_leaves_the_probe_unchecked_and_dispatches_work() {
         (format!("{init}\n{OK}"), "unexpected agy permission mode"),
     ] {
         let b = Bench::new();
-        let out = agy_probe(&b, &stream);
+        let out = agy_probe(&b, &stream, "");
         b.expect(&out, 1);
         let events = String::from_utf8_lossy(&out.stderr);
         assert!(
@@ -110,6 +112,29 @@ fn agy_unusable_success_leaves_the_probe_unchecked_and_dispatches_work() {
 }
 
 #[test]
+fn agy_permission_warning_does_not_publish_the_original_notice() {
+    let b = Bench::new();
+    let out = agy_probe(&b, OK, "Tool requires approval for private-marker");
+    b.expect(&out, 1);
+    let events = String::from_utf8_lossy(&out.stderr);
+    let warning = "could not be checked before its first task (Tool requires approval)";
+    for (kind, field) in [("log", "line"), ("degraded", "note")] {
+        assert!(
+            events.lines().any(|line| {
+                let event: serde_json::Value = serde_json::from_str(line).unwrap();
+                event["type"] == kind && event[field].as_str().is_some_and(|s| s.contains(warning))
+            }),
+            "{kind}: {events}"
+        );
+    }
+    assert!(!events.contains("private-marker"));
+    assert!(!stdout(&out).contains("private-marker"));
+    let state = read(&b.path("run/state.json"));
+    assert!(state["degraded"].to_string().contains(warning));
+    assert!(!state.to_string().contains("private-marker"));
+}
+
+#[test]
 fn agy_rate_refusal_is_paced_and_the_same_task_is_asked_again() {
     let b = Bench::new();
     crate::common::write_executable(
@@ -117,7 +142,7 @@ fn agy_rate_refusal_is_paced_and_the_same_task_is_asked_again() {
         r#"#!/bin/sh
 if mkdir "$FIXTURE/first" 2>/dev/null; then
   cat > /dev/null
-  echo '{"event":"result","result":{"status":"ERROR","error":"429 Too Many Requests"}}'
+  printf '%s\n' '{"event":"result","result":{"status":"ERROR","error":"429 Too Many Requests\n402 requests in the last minute"}}'
   exit 1
 fi
 exec node "$FIXTURE/host.mjs" "$@"

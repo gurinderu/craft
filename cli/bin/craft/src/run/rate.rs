@@ -135,7 +135,7 @@ pub(crate) fn refusal_of(host: &Host, outcome: &Result<AgentReply, AgentError>) 
     let all = whole(e);
     if usage_limit_text(&all).is_some()
         || host.not_logged_in(&all).is_some()
-        || balance_text(&words).is_some()
+        || balance_text(host, &words).is_some()
         || usage_cap_text(&words).is_some()
     {
         return None;

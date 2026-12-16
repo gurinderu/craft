@@ -37,7 +37,6 @@ static BALANCE_WORDS: LazyLock<Vec<Regex>> = LazyLock::new(|| {
         r"(?i)\binsufficient[ _-]?balance",
         r"(?i)\binsufficient[ _-]?quota",
         r"(?i)\bstatus:? 402\b",
-        r"^402\b",
         r"^(?:\[[^\]]*\]\s*)?ERROR: Quota exceeded\.",
         // The account caps opencode 2.4.3's own classifier names, by code or words, which no wait
         // cures (`craft_agent::opencode::stream::BALANCE_CODES`).
@@ -47,13 +46,26 @@ static BALANCE_WORDS: LazyLock<Vec<Regex>> = LazyLock::new(|| {
     ])
 });
 
-/// The line of `text` that says a refusal for the balance or quota, plain as it reaches a terminal
-/// ([`plain`]) and cut to 200 characters; `None` when no line does.
-pub(crate) fn balance_text(text: &str) -> Option<String> {
-    text.split(['\n', '\r'])
+/// Pi and agy lead their failed message with the status. A number in a continuation line
+/// or another host's message is not a status.
+pub(super) fn leading_status(message: &str) -> Option<u16> {
+    static STATUS: LazyLock<Option<Regex>> = LazyLock::new(|| Regex::new(r"^\d{3}\b").ok());
+    STATUS.as_ref()?.find(message)?.as_str().parse().ok()
+}
+
+/// The balance refusal, plain as it reaches a terminal and cut to 200 characters.
+pub(super) fn balance_text(host: &Host, text: &str) -> Option<String> {
+    // host_words puts the failed message first, or stderr alone when there is no event.
+    let prefixed = matches!(host.kind, HostKind::Pi | HostKind::Agy);
+    text.trim_start()
+        .split(['\n', '\r'])
         .map(plain::line)
-        .find(|l| BALANCE_WORDS.iter().any(|re| re.is_match(l)))
-        .map(|l| l.chars().take(200).collect())
+        .enumerate()
+        .find(|(i, line)| {
+            (*i == 0 && prefixed && leading_status(line) == Some(402))
+                || BALANCE_WORDS.iter().any(|re| re.is_match(line))
+        })
+        .map(|(_, line)| line.chars().take(200).collect())
 }
 
 /// The stop's text for a failure `e` the provider refused for its account's balance or quota, read
@@ -65,7 +77,7 @@ pub(crate) fn balance_of(host: &Host, e: &AgentError) -> Option<String> {
     if usage_limit_text(&all).is_some() || host.not_logged_in(&all).is_some() {
         return None;
     }
-    balance_text(&words).map(|line| format!("{BALANCE}{line}"))
+    balance_text(host, &words).map(|line| format!("{BALANCE}{line}"))
 }
 
 /// The cause of a stop on `limit`, as the run's log says it: a refusal for the balance or quota

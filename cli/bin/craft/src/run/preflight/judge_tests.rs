@@ -86,6 +86,55 @@ fn agy_no_answer_notes_only_the_plain_bounded_backend_diagnostic() {
 }
 
 #[test]
+fn a_count_of_402_does_not_override_a_rate_refusal() {
+    let printed = r#"{"type":"error","error":{"type":"provider.quota","message":"402 requests in the last minute","status":429}}"#;
+    assert!(matches!(
+        opencode_judged(&host(OpenCode), printed),
+        Judged::Said(_)
+    ));
+    for kind in [HostKind::Agy, Pi] {
+        let rate = quit(
+            "",
+            &["429 Too Many Requests\n402 requests last minute".into()],
+        );
+        assert!(matches!(judged(&host(kind), &rate, &[]), Judged::Said(_)));
+        let balance = quit("", &["402 Payment Required".into()]);
+        assert!(matches!(
+            judged(&host(kind), &balance, &[]),
+            Judged::Limit(_)
+        ));
+        let stderr = quit("402: payment required", &[]);
+        assert!(matches!(
+            judged(&host(kind), &stderr, &[]),
+            Judged::Limit(_)
+        ));
+    }
+}
+
+#[test]
+fn agy_does_not_read_login_or_account_markers_from_a_proxy_body() {
+    let h = host(HostKind::Agy);
+    let page = ["403: <body>Authentication required</body>".to_string()];
+    assert!(matches!(
+        judged(&h, &quit("", &page), &[]),
+        Judged::Noted(_)
+    ));
+    assert!(matches!(
+        judged(&h, &quit("authentication failed or timed out", &page), &[]),
+        Judged::Refused(_)
+    ));
+    assert!(matches!(
+        judged(&h, &quit("Insufficient Balance", &page), &[]),
+        Judged::Limit(_)
+    ));
+    let page = ["403: <body>Insufficient Balance</body>".to_string()];
+    assert!(matches!(
+        judged(&h, &quit("", &page), &[]),
+        Judged::Noted(_)
+    ));
+}
+
+#[test]
 fn agy_leading_markup_after_a_status_leaves_the_model_unchecked() {
     let h = host(HostKind::Agy);
     let probe = |error: &str| judged(&h, &quit("", &[error.to_owned()]), &[]);
@@ -95,11 +144,17 @@ fn agy_leading_markup_after_a_status_leaves_the_model_unchecked() {
         "403:<title>Forbidden</title>",
         "403<gateway/>",
         "403 Forbidden: <html>denied</html>",
+        "403 Forbidden: <body>gateway denied the request</body>",
+        "403: \u{feff}<head>Denied</head>",
     ] {
         assert!(matches!(probe(error), Judged::Noted(_)), "{error}");
     }
     assert!(matches!(
         probe("403: model <x> is unavailable"),
+        Judged::Refused(_)
+    ));
+    assert!(matches!(
+        judged(&host(Pi), &quit("", &["403: <gateway/>".into()]), &[]),
         Judged::Refused(_)
     ));
 }
