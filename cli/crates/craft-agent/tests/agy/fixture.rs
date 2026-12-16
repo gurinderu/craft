@@ -55,9 +55,25 @@ async fn successful_permissions_are_not_refusals() {
         "Permission request granted",
         "Approval request was approved",
         "Permission request is not required",
+        "No approval request is required for read_file",
+        "No permission request needed",
+        "No permissions are needed",
+        "No permissions were required",
+        "Approval request was not needed",
         "Approval is not required",
         "Request completed",
         "Tool authorized by policy",
+        "Permission request for read_file was granted",
+        "Permission request for list_dir approved",
+        "Permission granted for list_dir request completed",
+        "No approval required request completed",
+        "Request completed permission granted for list_dir",
+        "Request completed no approval required",
+        "Permission granted for list_dir; missing optional config",
+        "Retry pending. No approval required",
+        "Loaded permissions, waiting for response",
+        "Permission request granted approval not required for read_file",
+        "Permission request for read_file was granted permission granted for list_dir",
     ] {
         let agy = host(tmp.path(), &format!("echo '{line}' >&2\necho '{GOOD}'"));
         let reply = agy.run(&request(tmp.path())).await;
@@ -87,6 +103,8 @@ async fn an_approval_request_or_denial_still_vetoes_success() {
         "Permission not granted",
         "Permission request was not granted",
         "Permission denied",
+        "APPROVAL_REQUIRED",
+        "PERMISSION_NOT_GRANTED",
         "Permission must be granted before use",
         "To allow run_command, add a rule",
         "Tool action failed: approval pending",
@@ -124,8 +142,48 @@ async fn a_grant_or_waiver_does_not_cancel_another_notice() {
         "No permission required for list_dir no permission to read",
         "Permission granted for list_dir permission not granted for read_file",
         "Permission denied for read_file no permission required for list_dir",
+        "No permission required for list_dir, but required for read_file",
+        "No permission required for list_dir but required for read_file",
+        "Permission granted for list_dir\nApproval required for private-marker",
+        "Approval required for private-marker\nPermission granted for list_dir",
+        "No approval request is required for list_dir approval needed for read_file",
+        "Permission request for list_dir was granted approval required for read_file",
+        "Permission granted request completed approval required for read_file",
+        "read_file: approval request Granted permission for list_dir",
+        "read_file: permission request Approved permission for list_dir",
+        "read_file: approval request, granted permission for list_dir",
     ] {
         assert_refusal(tmp.path(), line).await;
+    }
+}
+
+#[tokio::test]
+async fn quit_redacts_entire_notice_lines_but_keeps_provider_and_login_diagnostics() {
+    let tmp = tempfile::tempdir().unwrap();
+    let notice = "Tool requires approval for private-marker; Insufficient Balance";
+    let reason = "Tool requires approval";
+    let provider = "HTTP 402 Insufficient Balance";
+    let login = "Run agy login";
+    for (diagnostic, expected) in [
+        (notice.to_owned(), reason.to_owned()),
+        (
+            format!("{login}\n{notice}\n{provider}\n{notice}"),
+            format!("{login}\n{reason}\n{provider}\n{reason}"),
+        ),
+    ] {
+        for (result, code) in [
+            (GOOD.replace("SUCCESS", "ERROR"), 0),
+            (GOOD.to_owned(), 1),
+            (String::new(), 2),
+        ] {
+            let script = format!("echo '{diagnostic}' >&2\necho '{result}'\nexit {code}");
+            let reply = host(tmp.path(), &script).run(&request(tmp.path())).await;
+            assert!(
+                matches!(&reply, Err(AgentError::Quit { stderr, code: Some(exit), .. })
+                    if stderr == &expected && *exit == code),
+                "{reply:?}"
+            );
+        }
     }
 }
 

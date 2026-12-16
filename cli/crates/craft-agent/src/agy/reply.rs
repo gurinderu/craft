@@ -28,13 +28,44 @@ fn usage(raw: &Value) -> Option<Usage> {
     })
 }
 
-fn has_notice(stderr: &str) -> bool {
-    stderr.lines().any(|line| {
-        line.to_ascii_lowercase()
-            .replace("request-review", "mode")
-            .split([';', ',', '.'])
-            .any(refusal)
+const APPROVAL: &str = "Tool requires approval";
+
+fn notice(line: &str) -> bool {
+    let line = line.to_ascii_lowercase().replace("request-review", "mode");
+    let mut subject = false;
+    line.split([';', ',', '.']).any(|clause| {
+        // Only a continued requirement can borrow the previous subject.
+        subject = words(clause).any(permission) || (subject && continuation(clause));
+        refusal(clause, subject)
     })
+}
+
+fn quit_diagnostics(stderr: &str) -> String {
+    let mut safe = String::new();
+    for line in stderr.lines() {
+        if !safe.is_empty() {
+            safe.push('\n');
+        }
+        safe.push_str(if notice(line) { APPROVAL } else { line });
+    }
+    safe
+}
+
+fn word<'a>(input: &mut &'a str) -> Option<&'a str> {
+    let separator = |c: char| !c.is_ascii_alphabetic();
+    let text = input.trim_start_matches(separator);
+    let (token, rest) = text.split_once(separator).unwrap_or((text, ""));
+    *input = rest;
+    (!token.is_empty()).then_some(token)
+}
+
+fn words(mut line: &str) -> impl Iterator<Item = &str> {
+    std::iter::from_fn(move || word(&mut line))
+}
+
+#[test]
+fn notice_words_end_even_after_trailing_separators() {
+    assert!(words("… permission_not_granted: \t").eq(["permission", "not", "granted"]));
 }
 
 fn permission(word: &str) -> bool {
@@ -44,26 +75,44 @@ fn permission(word: &str) -> bool {
     )
 }
 
-fn predicate<'a>(words: &mut impl Iterator<Item = &'a str>) -> Option<&'a str> {
-    match words.next() {
-        Some("is" | "was" | "are" | "were") => words.next(),
-        word => word,
+fn requirement(word: &str) -> bool {
+    matches!(word, "required" | "needed")
+}
+
+fn predicate<'a>(rest: &mut &'a str) -> Option<&'a str> {
+    match word(rest) {
+        Some("is" | "was" | "are" | "were") => word(rest),
+        token => token,
     }
 }
 
-fn resolved_request<'a>(mut rest: impl Iterator<Item = &'a str>) -> bool {
+fn continuation(mut rest: &str) -> bool {
+    if matches!(words(rest).next(), Some("but" | "and")) {
+        word(&mut rest);
+    }
+    predicate(&mut rest).is_some_and(requirement)
+}
+
+fn resolved_request(mut rest: &str) -> bool {
+    if let Some(target) = rest.trim_start().strip_prefix("for ").map(str::trim_start) {
+        // Skip exactly one target identifier, not a second notice.
+        rest = target.trim_start_matches(|c: char| c.is_ascii_alphanumeric() || c == '_');
+    }
     match predicate(&mut rest) {
-        Some("granted" | "approved") => true,
-        Some("not") => matches!(rest.next(), Some("required" | "needed")),
+        // "request granted" ends a notice; "granted permission for X"
+        // starts a separate one, leaving the preceding request outstanding.
+        Some("granted" | "approved") => {
+            !(word(&mut rest).is_some_and(permission)
+                && matches!(word(&mut rest), None | Some("for" | "to")))
+        }
+        Some("completed") => true,
+        Some("not") => word(&mut rest).is_some_and(requirement),
         _ => false,
     }
 }
 
-fn refusal(line: &str) -> bool {
-    let mut words = line
-        .split(|c: char| !c.is_ascii_alphabetic())
-        .filter(|w| !w.is_empty());
-    let has = |set: &[&str]| words.clone().any(|w| set.contains(&w));
+fn refusal(line: &str, subject: bool) -> bool {
+    let has = |set: &[&str]| words(line).any(|w| set.contains(&w));
     if has(&[
         "denied",
         "denial",
@@ -78,7 +127,6 @@ fn refusal(line: &str) -> bool {
     if has(&["allow", "approve", "confirm"]) && (line.contains('?') || has(&["please", "to"])) {
         return true;
     }
-    let mentions_permission = words.clone().any(permission);
     let mut pending = line.contains('?') || has(&["cannot", "missing", "unable", "without"]);
     let mut negated = has(&["never", "cannot", "isn", "wasn", "must"]);
     let grant = has(&[
@@ -92,16 +140,20 @@ fn refusal(line: &str) -> bool {
 
     // Consume only the waived requirement or resolved request. A second
     // notice can follow on the same line without any punctuation.
-    while let Some(word) = words.next() {
-        let mut rest = words.clone();
-        match word {
-            "no" if rest.next().is_some_and(permission) => {
-                if !matches!(predicate(&mut rest), Some("required" | "needed")) {
+    let mut tokens = line;
+    while let Some(token) = word(&mut tokens) {
+        let mut rest = tokens;
+        match token {
+            "no" if word(&mut rest).is_some_and(permission) => {
+                if words(rest).next() == Some("request") {
+                    word(&mut rest);
+                }
+                if !predicate(&mut rest).is_some_and(requirement) {
                     return true;
                 }
-                words = rest;
+                tokens = rest;
             }
-            "not" if matches!(rest.next(), Some("required" | "needed")) => words = rest,
+            "not" if word(&mut rest).is_some_and(requirement) => tokens = rest,
             "not" => negated = true,
             "request" if resolved_request(rest) => {}
             "ask" | "asking" | "needs" | "needed" | "requires" | "required" | "request"
@@ -109,7 +161,7 @@ fn refusal(line: &str) -> bool {
             _ => {}
         }
     }
-    (negated && grant) || (mentions_permission && pending)
+    (negated && grant) || (subject && pending)
 }
 
 fn tool_error(info: &Value) -> String {
@@ -172,7 +224,8 @@ pub(super) fn read(output: &Output, shaped: bool) -> Result<AgentReply, AgentErr
         }
     }
     let result = stream.result.unwrap_or_default();
-    let stderr = String::from_utf8_lossy(&output.stderr).trim().to_owned();
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    let stderr = stderr.trim();
     let usage = result.get("usage").and_then(usage);
     let error = result.get("error").filter(|e| !e.is_null() && *e != "");
     if !output.status.success()
@@ -184,7 +237,7 @@ pub(super) fn read(output: &Output, shaped: bool) -> Result<AgentReply, AgentErr
         return Err(AgentError::Quit {
             code: output.status.code(),
             errors: error.into_iter().map(str::to_owned).collect(),
-            stderr,
+            stderr: quit_diagnostics(stderr),
             stdout: error.unwrap_or_default().to_owned(),
             spent: Box::new(Spent {
                 usage,
@@ -203,7 +256,7 @@ pub(super) fn read(output: &Output, shaped: bool) -> Result<AgentReply, AgentErr
     let failure = stream
         .tool_error
         .as_deref()
-        .or_else(|| has_notice(&stderr).then_some("Tool requires approval"))
+        .or_else(|| stderr.lines().any(notice).then_some(APPROVAL))
         .or(stream.failure)
         .or_else(|| (shaped && structured.is_none()).then_some("agy gave no structured object"))
         .or_else(|| (!shaped && text.is_none()).then_some("agy gave no response"));
