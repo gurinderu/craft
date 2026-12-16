@@ -127,7 +127,7 @@ kept unless they name their own), replacing it whole only when it says `replace`
 resolved once at load by
 `cli/crates/craft-review/src/profile/inherit.rs`, its lens lists by `inherit/lenses.rs` (one lens over its base's by
 `inherit/lenses/onto.rs`), each profile's own lenses checked first by `inherit/own.rs`, a refined lens's
-brief told by `profile/refine.rs` through `content/prompts/lens-refinement.md`) — is data under `content/`, beside the parity files shared with the CLI's tests (`content/parity/`), compiled into the Rust CLI and inlined by the build into `integrations/claude-code/workflows/`, each content file's base name unique;
+brief told by `profile/refine.rs` through `content/prompts/lens-refinement.md`) — is data under `content/`, beside the parity files shared with the CLI's tests (`content/parity/`), compiled into the binary; an engine may inline a `content/` file through a shared module (none does now), so each content file's base name stays unique;
 `triage-findings`' prompts and answer schemas (`content/prompts/triage-*.md`, `content/schemas/triage-*.schema.json`)
 are the binary's, as the review's are.
 
@@ -649,7 +649,8 @@ eval corpus, mutation floor, skills, the skills' rust examples, delivery parity 
 (`cli/xtask/src/checks.rs`; the examples compile in a crate of fixed, locked dependencies, `cli/xtask/skill-examples/`,
 beside its reviewed baseline of SUSPECT failures); the
 checkers left in `integrations/shared/check-*.mjs` wrap JavaScript tools — jscpd (`check-dup`), tsc and ESLint
-(`check-workflow-types`), tsc (`check-workflows-tsc`) — and stay scripts, reached through `package.json`; gate-steps
+(`check-workflow-types`), tsc (`check-workflows-tsc`) — and stay scripts, reached through `package.json`: each wraps
+JavaScript tools, which is the deliberate final state; gate-steps
 refuses any other (`cli/xtask/src/wrappers.rs`). xtask also carries the project's own release and maintenance tools,
 which no gate step runs (`cli/xtask/src/tools.rs`): the two deliveries' materializers (`src/materialize.rs` and `materialize/`) and `match-external-findings`
 (`src/external.rs` and `external/`), run in `cli/` as
