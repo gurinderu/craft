@@ -6,6 +6,7 @@
 //! resumable; any other error the host reported for a task that gave no answer is named in its
 //! failure rather than only that no answer came back.
 
+use std::borrow::Cow;
 use std::sync::LazyLock;
 
 use craft_agent::AgentError;
@@ -54,22 +55,39 @@ pub(super) fn page(words: &str) -> bool {
     PAGE.as_ref().is_some_and(|re| re.is_match(words))
 }
 
-/// A bare code, a code introducing a body, or a refusal. Pi's failed message leads
-/// with the provider's status; elsewhere require a recognizable reason (realm @nick/craft, node #995).
-fn leading_status(line: &str, pi_prefix: bool) -> Option<u16> {
+/// Stop at the first unit: in "unauthorized requests for 30 seconds" only
+/// "unauthorized" modifies the count, unlike "Forbidden on all requests".
+fn quantity(rest: &str) -> bool {
     static COUNT: LazyLock<Option<Regex>> = LazyLock::new(|| {
         Regex::new(
             r"(?ix) ^ (?:
                 request|response|token|call|attempt|byte|second |
-                (?:[\w-]+\s+)* (?:requests|responses|tokens|calls|attempts|bytes|ms|seconds)
+                (?:[\w-]+\s+)*? (?:requests|responses|tokens|calls|attempts|bytes|ms|seconds)
             )\b",
         )
         .ok()
     });
+    COUNT
+        .as_ref()
+        .and_then(|re| re.find(rest))
+        .is_some_and(|m| {
+            !m.as_str().split_whitespace().any(|word| {
+                matches!(
+                    word.to_ascii_lowercase().as_str(),
+                    "you" | "cannot" | "for" | "to" | "on" | "while" | "when"
+                )
+            })
+        })
+}
+
+/// A bare code, a code introducing a body, or a refusal. Pi's failed message leads
+/// with the provider's status; elsewhere require a recognizable reason (realm @nick/craft, node #995).
+fn leading_status(line: &str, pi_prefix: bool) -> Option<u16> {
     static REFUSAL: LazyLock<Option<Regex>> = LazyLock::new(|| {
         Regex::new(
             r"(?ix) ^ (?:
                 bad\ request | unauthorized | forbidden | (?:access|permission)\ denied | not\ found |
+                method\ not\ allowed | payload\ too\ large |
                 invalid\ (?:api\ key|model|request) | unknown\ model | unprocessable\ (?:content|entity) |
                 (?:the\ )?model\b.*\b(?:disabled|not\ (?:found|available|supported)|unavailable|does\ not\ exist)
             )\b",
@@ -93,20 +111,42 @@ fn leading_status(line: &str, pi_prefix: bool) -> Option<u16> {
         402 => "payment required",
         429 => "too many requests",
         _ => {
-            let count = COUNT.as_ref()?.find(rest).is_some_and(|m| {
-                !m.as_str().split_whitespace().any(|word| {
-                    matches!(
-                        word.to_ascii_lowercase().as_str(),
-                        "you" | "cannot" | "for" | "to"
-                    )
-                })
-            });
-            return ((pi_prefix || REFUSAL.as_ref()?.is_match(rest)) && !count).then_some(status);
+            return ((pi_prefix || REFUSAL.as_ref()?.is_match(rest)) && !quantity(rest))
+                .then_some(status);
         }
     };
     let (prefix, suffix) = rest.split_at_checked(reason.len())?;
     (prefix.eq_ignore_ascii_case(reason) && !suffix.starts_with(char::is_alphanumeric))
         .then_some(status)
+}
+
+/// Each diagnostic separately, with its Pi failed-message flag. Strip pages
+/// before both status and word matching; agy already did so in its transport
+/// (realm @nick/craft, node #995).
+pub(super) fn channels(
+    kind: HostKind,
+    e: &AgentError,
+) -> Option<impl Iterator<Item = (Cow<'_, str>, bool)>> {
+    let (errors, stderr) = match (kind, e) {
+        (HostKind::Agy | HostKind::Pi, AgentError::Quit { errors, stderr, .. }) => {
+            (errors.as_slice(), stderr)
+        }
+        (HostKind::Pi, AgentError::NoAnswer { stderr, .. }) => (&[][..], stderr),
+        _ => return None,
+    };
+    let pi = kind == HostKind::Pi;
+    let channels = errors
+        .iter()
+        .map(move |s| (s, pi))
+        .chain(std::iter::once((stderr, false)));
+    Some(channels.map(move |(text, message)| {
+        let words = if pi && text.contains('<') {
+            Cow::Owned(craft_agent::agy::pi_diagnostics(text))
+        } else {
+            Cow::Borrowed(text.as_str())
+        };
+        (words, message)
+    }))
 }
 
 /// A standalone status can follow another diagnostic in either channel.
@@ -115,26 +155,13 @@ pub(super) fn status_line(
     e: &AgentError,
     wanted: impl Fn(u16) -> bool,
 ) -> Option<String> {
-    let (errors, stderr) = match (host.kind, e) {
-        (HostKind::Agy | HostKind::Pi, AgentError::Quit { errors, stderr, .. }) => {
-            (errors.as_slice(), stderr)
-        }
-        (HostKind::Pi, AgentError::NoAnswer { stderr, .. }) => (&[][..], stderr),
-        _ => return None,
-    };
-    let pi = host.kind == HostKind::Pi;
-    errors
-        .iter()
-        .map(|s| (s, pi))
-        .chain(std::iter::once((stderr, false)))
-        .filter(|(text, _)| !pi || !page(text))
-        .find_map(|(text, message)| {
-            plain::lines(text).enumerate().find_map(|(i, line)| {
-                leading_status(&line, message && i == 0)
-                    .is_some_and(&wanted)
-                    .then(|| line.chars().take(200).collect())
-            })
+    channels(host.kind, e)?.find_map(|(text, message)| {
+        plain::lines(&text).enumerate().find_map(|(i, line)| {
+            leading_status(&line, message && i == 0)
+                .is_some_and(&wanted)
+                .then(|| line.chars().take(200).collect())
         })
+    })
 }
 
 /// The balance refusal, plain as it reaches a terminal and cut to 200 characters.

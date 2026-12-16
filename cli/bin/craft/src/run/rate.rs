@@ -17,7 +17,7 @@ use regex::Regex;
 use super::HostKind;
 use super::host::Host;
 use super::limit::usage_limit_text;
-use super::provider::{balance_text, status_line, usage_cap_text};
+use super::provider::{balance_text, channels, status_line, usage_cap_text};
 
 pub(crate) use hint::retry_hint;
 
@@ -99,10 +99,12 @@ pub(super) fn host_words(host: &Host, e: &AgentError) -> Option<String> {
             HostKind::Codex,
             AgentError::Quit { stderr, .. } | AgentError::NoAnswer { stderr, .. },
         ) => Some(codex_errors(stderr)),
-        (HostKind::Pi | HostKind::Agy, AgentError::Quit { stderr, errors, .. }) => {
-            Some(format!("{}\n{stderr}", errors.join("\n")))
-        }
-        (HostKind::Pi, AgentError::NoAnswer { stderr, .. }) => Some(stderr.clone()),
+        (HostKind::Pi | HostKind::Agy, _) => Some(
+            channels(host.kind, e)?
+                .map(|(text, _)| text)
+                .collect::<Vec<_>>()
+                .join("\n"),
+        ),
         _ => None,
     }
 }

@@ -125,6 +125,9 @@ fn pi_and_agy_do_not_read_counts_as_statuses() {
         "402 failed requests",
         "403 failed requests",
         "403 unauthorized requests",
+        "403 unauthorized requests for 30 seconds",
+        "403 unauthorized requests for 100 tokens",
+        "403 requests to 2 endpoints in 5 seconds",
         "404 failed requests",
         "403 rejected API calls",
         "404 cached responses",
@@ -190,8 +193,13 @@ fn pi_and_agy_report_the_refusing_line_even_beside_an_unrelated_error() {
             "403 Forbidden",
             "400 Bad Request",
             "403 Forbidden for this request",
+            "403 Forbidden on all requests",
+            "403 Access denied while processing requests",
+            "405 Method Not Allowed",
+            "413 Payload Too Large",
         ] {
             for answer in [
+                quit("", &[line.into()]),
                 quit(line, &message),
                 quit(line, &[]),
                 quit("", &[format!("upstream failure\n{line}")]),
@@ -210,6 +218,12 @@ fn pi_no_answer_uses_only_statuses_from_stderr_for_task_stops_and_pacing() {
         ("upstream failure\n429: slow down", false, true),
         ("429: slow down\n402 Payment Required", true, false),
         ("402 failed requests", false, false),
+        (
+            "<html>Insufficient Balance</html>\n429: slow down",
+            false,
+            true,
+        ),
+        ("<html>Too Many Requests</html>\n402", true, false),
     ] {
         let error = AgentError::NoAnswer {
             stderr: stderr.into(),
@@ -246,15 +260,70 @@ fn pi_keeps_its_plain_model_refusals_and_explicit_balance_lines() {
 #[test]
 fn pi_checks_the_channel_with_the_status_for_a_page() {
     let h = host(Pi);
-    let page = "503 <html>\n402 Payment Required\n</html>";
-    for answer in [quit(page, &[]), quit("", &[page.into()])] {
-        assert!(matches!(judged(&h, &answer, &[]), Judged::Noted(_)));
+    for page in [
+        "503 <html>\n402 Payment Required\n</html>",
+        "403 <html>\n402: Insufficient Balance\n</html>",
+        "403 <html>\n429 Too Many Requests\n</html>",
+        "403 <!doctype html>\n<title>Forbidden</title>\nInsufficient Balance\n<p>Denied</p>",
+        "<html>Gateway</html>\n403 jobs pending",
+    ] {
+        for answer in [quit(page, &[]), quit("", &[page.into()])] {
+            assert!(
+                matches!(judged(&h, &answer, &[]), Judged::Noted(_)),
+                "{answer:?}"
+            );
+            assert!(balance_of(&h, answer.as_ref().unwrap_err()).is_none());
+            assert!(refusal_of(&h, &answer).is_none());
+        }
     }
     let answer = quit("403 access denied", &["503 <html>Gateway</html>".into()]);
     assert_eq!(
         judged(&h, &answer, &[]),
         Judged::Refused("403 access denied".into())
     );
+}
+
+#[test]
+fn pi_keeps_independent_diagnostics_on_either_side_of_a_page() {
+    let h = host(Pi);
+    let page =
+        "503 <html>\n402: Insufficient Balance (proxy)\n429 Too Many Requests (proxy)\n</html>";
+    for (line, balance, pace) in [
+        ("402", true, false),
+        ("402: payment required", true, false),
+        ("Insufficient Balance", true, false),
+        ("429: slow down", false, true),
+        ("429 Too Many Requests", false, true),
+        ("rate limit exceeded", false, true),
+        ("403: <gateway/>", false, false),
+    ] {
+        for text in [format!("{page}\n{line}"), format!("{line}\n{page}")] {
+            for answer in [quit(&text, &[]), quit("", std::slice::from_ref(&text))] {
+                let probe = judged(&h, &answer, &[]);
+                let stop = balance_of(&h, answer.as_ref().unwrap_err());
+                let rate = refusal_of(&h, &answer);
+                assert_eq!(stop.is_some(), balance, "{answer:?}");
+                assert_eq!(
+                    rate.as_ref().map(|r| r.said.as_str()),
+                    pace.then_some(line),
+                    "{answer:?}"
+                );
+                if balance {
+                    assert!(
+                        matches!(probe, Judged::Limit(ref why) if why.ends_with(line)),
+                        "{probe:?}"
+                    );
+                } else if pace {
+                    assert!(
+                        matches!(probe, Judged::Said(ref why) if why.contains(line)),
+                        "{probe:?}"
+                    );
+                } else {
+                    assert_eq!(probe, Judged::Refused(line.into()));
+                }
+            }
+        }
+    }
 }
 
 #[test]
