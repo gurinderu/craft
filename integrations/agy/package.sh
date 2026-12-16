@@ -17,18 +17,39 @@ if [ -z "$name" ] || [ -e "./$name" ] || [ -L "./$name" ]; then
   exit 1
 fi
 
-stage=
-trap 'if [ -n "$stage" ]; then rm -rf "$stage"; fi' EXIT
+parent=$PWD
+interrupted=0
+trap 'interrupted=1' HUP INT TERM
+stage=$(mktemp -d "$parent/.craft-agy.XXXXXXXXXX")
+cd -P "$stage"
+remove_stage() {
+  if ! [ . -ef "$stage" ] || ! rmdir "$stage"; then
+    echo "craft: warning: could not remove private stage: $stage" >&2
+  fi
+}
+trap remove_stage EXIT
+mkdir -m 700 "./$name"
+cd -P "./$name"
+# Only clean our own build, relative to the directory we entered. Never
+# recursively remove a path looked up again through the public parent.
+discard() {
+  trap '' HUP INT TERM
+  rm -rf ./plugin.json ./skills ./run.sh ./launch.md ./craft
+  if [ . -ef "../$name" ]; then
+    cd -P ..
+    rmdir "./$name"
+    remove_stage
+  fi
+}
+trap discard EXIT
 trap 'exit 1' HUP INT TERM
-stage=$(mktemp -d ./.craft-agy.XXXXXXXXXX)
-pkg=$stage/$name
-mkdir -m 700 "$pkg"
-printf '{"name":"craft","version":"%s","description":"Review a diff, triage findings or audit a project with craft."}\n' "$version" > "$pkg/plugin.json"
-cp -R "$root/integrations/agy/skills" "$pkg/"
-cp "$root/integrations/agy/run.sh" "$root/integrations/agy/launch.md" "$pkg/"
+test "$interrupted" = 0
+printf '{"name":"craft","version":"%s","description":"Review a diff, triage findings or audit a project with craft."}\n' "$version" > plugin.json
+cp -R "$root/integrations/agy/skills" .
+cp "$root/integrations/agy/run.sh" "$root/integrations/agy/launch.md" .
 
 # Keep internal rubrics and agent files out of Antigravity's skill and agent discovery.
-dir=$pkg/craft
+dir=craft
 mkdir -p "$dir/bin" "$dir/integrations/shared"
 cp "$root/bin/craft" "$dir/bin/"
 cp -R "$root/skills" "$root/content" "$dir/"
@@ -36,12 +57,16 @@ cp -R "$root/integrations/claude-code/.claude-plugin" "$root/integrations/claude
 for file in craft-cli.sh craft-fetch.sh craft-fetch-http.sh; do
   cp "$root/integrations/shared/$file" "$dir/integrations/shared/"
 done
-# Use the parent as target so a concurrent directory cannot become a container.
-# Some versions of mv -n report success even when they skip the move.
-mv -n "$pkg" .
-if [ -d "$pkg" ]; then
+# Publication commits when the destination is this working directory.
+# mv -n can silently skip a move; a late signal cannot undo a completed one.
+test . -ef "../$name"
+trap '' HUP INT TERM
+trap - EXIT
+mv -n "../$name" "$parent" || :
+if ! [ . -ef "$parent/$name" ] || [ -L "$parent/$name" ]; then
   echo "craft: destination was not published: $out" >&2
+  # A consumer may already have taken the published package.
+  if [ .. -ef "$stage" ] && [ . -ef "../$name" ]; then discard; fi
   exit 1
 fi
-trap - EXIT HUP INT TERM
-rmdir "$stage"
+rmdir "$stage" || echo "craft: warning: published $out but could not remove private stage: $stage" >&2

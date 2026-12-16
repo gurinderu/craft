@@ -2,8 +2,10 @@
 
 Use `agy` (CLI surface checked on 1.5.30), a POSIX shell and a checkout of a craft release with this adapter.
 From the checkout's root, pick a destination that does not exist under a directory you control.
-The script builds in a private sibling (`mktemp -d`) and publishes the completed package with
-`mv -n` (no overwrite). On a copy error you can retry at the same path:
+Keep that parent path stable and leave the private `.craft-agy.*` build directories to the script.
+It needs `mktemp -d` and `mv -n` (no overwrite). On a copy error you can retry at the same path.
+Once publication starts the script ignores HUP, INT and TERM; failure to remove an empty build
+directory issues a warning without invalidating the published package.
 
 ```sh
 sh integrations/agy/package.sh ../craft-agy

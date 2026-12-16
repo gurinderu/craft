@@ -5,7 +5,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-pub(super) fn package(from: &Path, to: &Path) -> bool {
+pub fn package(from: &Path, to: &Path) -> bool {
     Command::new("sh")
         .arg(from.join("integrations/agy/package.sh"))
         .arg(to)
@@ -47,11 +47,12 @@ fn every_entry_points_to_the_trust_check_before_mcp_recall() {
         assert!(guard.contains(required), "missing {required}");
     }
     for required in [
-        "outside the checkout",
+        "fresh private directory outside the checkout under a trusted absolute path",
+        "mktemp -d",
         "umask 077",
         "0600",
         "remove the file",
-        "exit trap",
+        "exit trap before writing",
         "failure or interruption",
         "Never put records in command\narguments, logs or the report",
         "--no-recall --prior-decisions \"$file\"",
@@ -139,8 +140,8 @@ fn triage_uses_the_reviewed_commit_and_only_a_distinct_fork() {
         ]
     );
     assert_eq!(
-        flags(cmd.env("reviewed", fork), "triage"),
-        ["--report", "/a report", "--base", fork, "--no-recall"]
+        flags(cmd.env("reviewed", fork).env("report", "/other"), "triage"),
+        ["--report", "/other", "--base", fork, "--no-recall"]
     );
     assert!(
         !cmd.env("target", "missing")
@@ -161,6 +162,11 @@ fn triage_import_requires_the_thread_node_id_even_at_identical_sites() {
     assert!(body.contains("never a comment ID"));
     assert!(body.contains("originalCommit { oid }"));
     assert!(body.contains("originalLine"));
+    assert!(body.contains("Use that original commit's\nOID as the reviewed SHA"));
+    assert!(body.contains("Establish the reviewed SHA of any supplied report independently"));
+    assert!(
+        body.contains("Append to a copy of a supplied report only for\nthreads with that same SHA")
+    );
     assert!(body.contains("one report and one run per reviewed SHA"));
     assert!(body.contains("Keep separate threads even at identical locations"));
     assert!(
