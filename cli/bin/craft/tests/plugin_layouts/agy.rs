@@ -1,11 +1,11 @@
 //! The packaged instructions and their shell examples, not a model's choice of tools.
 
-use super::{checkout, codex_copy, common, git_out, reviewed};
+use super::{checkout, common, git, git_out, reviewed};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-fn package(from: &Path, to: &Path) -> bool {
+pub(super) fn package(from: &Path, to: &Path) -> bool {
     Command::new("sh")
         .arg(from.join("integrations/agy/package.sh"))
         .arg(to)
@@ -13,53 +13,6 @@ fn package(from: &Path, to: &Path) -> bool {
         .unwrap()
         .status
         .success()
-}
-
-#[test]
-fn failed_copy_frees_only_its_own_destination_for_retry() {
-    let tmp = tempfile::tempdir().unwrap();
-    let from = tmp.path().join("source");
-    let to = tmp.path().join("new package");
-    codex_copy(&from);
-    let last = "integrations/shared/craft-fetch-http.sh";
-    fs::remove_file(from.join(last)).unwrap();
-    assert!(!package(&from, &to));
-    assert!(!to.exists(), "partial package blocks a retry");
-    fs::copy(checkout().join(last), from.join(last)).unwrap();
-    assert!(package(&from, &to));
-    assert!(to.join("craft").join(last).is_file());
-    let mine = to.join("keep");
-    fs::write(&mine, "existing").unwrap();
-    assert!(!package(&from, &to));
-    assert_eq!(fs::read_to_string(mine).unwrap(), "existing");
-}
-
-#[test]
-fn failed_copy_does_not_remove_a_replacement_directory() {
-    let tmp = tempfile::tempdir().unwrap();
-    let to = tmp.path().join("-package");
-    common::write_executable(
-        &tmp.path().join("cp"),
-        "#!/bin/sh\nset -e\nmv \"$OUT\" \"$OUT.old\"\nmkdir \"$OUT\"\ntouch \"$OUT/theirs\"\nexit 42\n",
-    )
-    .unwrap();
-    let status = Command::new("sh")
-        .arg(checkout().join("integrations/agy/package.sh"))
-        .arg("-package")
-        .current_dir(tmp.path())
-        .env("OUT", &to)
-        .env(
-            "PATH",
-            format!(
-                "{}:{}",
-                tmp.path().display(),
-                std::env::var("PATH").unwrap()
-            ),
-        )
-        .status()
-        .unwrap();
-    assert_eq!(status.code(), Some(42));
-    assert!(to.join("theirs").is_file());
 }
 
 fn installed(parent: &Path) -> PathBuf {
@@ -100,6 +53,9 @@ fn every_entry_points_to_the_trust_check_before_mcp_recall() {
         "remove the file",
         "exit trap",
         "failure or interruption",
+        "Never put records in command\narguments, logs or the report",
+        "--no-recall --prior-decisions \"$file\"",
+        "--no-recall --recall-degraded=\"no private transfer\"",
     ] {
         assert!(recall.contains(required), "missing {required}");
     }
@@ -158,13 +114,18 @@ fn triage_uses_the_reviewed_commit_and_only_a_distinct_fork() {
     let mut cmd = example(&root, "triage");
     let repo = tmp.path().join("repo");
     reviewed(&repo);
+    git(
+        &repo,
+        &["update-ref", "refs/remotes/origin/release", "HEAD"],
+    );
+    let fork = git_out(&repo, &["rev-parse", "HEAD"]);
+    git(&repo, &["commit", "--allow-empty", "-qm", "reviewed"]);
     let head = git_out(&repo, &["rev-parse", "HEAD"]);
-    let fork = git_out(&repo, &["rev-parse", "origin/main"]);
     let (head, fork) = (head.trim(), fork.trim());
-    super::git(&repo, &["commit", "--allow-empty", "-qm", "checkout drift"]);
+    git(&repo, &["commit", "--allow-empty", "-qm", "checkout drift"]);
     cmd.current_dir(&repo)
         .env("report", "/a report")
-        .env("target", "origin/main");
+        .env("target", "origin/release");
     assert_eq!(
         flags(cmd.env("reviewed", head), "triage"),
         [
@@ -198,6 +159,10 @@ fn triage_import_requires_the_thread_node_id_even_at_identical_sites() {
     assert!(body.contains("`thread_id`"));
     assert!(body.contains("thread's node `id`"));
     assert!(body.contains("never a comment ID"));
+    assert!(body.contains("originalCommit { oid }"));
+    assert!(body.contains("originalLine"));
+    assert!(body.contains("one report and one run per reviewed SHA"));
+    assert!(body.contains("Keep separate threads even at identical locations"));
     assert!(
         root.join("craft/content/prompts/triage-gather-pr.md")
             .is_file()

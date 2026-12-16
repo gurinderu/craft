@@ -575,8 +575,9 @@ holds the versioned binary wrapper, agents, skills and content. `run.sh` sets th
 shared native driver with `--backend agy`. `cli/crates/craft-agent/src/agy.rs` sends one user event on stdin
 and the schema by file; `agy/reply.rs` reads the terminal result, tool errors and usage. Transport tests
 live in `cli/crates/craft-agent/tests/agy.rs` and `tests/agy/fixture.rs`; `cli/bin/craft/tests/plugin_layouts.rs` runs the relocated
-package. `cli/bin/craft/tests/plugin_layouts/agy.rs` tests packaging failures, checks the installed
-instructions and exercises their PR commands. [Installation and permissions](integrations/agy/README.md).
+package. `cli/bin/craft/tests/plugin_layouts/agy.rs` checks the installed instructions and exercises their
+PR commands; `agy_package.rs` tests failed copies, interruption and concurrent publication.
+[Installation and permissions](integrations/agy/README.md).
 
 ## Codex delivery
 

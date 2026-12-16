@@ -2,7 +2,8 @@
 
 Use `agy` (CLI surface checked on 1.5.30), a POSIX shell and a checkout of a craft release with this adapter.
 From the checkout's root, pick a destination that does not exist under a directory you control.
-On a copy error the script removes the partial package so you can retry at the same path:
+The script builds in a private sibling (`mktemp -d`) and publishes the completed package with
+`mv -n` (no overwrite). On a copy error you can retry at the same path:
 
 ```sh
 sh integrations/agy/package.sh ../craft-agy

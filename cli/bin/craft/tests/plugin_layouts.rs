@@ -14,6 +14,9 @@
 
 #[path = "plugin_layouts/agy.rs"]
 mod agy;
+#[cfg(unix)]
+#[path = "plugin_layouts/agy_package.rs"]
+mod agy_package;
 mod common;
 
 use std::path::{Path, PathBuf};
