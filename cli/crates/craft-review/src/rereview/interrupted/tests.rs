@@ -112,9 +112,9 @@ fn a_dropped_finding_the_memory_set_aside_is_left_to_its_row() {
 }
 
 /// A dropped finding found again in its own words is this round's, though its line moved; another
-/// defect under its rule elsewhere in its file is not it.
+/// defect under its rule elsewhere in its file is not it, nor one that now sits on its old line.
 #[test]
-fn a_dropped_finding_is_found_again_by_its_words_or_its_site_never_its_rule_alone() {
+fn a_dropped_finding_is_found_again_by_its_words_never_its_rule_or_old_line() {
     let dropped = LedgerRow {
         file: "src/a.rs".into(),
         line: 3,
@@ -135,4 +135,40 @@ fn a_dropped_finding_is_found_again_by_its_words_or_its_site_never_its_rule_alon
     );
     let other = json!({"file": "src/a.rs", "line": 40, "ruleId": "R", "title": "an unwrap on the read", "tier": "confirmed"});
     assert_eq!(ledger(&chain, &[other], &[]).len(), 2, "both");
+    let on_its_line = json!({"file": "src/a.rs", "line": 3, "ruleId": "R", "title": "an unwrap on the read", "tier": "confirmed"});
+    assert_eq!(
+        ledger(&chain, &[on_its_line], &[]).len(),
+        2,
+        "both, by a stale line"
+    );
+}
+
+/// Two findings of one gate tool in one file under one catalog rule are told apart by the tool's own
+/// lint, however alike their titles: the other lint's finding is not the dropped one found again.
+#[test]
+fn a_dropped_tool_finding_is_not_found_again_by_another_lint_of_the_tool() {
+    let dropped = LedgerRow {
+        file: "src/a.rs".into(),
+        line: 3,
+        rule_id: "R".into(),
+        source: "clippy".into(),
+        tool_rule: "clippy::unwrap_used".into(),
+        title: "called unwrap on a Result value".into(),
+        disposition: "open".into(),
+        ..LedgerRow::default()
+    };
+    let chain = Chain {
+        dropped: vec![dropped],
+        ..Chain::default()
+    };
+    let other_lint = json!({"file": "src/a.rs", "line": 3, "ruleId": "R", "source": "clippy",
+        "toolRule": "clippy::expect_used", "title": "called expect on a Result value", "tier": "confirmed"});
+    assert_eq!(ledger(&chain, &[other_lint], &[]).len(), 2, "both");
+    let same_lint = json!({"file": "src/a.rs", "line": 7, "ruleId": "R", "source": "clippy",
+        "toolRule": "clippy::unwrap_used", "title": "called unwrap on a Result value", "tier": "confirmed"});
+    assert_eq!(
+        ledger(&chain, &[same_lint], &[]).len(),
+        1,
+        "the same lint's, found again"
+    );
 }

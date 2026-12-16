@@ -91,9 +91,8 @@ fn to_verification(run: &Path, mut s: Value, found: &[Value]) {
     }
 }
 
-/// A `fresh` run whose lenses found one of the dropped round's findings again — its rule at its
-/// site, in other words — and that stops while its verifiers are out leaves that finding once: its
-/// own.
+/// A `fresh` run whose lenses found one of the dropped round's findings again, in its own words,
+/// and that stops while its verifiers are out leaves that finding once: its own.
 #[test]
 fn a_stopped_fresh_round_leaves_a_dropped_finding_it_found_again_once() {
     let repo = repo();
@@ -106,11 +105,7 @@ fn a_stopped_fresh_round_leaves_a_dropped_finding_it_found_again_once() {
         ..at(repo.path(), runs.path(), "r2")
     })
     .unwrap();
-    let again = [found(
-        "High",
-        "RS-X",
-        "a constant other than zero comes back",
-    )];
+    let again = [found("High", "RS-X", "X: f still returns 1")];
     to_verification(&r2, s, &again);
     stop(&r2);
     let rows: Vec<String> = link_of(&r2)["ledger"]
@@ -122,7 +117,7 @@ fn a_stopped_fresh_round_leaves_a_dropped_finding_it_found_again_once() {
     assert_eq!(
         rows,
         [
-            "a constant other than zero comes back",
+            "X: f still returns 1",
             "Y: f has no error path",
             "Z: f is unnamed"
         ],
@@ -130,8 +125,9 @@ fn a_stopped_fresh_round_leaves_a_dropped_finding_it_found_again_once() {
     );
 }
 
-/// A `fresh` run whose lenses found another defect under a dropped finding's rule, elsewhere in
-/// its file, and that stops leaves both: the other defect is not the dropped one found again.
+/// A `fresh` run whose lenses found another defect under a dropped finding's rule, on the line that
+/// round recorded it at, and that stops leaves both: the other defect is not the dropped one found
+/// again.
 #[test]
 fn a_stopped_fresh_round_keeps_a_dropped_finding_another_defect_shares_a_rule_with() {
     let repo = repo();
@@ -144,8 +140,8 @@ fn a_stopped_fresh_round_keeps_a_dropped_finding_another_defect_shares_a_rule_wi
         ..at(repo.path(), runs.path(), "r2")
     })
     .unwrap();
-    let mut other = found("High", "RS-X", "an unwrap on the config read");
-    other["line"] = json!(9);
+    // On the dropped finding's own line, as the round that found it recorded it.
+    let other = found("High", "RS-X", "an unwrap on the config read");
     to_verification(&r2, s, &[other]);
     stop(&r2);
     assert_eq!(rows_titled(&r2, "X: f returns 1"), 1);

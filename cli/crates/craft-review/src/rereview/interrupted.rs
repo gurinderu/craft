@@ -16,7 +16,7 @@ use super::{Chain, Fate};
 use crate::absorbed::without_resolved;
 use crate::chain;
 use crate::git;
-use crate::ledger::{LedgerRow, matches_prior, repeats_at};
+use crate::ledger::{LedgerRow, matches_prior};
 use crate::prompts::ReScope;
 use crate::report::Tier;
 use crate::state::{Phase, RunState};
@@ -37,17 +37,19 @@ fn holds(among: &[Value], f: &Value) -> bool {
     among.iter().any(|g| site(g) == site(f))
 }
 
-/// Whether `f` is the dropped finding `host` found again: the same defect by its words, or the
-/// same rule at its very site — never the same file and rule alone, which a different defect
-/// shares (realm @nick/craft, node #982).
+/// Whether `f` is the dropped finding `host` found again: the same defect by its words, and not
+/// told apart by a gate tool — never by the same file and rule alone, which a different defect
+/// shares, nor by the dropped round's line, which the change since may have moved. A re-find in
+/// other words is carried twice, the lesser harm: a finding is never lost (realm @nick/craft, node
+/// #982).
 fn found_again(f: &Value, host: &Value) -> bool {
-    matches_prior(f, host) || repeats_at(f, host)
+    !crate::tool::distinct(f, host) && matches_prior(f, host)
 }
 
 /// The ledger an incomplete round leaves: each prior once, as it came in — open unless its
 /// author's word set it aside, a resolved one without the note of a round that did not finish —,
 /// the carried tombstones, the findings its verifiers settled, and the open findings of the round a
-/// new chain dropped that it did not find again; [`file`] adds what its memory set aside. A prior
+/// new chain dropped that it did not find again ([`found_again`]); [`file`] adds what its memory set aside. A prior
 /// the memory set aside is the memory's row, and one sent to the verifiers is this round's finding,
 /// as a finished round leaves them ([`super::ledger`]).
 fn ledger(chain: &Chain, settled: &[Value], aside: &[Value]) -> Vec<LedgerRow> {
