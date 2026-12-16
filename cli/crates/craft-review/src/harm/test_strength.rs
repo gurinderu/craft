@@ -2,8 +2,9 @@
 //! judged correct, held at Low whatever floor or verified harm raised it, so it never holds the
 //! verdict (realm @nick/craft, nodes #895, #986). The verifier says so in `testStrengthOnly`; a
 //! finding naming wrong behaviour, a lost record, a security or data-loss path, or a promised
-//! behaviour with no test at all is not this class, and its verifier answers false. A finding whose
-//! harm level is security or data-loss is never held, whatever its votes say.
+//! behaviour with no test at all is not this class, and its verifier answers false. A finding that
+//! names a security or data-loss harm — its own or one of its merged claims — is never held,
+//! whatever its votes say.
 
 use serde_json::{Map, Value};
 
@@ -15,7 +16,7 @@ const VOTE: &str = "testStrengthOnly";
 pub(crate) const MARK: &str = "testStrengthAtCorrectCode";
 /// The most such a finding is allowed.
 const HELD: &str = "Low";
-/// The harm levels a finding keeps its severity at, held or not.
+/// The harm levels a finding naming one keeps its severity at, held or not.
 const NEVER_HELD: [&str; 2] = ["security", "data-loss"];
 
 /// Whether a strict majority of the shaped `votes` judge the finding test strength at correct code.
@@ -43,6 +44,20 @@ pub(crate) fn marked(f: &Value) -> Value {
     Value::Object(out)
 }
 
+/// Whether `f` names a security or data-loss harm: its own level (the verified one, once raised) or
+/// a merged claim's.
+fn names_kept_harm(f: &Value) -> bool {
+    let claims = f.get("harmClaims").and_then(Value::as_array);
+    let claimed = claims
+        .into_iter()
+        .flatten()
+        .filter_map(|c| text(c, "harmLevel"));
+    text(f, "harmLevel")
+        .into_iter()
+        .chain(claimed)
+        .any(|l| NEVER_HELD.contains(&l))
+}
+
 /// `f` held at Low, with a note saying why, when it carries the mark, sits above Low and names no
 /// security or data-loss harm; else unchanged.
 pub(crate) fn hold(f: &Value) -> Value {
@@ -50,8 +65,7 @@ pub(crate) fn hold(f: &Value) -> Value {
     let above = severity_rank(severity)
         .zip(severity_rank(HELD))
         .is_some_and(|(at, held)| at < held);
-    let kept = text(f, "harmLevel").is_some_and(|l| NEVER_HELD.contains(&l));
-    if f.get(MARK) != Some(&Value::Bool(true)) || !above || kept {
+    if f.get(MARK) != Some(&Value::Bool(true)) || !above || names_kept_harm(f) {
         return f.clone();
     }
     let mut out = f.as_object().cloned().unwrap_or_default();

@@ -103,13 +103,24 @@ fn a_finding_its_verifiers_say_is_more_than_test_strength_keeps_its_severity() {
 }
 
 #[test]
-fn a_security_or_data_loss_harm_is_never_held() {
+fn a_finding_naming_a_security_or_data_loss_harm_is_never_held() {
+    let mut rejects = vote(true, "none");
+    rejects["harmSupported"] = json!(false);
     for level in ["security", "data-loss"] {
-        let f = finding(&json!({"harmLevel": level}));
-        let out = settled(&f, &[Some(vote(true, level)), Some(vote(true, level))]);
-        assert_eq!(out[MARK], true, "{out}");
-        assert_eq!(out["severity"], "High", "{out}");
-        assert!(!why(&out).contains("held at Low"), "{out}");
+        let confirmed = finding(&json!({"harmLevel": level}));
+        let claimed = finding(&json!({"severity": "High", "harmLevel": level}));
+        let merged = finding(&json!({"severity": "High", "harmClaims": [
+            {"harmLevel": "intent-unmet"}, {"harmLevel": level}]}));
+        for (f, v) in [
+            (confirmed, vote(true, level)),
+            (claimed, rejects.clone()),
+            (merged, rejects.clone()),
+        ] {
+            let out = settled(&f, &[Some(v.clone()), Some(v)]);
+            assert_eq!(out[MARK], true, "{out}");
+            assert_eq!(out["severity"], "High", "{out}");
+            assert!(!why(&out).contains("held at Low"), "{out}");
+        }
     }
 }
 
