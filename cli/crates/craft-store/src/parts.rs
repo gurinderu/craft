@@ -39,7 +39,9 @@ pub fn part_key(r: &Obj) -> Option<String> {
 /// a link, or as given with `<dir>/` or `<dir>/./`, names the directory one filed resolved names
 /// (realm @nick/craft, node #984). A relative one, which no directory of the reader's resolves,
 /// drops only its `.` components and trailing slashes; one holding an unpaired surrogate stands as
-/// written.
+/// written. It resolves against the filesystem as it is now: a record filed through a link and
+/// never resolved changes identity if that link is later removed or re-pointed — only records
+/// filed before the writer filed resolved paths are exposed.
 #[must_use]
 pub fn cli_run(r: &Obj) -> JsString {
     use std::path::{Component, Path, PathBuf};
