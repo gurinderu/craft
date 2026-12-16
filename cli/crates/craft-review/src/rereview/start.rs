@@ -160,7 +160,10 @@ pub fn begin(
                     branch,
                     scope: key.2,
                 };
-                chain.not_carried = super::dropped::of(runs, cwd, key);
+                if let Some((named, rows)) = super::dropped::of(runs, cwd, key) {
+                    chain.not_carried = Some(named);
+                    chain.dropped = rows;
+                }
             }
             chain.unchained = Some(branch::unchained(why, &resolved));
         }

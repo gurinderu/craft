@@ -27,3 +27,20 @@ fn a_resolved_prior_keeps_its_adjudicators_note() {
     assert_eq!((fate, why.as_str()), (Fate::Resolved, "it breaks"));
     assert_eq!(resolved_note(&why), None);
 }
+
+/// A prior that carries an earlier round's resolved note — reopened by a round that did not finish
+/// — keeps none of it when this round finds it still open, or resolves it with no note of its own:
+/// the note is never credited to this round (realm @nick/craft, node #982).
+#[test]
+fn an_earlier_rounds_resolved_note_is_never_carried_as_this_rounds() {
+    let stale = LedgerRow {
+        why: "it breaks — resolved: the guard returns early".into(),
+        ..LedgerRow::default()
+    };
+    let said = |status: &str| json!({"status": status, "note": "", "attack": ""});
+    let (fate, why) = fate_of(&stale, Some(&said("still-open")));
+    assert_eq!((fate, why.as_str()), (Fate::StillOpen, "it breaks"));
+    let (fate, why) = fate_of(&stale, Some(&said("resolved")));
+    assert_eq!((fate, why.as_str()), (Fate::Resolved, "it breaks"));
+    assert_eq!(resolved_note(&why), None);
+}

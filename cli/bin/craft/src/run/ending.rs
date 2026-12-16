@@ -12,6 +12,7 @@ use super::protocol::{Lifecycle, Protocol};
 use super::recovered::{Recovered, note_lost, recover};
 use super::stepped;
 use craft_review::filing::{StopCause, UNFINISHED};
+use craft_review::rereview::interrupted::NOT_LEFT;
 use craft_step::claude::lock::Held;
 
 use super::report::{cut_short, finished_answer, resume_hint, said_section, stopped_answer, text};
@@ -193,9 +194,7 @@ pub(crate) fn reviewed<P: Protocol>(d: &Driver<'_, P>, ending: Ending, r: &mut R
                 .run
                 .as_deref()
                 .and_then(|run| d.proto.unfinished(run, &not_run));
-            for line in filed.into_iter().flatten() {
-                r.lost.note_line(line, &log);
-            }
+            note_filed(filed, r, &log);
             stopped(&why, r, run)
         }
         // A stop the recovery filed (what did not land noted), or none to file — no run, a resume
@@ -234,11 +233,36 @@ fn held<P: Protocol>(
 }
 
 /// The answer to a run the loop stopped for `why`, its stop filed.
+/// What filing a stopped run did, noted in `r`: the lines of what did not land as its telemetry;
+/// a round link that could not be left apart, as no record of the store, so its failure is never
+/// read as a lost record (realm @nick/craft, node #982).
+fn note_filed(filed: Option<Vec<String>>, r: &mut Running, log: &dyn Fn(&str)) {
+    for line in filed.into_iter().flatten() {
+        if line.starts_with(NOT_LEFT) {
+            log(&format!("⚠️ {line}"));
+            r.unlinked = Some(line);
+        } else {
+            r.lost.note_line(line, log);
+        }
+    }
+}
+
+/// The answer's word on a round link the stop could not leave; `""` when it left one or none.
+fn unlinked(r: &Running) -> String {
+    r.unlinked.as_deref().map_or_else(String::new, |line| {
+        format!("⚠️ {line}: the branch's next round builds on an older round.")
+    })
+}
+
 fn stopped(why: &str, r: &Running, run: Option<String>) -> Answer {
     Answer {
         text: with_notes(
             &stopped_answer(why),
-            &[said_section(&r.said, &r.blocked), r.lost.section()],
+            &[
+                said_section(&r.said, &r.blocked),
+                unlinked(r),
+                r.lost.section(),
+            ],
         ),
         finished: false,
         step: None,
@@ -264,15 +288,11 @@ fn signalled<P: Protocol>(d: &Driver<'_, P>, code: u8, caught: &Caught, r: &mut 
         }
     };
     let run = r.run.as_ref().map(|p| p.display().to_string());
-    for line in r
+    let filed = r
         .run
         .as_deref()
-        .and_then(|run| d.proto.unfinished(run, &[&why]))
-        .into_iter()
-        .flatten()
-    {
-        r.lost.note_line(line, &log);
-    }
+        .and_then(|run| d.proto.unfinished(run, &[&why]));
+    note_filed(filed, r, &log);
     let resume = match caught {
         Caught::Starting(_) => FRESH.to_owned(),
         Caught::Running => run
@@ -281,7 +301,10 @@ fn signalled<P: Protocol>(d: &Driver<'_, P>, code: u8, caught: &Caught, r: &mut 
             .unwrap_or_default(),
     };
     Answer {
-        text: with_notes(&stopped_answer(&why), &[resume, r.lost.section()]),
+        text: with_notes(
+            &stopped_answer(&why),
+            &[resume, unlinked(r), r.lost.section()],
+        ),
         finished: false,
         step: None,
         run,

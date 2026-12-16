@@ -183,6 +183,11 @@ pub struct Chain {
     /// report does not read as though they were judged (realm @nick/craft, node #982).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub not_carried: Option<NotCarried>,
+    /// Those findings' rows, which only a round that stops INCOMPLETE leaves in its link: its next
+    /// round judges them, rather than lose them to a new chain no round finished (realm
+    /// @nick/craft, node #982).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub dropped: Vec<LedgerRow>,
 }
 
 impl Chain {

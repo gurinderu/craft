@@ -55,9 +55,9 @@ pub fn severe(severity: &str) -> bool {
     )
 }
 
-/// The open findings of the newest round of `key` under `runs` on `cwd`'s history; `None` when it
-/// holds none, or there is no such round.
-pub(super) fn of(runs: &Path, cwd: &Path, key: Key<'_>) -> Option<NotCarried> {
+/// The open findings of the newest round of `key` under `runs` on `cwd`'s history, named and as
+/// their rows; `None` when it holds none, or there is no such round.
+pub(super) fn of(runs: &Path, cwd: &Path, key: Key<'_>) -> Option<(NotCarried, Vec<LedgerRow>)> {
     let prior = chain::newest(runs, cwd, key)?;
     let open: Vec<&LedgerRow> = prior
         .record
@@ -68,15 +68,17 @@ pub(super) fn of(runs: &Path, cwd: &Path, key: Key<'_>) -> Option<NotCarried> {
     if open.is_empty() {
         return None;
     }
-    Some(NotCarried {
+    let named = NotCarried {
         run: prior.dir.display().to_string(),
         round: prior.record.round,
-        head: prior.record.head,
+        head: prior.record.head.clone(),
         open: open.len(),
         severe: open
-            .into_iter()
+            .iter()
             .filter(|r| severe(&r.severity))
+            .copied()
             .map(Unread::of)
             .collect(),
-    })
+    };
+    Some((named, open.into_iter().cloned().collect()))
 }

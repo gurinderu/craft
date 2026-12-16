@@ -13,6 +13,7 @@ use serde_json::Value;
 
 use super::absorb::LEDGER_DUP;
 use super::{Chain, Fate};
+use crate::absorbed::without_resolved;
 use crate::chain;
 use crate::git;
 use crate::ledger::LedgerRow;
@@ -20,9 +21,28 @@ use crate::prompts::ReScope;
 use crate::report::Tier;
 use crate::state::{Phase, RunState};
 
-/// The ledger an incomplete round leaves: each prior as it came in, open unless its author's word
-/// set it aside, the carried tombstones, and the findings its verifiers settled; [`file`] adds what
-/// its memory set aside.
+/// How a round link that could not be left is said, before why.
+pub const NOT_LEFT: &str = "the round link of this run was not left";
+
+/// Whether `among` holds the finding `f`: the same file, line and title.
+fn holds(among: &[Value], f: &Value) -> bool {
+    let site = |f: &Value| {
+        let text = |k: &str| f.get(k).and_then(Value::as_str).unwrap_or("").to_owned();
+        (
+            text("file"),
+            f.get("line").and_then(Value::as_i64),
+            text("title"),
+        )
+    };
+    among.iter().any(|g| site(g) == site(f))
+}
+
+/// The ledger an incomplete round leaves: each prior once, as it came in — open unless its
+/// author's word set it aside, a resolved one without the note of a round that did not finish —,
+/// the carried tombstones, the findings its verifiers settled, and the open findings of the round a
+/// new chain dropped; [`file`] adds what its memory set aside. A prior the memory set aside is the
+/// memory's row, and one sent to the verifiers is its settled finding, as a finished round leaves
+/// them ([`super::ledger`]).
 fn ledger(chain: &Chain, settled: &[Value]) -> Vec<LedgerRow> {
     let mut rows: Vec<LedgerRow> = settled
         .iter()
@@ -31,19 +51,25 @@ fn ledger(chain: &Chain, settled: &[Value]) -> Vec<LedgerRow> {
         .map(LedgerRow::open)
         .collect();
     for p in &chain.priors {
-        let kept = matches!(
-            p.fate,
-            Fate::Carried | Fate::Retired | Fate::Deferred | Fate::Covered
-        );
-        rows.push(if kept {
-            p.row.clone()
-        } else {
-            LedgerRow {
-                disposition: "open".into(),
-                ..p.row.clone()
+        match p.fate {
+            Fate::Carried | Fate::Retired | Fate::Deferred | Fate::Covered => {
+                rows.push(p.row.clone());
             }
-        });
+            Fate::SetAside => {}
+            Fate::Reverify if holds(settled, &p.row.finding()) => {}
+            Fate::Pending
+            | Fate::Resolved
+            | Fate::StillOpen
+            | Fate::Regressed
+            | Fate::Unverified
+            | Fate::Reverify => rows.push(LedgerRow {
+                disposition: "open".into(),
+                why: without_resolved(&p.row.why).to_owned(),
+                ..p.row.clone()
+            }),
+        }
     }
+    rows.extend(chain.dropped.iter().cloned());
     rows.extend(chain.tombstones.iter().cloned());
     rows
 }
@@ -80,7 +106,10 @@ pub fn file(dir: &Path, run: &RunState) -> std::io::Result<()> {
     let mut shown = run.clone();
     crate::verify::stood(&mut shown);
     // And what its memory set aside — a finding it settled and a record then took out of
-    // `settled` —, as a finished round's ledger carries it.
+    // `settled` —, as a finished round's ledger carries it: the memory's row alone, though a stop
+    // after the memory emptied `settled` settles it again from the round's findings.
+    let aside = &shown.memory.set_aside;
+    shown.settled.retain(|f| !holds(aside, f));
     let mut rows = ledger(c, &shown.settled);
     rows.extend(shown.memory.ledger_rows());
     let mut record = chain::record(&c.repo, branch, &run.diff.head, c.round, rows);
@@ -97,9 +126,7 @@ pub fn file(dir: &Path, run: &RunState) -> std::io::Result<()> {
 #[must_use]
 pub fn file_saved(dir: &Path) -> Option<String> {
     let run = crate::state::load(dir).ok()?;
-    file(dir, &run)
-        .err()
-        .map(|e| format!("the round link of this run was not left: {e}"))
+    file(dir, &run).err().map(|e| format!("{NOT_LEFT}: {e}"))
 }
 
 #[cfg(test)]

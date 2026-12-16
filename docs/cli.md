@@ -35,7 +35,8 @@ did not carry, those at Medium and above by title and file. A delta round lists 
 standing in files it did not read. A run that stops INCOMPLETE leaves its round link with what it has, in a format a craft that predates it skips (it
 builds on an older round instead): the next
 round builds on it, judges again every finding it carried and every finding its own lenses had found, and reads
-again from where its lenses started.
+again from where its lenses started. A `--fresh` run that stops so carries the open findings of the round it did
+not carry, so the next round judges them rather than lose them.
 
 ## A delta after merging the trunk
 

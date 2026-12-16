@@ -22,6 +22,16 @@ const SUFFIXES: [&str; 5] = [
 /// #982).
 pub(crate) const RESOLVED: &str = " — resolved: ";
 
+/// `why` without the adjudicator's note on a round that judged its prior resolved: a later round
+/// that keeps the prior open, or resolves it with no note of its own, never carries that note as
+/// its own (realm @nick/craft, node #982).
+#[must_use]
+pub(crate) fn without_resolved(why: &str) -> &str {
+    why.rfind(RESOLVED)
+        .and_then(|at| why.get(..at))
+        .unwrap_or(why)
+}
+
 /// The opening of the mark a round puts after a prior's rationale when it reopens it.
 pub(crate) const REOPENED: &str = " (reopened: ";
 /// The opening of the mark a prior carries once the project rule that covered it no longer does.

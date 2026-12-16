@@ -76,6 +76,9 @@ pub(crate) struct Running {
     /// A line the record of a stopped run carries beside its cause: the model the preflight saw
     /// refused, and why (`preflight.rs`).
     pub(crate) stop_line: Option<String>,
+    /// Why the review's round link could not be left when the loop stopped it (realm
+    /// @nick/craft, node #982).
+    pub(crate) unlinked: Option<String>,
 }
 
 pub(crate) fn is_done(step: &Value) -> bool {
