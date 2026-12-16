@@ -32,7 +32,8 @@ fix commits is `--base <the last reviewed commit> --delta --full-every 0 --depth
 then the run continues the branch's chain from its newest round, reading from that base, and its report says so. A run that does start a new chain names, in
 its report's Re-review section and its record's `reReview.notCarried`, the open findings of the newest round it
 did not carry, those at Medium and above by title and file. A delta round lists the earlier findings still
-standing in files it did not read. A run that stops INCOMPLETE leaves its round link with what it has: the next
+standing in files it did not read. A run that stops INCOMPLETE leaves its round link with what it has, in a format a craft that predates it skips (it
+builds on an older round instead): the next
 round builds on it, judges again every finding it carried and every finding its own lenses had found, and reads
 again from where its lenses started.
 

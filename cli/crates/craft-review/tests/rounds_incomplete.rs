@@ -30,8 +30,13 @@ fn a_round_that_ends_incomplete_is_the_one_the_next_round_builds_on() {
     let link: Value =
         serde_json::from_str(&std::fs::read_to_string(r2.join("round.json")).unwrap()).unwrap();
     assert_eq!(
-        (&link["round"], &link["incomplete"], &link["from"]),
-        (&json!(2), &json!(true), &json!(r1)),
+        (
+            &link["version"],
+            &link["round"],
+            &link["incomplete"],
+            &link["from"]
+        ),
+        (&json!(2), &json!(2), &json!(true), &json!(r1)),
         "{link}"
     );
     commit(repo.path(), "src/lib.rs", "pub fn f() -> u8 { 2 }\n");
@@ -233,6 +238,11 @@ fn a_finished_rounds_link_is_never_replaced_by_an_incomplete_one() {
     craft_review::filing::unfinished(&r1, &["stopped"], &w);
     let link = link_of(&r1);
     assert_eq!(link.get("incomplete"), None, "{link}");
+    assert_eq!(
+        link["version"],
+        json!(1),
+        "a finished link stays in the format every binary reads"
+    );
     assert_eq!(titles(&r1).len(), 3, "{link}");
 }
 

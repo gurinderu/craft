@@ -14,6 +14,11 @@ use crate::ledger::LedgerRow;
 
 /// The round record's format; a record of another format is not read as a round.
 const ROUND_VERSION: u32 = 1;
+/// The format of an incomplete round's record: a binary that knows only [`ROUND_VERSION`] skips
+/// it, as it skips any version it does not know, and builds on an older round rather than read it
+/// as a finished round that closed what it judged (realm @nick/craft, node #982). This binary
+/// reads both.
+const INCOMPLETE_VERSION: u32 = 2;
 
 /// The round record of a finished run.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -146,7 +151,7 @@ fn read_record(dir: &Path) -> Option<RoundRecord> {
     let text = std::fs::read_to_string(record_path(dir)).ok()?;
     serde_json::from_str::<RoundRecord>(&text)
         .ok()
-        .filter(|r| r.version == ROUND_VERSION)
+        .filter(|r| [ROUND_VERSION, INCOMPLETE_VERSION].contains(&r.version))
 }
 
 /// The chain a round belongs to: its repository, its branch and the scope it reviewed (`""`, the
@@ -247,7 +252,16 @@ pub fn periodic_rescan(round: u32, full_every: u32) -> bool {
 /// # Errors
 /// When it cannot be encoded or written.
 pub fn file_record(dir: &Path, record: &RoundRecord) -> std::io::Result<()> {
-    let text = serde_json::to_string_pretty(record).map_err(std::io::Error::other)?;
+    let version = if record.incomplete {
+        INCOMPLETE_VERSION
+    } else {
+        ROUND_VERSION
+    };
+    let record = RoundRecord {
+        version,
+        ..record.clone()
+    };
+    let text = serde_json::to_string_pretty(&record).map_err(std::io::Error::other)?;
     std::fs::write(record_path(dir), format!("{text}\n"))
 }
 
@@ -278,7 +292,36 @@ pub fn record(
 
 #[cfg(test)]
 mod tests {
-    use super::periodic_rescan;
+    use super::{ROUND_VERSION, RoundRecord, file_record, periodic_rescan, read_record, record};
+
+    /// The version `dir`'s record was written at, and whether a binary that reads only the finished
+    /// format — 0.67.0's `read_record` — would take it as a round.
+    fn as_written(dir: &std::path::Path) -> (u64, bool) {
+        let text = std::fs::read_to_string(super::record_path(dir)).unwrap();
+        let raw: serde_json::Value = serde_json::from_str(&text).unwrap();
+        let old = serde_json::from_str::<RoundRecord>(&text)
+            .ok()
+            .filter(|r| r.version == ROUND_VERSION);
+        (raw["version"].as_u64().unwrap(), old.is_some())
+    }
+
+    /// A finished round's link is written at the format every binary reads; an incomplete one's at
+    /// the next, which a binary knowing only the first skips; this binary reads both.
+    #[test]
+    fn an_incomplete_link_is_a_format_older_binaries_skip_and_this_one_reads() {
+        let (done, cut) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+        let finished = record("/r", "b", "h", 1, Vec::new());
+        file_record(done.path(), &finished).unwrap();
+        let incomplete = RoundRecord {
+            incomplete: true,
+            ..finished
+        };
+        file_record(cut.path(), &incomplete).unwrap();
+        assert_eq!(as_written(done.path()), (1, true));
+        assert_eq!(as_written(cut.path()), (2, false));
+        assert!(read_record(done.path()).is_some_and(|r| !r.incomplete));
+        assert!(read_record(cut.path()).is_some_and(|r| r.incomplete));
+    }
 
     #[test]
     fn every_nth_round_rescans_and_zero_never_does() {
