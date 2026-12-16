@@ -66,21 +66,8 @@ fn a_stopped_fresh_round_carries_the_findings_it_dropped() {
     );
 }
 
-/// A `fresh` run whose lenses found one of the dropped round's findings again and that stops while
-/// its verifiers are out leaves that finding once: its own.
-#[test]
-fn a_stopped_fresh_round_leaves_a_dropped_finding_it_found_again_once() {
-    let repo = repo();
-    let runs = tempfile::tempdir().unwrap();
-    round_one(repo.path(), runs.path());
-    commit(repo.path(), "src/lib.rs", "pub fn f() -> u8 { 0 }\n");
-    let r2 = runs.path().join("r2");
-    let mut s = step::start(&StartOptions {
-        fresh: true,
-        ..at(repo.path(), runs.path(), "r2")
-    })
-    .unwrap();
-    let again = [found("High", "RS-X", "X: f still returns 1")];
+/// The run in `run` answered until its verifiers are handed out, its errors lens reporting `found`.
+fn to_verification(run: &Path, mut s: Value, found: &[Value]) {
     while !ids(&s).iter().any(|id| id.starts_with("verify-")) {
         let answers = ids(&s)
             .into_iter()
@@ -94,14 +81,37 @@ fn a_stopped_fresh_round_leaves_a_dropped_finding_it_found_again_once() {
                     let mine = rest.starts_with("errors");
                     lens(
                         rest.split('-').next().unwrap(),
-                        if mine { &again } else { &[] },
+                        if mine { found } else { &[] },
                     )
                 };
                 (id, a)
             })
             .collect();
-        s = submit(&r2, Value::Object(answers));
+        s = submit(run, Value::Object(answers));
     }
+}
+
+/// A `fresh` run whose lenses found one of the dropped round's findings again — its rule at its
+/// site, in other words — and that stops while its verifiers are out leaves that finding once: its
+/// own.
+#[test]
+fn a_stopped_fresh_round_leaves_a_dropped_finding_it_found_again_once() {
+    let repo = repo();
+    let runs = tempfile::tempdir().unwrap();
+    round_one(repo.path(), runs.path());
+    commit(repo.path(), "src/lib.rs", "pub fn f() -> u8 { 0 }\n");
+    let r2 = runs.path().join("r2");
+    let s = step::start(&StartOptions {
+        fresh: true,
+        ..at(repo.path(), runs.path(), "r2")
+    })
+    .unwrap();
+    let again = [found(
+        "High",
+        "RS-X",
+        "a constant other than zero comes back",
+    )];
+    to_verification(&r2, s, &again);
     stop(&r2);
     let rows: Vec<String> = link_of(&r2)["ledger"]
         .as_array()
@@ -112,12 +122,34 @@ fn a_stopped_fresh_round_leaves_a_dropped_finding_it_found_again_once() {
     assert_eq!(
         rows,
         [
-            "X: f still returns 1",
+            "a constant other than zero comes back",
             "Y: f has no error path",
             "Z: f is unnamed"
         ],
         "{rows:?}"
     );
+}
+
+/// A `fresh` run whose lenses found another defect under a dropped finding's rule, elsewhere in
+/// its file, and that stops leaves both: the other defect is not the dropped one found again.
+#[test]
+fn a_stopped_fresh_round_keeps_a_dropped_finding_another_defect_shares_a_rule_with() {
+    let repo = repo();
+    let runs = tempfile::tempdir().unwrap();
+    round_one(repo.path(), runs.path());
+    commit(repo.path(), "src/lib.rs", "pub fn f() -> u8 { 0 }\n");
+    let r2 = runs.path().join("r2");
+    let s = step::start(&StartOptions {
+        fresh: true,
+        ..at(repo.path(), runs.path(), "r2")
+    })
+    .unwrap();
+    let mut other = found("High", "RS-X", "an unwrap on the config read");
+    other["line"] = json!(9);
+    to_verification(&r2, s, &[other]);
+    stop(&r2);
+    assert_eq!(rows_titled(&r2, "X: f returns 1"), 1);
+    assert_eq!(rows_titled(&r2, "an unwrap on the config read"), 1);
 }
 
 /// Answers every task of `s` until the run is done or hands out lenses: each adjudicator `status`

@@ -110,3 +110,29 @@ fn a_dropped_finding_the_memory_set_aside_is_left_to_its_row() {
     let aside = [json!({"file": "src/a.rs", "title": "undocumented"})];
     assert_eq!(ledger(&chain, &[], &aside), Vec::<LedgerRow>::new());
 }
+
+/// A dropped finding found again in its own words is this round's, though its line moved; another
+/// defect under its rule elsewhere in its file is not it.
+#[test]
+fn a_dropped_finding_is_found_again_by_its_words_or_its_site_never_its_rule_alone() {
+    let dropped = LedgerRow {
+        file: "src/a.rs".into(),
+        line: 3,
+        rule_id: "R".into(),
+        title: "f returns one, not zero".into(),
+        disposition: "open".into(),
+        ..LedgerRow::default()
+    };
+    let chain = Chain {
+        dropped: vec![dropped],
+        ..Chain::default()
+    };
+    let moved = json!({"file": "src/a.rs", "line": 40, "ruleId": "R", "title": "f returns one not zero", "tier": "confirmed"});
+    assert_eq!(
+        ledger(&chain, &[moved], &[]).len(),
+        1,
+        "the settled one alone"
+    );
+    let other = json!({"file": "src/a.rs", "line": 40, "ruleId": "R", "title": "an unwrap on the read", "tier": "confirmed"});
+    assert_eq!(ledger(&chain, &[other], &[]).len(), 2, "both");
+}

@@ -16,7 +16,7 @@ use super::{Chain, Fate};
 use crate::absorbed::without_resolved;
 use crate::chain;
 use crate::git;
-use crate::ledger::{LedgerRow, repeats};
+use crate::ledger::{LedgerRow, matches_prior, repeats_at};
 use crate::prompts::ReScope;
 use crate::report::Tier;
 use crate::state::{Phase, RunState};
@@ -35,6 +35,13 @@ fn holds(among: &[Value], f: &Value) -> bool {
         )
     };
     among.iter().any(|g| site(g) == site(f))
+}
+
+/// Whether `f` is the dropped finding `host` found again: the same defect by its words, or the
+/// same rule at its very site — never the same file and rule alone, which a different defect
+/// shares (realm @nick/craft, node #982).
+fn found_again(f: &Value, host: &Value) -> bool {
+    matches_prior(f, host) || repeats_at(f, host)
 }
 
 /// The ledger an incomplete round leaves: each prior once, as it came in — open unless its
@@ -76,10 +83,7 @@ fn ledger(chain: &Chain, settled: &[Value], aside: &[Value]) -> Vec<LedgerRow> {
             .iter()
             .filter(|d| {
                 let host = d.finding();
-                !settled
-                    .iter()
-                    .chain(aside)
-                    .any(|f| repeats(f, &host, false))
+                !settled.iter().chain(aside).any(|f| found_again(f, &host))
             })
             .cloned(),
     );
