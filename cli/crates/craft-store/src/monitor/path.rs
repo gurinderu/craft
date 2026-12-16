@@ -23,15 +23,12 @@ pub fn resolved(path: &Path) -> PathBuf {
         if let Ok(canonical) = head.as_path().canonicalize() {
             return rest.iter().rev().fold(canonical, |p, c| p.join(c));
         }
-        match head.clone().next_back() {
-            Some(last @ (Component::Normal(_) | Component::ParentDir)) => {
-                head.next_back();
-                rest.push(last);
-            }
-            _ => {
-                let at = head.as_path().to_path_buf();
-                return rest.iter().rev().fold(at, |p, c| p.join(c));
-            }
-        }
+        let Some(last @ (Component::Normal(_) | Component::ParentDir)) = head.clone().next_back()
+        else {
+            let at = head.as_path().to_path_buf();
+            return rest.iter().rev().fold(at, |p, c| p.join(c));
+        };
+        head.next_back();
+        rest.push(last);
     }
 }
