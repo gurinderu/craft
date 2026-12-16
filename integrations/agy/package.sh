@@ -1,6 +1,8 @@
 #!/bin/sh
 # Lay out a local Antigravity plugin from a release checkout (realm @nick/craft, node #995).
 set -eu
+# The shell also writes diagnostics itself, including on failed redirections.
+trap '' PIPE XFSZ
 root=$(CDPATH= cd "$(dirname "$0")/../.." && pwd -P)
 out=${1:?usage: sh integrations/agy/package.sh NEW_DIRECTORY}
 case $out in
@@ -13,7 +15,7 @@ while [ "$out" != / ] && [ "${out%/}" != "$out" ]; do out=${out%/}; done
 name=${out##*/}
 cd -P "${out%/*}/"
 warn() {
-  (trap '' PIPE XFSZ; printf 'craft: %s\n' "$1" >&2) || :
+  (printf 'craft: %s\n' "$1" >&2) || :
 }
 if [ -z "$name" ] || [ -e "./$name" ] || [ -L "./$name" ]; then
   warn "destination already exists: $out"

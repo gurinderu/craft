@@ -317,24 +317,27 @@ fn failed_discard_reports_the_stage_without_masking_the_copy_failure() {
     }
 }
 
+fn limited_shell(parent: &Path) -> Command {
+    let log = fs::File::options()
+        .create_new(true)
+        .append(true)
+        .open(parent.join("log"))
+        .unwrap();
+    log.set_len(16 * 1024 * 1024).unwrap();
+    let mut shell = Command::new("sh");
+    shell.stderr(log).args([
+        "-c",
+        "ulimit -c 0 && ulimit -f 8192 && exec sh \"$@\"",
+        "limit",
+    ]);
+    shell
+}
+
 #[test]
 fn a_full_diagnostic_log_cannot_interrupt_cleanup() {
     for (tool, status) in [("mv", 1), ("rmdir", 0)] {
         let tmp = tempfile::tempdir().unwrap();
-        let mut shell = Command::new("sh");
-        shell.args([
-            "-c",
-            "ulimit -c 0 && ulimit -f 8192 && exec sh \"$@\"",
-            "limit",
-        ]);
-        let log = fs::File::options()
-            .create_new(true)
-            .append(true)
-            .open(tmp.path().join("log"))
-            .unwrap();
-        log.set_len(16 * 1024 * 1024).unwrap();
-        let result = intercept_with(tmp.path(), tool, "exit 1", shell)
-            .stderr(log)
+        let result = intercept_with(tmp.path(), tool, "exit 1", limited_shell(tmp.path()))
             .status()
             .unwrap();
         assert_eq!(result.code(), Some(status));
@@ -346,6 +349,40 @@ fn a_full_diagnostic_log_cannot_interrupt_cleanup() {
             assert_eq!(fs::read_dir(tmp.path()).unwrap().count(), 2);
         }
     }
+}
+
+#[test]
+fn shell_diagnostic_failures_preserve_the_missing_copy_error() {
+    let tmp = tempfile::tempdir().unwrap();
+    let bin = tmp.path().join("bin");
+    fs::create_dir(&bin).unwrap();
+    let path = env::var_os("PATH").unwrap();
+    for tool in ["dirname", "sed", "mktemp", "mkdir", "rm", "rmdir", "sh"] {
+        let src = env::split_paths(&path)
+            .map(|p| p.join(tool))
+            .find(|p| p.is_file())
+            .unwrap();
+        std::os::unix::fs::symlink(src.canonicalize().unwrap(), bin.join(tool)).unwrap();
+    }
+    let run = |cmd: &mut Command| {
+        cmd.arg(checkout().join("integrations/agy/package.sh"))
+            .arg("out")
+            .current_dir(tmp.path())
+            .env("PATH", &bin)
+            .output()
+            .unwrap()
+    };
+    let control = run(&mut Command::new("sh"));
+    assert_eq!(control.status.code(), Some(127));
+    assert!(String::from_utf8_lossy(&control.stderr).contains("cp:"));
+    let (reader, writer) = std::io::pipe().unwrap();
+    drop(reader);
+    let broken = run(Command::new("sh").stderr(writer));
+    assert_eq!(broken.status.code(), Some(127));
+    assert_eq!(fs::read_dir(tmp.path()).unwrap().count(), 1);
+    let full = run(&mut limited_shell(tmp.path()));
+    assert_eq!(full.status.code(), Some(127));
+    assert_eq!(fs::read_dir(tmp.path()).unwrap().count(), 2);
 }
 
 #[test]
