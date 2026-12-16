@@ -12,6 +12,8 @@
     reason = "the fixture helpers fail the test loudly, like the tests they serve"
 )]
 
+#[path = "plugin_layouts/agy.rs"]
+mod agy;
 mod common;
 
 use std::path::{Path, PathBuf};
@@ -39,7 +41,7 @@ if (argv.includes('--input-format')) {
   if (at('--model') !== 'gemini-test') process.exit(1)
   const result = {status:'SUCCESS',response:'OK'}
   if (argv.includes('--json-schema')) {
-    if (!prompt.includes('Never edit files or run commands that make changes')) process.exit(1)
+    if (!prompt.includes('Keep the reviewed checkout read-only')) process.exit(1)
     const schema = JSON.parse(fs.readFileSync(at('--json-schema'), 'utf8'))
     const required = s => s.type === 'object' ? {...s, properties:Object.fromEntries(
       (s.required ?? []).map(k => [k,required(s.properties[k])]))} : s

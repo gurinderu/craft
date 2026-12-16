@@ -1,7 +1,8 @@
 # Google Antigravity CLI
 
 Use `agy` (CLI surface checked on 1.5.30), a POSIX shell and a checkout of a craft release with this adapter.
-From the checkout's root, pick a destination that does not exist:
+From the checkout's root, pick a destination that does not exist under a directory you control.
+On a copy error the script removes the partial package so you can retry at the same path:
 
 ```sh
 sh integrations/agy/package.sh ../craft-agy
