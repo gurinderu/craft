@@ -63,6 +63,7 @@ async fn successful_permissions_are_not_refusals() {
         "Approval is not required",
         "Request completed",
         "Tool authorized by policy",
+        "Tool must use sandbox",
         "Permission request for read_file was granted",
         "Permission request for list_dir approved",
         "Permission granted for list_dir request completed",
@@ -82,6 +83,14 @@ async fn successful_permissions_are_not_refusals() {
         "Permission request for mcp-1.echo_denied was granted",
         "Tool mcp-1.echo_denied allowed by policy",
         "Tool list_denied allowed by policy",
+        "Tool denied allowed by policy",
+        "list_denied: permission granted",
+        "Tool blocked was permitted",
+        "Tool mcp-1.echo_denied: permission granted",
+        "Tool denied allowed.",
+        "mcp-1.echo_pending: approval granted",
+        "Permission granted for list_denied",
+        "No permission required for list_pending",
         "Permission request for for granted",
         "No approval request for read_file is required",
         "No permission request for list-pending needed",
@@ -206,6 +215,98 @@ async fn targeted_and_coordinated_notices_veto_success_and_are_redacted_on_failu
             "{line}: {reply:?}"
         );
     }
+}
+
+// Synthetic contrasts: a status is not a target, and a target is not a status.
+const NOTICES: &[&str] = &[
+    "Tool PERMISSION_DENIED: private-marker",
+    "Tool APPROVAL_REQUIRED: private-marker",
+    "Tool PERMISSION_NOT_GRANTED",
+    "Tool denied: private-marker",
+    "Tool not allowed: private-marker",
+    "Tool never authorized: private-marker",
+    "Tool cannot allow private-marker",
+    "Tool PERMISSION_DENIED: permission granted for list_dir",
+    "Tool soft-denied private-marker",
+    "Waiting for APPROVAL_REQUIRED: private-marker",
+    "Waiting for permission_denied",
+    "Permission granted for list_dir. Waiting for APPROVAL_PENDING",
+    "Allow mcp-1.echo?",
+    "Approve mcp-1.echo?",
+    "Confirm mcp-1.echo?",
+    "Permission granted for list_dir, but denied for private-marker",
+    "Permission granted for list_dir, but not granted for private-marker",
+    "read_file blocked by policy: private-marker",
+    "Access denied for read_file: private-marker",
+    "Access denied for model <private-marker>: Authentication required",
+    "HTTP 403 Forbidden: Tool requires approval for private-marker",
+    "403 Access denied for private-marker",
+    "4030 Access denied",
+    "mcp Access denied",
+    "HTTP 405 Method Not Allowed: private-marker",
+    "HTTP/private-marker 403 PERMISSION_DENIED: Authentication required",
+    "Tool denied: private-marker; Authentication required",
+    "Tool soft-denied: permission granted for list_dir",
+    "Tool APPROVAL_REQUIRED granted permission for list_dir",
+    "Tool PERMISSION_DENIED: Authentication required",
+    "Request rejected: Insufficient Balance; read_file blocked by policy",
+];
+
+#[tokio::test]
+async fn statuses_questions_and_targeted_denials_veto_success() {
+    let tmp = tempfile::tempdir().unwrap();
+    for line in NOTICES {
+        assert_refusal(tmp.path(), line).await;
+    }
+}
+
+async fn failed_with(dir: &Path, diagnostic: &str) -> Result<craft_agent::AgentReply, AgentError> {
+    let event = json!({"event":"result","result":{"status":"ERROR","error":diagnostic}});
+    let script = format!("printf '%s\\n' '{diagnostic}' >&2\nprintf '%s\\n' '{event}'");
+    host(dir, &script).run(&request(dir)).await
+}
+
+async fn assert_diagnostics(dir: &Path, line: &str, expected: &str) {
+    let reply = failed_with(dir, line).await;
+    assert!(
+        matches!(&reply, Err(AgentError::Quit { stderr, stdout, errors, .. })
+            if stderr == expected && stdout == expected && errors == &[expected]),
+        "{line}: {reply:?}"
+    );
+}
+
+#[tokio::test]
+async fn quit_redacts_statuses_questions_and_targeted_denials_in_all_copies() {
+    let tmp = tempfile::tempdir().unwrap();
+    for line in NOTICES {
+        assert_diagnostics(tmp.path(), line, "Tool requires approval").await;
+    }
+}
+
+#[tokio::test]
+async fn quit_preserves_standalone_host_diagnostics_in_all_copies() {
+    let tmp = tempfile::tempdir().unwrap();
+    for diagnostic in [
+        "HTTP 403 PERMISSION_DENIED: Authentication required",
+        "403 Permission denied: authentication failed or timed out",
+        "HTTP/2 403 Forbidden: Authentication required",
+        "Authentication required: access denied",
+        "403 access denied",
+        "403 Forbidden for this request",
+        "403 Forbidden for model <x>",
+        "402 Payment rejected: insufficient_quota",
+        "Request rejected: Insufficient Balance",
+        "HTTP 405 Method Not Allowed",
+    ] {
+        assert_diagnostics(tmp.path(), diagnostic, diagnostic).await;
+    }
+}
+
+#[tokio::test]
+async fn a_notice_on_the_opening_line_does_not_expose_the_proxy_body() {
+    let tmp = tempfile::tempdir().unwrap();
+    let page = "403 Forbidden <html>Permission denied\nInsufficient Balance\n</html>";
+    assert_diagnostics(tmp.path(), page, "a proxy returned a page\n").await;
 }
 
 #[tokio::test]

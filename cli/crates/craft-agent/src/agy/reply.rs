@@ -34,54 +34,149 @@ fn name_char(c: char) -> bool {
     c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | '.')
 }
 
+fn grant(word: &str) -> bool {
+    matches!(
+        word,
+        "allowed" | "permitted" | "approved" | "granted" | "authorized"
+    )
+}
+
+fn negation(word: &str) -> bool {
+    matches!(word, "never" | "cannot" | "isn" | "wasn" | "must")
+}
+
+// A label alone is ambiguous: "Tool" can introduce a status instead of a name.
+fn tool_target(previous: &str, token: &str, tail: &str, rest: &str) -> bool {
+    match previous {
+        "allow" | "approve" | "confirm" => tail == "?" || rest.trim_start().starts_with('?'),
+        "" | "tool" if tail == ":" => {
+            let status = token.split_once(['_', '-']).is_some_and(|(head, _)| {
+                (permission(head) || matches!(head, "access" | "soft")) && refusal(token, true)
+            });
+            !status && rest.split_whitespace().next().is_some_and(permission)
+        }
+        "tool" if tail.trim().is_empty() && token != "not" && !negation(token) => {
+            let mut next = rest.split_whitespace();
+            let verb = match next.next() {
+                Some("is" | "was") => next.next(),
+                first => first,
+            };
+            verb.is_some_and(|s| grant(s.trim_end_matches(['.', ',', ';', ':', '!'])))
+                && !next.next().is_some_and(permission)
+        }
+        _ => false,
+    }
+}
+
 // Keep target identifiers out of both the word scan and the sentence splitter.
 fn notice_text(line: &str) -> String {
     let lower = line.to_ascii_lowercase();
     let mut text = String::with_capacity(line.len());
+    let mut rest = lower.as_str();
     let mut previous = "";
+    let mut subject = false;
+    let mut target = false;
     for part in lower.split_inclusive(|c| !name_char(c)) {
+        rest = rest.strip_prefix(part).unwrap_or_default();
         let token = part.trim_end_matches(|c| !name_char(c) || c == '.');
         let tail = part.strip_prefix(token).unwrap_or_default();
         if !token.is_empty() {
-            previous = match previous {
-                "for" if !permission(token) => "id",
-                "tool" if token.contains(['_', '-', '.']) && token != "soft-denied" => "id",
-                _ if token == "request-review" => "mode",
-                _ => token,
+            let current = if target || tool_target(previous, token, tail, rest) {
+                "id"
+            } else if token == "request-review" {
+                "mode"
+            } else {
+                token
             };
+            subject |= permission(current);
+            target = current == "for"
+                && subject
+                && (permission(previous)
+                    || previous == "request"
+                    || grant(previous)
+                    || requirement(previous));
+            previous = current;
             text.push_str(previous);
         }
         text.push_str(tail);
         if tail.contains(['.', ';', ',', '!', '?', ':']) {
             previous = "";
+            subject = false;
+            target = false;
         }
     }
     text
 }
 
-#[derive(Clone, Copy)]
-enum NoticeUse {
-    Veto,
-    Redact,
-}
-
-fn notice(line: &str, purpose: NoticeUse) -> bool {
+fn notice(line: &str) -> bool {
     notice_text(line)
         .split_inclusive(['.', '!', '?'])
         .any(|sentence| {
             let mut subject = false;
             sentence.split([';', ',']).any(|clause| {
                 subject = words(clause).any(permission) || (subject && continuation(clause));
-                refusal(clause, subject, purpose)
+                refusal(clause, subject)
             })
         })
+}
+
+fn status_reason(line: &str) -> Option<&str> {
+    let message = match line.split_once(char::is_whitespace) {
+        Some(("http" | "http/1.0" | "http/1.1" | "http/2" | "http/3", rest)) => rest.trim_start(),
+        _ => line,
+    };
+    let (code, rest) = message.split_once([' ', '\t', ':'])?;
+    (code.len() == 3 && code.bytes().all(|c| c.is_ascii_digit())).then(|| rest.trim_start())
+}
+
+fn access_error(reason: &str) -> bool {
+    matches!(
+        reason,
+        "forbidden" | "access denied" | "permission denied" | "permission_denied"
+    )
+}
+
+fn provider_refusal(reason: &str) -> bool {
+    let (head, target) = reason.split_once(" for ").unwrap_or((reason, ""));
+    access_error(head)
+        && (matches!(target, "" | "this request")
+            || target
+                .strip_prefix("model <")
+                .and_then(|s| s.strip_suffix('>'))
+                .is_some_and(|name| name.chars().all(name_char)))
+}
+
+// On failure only, keep standalone host diagnostics (realm @nick/craft, nodes #913, #995).
+// Match the whole line: a notice can itself quote a login or balance error.
+fn host_diagnostic(line: &str) -> bool {
+    let lower = line.trim().trim_end_matches('.').to_ascii_lowercase();
+    let status = status_reason(&lower);
+    let reason = status.unwrap_or(&lower);
+    let (head, detail) = reason.split_once(':').unwrap_or((reason, ""));
+    let login = |s| {
+        matches!(
+            s,
+            "authentication required" | "authentication failed or timed out"
+        )
+    };
+    let detail = detail.trim();
+    match head.trim() {
+        "request rejected" | "payment rejected" => matches!(
+            detail.replace(['_', '-'], " ").as_str(),
+            "insufficient balance" | "insufficient balance error" | "insufficient quota"
+        ),
+        "method not allowed" => status.is_some() && detail.is_empty(),
+        reason if login(reason) => access_error(detail),
+        reason if login(detail) => access_error(reason),
+        reason => status.is_some() && detail.is_empty() && provider_refusal(reason),
+    }
 }
 
 fn quit_diagnostics(message: &str) -> String {
     let message = super::page::diagnostics(message);
     let mut safe = String::new();
     for line in message.split_inclusive('\n') {
-        if notice(line, NoticeUse::Redact) {
+        if notice(line) && !host_diagnostic(line) {
             safe.push_str(APPROVAL);
             if line.ends_with('\n') {
                 safe.push('\n');
@@ -167,14 +262,10 @@ fn resolved_request(tokens: &mut &str) -> bool {
     resolved
 }
 
-fn refusal(line: &str, subject: bool, purpose: NoticeUse) -> bool {
+fn refusal(line: &str, subject: bool) -> bool {
     let has = |set: &[&str]| words(line).any(|w| set.contains(&w));
     if has(&["allow", "approve", "confirm"]) && (line.contains('?') || has(&["please", "to"])) {
         return true;
-    }
-    // A bare refusal vetoes success. On failure it can be the provider's own diagnostic.
-    if matches!(purpose, NoticeUse::Redact) && !subject && !has(&["tool", "soft"]) {
-        return false;
     }
     if has(&[
         "denied",
@@ -188,15 +279,8 @@ fn refusal(line: &str, subject: bool, purpose: NoticeUse) -> bool {
         return true;
     }
     let mut pending = line.contains('?') || has(&["cannot", "missing", "unable", "without"]);
-    let mut negated = has(&["never", "cannot", "isn", "wasn", "must"]);
-    let grant = has(&[
-        "allow",
-        "allowed",
-        "permitted",
-        "approved",
-        "granted",
-        "authorized",
-    ]);
+    let mut negated = words(line).any(negation);
+    let granted = words(line).any(|w| w == "allow" || grant(w));
 
     // Consume only the waived requirement or resolved request. A second
     // notice can follow on the same line without any punctuation.
@@ -222,7 +306,7 @@ fn refusal(line: &str, subject: bool, purpose: NoticeUse) -> bool {
             _ => {}
         }
     }
-    (negated && grant) || (subject && pending)
+    (negated && granted) || (subject && pending)
 }
 
 fn tool_error(info: &Value) -> String {
@@ -316,12 +400,7 @@ pub(super) fn read(output: &Output, shaped: bool) -> Result<AgentReply, AgentErr
     let failure = stream
         .tool_error
         .as_deref()
-        .or_else(|| {
-            stderr
-                .lines()
-                .any(|line| notice(line, NoticeUse::Veto))
-                .then_some(APPROVAL)
-        })
+        .or_else(|| stderr.lines().any(notice).then_some(APPROVAL))
         .or(stream.failure)
         .or_else(|| (shaped && structured.is_none()).then_some("agy gave no structured object"))
         .or_else(|| (!shaped && text.is_none()).then_some("agy gave no response"));
