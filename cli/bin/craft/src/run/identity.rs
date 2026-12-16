@@ -3,9 +3,12 @@
 //! agent's own model, else the configuration's. No host says which model answered, so a later
 //! round's shadow knows a lens's model by what was asked of which host; what a host cannot say
 //! stays unknown, never guessed. OpenCode is asked as its tasks are run ([`Via`]): the same CLI,
-//! environment and directory, so the two reach one server — a running one both attach to, or
-//! none; a task run any other way than the ask was is taken to have reached another, its model
-//! unknown.
+//! environment and directory, so the two reach one server. The ask's commands resolve a server
+//! with autostart (`debug config` and `debug agents`, as `session delete` does after each task;
+//! read in OpenCode 2.4.3's source): with none running they start the persistent detached service
+//! (`opencode serve --service`, carrying the run's environment), which the run's tasks then attach
+//! to; `opencode run` starts none. A task run any other way than the ask was is taken to have
+//! reached another server, its model unknown.
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -68,7 +71,8 @@ pub(crate) struct Identity {
 }
 
 /// What OpenCode 2.x is asked its configuration and its agents by, as its tasks are run: no flag
-/// of its own, so it attaches to a running server exactly when a task does.
+/// of its own, so it reaches the server the tasks then reach — a running one, or the service it
+/// starts when none runs.
 const CONFIG: [&str; 2] = ["debug", "config"];
 const AGENTS: [&str; 2] = ["debug", "agents"];
 
@@ -92,7 +96,8 @@ fn two(id: &Identity) -> bool {
 /// The identity of `host` as its tasks run in `repo` under the plugin root `root`, its version as
 /// its preflight read it. Only a 2.x OpenCode is asked more, not when every tier maps to a model:
 /// its configuration's model and its agents' own, each command spawned as a task's `opencode run`
-/// is ([`Via`], [`OpenCode::said`]) — dropping the future stops what it started. craft asks Codex
+/// is ([`Via`], [`OpenCode::said`]) — dropping the future stops the ask's own processes, not a
+/// detached service it started. The binary asks Codex
 /// and pi for nothing beyond their tasks, nor a 1.x OpenCode, so theirs stays unknown and every
 /// read of theirs is kept. A delegated OpenCode runs each task in the session that delegated it,
 /// whose model is that session's: both unknown.

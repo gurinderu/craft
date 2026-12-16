@@ -234,9 +234,14 @@ async fn identified<P: Protocol>(
         }
     };
     let asked = tokio::select! {
-        id = super::identity::of(&host, (repo, d.round.root)) => id,
+        id = super::identity::of(&host, (repo, d.round.root)) => Some(id),
         // Dropped, the ask's processes are stopped with their group.
-        () = stopped => super::identity::Identity::known(host.identity.version.clone()),
+        () = stopped => None,
+    };
+    // A stopped ask is no host that could not say: the run ends before any task, and says why.
+    let Some(asked) = asked else {
+        host.identity = super::identity::Identity::known(host.identity.version.clone());
+        return host;
     };
     host.identity = asked;
     if let Some(note) = host.identity.note(&host) {

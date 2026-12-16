@@ -139,6 +139,17 @@ async fn a_stopping_signal_during_the_ask_kills_it_and_ends_the_run_before_any_t
         .cloned()
         .collect();
     assert!(rounds.is_empty(), "no round began: {rounds:?}");
+    let noted: Vec<String> = bench
+        .lines
+        .borrow()
+        .iter()
+        .filter(|l| l.contains("OpenCode") && l.contains("shadow of narrowing"))
+        .cloned()
+        .collect();
+    assert!(
+        noted.is_empty(),
+        "a stopped ask notes no host that could not say: {noted:?}"
+    );
     let pid = std::fs::read_to_string(bench.path("log/ask-pid")).unwrap();
     tokio::task::spawn_blocking(craft_agent::settle_stops)
         .await
