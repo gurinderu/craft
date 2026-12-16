@@ -13,6 +13,7 @@ pub mod opencode;
 pub mod pace;
 pub mod pi;
 mod process_group;
+mod proxy;
 mod reply;
 pub mod runner;
 mod subprocess;

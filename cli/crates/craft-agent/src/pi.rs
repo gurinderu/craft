@@ -13,7 +13,7 @@ use std::time::Duration;
 
 use serde_json::Value;
 
-use crate::{AgentBackend, AgentError, AgentReply, AgentRequest, Spent, subprocess};
+use crate::{AgentBackend, AgentError, AgentReply, AgentRequest, Spent, proxy, subprocess};
 
 /// The tools a task needs: reading the change and its files, git through bash. No write or edit
 /// tool. Bash is not contained: pi has no sandbox.
@@ -75,19 +75,6 @@ impl Pi {
     }
 }
 
-/// A document at the start of the reply, not markup quoted in its text.
-fn opens_document(text: &str) -> bool {
-    let text = text.trim_start_matches(|c: char| c.is_whitespace() || c == '\u{feff}');
-    let Some(tag) = text.strip_prefix('<') else {
-        return false;
-    };
-    let name = tag
-        .split(['>', '/', ' ', '\t', '\n', '\r', '\x0c'])
-        .next()
-        .unwrap_or_default();
-    name.eq_ignore_ascii_case("html") || name.eq_ignore_ascii_case("!doctype")
-}
-
 impl AgentBackend for Pi {
     async fn run(&self, request: &AgentRequest) -> Result<AgentReply, AgentError> {
         let argv = Self::argv(request);
@@ -102,39 +89,54 @@ impl AgentBackend for Pi {
             .await
             .map_err(|_elapsed| AgentError::TimedOut(self.timeout))??;
         let stdout = String::from_utf8_lossy(&output.stdout);
+        let stderr = || String::from_utf8_lossy(&output.stderr).trim().to_owned();
         let quit = |said, own: Option<String>, spent| AgentError::Quit {
             code: output.status.code(),
-            stderr: String::from_utf8_lossy(&output.stderr).trim().to_owned(),
+            stderr: stderr(),
             stdout: said,
             errors: own.into_iter().collect(),
             spent: Box::new(spent),
         };
-        let page = |spent| quit("a proxy returned a page".into(), None, spent);
-        // A script can itself contain a line shaped like an assistant event.
-        if output.status.success() && opens_document(&stdout) {
-            return Err(page(Spent::default()));
-        }
+        // A script can itself contain lines shaped like assistant events.
+        let outside = if output.status.success() {
+            proxy::reply(&stdout)
+        } else {
+            None
+        };
+        let stdout = outside.as_deref().unwrap_or(&stdout);
         // pi's own words only: the limit check reads them, and the stream quotes files. Its
         // error is its failed final message, or on a failed exit what it printed with no event;
         // never the agent's final text, which `words` falls back to (realm @nick/craft, node #889).
-        let failure = stream::failure(&stdout);
+        let failure = stream::failure(stdout);
         // What its assistant messages spent, kept whether or not they answered.
-        let (usage, cost_usd) = stream::spend(&stdout);
+        let (usage, cost_usd) = stream::spend(stdout);
         let spent = Spent { usage, cost_usd };
         if !output.status.success() {
-            let own = failure.or_else(|| stream::bare(&stdout));
-            return Err(quit(stream::words(&stdout), own, spent));
+            let own = failure.or_else(|| stream::bare(stdout));
+            return Err(quit(stream::words(stdout), own, spent));
         }
         // In JSON mode pi exits 0 on a failed response; it stops the run as a failed exit would.
         if let Some(said) = failure {
             return Err(quit(said.clone(), Some(said), spent));
         }
-        let (text, identity) = stream::read(&stdout);
-        if opens_document(&text) {
-            return Err(page(spent));
-        }
+        let (text, identity) = stream::read(stdout);
+        // A page in the decoded message is not visible on the wire.
+        let decoded = proxy::reply(&text);
+        let had_page = outside.is_some() || decoded.is_some();
+        let text = decoded.unwrap_or(text);
         let Some(answer) = answer::answer_of(&text) else {
-            return Err(subprocess::no_answer(&output, spent));
+            if !had_page {
+                return Err(subprocess::no_answer(&output, spent));
+            }
+            let words = text.trim_matches(proxy::space);
+            if words.is_empty() {
+                return Err(quit("a proxy returned a page".into(), None, spent));
+            }
+            return Err(AgentError::NoAnswer {
+                stderr: stderr(),
+                stdout: words.to_owned(),
+                spent,
+            });
         };
         Ok(AgentReply {
             structured: Some(Value::Object(answer)),

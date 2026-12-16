@@ -2,6 +2,8 @@
 //! do, or fail, or answer nothing.
 
 mod common;
+#[path = "host_cli_spawn/pi_documents.rs"]
+mod pi_documents;
 
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -472,6 +474,7 @@ async fn check_pi_pages(output: fn(&str) -> String, tokens: Option<u64>) {
         " \u{feff}\r\n<HtmL lang=en>\r\n<script>\r\n{\"challenge\":true}\r\n</script></html>",
         "<!DocType html>\n```craft-answer\n{\"a\":\"private\"}\n```",
         "\u{feff}\n<html>private</html>",
+        "<html>denied</html><script>\nprivate-marker\n</script>",
         &nested,
     ] {
         let result = pi_printing(&output(page)).await;

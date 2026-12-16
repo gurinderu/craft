@@ -422,6 +422,13 @@ provider's status and its body's codes, which the binary reads a refusal by.
 beside its state model. Ordinary tables share comfy-table through
 `cli/bin/craft/src/runs/render.rs`, with focused tests in `runs/render/tests.rs`.
 
+In the agent crate, `src/pi.rs` filters proxy pages from zero-exit stdout before reading
+events and from the final assistant text before extracting an answer. `src/proxy.rs`
+locates standalone pages, `src/proxy/headers.rs` identifies their headers and
+`src/proxy/markup.rs` finds where the page ends. `src/proxy/tests.rs` and
+`src/proxy/tests/framing.rs` check those boundaries; `tests/host_cli_spawn/pi_documents.rs`
+checks replies, errors and spend through a stand-in pi process.
+
 `cli/` is a Cargo workspace for `craft review`, designed so the binary decides a review's work and
 a host (the `review` engine above) runs its agents. The step protocol was observed end to end
 in a live session (craft 0.41.0, a Rust diff, finished with Approve); the full-lens review it runs
