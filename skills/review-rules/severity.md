@@ -128,6 +128,12 @@ Verification raises it when the verifier confirms a must-fix harm; synthesis nev
 - **A weak assertion's reachability is its regression's.** It cites a test, but names the
   production line the regression breaks; the verifier judges whether that regression reaches
   production, and the reachability demotion applies only when it does not.
+- **A test-strength finding at correct code is held at Low.** A finding whose whole content is
+  that a test is weaker than it could be — a mutant or regression the tests would not catch — while
+  the code it covers behaves correctly is held at Low once its verifiers judge it so
+  (`testStrengthOnly`), whatever floor or verified harm raised it, and it does not hold the
+  verdict. A finding that names wrong behaviour, a lost record, a security or data-loss path, or a
+  promised behaviour with no test at all is not this class and keeps its severity.
 - A severity floor (for example, the deletion and recovery path floor of `distributed-races`)
   applies only when the finding names a harm of operator recovery or worse. A floor does not
   invent a harm the finding did not name.

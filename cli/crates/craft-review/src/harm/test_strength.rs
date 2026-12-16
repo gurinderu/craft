@@ -1,0 +1,66 @@
+//! A finding whose whole content is that a test is weaker than it could be, at code its verifiers
+//! judged correct, held at Low whatever floor or verified harm raised it, so it never holds the
+//! verdict (realm @nick/craft, nodes #895, #986). The verifier says so in `testStrengthOnly`; a
+//! finding naming wrong behaviour, a lost record, a security or data-loss path, or a promised
+//! behaviour with no test at all is not this class, and its verifier answers false.
+
+use serde_json::{Map, Value};
+
+use super::{note, severity_rank, text};
+
+/// The verifier's answer: the finding is only a test weaker than it could be, the code correct.
+const VOTE: &str = "testStrengthOnly";
+/// The settled finding's mark that a strict majority of its verifiers answered so.
+pub(crate) const MARK: &str = "testStrengthAtCorrectCode";
+/// The most such a finding is allowed.
+const HELD: &str = "Low";
+
+/// Whether a strict majority of the shaped `votes` judge the finding test strength at correct code.
+pub(crate) fn judged(votes: &[&Value]) -> bool {
+    let yes = votes
+        .iter()
+        .filter(|v| v.get(VOTE).and_then(Value::as_bool) == Some(true))
+        .count();
+    yes * 2 > votes.len()
+}
+
+/// `f` without the mark, which only its verifiers' votes may set: a lens never sets it.
+pub(crate) fn unmarked(f: &Value) -> Value {
+    let mut out: Map<String, Value> = f.as_object().cloned().unwrap_or_default();
+    if out.remove(MARK).is_none() {
+        return f.clone();
+    }
+    Value::Object(out)
+}
+
+/// `f` marked as test strength at correct code.
+pub(crate) fn marked(f: &Value) -> Value {
+    let mut out: Map<String, Value> = f.as_object().cloned().unwrap_or_default();
+    out.insert(MARK.into(), Value::Bool(true));
+    Value::Object(out)
+}
+
+/// `f` held at Low, with a note saying why, when it carries the mark and sits above Low; else
+/// unchanged.
+pub(crate) fn hold(f: &Value) -> Value {
+    let severity = text(f, "severity").unwrap_or("");
+    let above = severity_rank(severity)
+        .zip(severity_rank(HELD))
+        .is_some_and(|(at, held)| at < held);
+    if f.get(MARK) != Some(&Value::Bool(true)) || !above {
+        return f.clone();
+    }
+    let mut out = f.as_object().cloned().unwrap_or_default();
+    out.insert("severity".into(), Value::String(HELD.into()));
+    note(
+        &mut out,
+        &format!(
+            "held at {HELD} from {severity}: test strength at correct code — its verifiers judged the code it covers correct and the finding's whole content a test weaker than it could be, so it does not hold the verdict"
+        ),
+    );
+    Value::Object(out)
+}
+
+#[cfg(test)]
+#[path = "test_strength_tests.rs"]
+mod tests;
