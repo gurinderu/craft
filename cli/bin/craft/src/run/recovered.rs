@@ -124,7 +124,7 @@ fn read(ending: &Value) -> Recovered {
 /// The lines of what a recovery's filing of its stop did not land, noted in `r`.
 pub(crate) fn note_lost<P>(d: &Driver<'_, P>, filed: &Refiled, r: &mut Running) {
     for line in &filed.lost {
-        r.lost.note_line(line.clone(), &|l| d.log(l));
+        r.note_filed(line.clone(), &|l| d.log(l));
     }
 }
 

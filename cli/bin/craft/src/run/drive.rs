@@ -81,6 +81,19 @@ pub(crate) struct Running {
     pub(crate) unlinked: Option<String>,
 }
 
+impl Running {
+    /// A line of what filing a stopped run did not land, noted: its telemetry, but a round link
+    /// that could not be left apart, as no record of the store (realm @nick/craft, node #982).
+    pub(crate) fn note_filed(&mut self, line: String, log: &dyn Fn(&str)) {
+        if line.starts_with(craft_review::rereview::interrupted::NOT_LEFT) {
+            log(&format!("⚠️ {line}"));
+            self.unlinked = Some(line);
+        } else {
+            self.lost.note_line(line, log);
+        }
+    }
+}
+
 pub(crate) fn is_done(step: &Value) -> bool {
     step.get("done").and_then(Value::as_bool) == Some(true)
 }

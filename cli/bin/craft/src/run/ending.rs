@@ -12,7 +12,6 @@ use super::protocol::{Lifecycle, Protocol};
 use super::recovered::{Recovered, note_lost, recover};
 use super::stepped;
 use craft_review::filing::{StopCause, UNFINISHED};
-use craft_review::rereview::interrupted::NOT_LEFT;
 use craft_step::claude::lock::Held;
 
 use super::report::{cut_short, finished_answer, resume_hint, said_section, stopped_answer, text};
@@ -238,12 +237,7 @@ fn held<P: Protocol>(
 /// read as a lost record (realm @nick/craft, node #982).
 fn note_filed(filed: Option<Vec<String>>, r: &mut Running, log: &dyn Fn(&str)) {
     for line in filed.into_iter().flatten() {
-        if line.starts_with(NOT_LEFT) {
-            log(&format!("⚠️ {line}"));
-            r.unlinked = Some(line);
-        } else {
-            r.lost.note_line(line, log);
-        }
+        r.note_filed(line, log);
     }
 }
 

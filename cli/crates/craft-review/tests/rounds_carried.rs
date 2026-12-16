@@ -11,7 +11,7 @@ mod common;
 
 use std::path::Path;
 
-use common::rounds::{adjudicators, at, commit, drive, link_of, repo, round_one};
+use common::rounds::{adjudicators, at, commit, drive, found, link_of, repo, round_one};
 use common::{ids, lens, prompt_of, scout, submit, titled};
 use craft_review::step::{self, StartOptions};
 use serde_json::{Value, json};
@@ -63,6 +63,60 @@ fn a_stopped_fresh_round_carries_the_findings_it_dropped() {
         (&rr["priorRound"], &rr["stillOpen"], &done["verdict"]),
         (&json!(1), &json!(2), &json!("Block")),
         "{rr}"
+    );
+}
+
+/// A `fresh` run whose lenses found one of the dropped round's findings again and that stops while
+/// its verifiers are out leaves that finding once: its own.
+#[test]
+fn a_stopped_fresh_round_leaves_a_dropped_finding_it_found_again_once() {
+    let repo = repo();
+    let runs = tempfile::tempdir().unwrap();
+    round_one(repo.path(), runs.path());
+    commit(repo.path(), "src/lib.rs", "pub fn f() -> u8 { 0 }\n");
+    let r2 = runs.path().join("r2");
+    let mut s = step::start(&StartOptions {
+        fresh: true,
+        ..at(repo.path(), runs.path(), "r2")
+    })
+    .unwrap();
+    let again = [found("High", "RS-X", "X: f still returns 1")];
+    while !ids(&s).iter().any(|id| id.starts_with("verify-")) {
+        let answers = ids(&s)
+            .into_iter()
+            .map(|id| {
+                let a = if id.starts_with("scout-") {
+                    scout("small", &["errors"])
+                } else if id.starts_with("dedup-") {
+                    json!({"groups": []})
+                } else {
+                    let rest = id.strip_prefix("lens-rust-").unwrap();
+                    let mine = rest.starts_with("errors");
+                    lens(
+                        rest.split('-').next().unwrap(),
+                        if mine { &again } else { &[] },
+                    )
+                };
+                (id, a)
+            })
+            .collect();
+        s = submit(&r2, Value::Object(answers));
+    }
+    stop(&r2);
+    let rows: Vec<String> = link_of(&r2)["ledger"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|r| r["title"].as_str().unwrap().to_owned())
+        .collect();
+    assert_eq!(
+        rows,
+        [
+            "X: f still returns 1",
+            "Y: f has no error path",
+            "Z: f is unnamed"
+        ],
+        "{rows:?}"
     );
 }
 
