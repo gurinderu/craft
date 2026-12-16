@@ -75,7 +75,7 @@ pub fn scout_prompt(
             ("securityHints", profile.security_hints.clone()),
             ("conditionalLenses", json(roster.filter(|l| l.conditional).map(|l| l.id.clone()).collect())),
             ("scoutRules", content::text(&profile.scout_rules)?),
-            ("strict", strict_line(ctx)?),
+            ("strict", strict_line(ctx, profile)?),
             ("isLibrary", is_library.into()),
             ("intent", "infer the change's purpose from the diff and any PR/commit messages; empty string if unclear.".into()),
             ("repoRulesStep", content::prompt("scout-repo-rules", &vars([("max", REPO_RULES_MAX.to_string())]))?),
@@ -95,9 +95,10 @@ fn scope_line(ctx: &PromptContext) -> Result<String, ContentError> {
     Ok(format!("\n\n{line}"))
 }
 
-/// The scout's STRICT MODE line, which makes it always pick `maintainability`; empty otherwise.
-fn strict_line(ctx: &PromptContext) -> Result<String, ContentError> {
-    if !ctx.strict {
+/// The scout's STRICT MODE line, which tells it the engine adds `maintainability` itself; empty
+/// otherwise, and for a profile that offers no such lens, which strict mode adds none to.
+fn strict_line(ctx: &PromptContext, profile: &Profile) -> Result<String, ContentError> {
+    if !ctx.strict || !profile.offers("maintainability") {
         return Ok(String::new());
     }
     Ok(format!("\n   {}", content::text("scout-strict")?))
@@ -132,3 +133,7 @@ pub fn dedup_prompt(ctx: &PromptContext, pool: &[Value]) -> Result<String, Conte
     let body = content::prompt("dedup", &vars([("listing", listing)]))?;
     Ok(format!("{}{body}", repo_directive(&ctx.repo)))
 }
+
+#[cfg(test)]
+#[path = "scout_rules_tests.rs"]
+mod rules_tests;
