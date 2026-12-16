@@ -6,7 +6,6 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
 use craft_agent::codex::Codex;
-use craft_agent::opencode::OpenCode;
 use craft_agent::pace::Pace;
 use craft_agent::pi::Pi;
 use craft_review::cancel::Cancel;
@@ -179,7 +178,7 @@ pub(crate) async fn steps<P: Protocol>(
     let host = if P::Life::terminal(&step) {
         host
     } else {
-        identified(d, host, &repo)
+        identified(d, host, &repo).await
     };
     let there = Driver {
         proto: d.proto,
@@ -222,13 +221,24 @@ fn host_there<P: Protocol>(
 /// asked where its tasks run, `repo`, under the run's plugin root: once the run is open — a run its
 /// start or resume refused asks its host nothing more — and before its first round, a stop meanwhile
 /// ending the ask; a host that could not say noted once.
-fn identified<P: Protocol>(
+async fn identified<P: Protocol>(
     d: &Driver<'_, P>,
     mut host: super::host::Host,
     repo: &Path,
 ) -> super::host::Host {
-    let root = d.round.root;
-    host.identity = stoppable(d, |cancel| super::identity::of(&host, (repo, root), cancel));
+    let mut stop = d.round.stop.clone();
+    let stopped = async move {
+        // A sender gone without a signal never stops the ask.
+        if stop.wait_for(Option::is_some).await.is_err() {
+            std::future::pending::<()>().await;
+        }
+    };
+    let asked = tokio::select! {
+        id = super::identity::of(&host, (repo, d.round.root)) => id,
+        // Dropped, the ask's processes are stopped with their group.
+        () = stopped => super::identity::Identity::known(host.identity.version.clone()),
+    };
+    host.identity = asked;
     if let Some(note) = host.identity.note(&host) {
         d.log(&format!("⚠️ {note}"));
     }
@@ -538,10 +548,7 @@ fn heard(r: &mut Running, res: RoundResult) -> (Said, Option<String>) {
 /// A round through the host's backend under `pace`, each process told the plugin root.
 async fn round_of(ctx: &RoundCtx<'_>, round: (&[Task], usize), pace: &mut Pace) -> RoundResult {
     let tasks = round.0;
-    let env = vec![(
-        "CLAUDE_PLUGIN_ROOT".to_owned(),
-        ctx.root.display().to_string(),
-    )];
+    let env = super::identity::task_env(ctx.root);
     let command = ctx.host.command.clone();
     match ctx.host.kind {
         HostKind::Codex => {
@@ -565,11 +572,8 @@ async fn round_of(ctx: &RoundCtx<'_>, round: (&[Task], usize), pace: &mut Pace) 
             run_round(delegate.clone(), round, ctx, pace).await
         }
         HostKind::OpenCode => {
-            let opencode = OpenCode {
-                command,
-                env,
-                ..OpenCode::default()
-            };
+            // Its tasks run as the host was asked what it is (`identity::Via`).
+            let opencode = super::identity::Via::tasks(ctx.host, ctx.root, ctx.repo).opencode();
             run_round(opencode, round, ctx, pace).await
         }
     }

@@ -11,6 +11,7 @@ fn placed(model: Option<&str>, agent: Option<&str>) -> Placed {
         model: model.map(str::to_owned),
         agent: agent.map(str::to_owned),
         body: String::new(),
+        via: None,
     }
 }
 use crate::run::HostKind;
@@ -299,6 +300,7 @@ fn counts_whose_total_is_past_a_count_leave_the_attempt_s_tokens_unknown() {
 fn a_line_names_the_host_s_version_and_the_model_its_agent_runs_on_only_when_the_request_named_none()
  {
     let mut oc = host(HostKind::OpenCode);
+    let via = crate::run::identity::Via::tasks(&oc, std::path::Path::new("/root"), "/r".as_ref());
     oc.identity = crate::run::identity::Identity {
         version: Some("opencode v2.5.1".into()),
         default_model: Some("p/a".into()),
@@ -310,17 +312,28 @@ fn a_line_names_the_host_s_version_and_the_model_its_agent_runs_on_only_when_the
             .into_iter()
             .collect(),
         ),
+        asked: Some(via.clone()),
     };
     let said = Said::of(&Ok(reply(None, None)));
-    let on = |model: Option<&str>, agent: Option<&str>| {
-        let a = of(attempt(
-            &task(),
-            (&oc, &placed(model, agent)),
-            &said,
-            &Outcome::Answered,
-        ));
-        (a.host_version, a.default_model)
+    let run =
+        |model: Option<&str>, agent: Option<&str>, how: Option<&crate::run::identity::Via>| {
+            let p = Placed {
+                via: how.cloned(),
+                ..placed(model, agent)
+            };
+            let a = of(attempt(&task(), (&oc, &p), &said, &Outcome::Answered));
+            (a.host_version, a.default_model)
+        };
+    let on = |model: Option<&str>, agent: Option<&str>| run(model, agent, Some(&via));
+    let elsewhere = crate::run::identity::Via {
+        cwd: "/worktree".into(),
+        ..via.clone()
     };
+    assert_eq!(
+        run(None, Some("review-task"), Some(&elsewhere)),
+        (Some("opencode v2.5.1".to_owned()), None),
+        "a task run otherwise than the host was asked: its model unknown"
+    );
     let v = || Some("opencode v2.5.1".to_owned());
     assert_eq!(
         on(None, Some("review-task")),

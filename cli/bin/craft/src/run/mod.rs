@@ -251,7 +251,7 @@ fn ready_among(
         let ready = opencode::preflight(&host.command, repo, &|l| sink.log(l))?;
         let root = root_among(given, saved, Some(&|l| sink.log(l)), found)?;
         host.agents = reads::readable(ready.agents, &ready.reads, &root, &|l| sink.log(l));
-        known = Identity::known(Some(ready.version), ready.models);
+        known = Identity::known(Some(ready.version));
         root
     } else {
         root_among(given, saved, None, found)?

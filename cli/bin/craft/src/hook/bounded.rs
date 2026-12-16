@@ -1,6 +1,5 @@
 //! A command run with a time limit, so the hook answers inside the harness's own: past it the
-//! command is killed, with its process group, and the hook says so. A run's ask of its host shares
-//! it, stopped with the run too ([`output_until`]).
+//! command is killed, with its process group, and the hook says so.
 
 use std::io::{ErrorKind, Read};
 use std::process::{Command, Output, Stdio};
@@ -8,18 +7,8 @@ use std::sync::mpsc;
 use std::thread;
 use std::time::{Duration, Instant};
 
-use craft_review::cancel::Cancel;
-
-/// How often a wait looks at the stop.
-const SLICE: Duration = Duration::from_millis(20);
-
 /// `cmd`'s output, its stdin closed; why not, when it cannot start or outlives `limit`.
-pub fn output(cmd: Command, limit: Duration) -> Result<Output, String> {
-    output_until(cmd, limit, &Cancel::default())
-}
-
-/// [`output`], the command killed with its group as soon as a stop is asked through `cancel`.
-pub fn output_until(mut cmd: Command, limit: Duration, cancel: &Cancel) -> Result<Output, String> {
+pub fn output(mut cmd: Command, limit: Duration) -> Result<Output, String> {
     let name = cmd.get_program().to_string_lossy().into_owned();
     cmd.stdin(Stdio::null())
         .stdout(Stdio::piped())
@@ -51,14 +40,11 @@ pub fn output_until(mut cmd: Command, limit: Duration, cancel: &Cancel) -> Resul
     let status = loop {
         match child.try_wait() {
             Ok(Some(status)) => break status,
-            Ok(None) if Instant::now() < deadline && !cancel.is_cancelled() => thread::sleep(SLICE),
+            Ok(None) if Instant::now() < deadline => thread::sleep(Duration::from_millis(20)),
             Ok(None) => {
                 // With its group: what a detached command started goes too.
                 craft_review::cancel::kill_group(&mut child);
                 // The readers are left behind: a grandchild may still hold the pipes.
-                if cancel.is_cancelled() {
-                    return Err(format!("{name} {}", craft_review::cancel::STOPPED));
-                }
                 return Err(format!(
                     "{name} did not answer within {} ms",
                     limit.as_millis()
@@ -67,23 +53,15 @@ pub fn output_until(mut cmd: Command, limit: Duration, cancel: &Cancel) -> Resul
             Err(e) => return Err(format!("{name} could not be waited for ({e})")),
         }
     };
-    // A child the command left may still hold the pipes: read until the same limit or the stop,
-    // no longer.
-    let read = |rx: &mpsc::Receiver<Vec<u8>>| loop {
-        let left = deadline.saturating_duration_since(Instant::now());
-        match rx.recv_timeout(left.min(SLICE)) {
-            Ok(said) => return Ok(said),
-            Err(mpsc::RecvTimeoutError::Timeout) if !left.is_zero() && !cancel.is_cancelled() => {}
-            Err(_) if cancel.is_cancelled() => {
-                return Err(format!("{name} {}", craft_review::cancel::STOPPED));
-            }
-            Err(e) => {
-                return Err(format!(
+    // A child the command left may still hold the pipes: read until the same limit, no longer.
+    let read = |rx: &mpsc::Receiver<Vec<u8>>| {
+        rx.recv_timeout(deadline.saturating_duration_since(Instant::now()))
+            .map_err(|e: mpsc::RecvTimeoutError| {
+                format!(
                     "{name} did not answer within {} ms ({e})",
                     limit.as_millis()
-                ));
-            }
-        }
+                )
+            })
     };
     match (read(&out), read(&err)) {
         (Ok(stdout), Ok(stderr)) => Ok(Output {

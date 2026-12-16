@@ -36,7 +36,7 @@ pub(crate) fn host_in(
     })?;
     Ok(Host {
         agents: readable(ready.agents, &ready.reads, root, log),
-        identity: Identity::known(Some(ready.version), ready.models),
+        identity: Identity::known(Some(ready.version)),
         ..host.clone()
     })
 }
@@ -84,14 +84,7 @@ esac
         );
         assert_eq!(
             there.identity,
-            Identity::known(
-                Some("opencode v2.2.7\n".into()),
-                Some(
-                    [("build".to_owned(), None), ("review-task".to_owned(), None)]
-                        .into_iter()
-                        .collect()
-                )
-            ),
+            Identity::known(Some("opencode v2.2.7\n".into())),
             "what the preflight there said, for the run's attempt lines"
         );
         let why = host_in(&host, &worktree, Path::new("/craft"), &|_| {}).unwrap_err();

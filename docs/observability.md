@@ -485,12 +485,15 @@ craft's own agent; `claude-code:<agent>`, that Claude Code agent's body in the m
 that agent on, and the models a host says answered where one does; any of them unknown or another
 keeps the read.
 Only OpenCode 2.x is asked, once per run, after the run's start: its version as its preflight
-reads it; each agent's own model from the agent list its preflight already reads (`opencode debug
-agents`, an agent configured with a `model` of its own); and, for an agent without one, the
-configuration's `model` by `opencode --standalone debug config` — a private server, never the
-user's background service —, run where the tasks run, bounded in time and stopped with the run, a
-failure noted once. An agent the list does not name, or a list that could not be read, leaves the
-model unknown. A 1.x OpenCode and a delegated one are asked nothing; Codex and pi are asked nothing
+reads it, and the models its tasks run on — each agent's own (`opencode debug agents`, an agent
+configured with a `model` of its own) and, for an agent without one, the configuration's
+(`opencode debug config`). Both are asked exactly as each task's `opencode run` is run: the same
+CLI, environment and directory, no flag of their own — so they reach the server a task reaches,
+attaching to a running one when a task does —, bounded in time and stopped with the run, a
+failure noted once. A task run any other way than the host was asked (another CLI, environment
+or directory) may have reached another server, so its model is unknown; so is the model of an
+agent the list does not name, or of every agent when the list could not be read. The version is
+the CLI's own (`--version` asks no server). A 1.x OpenCode and a delegated one are asked nothing; Codex and pi are asked nothing
 beyond their tasks; and the Claude Code workflow writes no attempt lines, so there every read is
 kept and the shadow measures nothing. The instructions must match too: craft's content and
 version, the run's options, the profile, the repository rules by each file's blob, each external

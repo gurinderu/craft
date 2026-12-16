@@ -2,14 +2,16 @@
 //! node #89): its version, and the model it runs a task on whose request names none — the task's
 //! agent's own model, else the configuration's. No host says which model answered, so a later
 //! round's shadow knows a lens's model by what was asked of which host; what a host cannot say
-//! stays unknown, never guessed.
+//! stays unknown, never guessed. OpenCode is asked as its tasks are run ([`Via`]): the same CLI,
+//! environment and directory, so the two reach one server — a running one both attach to, or
+//! none; a task run any other way than the ask was is taken to have reached another, its model
+//! unknown.
 
 use std::collections::BTreeMap;
-use std::path::Path;
-use std::process::Command;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use craft_review::cancel::Cancel;
+use craft_agent::opencode::OpenCode;
 
 use super::HostKind;
 use super::host::Host;
@@ -18,6 +20,39 @@ use super::host::Host;
 /// on the configuration's.
 pub(crate) type AgentModels = BTreeMap<String, Option<String>>;
 
+/// How a host's tasks are run: its CLI, the environment on top of craft's own, and the directory.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Via {
+    pub(crate) command: PathBuf,
+    pub(crate) env: Vec<(String, String)>,
+    pub(crate) cwd: PathBuf,
+}
+
+/// The environment every task process is given on top of craft's own: the plugin root `root`.
+pub(crate) fn task_env(root: &Path) -> Vec<(String, String)> {
+    vec![("CLAUDE_PLUGIN_ROOT".to_owned(), root.display().to_string())]
+}
+
+impl Via {
+    /// How `host`'s tasks run in `cwd` under the plugin root `root`.
+    pub(crate) fn tasks(host: &Host, root: &Path, cwd: &Path) -> Self {
+        Self {
+            command: host.command.clone(),
+            env: task_env(root),
+            cwd: cwd.to_path_buf(),
+        }
+    }
+
+    /// The OpenCode backend that runs this way.
+    pub(crate) fn opencode(&self) -> OpenCode {
+        OpenCode {
+            command: self.command.clone(),
+            env: self.env.clone(),
+            ..OpenCode::default()
+        }
+    }
+}
+
 /// The host's version and the models it runs a task naming none on, each `None` when it could not
 /// say.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -25,40 +60,20 @@ pub(crate) struct Identity {
     pub(crate) version: Option<String>,
     /// The configuration's model, which an agent naming none of its own runs on.
     pub(crate) default_model: Option<String>,
-    /// The agents' own models, as the preflight's agent list names them; `None` when no list was
+    /// The agents' own models, as `opencode debug agents` resolves them; `None` when no list was
     /// read.
     pub(crate) agent_models: Option<AgentModels>,
+    /// How the host was asked the models above; `None` when it was asked nothing.
+    pub(crate) asked: Option<Via>,
 }
 
-/// What OpenCode 2.x is asked its configuration by, on a private server of its own.
-const STANDALONE_CONFIG: [&str; 3] = ["--standalone", "debug", "config"];
+/// What OpenCode 2.x is asked its configuration and its agents by, as its tasks are run: no flag
+/// of its own, so it attaches to a running server exactly when a task does.
+const CONFIG: [&str; 2] = ["debug", "config"];
+const AGENTS: [&str; 2] = ["debug", "agents"];
 
-/// How long the host is given to say one thing of itself: a private server takes some seconds to
-/// start (about 4 on 2.5.1, observed).
+/// How long the host is given to say one thing of itself.
 const SAY_WITHIN: Duration = Duration::from_secs(30);
-
-/// What `command` printed for `args`, run in `cwd` with craft's environment and the plugin root
-/// `root`, as the run's tasks are, when it succeeded within `limit` and no stop came through
-/// `cancel`. It runs detached, in a session of its own: OpenCode `--standalone` starts a private
-/// server, and an installation that wraps its binary in another process (npm's) leaves the client
-/// a grandchild; past the limit, on the stop, or still holding the output once the command exited,
-/// the whole group is stopped ([`crate::hook::bounded::output_until`]).
-fn said_within(
-    command: &Path,
-    args: &[&str],
-    (cwd, root): (&Path, &Path),
-    (limit, cancel): (Duration, &Cancel),
-) -> Option<String> {
-    let mut cmd = Command::new(command);
-    cmd.args(args)
-        .current_dir(cwd)
-        .env("CLAUDE_PLUGIN_ROOT", root);
-    craft_review::cancel::detached(&mut cmd);
-    let out = crate::hook::bounded::output_until(cmd, limit, cancel).ok()?;
-    out.status
-        .success()
-        .then(|| String::from_utf8_lossy(&out.stdout).into_owned())
-}
 
 /// Whether every tier a task may name maps to a model of the host's: then no request names none.
 fn all_named(host: &Host) -> bool {
@@ -74,49 +89,49 @@ fn two(id: &Identity) -> bool {
         .is_some_and(|m| m >= 2)
 }
 
-/// The identity of `host` as it runs in `repo` under the plugin root `root`, what its preflight
-/// read already kept — OpenCode's version and its agents' own models —, a stop asked through
-/// `cancel` ending the ask. Only a 2.x OpenCode is asked more: its configuration's model, on a
-/// private server of its own (`--standalone`), never the user's background service, which a plain
-/// `opencode debug config` connects to (observed on 2.5.1); not when every tier maps to a model.
-/// craft asks Codex and pi for nothing beyond their tasks, nor a 1.x OpenCode, which has no such
-/// flag, so theirs stays unknown and every read of theirs is kept. A delegated OpenCode runs each
-/// task in the session that delegated it, whose model is that session's: both unknown.
-pub(crate) fn of(host: &Host, (repo, root): (&Path, &Path), cancel: &Cancel) -> Identity {
+/// The identity of `host` as its tasks run in `repo` under the plugin root `root`, its version as
+/// its preflight read it. Only a 2.x OpenCode is asked more, not when every tier maps to a model:
+/// its configuration's model and its agents' own, each command spawned as a task's `opencode run`
+/// is ([`Via`], [`OpenCode::said`]) — dropping the future stops what it started. craft asks Codex
+/// and pi for nothing beyond their tasks, nor a 1.x OpenCode, so theirs stays unknown and every
+/// read of theirs is kept. A delegated OpenCode runs each task in the session that delegated it,
+/// whose model is that session's: both unknown.
+pub(crate) async fn of(host: &Host, (repo, root): (&Path, &Path)) -> Identity {
     if host.delegate.is_some() {
         return Identity::default();
     }
-    let mut id = host.identity.clone();
-    id.version = id
-        .version
-        .map(|v| craft_review::plain::line(v.trim()))
-        .filter(|v| !v.is_empty());
+    let mut id = Identity::known(host.identity.version.clone());
     if host.kind == HostKind::OpenCode && two(&id) && !all_named(host) {
-        id.default_model = said_within(
-            &host.command,
-            &STANDALONE_CONFIG,
-            (repo, root),
-            (SAY_WITHIN, cancel),
-        )
-        .and_then(|c| opencode_default(&c));
+        let via = Via::tasks(host, root, repo);
+        let oc = via.opencode();
+        let config = oc.said(&CONFIG, repo, SAY_WITHIN).await;
+        id.default_model = config.as_deref().and_then(opencode_default);
+        let agents = oc.said(&AGENTS, repo, SAY_WITHIN).await;
+        id.agent_models = agents.as_deref().and_then(super::opencode::models_in);
+        id.asked = Some(via);
     }
     id
 }
 
 impl Identity {
-    /// What a preflight read: the version and the agents' own models, nothing asked yet.
-    pub(crate) fn known(version: Option<String>, agent_models: Option<AgentModels>) -> Self {
+    /// What a preflight read: the version, its spaces and controls cut, nothing asked yet.
+    pub(crate) fn known(version: Option<String>) -> Self {
         Self {
-            version,
-            default_model: None,
-            agent_models,
+            version: version
+                .map(|v| craft_review::plain::line(v.trim()))
+                .filter(|v| !v.is_empty()),
+            ..Self::default()
         }
     }
 
-    /// The model a task on `agent` runs on when its request names none: the agent's own, else the
-    /// configuration's; `None` when unknown — no agent list read, an agent it does not name, or a
-    /// configuration that named none.
-    pub(crate) fn default_for(&self, agent: Option<&str>) -> Option<String> {
+    /// The model a task on `agent`, run `via`, runs on when its request names none: the agent's
+    /// own, else the configuration's; `None` when unknown — the task run any other way than the
+    /// host was asked, so it may have reached another server; no agent list read; an agent it
+    /// does not name; or a configuration that named none.
+    pub(crate) fn default_for(&self, agent: Option<&str>, via: Option<&Via>) -> Option<String> {
+        if via.is_none() || self.asked.as_ref() != via {
+            return None;
+        }
         let Some(agent) = agent else {
             return self.default_model.clone();
         };

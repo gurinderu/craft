@@ -10,15 +10,13 @@ use super::*;
 fn opencode(agents: &[&str]) -> Bench {
     let mut bench = Bench::new(HostKind::OpenCode);
     bench.agents = Some(agents.iter().map(|a| (*a).to_owned()).collect());
-    bench.identity = crate::run::identity::Identity::known(
-        Some("opencode v2.5.1".into()),
-        Some(agents.iter().map(|a| ((*a).to_owned(), None)).collect()),
-    );
+    bench.identity = crate::run::identity::Identity::known(Some("opencode v2.5.1".into()));
     bench
 }
 
-/// The stand-in host behind one that answers its configuration as `config` says — `cat` it, or
-/// hang, its pid in `ask-pid` — logging each ask in `asked`.
+/// The stand-in host behind one that answers its configuration and agents as `config` says — echo
+/// it, or hang, its pid in `ask-pid` — logging each ask in `asked`, and how every call was made —
+/// its directory, plugin root and craft's task marker — in `how`.
 fn asking(bench: &Bench, config: &str) {
     let (host, tasks, log) = (
         bench.path("host"),
@@ -27,7 +25,7 @@ fn asking(bench: &Bench, config: &str) {
     );
     std::fs::rename(&host, &tasks).unwrap();
     let script = format!(
-        "#!/bin/sh\nif [ \"$1\" = --standalone ]; then echo $$ > '{log}/ask-pid'; echo \"$*\" >> '{log}/asked'; {config}; exit 0; fi\nexec '{tasks}' \"$@\"\n",
+        "#!/bin/sh\necho \"$1 | $(pwd -P) | $CLAUDE_PLUGIN_ROOT | $CRAFT_RETRO_HOOK\" >> '{log}/how'\nif [ \"$1\" = debug ]; then echo $$ > '{log}/ask-pid'; echo \"$*\" >> '{log}/asked'; {config}; exit 0; fi\nexec '{tasks}' \"$@\"\n",
         log = log.display(),
         tasks = tasks.display()
     );
@@ -90,8 +88,16 @@ async fn an_open_run_asks_its_host_once_and_a_finished_one_asks_nothing() {
     let asked = std::fs::read_to_string(bench.path("log/asked")).unwrap();
     assert_eq!(
         asked.lines().collect::<Vec<_>>(),
-        ["--standalone debug config"]
+        ["debug config", "debug agents"],
+        "asked as a task is run: no flag of its own"
     );
+    let how = std::fs::read_to_string(bench.path("log/how")).unwrap();
+    let ways: std::collections::BTreeSet<&str> = how
+        .lines()
+        .map(|l| l.split_once(" | ").map_or(l, |(_, way)| way))
+        .collect();
+    assert_eq!(ways.len(), 1, "every ask made as every task was run: {how}");
+    assert!(how.lines().any(|l| l.starts_with("run ")), "{how}");
     // A resume whose step finished the run already asks nothing.
     let done = opencode(&["review-task"]);
     asking(&done, "echo '[]'");
@@ -134,7 +140,9 @@ async fn a_stopping_signal_during_the_ask_kills_it_and_ends_the_run_before_any_t
         .collect();
     assert!(rounds.is_empty(), "no round began: {rounds:?}");
     let pid = std::fs::read_to_string(bench.path("log/ask-pid")).unwrap();
-    std::thread::sleep(Duration::from_millis(200));
+    tokio::task::spawn_blocking(craft_agent::settle_stops)
+        .await
+        .unwrap();
     assert!(
         !Path::new(&format!("/proc/{}", pid.trim())).exists(),
         "the ask is gone"

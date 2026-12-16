@@ -107,12 +107,6 @@ fn a_2x_opencode_with_review_task_is_ready_and_its_agents_read() {
                 "review-task".into(),
                 "rust-reviewer".into()
             ]),
-            models: Some(
-                ["build", "review-task", "rust-reviewer"]
-                    .into_iter()
-                    .map(|a| (a.to_owned(), None))
-                    .collect()
-            ),
             ..Ready::default()
         }
     );
@@ -120,18 +114,11 @@ fn a_2x_opencode_with_review_task_is_ready_and_its_agents_read() {
 
 #[test]
 fn a_2x_list_names_each_agent_s_own_model_as_it_resolves_it() {
-    let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("opencode");
     // As 2.5.1 lists an agent configured with a `model` of its own (observed), and one naming it
     // as a string.
     let list = r#"[{"id":"build","model":{"id":"claude-sonnet-5-5","providerID":"meridian"}},
         {"id":"review-task"},{"id":"rust-reviewer","model":"p/r"},{"model":"no/id"},
         {"id":"odd","model":{"provider":"p","modelID":"x"}},{"id":"blank","model":""}]"#;
-    let script = format!(
-        "#!/bin/sh\ncase \"$1\" in --version) echo 'opencode v2.5.1';; debug) cat <<'EOF'\n{list}\nEOF\n;; *) exit 9;; esac\n"
-    );
-    write_executable(&path, &script).unwrap();
-    let got = preflight(&path, dir.path(), &|_| {}).unwrap();
     let want: crate::run::identity::AgentModels = [
         ("build", Some("meridian/claude-sonnet-5-5")),
         ("review-task", None),
@@ -140,12 +127,11 @@ fn a_2x_list_names_each_agent_s_own_model_as_it_resolves_it() {
     .into_iter()
     .map(|(a, m)| (a.to_owned(), m.map(str::to_owned)))
     .collect();
-    assert_eq!(got.models, Some(want));
-    let one = fake(dir.path(), "1.19.5", "build,review-task");
+    assert_eq!(super::models_in(list), Some(want));
     assert_eq!(
-        preflight(&one, dir.path(), &|_| {}).unwrap().models,
+        super::models_in("review-task (all)"),
         None,
-        "1.x names none"
+        "no JSON, no list"
     );
 }
 

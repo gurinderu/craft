@@ -1,6 +1,6 @@
 //! What `craft review run` asks OpenCode of itself for its attempt lines (realm @nick/craft, node
 //! #89): nothing more once the start is refused, and, once the run is open, its configuration's
-//! model on a private server of its own, before the first task.
+//! model asked as its tasks are run, before the first task.
 #![cfg(unix)]
 #![expect(
     clippy::unwrap_used,
@@ -45,7 +45,7 @@ fn repo(tmp: &Path) -> PathBuf {
 fn host(tmp: &Path) -> PathBuf {
     let path = tmp.join("host");
     let script = format!(
-        "#!/bin/sh\necho \"$*\" >> '{}'\ncase \"$1 $2\" in --version*) echo 'opencode v2.5.1';; 'debug agents') echo '[{{\"id\":\"review-task\",\"model\":{{\"providerID\":\"q\",\"id\":\"own\"}}}}]';; '--standalone debug') echo '[{{\"type\":\"document\",\"info\":{{\"model\":\"p/m\"}}}}]';; *) exit 1;; esac\n",
+        "#!/bin/sh\necho \"$*\" >> '{}'\ncase \"$1 $2\" in --version*) echo 'opencode v2.5.1';; 'debug agents') echo '[{{\"id\":\"review-task\",\"model\":{{\"providerID\":\"q\",\"id\":\"own\"}}}}]';; 'debug config') echo '[{{\"type\":\"document\",\"info\":{{\"model\":\"p/m\"}}}}]';; *) exit 1;; esac\n",
         tmp.join("calls").display()
     );
     common::write_executable(&path, &script).unwrap();
@@ -99,13 +99,13 @@ fn a_start_refused_asks_opencode_nothing_more() {
 }
 
 #[test]
-fn an_open_run_asks_opencode_its_configuration_on_a_private_server_before_its_first_task() {
+fn an_open_run_asks_opencode_its_configuration_as_its_tasks_run_before_its_first_task() {
     let tmp = tempfile::tempdir().unwrap();
     let out = review(tmp.path(), "origin/main");
     let calls = calls(tmp.path());
     let config = calls
         .iter()
-        .position(|c| c == "--standalone debug config")
+        .position(|c| c == "debug config")
         .unwrap_or_else(|| panic!("asked once: {calls:?}\n{out:?}"));
     let first_task = calls.iter().position(|c| c.starts_with("run "));
     assert!(
@@ -120,7 +120,7 @@ fn an_open_run_asks_opencode_its_configuration_on_a_private_server_before_its_fi
 }
 
 #[test]
-fn each_attempt_line_names_the_model_its_agent_runs_on_as_the_preflight_listed_it() {
+fn each_attempt_line_names_the_model_its_agent_runs_on_as_its_host_listed_it() {
     let tmp = tempfile::tempdir().unwrap();
     let out = review(tmp.path(), "origin/main");
     let ledger = std::fs::read_to_string(tmp.path().join("run/tasks.jsonl"))

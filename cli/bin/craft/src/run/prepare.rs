@@ -9,6 +9,7 @@ use craft_agent::AgentRequest;
 
 use super::HostKind;
 use super::attempt::Placed;
+use super::identity::Via;
 use super::opencode::{RECALL_AGENT, TASK_AGENT, mcp_recall, placement};
 use super::outcome::Outcome;
 use super::round::RoundCtx;
@@ -47,10 +48,12 @@ pub(crate) fn prepare(tasks: &[Task], ctx: &RoundCtx<'_>) -> Prepared {
         let own = place.is_some_and(|pl| pl.own);
         match ctx.host.request(task, &rubric.body, (ctx.root, ctx.repo)) {
             Ok(r) => {
+                let craft_run = ctx.host.kind == HostKind::OpenCode && ctx.host.delegate.is_none();
                 p.placed.push(Placed {
                     model: r.model.clone(),
                     agent: r.agent.clone(),
                     body: body_source(own, &rubric),
+                    via: craft_run.then(|| Via::tasks(ctx.host, ctx.root, &r.cwd)),
                 });
                 p.requests.push(r);
                 p.ran.push(i);

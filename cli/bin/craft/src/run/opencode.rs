@@ -150,6 +150,11 @@ fn models_of(list: &serde_json::Value) -> Option<super::identity::AgentModels> {
     Some(models)
 }
 
+/// [`models_of`] the agent list `said` (`opencode debug agents`, 2.x); `None` when it is no JSON.
+pub(super) fn models_in(said: &str) -> Option<super::identity::AgentModels> {
+    models_of(&serde_json::from_str(said).ok()?)
+}
+
 /// The agents a 1.x `run --agent` runs as named, from `opencode agent list`: one `<name> (<mode>)`
 /// line each, between the permission tables it prints. A `subagent` is left out — 1.19.5 runs the
 /// default agent, which writes, in its place (observed) — so a task of one runs on `review-task`.
@@ -171,8 +176,6 @@ pub(crate) struct Ready {
     pub(crate) reads: Reads,
     /// What `opencode --version` said.
     pub(crate) version: String,
-    /// The agents' own models, where 2.x lists them.
-    pub(crate) models: Option<super::identity::AgentModels>,
 }
 
 /// Why a review cannot run on an opencode without `review-task`.
@@ -227,7 +230,6 @@ pub(crate) fn preflight(command: &Path, repo: &Path, log: &dyn Fn(&str)) -> Resu
         .filter(|_| major >= 2)
         .and_then(|s| serde_json::from_str::<serde_json::Value>(s).ok());
     let reads = json.as_ref().map(reads_of).unwrap_or_default();
-    let models = json.as_ref().and_then(models_of);
     let agents = match &json {
         Some(list) => agents_of(list),
         None => said
@@ -247,7 +249,6 @@ pub(crate) fn preflight(command: &Path, repo: &Path, log: &dyn Fn(&str)) -> Resu
         agents,
         reads,
         version,
-        models,
     })
 }
 

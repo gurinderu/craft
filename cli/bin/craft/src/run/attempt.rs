@@ -79,6 +79,9 @@ pub(crate) struct Placed {
     pub(crate) model: Option<String>,
     pub(crate) agent: Option<String>,
     pub(crate) body: String,
+    /// How its process was run, where the host was asked what it is by the same way (OpenCode
+    /// run by craft); `None` for any other.
+    pub(crate) via: Option<super::identity::Via>,
 }
 
 /// The `attempt` line of `task`'s process, placed by `host` as `placed` says, what it `said` of
@@ -109,7 +112,7 @@ fn line(task: &Task, (host, placed): (&Host, &Placed), said: &Said, got: &str) -
         host_version: host.identity.version.clone(),
         default_model: model
             .is_none()
-            .then(|| host.identity.default_for(agent))
+            .then(|| host.identity.default_for(agent, placed.via.as_ref()))
             .flatten(),
         agent: placed.agent.clone(),
         body: Some(placed.body.clone()).filter(|b| !b.is_empty()),
