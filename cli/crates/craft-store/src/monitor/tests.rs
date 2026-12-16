@@ -198,3 +198,20 @@ fn a_name_of_very_many_components_resolves_without_overflowing_the_stack() {
         .unwrap();
     assert_eq!(got, base.join(rest.trim_end_matches('/')));
 }
+
+/// A trailing slash is dropped before the name is resolved, as `<dir>/` names `<dir>`: after a link
+/// to a file it names the file the link leads to, as `<file>/` names the file, never the link
+/// itself; a name under it keeps its rest as written.
+#[cfg(unix)]
+#[test]
+fn a_trailing_slash_after_a_link_to_a_file_names_the_file_it_leads_to() {
+    let d = tempfile::tempdir().unwrap();
+    let base = d.path().canonicalize().unwrap();
+    let file = base.join("file");
+    std::fs::write(&file, "").unwrap();
+    std::os::unix::fs::symlink(&file, base.join("lnk")).unwrap();
+    for name in ["lnk", "lnk/", "lnk/.", "file/"] {
+        assert_eq!(resolved(&base.join(name)), file, "{name}");
+    }
+    assert_eq!(resolved(&base.join("lnk/x/")), file.join("x"));
+}

@@ -9,6 +9,7 @@ use crate::state::Task;
 
 mod dimension;
 mod rendered;
+mod scope;
 
 /// What every judging prompt of an audit says of a broken form rule of the repository, and the
 /// route of any other written rule (realm @nick/craft, node #876).
