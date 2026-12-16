@@ -4,6 +4,8 @@
 mod page;
 mod reply;
 
+pub use page::pi_diagnostics;
+
 use std::io::Write;
 use std::path::PathBuf;
 use std::time::Duration;
