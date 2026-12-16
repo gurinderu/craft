@@ -24,7 +24,7 @@ pub(crate) const BALANCE: &str = "the provider refused for its account's balance
 /// A refusal for the account's balance or quota as the hosts word it — only by a sign that names
 /// the account's balance: a 402 itself, by its status (opencode's mark of it,
 /// `craft_agent::opencode::stream::STATUS_402`; Codex's `unexpected status 402 Payment Required`
-/// or `last status: 402`; pi's or agy's leading `402`), a balance code (deepseek's
+/// or `last status: 402`; pi's or agy's status line), a balance code (deepseek's
 /// `insufficient_balance_error`, openai's `insufficient_quota` — in pi's body, or opencode's mark of
 /// it from its body, `craft_agent::opencode::stream::BALANCE_CODES`, an account cap among them, or a
 /// delegated child's error as the opencode plugin marks it), deepseek's words
@@ -37,6 +37,7 @@ static BALANCE_WORDS: LazyLock<Vec<Regex>> = LazyLock::new(|| {
         r"(?i)\binsufficient[ _-]?balance",
         r"(?i)\binsufficient[ _-]?quota",
         r"(?i)\bstatus:? 402\b",
+        r"^402:",
         r"^(?:\[[^\]]*\]\s*)?ERROR: Quota exceeded\.",
         // The account caps opencode 2.4.3's own classifier names, by code or words, which no wait
         // cures (`craft_agent::opencode::stream::BALANCE_CODES`).
@@ -46,26 +47,60 @@ static BALANCE_WORDS: LazyLock<Vec<Regex>> = LazyLock::new(|| {
     ])
 });
 
-/// Pi and agy lead their failed message with the status. A number in a continuation line
-/// or another host's message is not a status.
-pub(super) fn leading_status(message: &str) -> Option<u16> {
-    static STATUS: LazyLock<Option<Regex>> = LazyLock::new(|| Regex::new(r"^\d{3}\b").ok());
-    STATUS.as_ref()?.find(message)?.as_str().parse().ok()
+/// Pi and agy can lead with a bare code, a code introducing a body or a plain refusal.
+/// Require a matching reason for the statuses that stop or pace every task.
+pub(super) fn leading_status(line: &str) -> Option<u16> {
+    static COUNT: LazyLock<Option<Regex>> = LazyLock::new(|| {
+        Regex::new(r"(?i)^(?:requests?|tokens?|calls?|attempts?|bytes?|ms|seconds?)\b").ok()
+    });
+    let trim = |c: char| c.is_whitespace() || c == '\u{feff}';
+    let (digits, tail) = line.trim_start_matches(trim).split_at_checked(3)?;
+    if !digits.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    let status = digits.parse().ok()?;
+    let rest = tail.trim_start_matches(trim);
+    if rest.is_empty() || rest.starts_with([':', '{', '[']) || tail.starts_with(['\n', '\r']) {
+        return Some(status);
+    }
+    if tail == rest {
+        return None;
+    }
+    let reason = match status {
+        402 => "payment required",
+        429 => "too many requests",
+        _ => return (!COUNT.as_ref()?.is_match(rest)).then_some(status),
+    };
+    let (prefix, suffix) = rest.split_at_checked(reason.len())?;
+    (prefix.eq_ignore_ascii_case(reason) && !suffix.starts_with(char::is_alphanumeric))
+        .then_some(status)
+}
+
+/// Pi and agy give one failed message, but independent diagnostics on stderr.
+pub(super) fn status_line(host: &Host, e: &AgentError, wanted: u16) -> Option<String> {
+    let (errors, stderr) = match (host.kind, e) {
+        (HostKind::Agy | HostKind::Pi, AgentError::Quit { errors, stderr, .. }) => {
+            (errors.as_slice(), stderr)
+        }
+        (HostKind::Pi, AgentError::NoAnswer { stderr, .. }) => (&[][..], stderr),
+        _ => return None,
+    };
+    errors
+        .iter()
+        .filter_map(|s| plain::lines(s).find(|l| !l.is_empty()))
+        .chain(plain::lines(stderr))
+        .find(|line| leading_status(line) == Some(wanted))
+        .map(|line| line.chars().take(200).collect())
 }
 
 /// The balance refusal, plain as it reaches a terminal and cut to 200 characters.
-pub(super) fn balance_text(host: &Host, text: &str) -> Option<String> {
-    // host_words puts the failed message first, or stderr alone when there is no event.
-    let prefixed = matches!(host.kind, HostKind::Pi | HostKind::Agy);
-    text.trim_start()
-        .split(['\n', '\r'])
-        .map(plain::line)
-        .enumerate()
-        .find(|(i, line)| {
-            (*i == 0 && prefixed && leading_status(line) == Some(402))
-                || BALANCE_WORDS.iter().any(|re| re.is_match(line))
-        })
-        .map(|(_, line)| line.chars().take(200).collect())
+pub(super) fn balance_text(host: &Host, e: &AgentError, text: &str) -> Option<String> {
+    status_line(host, e, 402).or_else(|| {
+        text.split(['\n', '\r'])
+            .map(plain::line)
+            .find(|line| BALANCE_WORDS.iter().any(|re| re.is_match(line)))
+            .map(|line| line.chars().take(200).collect())
+    })
 }
 
 /// The stop's text for a failure `e` the provider refused for its account's balance or quota, read
@@ -77,7 +112,7 @@ pub(crate) fn balance_of(host: &Host, e: &AgentError) -> Option<String> {
     if usage_limit_text(&all).is_some() || host.not_logged_in(&all).is_some() {
         return None;
     }
-    balance_text(host, &words).map(|line| format!("{BALANCE}{line}"))
+    balance_text(host, e, &words).map(|line| format!("{BALANCE}{line}"))
 }
 
 /// The cause of a stop on `limit`, as the run's log says it: a refusal for the balance or quota

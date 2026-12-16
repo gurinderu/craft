@@ -85,14 +85,23 @@ static PAGE: LazyLock<Option<Regex>> = LazyLock::new(|| Regex::new(r"(?i)<html|<
 
 /// agy's result.error may prefix the body with a status and a reason phrase.
 fn agy_page(message: &str) -> bool {
-    static PREFIX: LazyLock<Option<Regex>> =
-        LazyLock::new(|| Regex::new(r"^\d{3}(?:[ \t]+[A-Za-z][A-Za-z \t-]*[:\r\n]|\s*:?)").ok());
-    let body = PREFIX
-        .as_ref()
-        .and_then(|re| re.find(message))
-        .and_then(|prefix| message.get(prefix.end()..))
-        .unwrap_or(message);
-    is_page(body)
+    static PREFIX: LazyLock<Option<Regex>> = LazyLock::new(|| {
+        Regex::new(
+            r"(?ix) ^ [0-9]{3} \s* :? \s* (?:
+                [a-z][a-z\ \t-]*[:\r\n] |
+                bad\ request | unauthorized | payment\ required | forbidden | not\ found |
+                access\ denied | proxy\ authentication\ required | request\ timeout |
+                too\ many\ requests | internal\ server\ error | bad\ gateway |
+                service\ unavailable | gateway\ timeout
+            )? \s* :? $",
+        )
+        .ok()
+    });
+    is_page(message)
+        || message.split_once('<').is_some_and(|(prefix, _)| {
+            let prefix = prefix.trim_matches(|c: char| c.is_whitespace() || c == '\u{feff}');
+            PREFIX.as_ref().is_some_and(|re| re.is_match(prefix))
+        })
 }
 
 // agy repeats result.error in stdout. On a proxy page only stderr can speak for the host.

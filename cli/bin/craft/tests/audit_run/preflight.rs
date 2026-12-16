@@ -42,7 +42,8 @@ fn agy_probe(b: &Bench, stream: &str, notice: &str) -> std::process::Output {
 cat > /dev/null
 case " $* " in
   *" --json-schema "*) echo '"task"' >> "$FIXTURE/calls"; echo "$BALANCE"; exit 1;;
-  *) echo '"probe"' >> "$FIXTURE/calls"; printf '%s\n' "$NOTICE" >&2; printf '%s\n' "$PROBE";;
+  *) echo '"probe"' >> "$FIXTURE/calls"; printf '%s\n' "$NOTICE" >&2; printf '%s\n' "$PROBE"
+     case "$PROBE" in *'"status":"ERROR"'*) exit 1;; esac;;
 esac
 "#,
     )
@@ -111,27 +112,72 @@ fn agy_unusable_success_leaves_the_probe_unchecked_and_dispatches_work() {
     }
 }
 
-#[test]
-fn agy_permission_warning_does_not_publish_the_original_notice() {
+#[expect(
+    clippy::unwrap_used,
+    clippy::indexing_slicing,
+    reason = "a malformed event or missing state field must fail the probe"
+)]
+fn private_probe(stream: &str, notice: &str, reason: &str) {
     let b = Bench::new();
-    let out = agy_probe(&b, OK, "Tool requires approval for private-marker");
+    let out = agy_probe(&b, stream, notice);
     b.expect(&out, 1);
     let events = String::from_utf8_lossy(&out.stderr);
-    let warning = "could not be checked before its first task (Tool requires approval)";
+    assert!(!events.contains("private-marker"));
+    let warning = "could not be checked before its first task";
     for (kind, field) in [("log", "line"), ("degraded", "note")] {
         assert!(
             events.lines().any(|line| {
                 let event: serde_json::Value = serde_json::from_str(line).unwrap();
-                event["type"] == kind && event[field].as_str().is_some_and(|s| s.contains(warning))
+                event["type"] == kind
+                    && event[field]
+                        .as_str()
+                        .is_some_and(|s| s.contains(warning) && s.contains(reason))
             }),
             "{kind}: {events}"
         );
     }
-    assert!(!events.contains("private-marker"));
     assert!(!stdout(&out).contains("private-marker"));
+    assert_eq!(b.calls(), ["probe", "task"]);
     let state = read(&b.path("run/state.json"));
     assert!(state["degraded"].to_string().contains(warning));
+    assert!(state["degraded"].to_string().contains(reason));
     assert!(!state.to_string().contains("private-marker"));
+}
+
+const FAILED: &str = r#"{"event":"result","result":{"status":"ERROR"}}"#;
+const NOTICE: &str = "Tool requires approval for private-marker";
+
+#[test]
+fn agy_permission_warning_does_not_publish_the_original_notice() {
+    for stream in [OK, FAILED] {
+        private_probe(stream, NOTICE, "Tool requires approval");
+    }
+}
+
+#[test]
+fn agy_a_proxy_page_and_a_private_notice_cannot_supply_a_balance_refusal() {
+    let page = r#"{"event":"result","result":{"status":"ERROR","error":"403 Forbidden <body>private-marker</body>"}}"#;
+    private_probe(
+        page,
+        &format!("{NOTICE}; Insufficient Balance"),
+        "a proxy returned a page",
+    );
+}
+
+#[test]
+fn agy_a_separate_balance_refusal_survives_notice_redaction() {
+    let b = Bench::new();
+    let out = agy_probe(&b, FAILED, &format!("{NOTICE}\n402 Payment Required"));
+    b.expect(&out, 1);
+    assert_eq!(b.calls(), ["probe"]);
+    assert!(stdout(&out).contains("balance or quota: 402 Payment Required"));
+    assert!(!stdout(&out).contains("private-marker"));
+    assert!(!String::from_utf8_lossy(&out.stderr).contains("private-marker"));
+    assert!(
+        !read(&b.path("run/state.json"))
+            .to_string()
+            .contains("private-marker")
+    );
 }
 
 #[test]
@@ -142,7 +188,7 @@ fn agy_rate_refusal_is_paced_and_the_same_task_is_asked_again() {
         r#"#!/bin/sh
 if mkdir "$FIXTURE/first" 2>/dev/null; then
   cat > /dev/null
-  printf '%s\n' '{"event":"result","result":{"status":"ERROR","error":"429 Too Many Requests\n402 requests in the last minute"}}'
+  printf '%s\n' '{"event":"result","result":{"status":"ERROR","error":"429: slow down\n402 requests in the last minute"}}'
   exit 1
 fi
 exec node "$FIXTURE/host.mjs" "$@"
