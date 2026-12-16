@@ -17,29 +17,54 @@ if [ -z "$name" ] || [ -e "./$name" ] || [ -L "./$name" ]; then
   exit 1
 fi
 
+warn() {
+  printf 'craft: %s\n' "$1" >&2 || :
+}
+enter_empty() {
+  cd -P "$1"
+  if [ -L "$2" ] || ! [ . -ef "$2" ]; then
+    warn "private directory changed: $1"
+    exit 1
+  fi
+  for item in ./* ./.[!.]* ./..?*; do
+    if [ -e "$item" ] || [ -L "$item" ]; then
+      warn "private directory not empty: $1"
+      exit 1
+    fi
+  done
+}
+
 parent=$PWD
+if ! (exec 3<. && [ . -ef /dev/fd/3 ]); then
+  warn 'packaging requires directory identity checks through /dev/fd'
+  exit 1
+fi
 interrupted=0
+trap '' PIPE
 trap 'interrupted=1' HUP INT TERM
 stage=$(mktemp -d "$parent/.craft-agy.XXXXXXXXXX")
-cd -P "$stage"
+enter_empty "$stage" "$stage"
+# Retain the stage independently of the package, whose parent changes at publication.
+exec 3<.
 remove_stage() {
-  if ! [ . -ef "$stage" ] || ! rmdir "$stage"; then
-    echo "craft: warning: could not remove private stage: $stage" >&2
+  if ! [ /dev/fd/3 -ef "$stage" ] || ! rmdir "$stage"; then
+    warn "warning: could not remove private stage: $stage"
   fi
 }
 trap remove_stage EXIT
 mkdir -m 700 "./$name"
-cd -P "./$name"
+enter_empty "./$name" "../$name"
+test .. -ef /dev/fd/3
 # Only clean our own build, relative to the directory we entered. Never
 # recursively remove a path looked up again through the public parent.
 discard() {
   trap '' HUP INT TERM
   rm -rf ./plugin.json ./skills ./run.sh ./launch.md ./craft
-  if [ . -ef "../$name" ]; then
+  if [ .. -ef /dev/fd/3 ] && [ . -ef "../$name" ]; then
     cd -P ..
     rmdir "./$name"
-    remove_stage
   fi
+  remove_stage
 }
 trap discard EXIT
 trap 'exit 1' HUP INT TERM
@@ -59,14 +84,16 @@ for file in craft-cli.sh craft-fetch.sh craft-fetch-http.sh; do
 done
 # Publication commits when the destination is this working directory.
 # mv -n can silently skip a move; a late signal cannot undo a completed one.
+test .. -ef /dev/fd/3
 test . -ef "../$name"
+test ! -L "../$name"
 trap '' HUP INT TERM
-trap - EXIT
+trap remove_stage EXIT
 mv -n "../$name" "$parent" || :
 if ! [ . -ef "$parent/$name" ] || [ -L "$parent/$name" ]; then
-  echo "craft: destination was not published: $out" >&2
+  warn "destination was not published: $out"
   # A consumer may already have taken the published package.
-  if [ .. -ef "$stage" ] && [ . -ef "../$name" ]; then discard; fi
+  if [ .. -ef /dev/fd/3 ] && [ . -ef "../$name" ]; then trap discard EXIT; fi
   exit 1
 fi
-rmdir "$stage" || echo "craft: warning: published $out but could not remove private stage: $stage" >&2
+exit 0
