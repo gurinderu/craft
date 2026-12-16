@@ -9,7 +9,7 @@
 //! lock, so exactly) and RATE-ALWAYS always, each try of either a line in `tries` (realm @nick/craft,
 //! node #889); BALANCE and its kin refuse for the account's balance or fail at the provider, as
 //! `provider_drive_tests.rs` says (realm @nick/craft, node #639), PER-MINUTE-SPENT (opencode) after
-//! a step that spent — and otherwise answer. With a `deaf` file in the log the script ignores SIGTERM from
+//! a step that spent, QUICK answers at once rather than after 0.3 s — and otherwise answer. With a `deaf` file in the log the script ignores SIGTERM from
 //! its first line and says so with `deaf-ready`, once its `call-` file is written.
 
 use std::cell::RefCell;
@@ -249,7 +249,7 @@ if [ -f '{log}/deaf' ]; then touch '{log}/deaf-ready'; fi
 case "$input" in *HANG*) sleep 30;; esac
 case "$input" in *GATHER*) ends=$(($(date +%s) + {hold}))
   until [ "$(sort -n '{log}/alive' | tail -n 1)" -ge "$(cat '{log}/gather')" ] || [ "$(date +%s)" -ge "$ends" ]; do sleep 0.01; done;; esac
-sleep 0.3; rm -f '{log}/live/'$$ '{log}/held/'$$
+case "$input" in *QUICK*) ;; *) sleep 0.3;; esac; rm -f '{log}/live/'$$ '{log}/held/'$$
 case "$input" in *RATE*) mkdir -p '{log}/answered'; touch '{log}/answered/'$$;; esac
 case "$input" in
   *FAIL-ONCE*) if [ ! -f '{log}/failed-once' ]; then touch '{log}/failed-once'; echo boom >&2; exit 1; fi;;
@@ -907,6 +907,9 @@ mod provider;
 
 #[path = "triage/recovery_tests.rs"]
 mod triage;
+
+#[path = "stopped_answer_drive_tests.rs"]
+mod stopped_answer;
 
 #[path = "watched_drive_tests.rs"]
 mod watched;

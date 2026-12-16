@@ -29,6 +29,13 @@ mod last_event;
 mod live;
 #[path = "monitor/native.rs"]
 mod native;
+#[cfg(target_os = "linux")]
+#[expect(
+    dead_code,
+    reason = "the review fixture marks its processes through it"
+)]
+#[path = "../../../test-support/ours.rs"]
+mod ours;
 #[expect(dead_code, reason = "reuse the native audit carrier's output readers")]
 #[path = "audit_run/output.rs"]
 mod output;

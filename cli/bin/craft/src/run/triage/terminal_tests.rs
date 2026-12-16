@@ -38,3 +38,20 @@ async fn recovery_validates_the_terminal_file_and_never_advertises_an_invalid_pl
         assert!(a.step.as_ref().unwrap().get("summary").is_none());
     }
 }
+
+/// A stop whose words end with a period is said with that one period (realm @nick/craft, node
+/// #758).
+#[tokio::test]
+async fn a_stop_ending_with_a_period_is_said_with_one() {
+    let b = Bench::new(HostKind::Codex);
+    let mut f = fake(&b, None);
+    f.first =
+        Some(json!({"run":b.path("run"),"done":false,"stopped":{"text":"wait until tomorrow."}}));
+    let a = b.drive(&f).await;
+    assert!(
+        a.text.contains("wait until tomorrow.\n\nTo resume it: "),
+        "{}",
+        a.text
+    );
+    assert!(!a.text.contains(".."), "{}", a.text);
+}

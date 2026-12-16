@@ -187,7 +187,10 @@ test("each Rust lens agent's file carries the review-task agent's closure, in th
 test('every shipped agent, command and skill reads with a description', () => {
   const files = [
     ...fs.readdirSync(path.join(REPO, 'integrations/opencode/commands')).map(f => path.join(REPO, 'integrations/opencode/commands', f)),
-    ...fs.readdirSync(path.join(REPO, 'skills')).map(s => path.join(REPO, 'skills', s, 'SKILL.md')),
+    ...fs
+      .readdirSync(path.join(REPO, 'skills'), { withFileTypes: true })
+      .filter(s => s.isDirectory())
+      .map(s => path.join(REPO, 'skills', s.name, 'SKILL.md')),
   ]
   const remaining = files.map(f => /** @type {const} */ ([f, parseMarkdown(fs.readFileSync(f, 'utf8'))]))
   for (const [f, { data, body }] of [...agentsByFile, ...remaining]) {
@@ -248,7 +251,7 @@ test('the package registers the agents, /craft-review and the other commands, an
     ],
   )
   assert.equal(f.agents.get('rust-reviewer').mode, 'subagent')
-  assert.deepEqual([...f.commands.keys()].sort(), ['audit', 'craft-review', 'rust-audit', 'triage-findings'])
+  assert.deepEqual([...f.commands.keys()].sort(), ['audit', 'craft-review', 'triage-findings'])
   await f.commands.get('craft-review').execute({ sessionID: 'ses_1', prompt: { text: ' --base main ' }, delivery: 'queue' })
   const sent = /** @type {any} */ (f.prompts[0])
   assert.equal(sent.sessionID, 'ses_1')

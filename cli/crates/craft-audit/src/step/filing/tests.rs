@@ -99,3 +99,33 @@ fn a_filing_is_kept_by_replacing_the_file_whole_never_by_writing_into_it() {
 }
 
 mod landed;
+
+/// Keeps each request it is asked, and answers it landed.
+struct Asked(std::cell::RefCell<Vec<serde_json::Value>>);
+
+impl craft_review::filing::Writer for Asked {
+    fn write(
+        &self,
+        call: &craft_review::filing::Call<'_>,
+    ) -> Result<serde_json::Value, WriteError> {
+        self.0.borrow_mut().push(call.request.clone());
+        Ok(json!({"ok": true, "reason": "", "file": "/s/r.json"}))
+    }
+}
+
+/// A run reached through a link and `..` files the directory the system reaches, never the one a
+/// lexical fold of `..` would (realm @nick/craft, node #984).
+#[cfg(unix)]
+#[test]
+fn a_run_reached_through_a_link_and_dot_dot_files_where_it_leads() {
+    let d = tempfile::tempdir().unwrap();
+    let (via, real, _, _) = crate::linked_run::lay(d.path()).unwrap();
+    let mut s = crate::report::tests::state(&[]);
+    s.args.record = Some(crate::state::Recording::default());
+    let w = Asked(std::cell::RefCell::new(Vec::new()));
+    super::file(&via, &s, &json!({"name": "audit"}), &w).unwrap();
+    assert_eq!(
+        w.0.borrow()[0]["record"]["cliRun"],
+        json!(real.display().to_string())
+    );
+}

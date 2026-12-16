@@ -174,3 +174,6 @@ pub fn plan(p: &Planned<'_>) -> Result<String, ContentError> {
         ]),
     )
 }
+
+#[cfg(test)]
+mod tests;

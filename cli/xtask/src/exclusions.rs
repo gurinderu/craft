@@ -6,10 +6,6 @@ pub type Reasons<'a> = &'a [(&'a str, &'a str)];
 pub const EXCLUDED: Reasons<'static> = &[
     ("recipe:gate", "the gate itself"),
     (
-        "script:gate",
-        "the gate's npm alias, `just gate`, kept for one release so existing callers keep working",
-    ),
-    (
         "script:test:mutation",
         "Stryker rewrites integrations/shared/ in place for many minutes; the weekly mutation workflow runs it, and its floor is the check-mutation-floor step",
     ),

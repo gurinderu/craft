@@ -22,8 +22,15 @@ fn root_without(dir: &Path, without: &str) -> PathBuf {
     std::fs::create_dir_all(&skills).unwrap();
     for entry in std::fs::read_dir(delivery().join("skills")).unwrap() {
         let entry = entry.unwrap();
-        if entry.file_name() != without {
-            copy_dir(&entry.path(), &skills.join(entry.file_name()));
+        let to = skills.join(entry.file_name());
+        if entry.file_name() == without {
+            continue;
+        }
+        if entry.path().is_dir() {
+            copy_dir(&entry.path(), &to);
+        } else {
+            // A file beside the skills (their delivery marks) is copied as it is.
+            std::fs::copy(entry.path(), to).unwrap();
         }
     }
     root

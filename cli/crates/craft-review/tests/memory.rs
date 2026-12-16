@@ -313,7 +313,7 @@ fn strict_mode_runs_the_maintainability_lens_and_a_confirmed_finding_of_it_block
         prompts["scout"]
             .as_str()
             .unwrap()
-            .contains("STRICT MODE is on: ALWAYS include 'maintainability'")
+            .contains("STRICT MODE is on: the engine adds 'maintainability' to this review itself")
     );
     assert!(
         prompts["lens"]

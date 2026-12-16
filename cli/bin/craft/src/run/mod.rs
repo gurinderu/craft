@@ -74,6 +74,10 @@ pub(crate) mod ours;
 #[cfg(test)]
 #[path = "../../../../test-support/cpu.rs"]
 pub(crate) mod cpu;
+// A run directory reached through a symbolic link and `..`.
+#[cfg(all(test, unix))]
+#[path = "../../../../test-support/linked_run.rs"]
+pub(crate) mod linked_run;
 
 use std::io::Write;
 use std::num::NonZeroUsize;
@@ -241,11 +245,7 @@ fn ready_among(
         }
         let root = root_among(given, saved, None, found)?;
         host.agents = Some(opencode::delegated(args.agents.as_deref())?);
-        let (events, lines) = (sink.clone(), sink.clone());
-        host.delegate = Some(delegate::Delegate::on_stdin(
-            move |e| events.emitted(e),
-            move |l| lines.log(l),
-        ));
+        host.delegate = Some(delegate::Delegate::wired(sink, || std::io::stdin().lock()));
         root
     } else if host.kind == HostKind::OpenCode {
         let ready = opencode::preflight(&host.command, repo, &|l| sink.log(l))?;

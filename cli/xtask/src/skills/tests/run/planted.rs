@@ -52,6 +52,7 @@ fn each_defect_planted_in_a_clean_copy_is_named_at_its_place() {
             format!("FAIL  integrations/claude-code/agents/rust-miri :: line {line}: `review` workflow named without the plugin prefix — the harness registers it only as `craft:review`"),
             "FAIL  skills/debugging/reference/x.md :: dead link → missing.md".to_owned(),
             "FAIL  skills/debugging/reference/x.md :: foreign plugin ref superpowers:executing-plans (craft is self-contained)".to_owned(),
+            "FAIL  skills/deliveries.json :: skill `long` carries no delivery mark — list it under review, both or developer".to_owned(),
             "FAIL  skills/long :: SKILL.md too long (505 > 500 lines — keep the body lean, split into sub-files)".to_owned(),
         ]
     );
@@ -111,6 +112,7 @@ fn an_agent_without_the_skill_tool_and_a_manifest_that_is_no_json_fail() {
         "integrations/claude-code/agents/a.md",
         "---\nname: a\ndescription: d\ntools: Read\nmodel: opus\n---\nLoad the `s` skill.\n",
     );
+    super::deliveries_for(p, &["s"]);
     let r = check(run, p, &[]);
     assert_eq!(r.code, FAILED);
     let got: Vec<&str> = r.err.lines().collect();

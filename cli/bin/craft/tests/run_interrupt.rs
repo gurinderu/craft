@@ -16,6 +16,9 @@ mod blocked;
 mod common;
 #[path = "run_interrupt/fixture.rs"]
 mod fixture;
+#[expect(dead_code, reason = "each test crate uses its own part of it")]
+#[path = "../../../test-support/ours.rs"]
+mod ours;
 #[path = "../../../test-support/sigint.rs"]
 mod sigint;
 #[path = "run_interrupt/stdin.rs"]
@@ -23,7 +26,7 @@ mod stdin;
 
 use std::time::{Duration, Instant};
 
-use fixture::{Bench, all_gone, signal, wait_until};
+use fixture::{Bench, all_gone, marked_running, signal, wait_until};
 
 /// A stand-in `codex exec` that hangs with a grandchild, both pids recorded beside it.
 const HANGING_CODEX: &str = "#!/bin/sh\ncat > /dev/null\nsleep 300 &\necho $! > \"$(dirname \"$0\")/grandchild\"\necho $$ > \"$(dirname \"$0\")/pid.tmp\"; mv \"$(dirname \"$0\")/pid.tmp\" \"$(dirname \"$0\")/pid\"\nwait\n";
@@ -39,6 +42,7 @@ fn sigterm_to_craft_stops_the_tasks_and_files_the_run_incomplete() {
     wait_until("a task started", Duration::from_secs(30), || {
         bench.bin.join("pid").exists()
     });
+    marked_running(&bench, &["pid", "grandchild"]);
     signal(&craft, "-TERM");
     let out = craft.wait_with_output().unwrap();
     let (stdout, stderr) = (
@@ -51,7 +55,7 @@ fn sigterm_to_craft_stops_the_tasks_and_files_the_run_incomplete() {
         "{stdout}"
     );
     assert!(stdout.contains("To resume it"), "{stdout}");
-    all_gone(&bench.bin, &["pid", "grandchild"]);
+    all_gone(&bench, &["pid", "grandchild"]);
     let filed = bench.filed();
     assert_eq!(filed.len(), 1, "one record is filed");
     assert!(filed[0].contains("INCOMPLETE"), "{}", filed[0]);
@@ -72,6 +76,7 @@ fn sigint_while_the_start_is_in_the_gate_ends_it_promptly_and_kills_the_gate_s_t
     wait_until("the gate's cargo started", Duration::from_secs(30), || {
         bench.bin.join("cargo-pid").exists()
     });
+    marked_running(&bench, &["cargo-pid", "cargo-child"]);
     let stopped = Instant::now();
     signal(&craft, "-INT");
     let out = craft.wait_with_output().unwrap();
@@ -96,5 +101,5 @@ fn sigint_while_the_start_is_in_the_gate_ends_it_promptly_and_kills_the_gate_s_t
     assert!(stdout.contains("Start a fresh review"), "{stdout}");
     assert!(!stdout.contains("To resume it"), "{stdout}");
     assert!(!bench.bin.join("pid").exists(), "no task ran");
-    all_gone(&bench.bin, &["cargo-pid", "cargo-child"]);
+    all_gone(&bench, &["cargo-pid", "cargo-child"]);
 }

@@ -156,8 +156,45 @@ fn a_run_path_is_named_by_its_canonical_target_even_before_it_exists() {
     std::os::unix::fs::symlink(&real, &alias).unwrap();
     assert_eq!(path_name(&alias), real.display().to_string());
     assert_eq!(
-        path_name(&alias.join("gone/../missing/run")),
+        path_name(&alias.join("missing/run")),
         real.join("missing/run").display().to_string(),
-        "a missing run keeps its existing parent's canonical name, `..` applied"
+        "a missing run keeps its existing parent's canonical name"
     );
+    assert_eq!(
+        path_name(&alias.join("gone/../missing/run")),
+        real.join("gone/../missing/run").display().to_string(),
+        "a `..` after a missing directory is kept as written: the system cannot apply it either"
+    );
+}
+
+/// `..` after a symbolic link leaves the link's target, not the link: `x/lnk/../1-1` with `lnk`
+/// leading to `real/sub` is `real/1-1`, never the `x/1-1` beside it (realm @nick/craft, node #984).
+#[cfg(unix)]
+#[test]
+fn a_parent_step_after_a_symbolic_link_is_taken_from_the_link_s_target() {
+    let d = tempfile::tempdir().unwrap();
+    let (via, real, beside, _) = crate::linked_run::lay(d.path()).unwrap();
+    assert_eq!(path_name(&via), real.display().to_string());
+    assert_eq!(
+        path_name(&via.join("missing")),
+        real.join("missing").display().to_string()
+    );
+    assert_eq!(path_name(&beside), beside.display().to_string());
+}
+
+/// A name read from a stored record may hold any number of components: it is resolved without a
+/// stack frame per component.
+#[test]
+fn a_name_of_very_many_components_resolves_without_overflowing_the_stack() {
+    let d = tempfile::tempdir().unwrap();
+    let base = d.path().canonicalize().unwrap();
+    let rest = "a/".repeat(20_000);
+    let long = base.join(&rest);
+    let got = std::thread::Builder::new()
+        .stack_size(128 * 1024)
+        .spawn(move || resolved(&long))
+        .unwrap()
+        .join()
+        .unwrap();
+    assert_eq!(got, base.join(rest.trim_end_matches('/')));
 }

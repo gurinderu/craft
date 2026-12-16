@@ -98,7 +98,7 @@ pub(crate) fn filed(
         };
         return Ok(said(false, "", &[], why));
     };
-    let rec = record(&Unfinished {
+    let mut rec = record(&Unfinished {
         engine: kind.engine(),
         craft_version: &k.craft_version,
         runtime: k.runtime.as_deref().unwrap_or("claude-code"),
@@ -108,6 +108,14 @@ pub(crate) fn filed(
         via: None,
         driver: None,
     });
+    // Its run directory, named as the run's own record names it, so retro prices the stop from
+    // that directory's task ledger (realm @nick/craft, node #966).
+    if let Some(fields) = rec.as_object_mut() {
+        fields.insert(
+            "cliRun".into(),
+            Value::String(craft_store::monitor::path_name(dir)),
+        );
+    }
     // The stop as the run stands, a recovery's mark aside: one marked since files no second record.
     let identity = stop_identity(
         &run_identity(&id, dir),

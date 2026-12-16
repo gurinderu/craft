@@ -34,8 +34,8 @@ fn finished<P: Protocol>(
             (
                 false,
                 format!(
-                    "Triage stopped: {}.\n\n{}{}",
-                    craft_review::plain::indented(&reason),
+                    "Triage stopped: {}\n\n{}{}",
+                    stepped::sentence(&craft_review::plain::indented(&reason)),
                     r.run.as_deref().map(|p| d.hint(p)).unwrap_or_default(),
                     stop_filed::said_after(&record)
                 ),

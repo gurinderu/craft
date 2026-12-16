@@ -53,6 +53,10 @@ mod listing;
 mod lost;
 #[path = "audit_run/memory.rs"]
 mod memory;
+#[cfg(target_os = "linux")]
+#[expect(dead_code, reason = "each test crate uses its own part of it")]
+#[path = "../../../test-support/ours.rs"]
+mod ours;
 #[path = "audit_run/output.rs"]
 mod output;
 #[path = "audit_run/passes.rs"]

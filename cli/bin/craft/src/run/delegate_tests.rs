@@ -420,7 +420,7 @@ async fn once_the_input_ends_every_waiting_dispatch_fails_and_every_later_one_at
         async move { d.run(&request("t1")).await }
     });
     key_of(&events, 1).await;
-    // The reader at the input's end, as `on_stdin`'s thread reaches it.
+    // The reader at the input's end, as the thread `Delegate::reading` starts reaches it.
     d.read_replies(std::io::Cursor::new(Vec::new()));
     let error = bounded(running).await.unwrap().unwrap_err();
     assert!(
@@ -441,7 +441,9 @@ async fn a_task_event_a_broken_stream_refuses_fails_its_dispatch_at_once() {
     let sink = Sink::with(true, 8, Duration::from_secs(5), |_| false);
     sink.log("a line the stream could not take");
     sink.finish();
-    let error = bounded(wired(&sink).run(&request("t1"))).await.unwrap_err();
+    let error = bounded(offering_to(&sink).run(&request("t1")))
+        .await
+        .unwrap_err();
     assert!(
         matches!(&error, AgentError::HostGone(why) if why == "a task could not be handed to it"),
         "{error}"
@@ -453,7 +455,7 @@ async fn a_task_event_a_full_stream_refuses_fails_its_dispatch_at_once() {
     let gate = Arc::new(stream::Gate::default());
     let kept = Arc::new(stream::Kept::at(&gate));
     let sink = Sink::with(true, 1, Duration::from_secs(5), stream::writing(&kept));
-    let d = wired(&sink);
+    let d = offering_to(&sink);
     sink.log("first");
     assert!(
         stream::waited_until(|| gate.arrived()),
@@ -481,7 +483,7 @@ async fn a_task_event_a_full_stream_refuses_fails_its_dispatch_at_once() {
 async fn a_cancelled_dispatch_is_said_behind_its_task_on_the_same_stream() {
     let kept = Arc::new(stream::Kept::new());
     let sink = Sink::with(true, 8, Duration::from_secs(5), stream::writing(&kept));
-    let d = wired(&sink);
+    let d = offering_to(&sink);
     let ran = tokio::time::timeout(Duration::from_secs(5), d.run(&request("t1"))).await;
     assert!(ran.is_err(), "the deadline dropped it");
     sink.finish();
@@ -510,9 +512,10 @@ async fn a_task_event_that_could_not_be_written_fails_its_dispatch_at_once() {
     );
 }
 
-/// A delegate wired as `review run` wires it under `--delegate`: its events and its passed-over
-/// lines offered to `sink`'s stream.
-fn wired(sink: &Sink) -> Delegate {
+/// A delegate whose events and passed-over lines are offered to `sink`'s stream, its replies
+/// handed it directly; unlike [`Delegate::wired`], which `review run` wires it with, it hears
+/// nothing of the events the stream lost.
+fn offering_to(sink: &Sink) -> Delegate {
     let (events, lines) = (sink.clone(), sink.clone());
     Delegate::new(move |e| events.emitted(e), move |l| lines.log(l))
 }
@@ -905,7 +908,11 @@ fn reads_stdin() {
             .unwrap();
     }
     let (events, lines) = nothing_kept();
-    let d = Delegate::on_stdin(emit_into(&events), log_into(&lines));
+    let d = Delegate::reading(
+        || std::io::stdin().lock(),
+        emit_into(&events),
+        log_into(&lines),
+    );
     tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
@@ -1070,4 +1077,60 @@ async fn the_plugin_s_reply_lines_read_as_their_cases_say() {
             Err(e) => panic!("{name}: {e:?}"),
         }
     }
+}
+
+/// A sink whose first line is taken and whose second, held at `gate` until opened, is not taken
+/// whole, as a stream that broke; a delegate wired to it by the constructor `review run` wires it
+/// with ([`Delegate::wired`]), its replies read from a pipe the test holds open (the writer
+/// returned), or handed it directly.
+fn breaking_on_the_second(gate: &Arc<stream::Gate>) -> (Sink, Delegate, std::io::PipeWriter) {
+    let (held, lines) = (Arc::clone(gate), std::sync::atomic::AtomicUsize::new(0));
+    let sink = Sink::with(true, 8, Duration::from_secs(5), move |_| {
+        if lines.fetch_add(1, Ordering::SeqCst) == 0 {
+            return true;
+        }
+        held.reach();
+        false
+    });
+    let (reader, writer) = std::io::pipe().unwrap();
+    let d = Delegate::wired(&sink, move || std::io::BufReader::new(reader));
+    (sink, d, writer)
+}
+
+/// A dispatch whose `task` event the queue took and the breaking stream never wrote fails at once,
+/// the run stopped, never waiting to its deadline; one whose event was written still waits for its
+/// reply (realm @nick/craft, node #729).
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_task_the_breaking_stream_never_wrote_fails_at_once_and_a_written_one_still_waits() {
+    let gate = Arc::new(stream::Gate::default());
+    let (_sink, d, _input) = breaking_on_the_second(&gate);
+    let spawn = |id: &'static str| {
+        let d = d.clone();
+        tokio::spawn(async move { d.run(&request(id)).await })
+    };
+    let written = spawn("t1");
+    assert!(stream::waited_until(|| d.pending().len() == 1));
+    let unwritten = spawn("t2");
+    assert!(
+        stream::waited_until(|| gate.arrived()),
+        "the writer is writing the second task's line"
+    );
+    gate.open();
+    let error = bounded(unwritten).await.unwrap().unwrap_err();
+    assert!(
+        matches!(&error, AgentError::HostGone(why) if why.contains("event stream to it broke")),
+        "{error}"
+    );
+    assert!(
+        !written.is_finished(),
+        "a task handed out still awaits its reply"
+    );
+    let key = *d
+        .pending()
+        .keys()
+        .next()
+        .expect("the written task still waits");
+    d.deliver(&json!({"key": key, "text": "```craft-answer\n{\"n\":1}\n```"}).to_string())
+        .unwrap();
+    bounded(written).await.unwrap().unwrap();
 }

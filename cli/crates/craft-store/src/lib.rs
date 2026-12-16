@@ -31,6 +31,7 @@ mod publication;
 pub mod read;
 mod ready;
 pub mod record;
+pub mod refiled;
 pub mod retro;
 pub mod sorting;
 pub mod tally;
@@ -142,3 +143,8 @@ mod tests {
         assert_eq!(rec.get("craftCommit"), Some(&js::Js::Null));
     }
 }
+
+/// A run directory reached through a symbolic link and `..`, laid for the tests.
+#[cfg(all(test, unix))]
+#[path = "../../../test-support/linked_run.rs"]
+mod linked_run;

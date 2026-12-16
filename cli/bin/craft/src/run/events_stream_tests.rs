@@ -17,7 +17,7 @@ pub(crate) struct Gate {
 
 impl Gate {
     /// The writer's side: says it arrived and waits until the gate opens.
-    pub(super) fn reach(&self) {
+    pub(crate) fn reach(&self) {
         let mut at = self.at.lock().unwrap_or_else(PoisonError::into_inner);
         at.0 = true;
         while !at.1 {

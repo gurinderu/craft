@@ -117,8 +117,8 @@ pub(crate) fn recovered<P: Protocol>(
 pub(crate) struct Short {
     pub(crate) why: String,
     pub(crate) record: Option<String>,
-    /// What filing the stop the loop ended the run on did ([`super::stop_filed`]), said after what
-    /// the run established.
+    /// What filing the stop the loop ended the run on did ([`super::stop_filed`]), said as the
+    /// answer's word on the record.
     pub(crate) stop: Option<String>,
 }
 
@@ -177,30 +177,31 @@ pub(crate) fn finished_step<P: Protocol>(ending: Ending) -> Result<Value, Short>
 }
 
 /// The answer to a run that ended `short` of its finished step: why, how to resume it, that
-/// `none` was established — or, for a refused submit or a recovered stop, what came of the stop's
-/// INCOMPLETE record —,
-/// what the dead agents said and what was lost.
+/// `none` was established — or, for a refused submit, a recovered stop or a stop the loop filed,
+/// what came of the stop's INCOMPLETE record —, what the dead agents said and what was lost.
 pub(crate) fn incomplete<P: Protocol>(
     d: &Driver<'_, P>,
     short: &Short,
     r: &Running,
     none: &str,
 ) -> Answer {
+    // A run never named has no resume to say; a reason the loop ended with its hint already
+    // (`drive.rs`) says it once, on its own line (realm @nick/craft, node #758).
+    let hint = r.run.as_deref().map(|run| d.hint(run));
+    let why = hint
+        .as_deref()
+        .and_then(|h| short.why.strip_suffix(h))
+        .map_or(short.why.as_str(), str::trim_end);
     // What the binary or a host said, its later lines indented under the answer's own.
-    let why = &craft_review::plain::indented(&short.why);
-    let none = short.record.as_deref().unwrap_or(none);
-    let stop = short
-        .stop
+    let why = &craft_review::plain::indented(why);
+    // The stop the loop filed names the record; nothing else is said of it.
+    let record = short
+        .record
         .as_deref()
-        .map(|line| format!("\n{line}"))
-        .unwrap_or_default();
+        .or(short.stop.as_deref())
+        .unwrap_or(none);
     let run = r.run.as_ref().map(|p| p.display().to_string());
-    // A run never named has no resume to say.
-    let hint = r
-        .run
-        .as_deref()
-        .map(|run| format!("{}\n\n", d.hint(run)))
-        .unwrap_or_default();
+    let hint = hint.map(|h| format!("{h}\n\n")).unwrap_or_default();
     let mut name = P::Life::NAME.chars();
     let title: String = name
         .next()
@@ -209,13 +210,23 @@ pub(crate) fn incomplete<P: Protocol>(
     // Why is what the binary or a host said: the answer is plain line by line.
     Answer {
         text: craft_review::plain::block(&format!(
-            "{title} incomplete: {why}.\n\n{hint}{none}{stop}\n{}{}",
+            "{title} incomplete: {}\n\n{hint}{record}\n{}{}",
+            sentence(why),
             said_section(&r.said, &r.blocked),
             r.lost.section()
         )),
         finished: false,
         step: None,
         run,
+    }
+}
+
+/// `why` ended by one period: its own, when it already has one.
+pub(crate) fn sentence(why: &str) -> String {
+    if why.ends_with('.') {
+        why.to_owned()
+    } else {
+        format!("{why}.")
     }
 }
 

@@ -1,20 +1,23 @@
 //! A run priced from its task ledger when its record carries no usable cost: the tokens each
 //! process's host said it spent, summed over the run directory the record names (`cliRun`) — an
 //! OpenCode or pi run files no cost of its own (realm @nick/craft, nodes #923, #904). The ledger
-//! is the run directory's, so it prices that directory once, by the newest record naming it — an
-//! older record naming the same directory stays unpriced, `missing` when it carries no cost of its
-//! own; a spend the ledger says is unknown leaves the run a lower bound, unpriced (`partial`),
-//! never priced as zero; dollars only as the host said them for every ledgered process — tokens
-//! are not turned into money here (#892). A spend the ledger never recorded is not seen, so even a
-//! priced total is at least what was spent (#954).
+//! is the run directory's, so it prices that directory once, by the record that owns it over the
+//! whole store — the newest record the retro counts naming it, none where one of those is priced
+//! by its own cost ([`crate::parts::Parts::owner`]; #966) —, and a view that counts an own-priced
+//! record naming it prices it from no ledger; any other record naming it stays unpriced,
+//! `missing` when it carries no cost of its own. A spend the ledger says is unknown leaves the run
+//! a lower bound, unpriced (`partial`), never priced as zero; dollars only as the host said them
+//! for every ledgered process — tokens are not turned into money here (#892). A spend the ledger
+//! never recorded is not seen, so even a priced total is at least what was spent (#954).
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use super::kinds::Deferred;
 use super::plan::PARTS;
 use crate::cost::COST_RULE;
 use crate::cost::problem;
 use crate::js::{Js, Obj};
+use crate::parts::Parts;
 
 /// What a run directory's ledger says its processes spent.
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
@@ -101,28 +104,35 @@ pub struct Price {
     pub usd: Option<f64>,
 }
 
-/// The ledgers the deferred runs take, by their place in `deferred`: of the runs whose record cost
-/// `costs` is not usable, the newest naming each run directory, its ledger read once by `ledger`;
-/// a directory whose ledger holds no attempt prices nothing.
+/// The ledgers the deferred runs take, by their place in `deferred`: each run directory's ledger,
+/// read once by `ledger`, goes to the deferred run that owns it over every record read
+/// ([`Parts::owner`]) — none where no record owns it — and only when no record this view counts
+/// naming it is priced by its own cost: those `claimed`, priced as they were read, and the deferred
+/// runs whose cost in `costs` is usable (realm @nick/craft, node #966). A directory whose ledger
+/// holds no attempt prices nothing.
 pub(super) fn takers(
     deferred: &[Deferred],
     costs: &[Option<Js>],
+    (parts, claimed): (&Parts, &BTreeSet<String>),
     ledger: &mut dyn FnMut(&str) -> Option<Spent>,
 ) -> BTreeMap<usize, Spent> {
-    let mut newest: BTreeMap<&str, (&str, usize)> = BTreeMap::new();
-    for (i, (d, cost)) in deferred.iter().zip(costs).enumerate() {
-        if problem::problem(cost.as_ref()).is_none() {
-            continue;
-        }
-        match newest.get(d.run.as_str()) {
-            Some((ts, _)) if *ts >= d.ts.as_str() => {}
-            _ => {
-                newest.insert(&d.run, (&d.ts, i));
-            }
-        }
-    }
-    newest
-        .into_iter()
-        .filter_map(|(run, (_, i))| Some((i, ledger(run).filter(|s| s.attempts > 0)?)))
+    let usable = |cost: &Option<Js>| problem::problem(cost.as_ref()).is_none();
+    let held: BTreeSet<&str> = deferred
+        .iter()
+        .zip(costs)
+        .filter(|(_, cost)| usable(cost))
+        .map(|(d, _)| d.run.as_str())
+        .chain(claimed.iter().map(String::as_str))
+        .collect();
+    deferred
+        .iter()
+        .zip(costs)
+        .enumerate()
+        .filter(|(_, (d, cost))| {
+            !usable(cost)
+                && !held.contains(d.run.as_str())
+                && parts.owner(&d.run) == Some(d.id.as_str())
+        })
+        .filter_map(|(i, (d, _))| Some((i, ledger(&d.run).filter(|s| s.attempts > 0)?)))
         .collect()
 }

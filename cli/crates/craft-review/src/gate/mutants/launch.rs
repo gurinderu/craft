@@ -96,6 +96,9 @@ fn plan<'a>(at: &Launch<'a>) -> Result<Plan<'a>, Option<String>> {
     let workspace = roots
         .next()
         .ok_or_else(|| Some("no Cargo package holds the changed Rust files".to_owned()))?;
+    if track.dev_shell {
+        unquoted(at, setup).map_err(Some)?;
+    }
     probe(at, setup, (track.dev_shell, &workspace)).map_err(Some)?;
     if at.cancel.is_cancelled() {
         return Err(Some("the run was stopped before they started".into()));
@@ -106,6 +109,44 @@ fn plan<'a>(at: &Launch<'a>) -> Result<Plan<'a>, Option<String>> {
         inside: track.dev_shell,
         setup,
     })
+}
+
+/// `Err` why the dev shell may not start where the mutants would start it — the probe in the run's
+/// mutants directory, the worker beside its copy, under the copies' root: nix develop fails in a
+/// directory whose path holds a single quote, and a backtick in that path then runs as a command
+/// (realm @nick/craft, node #942). The copies' own names are craft's and plain.
+fn unquoted(at: &Launch<'_>, setup: &MutantsSetup) -> Result<(), String> {
+    let mut starts = vec![at.run_dir.join(DIR)];
+    starts.extend(super::worker::place(setup.scratch.as_deref(), craft_store::read::home()).ok());
+    // As named, and as resolved where it stands: a link's own way may be plain while what it
+    // points at is not.
+    let ways = starts.into_iter().flat_map(|dir| {
+        let resolved = resolved(&dir);
+        std::iter::once(std::path::absolute(&dir).unwrap_or(dir)).chain(resolved)
+    });
+    for dir in ways {
+        if dir.as_os_str().as_encoded_bytes().contains(&b'\'') {
+            return Err(format!(
+                "their dev shell would start under {}, whose path holds a single quote, which `nix develop` cannot start in",
+                crate::plain::visible(&dir.display().to_string())
+            ));
+        }
+    }
+    Ok(())
+}
+
+/// `dir` resolved through its nearest ancestor that stands, the rest of it as named: `None` when
+/// none stands.
+fn resolved(dir: &Path) -> Option<std::path::PathBuf> {
+    let mut rest = Vec::new();
+    let mut at = dir;
+    loop {
+        if let Ok(real) = at.canonicalize() {
+            return Some(rest.iter().rev().fold(real, |p, part| p.join(part)));
+        }
+        rest.push(at.file_name()?);
+        at = at.parent()?;
+    }
 }
 
 /// The setup, when the run may launch them at all.
