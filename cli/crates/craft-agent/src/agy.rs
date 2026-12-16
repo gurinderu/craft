@@ -1,6 +1,7 @@
 //! Antigravity CLI 1.5.30 (realm @nick/craft, nodes #994, #995). One user event on
 //! stdin, then EOF. With stream input there is no `-p` argument.
 
+mod page;
 mod reply;
 
 use std::io::Write;

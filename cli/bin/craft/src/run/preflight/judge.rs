@@ -11,7 +11,7 @@
 
 use std::sync::LazyLock;
 
-use craft_agent::opencode::stream::{Marks, REFUSAL_TYPES, is_page};
+use craft_agent::opencode::stream::{Marks, REFUSAL_TYPES};
 use craft_agent::{AgentError, AgentReply};
 use craft_review::plain;
 use regex::Regex;
@@ -20,7 +20,7 @@ use super::super::HostKind;
 use super::super::host::Host;
 use super::super::limit::usage_limit_text;
 use super::super::outcome::{child_failure, one_line};
-use super::super::provider::{balance_of, leading_status, reported, usage_cap_of};
+use super::super::provider::{balance_of, page, reported, status_line, usage_cap_of};
 use super::super::rate::{codex_own, refusal_of, whole};
 
 /// What a probe came to.
@@ -79,61 +79,13 @@ const PAGE_MARK: &str = "page";
 static REFUSAL_TYPE: LazyLock<Option<Regex>> =
     LazyLock::new(|| Regex::new(r"\bprovider\.(?:invalid-request|no-route)\b").ok());
 
-/// A page a proxy answered in the provider's place — Cloudflare's challenge among them —, never the
-/// provider's word on the model.
-static PAGE: LazyLock<Option<Regex>> = LazyLock::new(|| Regex::new(r"(?i)<html|<!doctype").ok());
-
-/// agy's result.error may prefix the body with a status and a reason phrase.
-fn agy_page(message: &str) -> bool {
-    static PREFIX: LazyLock<Option<Regex>> = LazyLock::new(|| {
-        Regex::new(
-            r"(?ix) ^ [0-9]{3} \s* :? \s* (?:
-                [a-z][a-z\ \t-]*[:\r\n] |
-                bad\ request | unauthorized | payment\ required | forbidden | not\ found |
-                access\ denied | proxy\ authentication\ required | request\ timeout |
-                too\ many\ requests | internal\ server\ error | bad\ gateway |
-                service\ unavailable | gateway\ timeout
-            )? \s* :? $",
-        )
-        .ok()
-    });
-    is_page(message)
-        || message.split_once('<').is_some_and(|(prefix, _)| {
-            let prefix = prefix.trim_matches(|c: char| c.is_whitespace() || c == '\u{feff}');
-            PREFIX.as_ref().is_some_and(|re| re.is_match(prefix))
-        })
-}
-
-// agy repeats result.error in stdout. On a proxy page only stderr can speak for the host.
-fn proxy_diagnostics(
-    host: &Host,
-    outcome: &Result<AgentReply, AgentError>,
-) -> Option<Result<AgentReply, AgentError>> {
-    let Err(AgentError::Quit {
-        errors,
-        stderr,
-        code,
-        spent,
-        ..
-    }) = outcome
-    else {
-        return None;
-    };
-    if host.kind != HostKind::Agy || !agy_page(errors.last()?) {
-        return None;
-    }
-    Some(Err(AgentError::Quit {
-        code: *code,
-        stderr: stderr.clone(),
-        stdout: String::new(),
-        errors: Vec::new(),
-        spent: spent.clone(),
-    }))
-}
-
 /// The 4xx statuses that refuse nothing for good: a timeout, a conflict, too early, the rate, a
 /// client's closed request.
 const PASSING_4XX: [u16; 5] = [408, 409, 425, 429, 499];
+
+fn lasting(status: u16) -> bool {
+    (400..500).contains(&status) && !PASSING_4XX.contains(&status)
+}
 
 /// What the probe's `outcome` came to on `host`, `marks` what an opencode probe's error events
 /// carried apart from their words (`craft_agent::opencode::stream::Marks`).
@@ -142,8 +94,6 @@ pub(crate) fn judged(
     outcome: &Result<AgentReply, AgentError>,
     marks: &[Marks],
 ) -> Judged {
-    let without_page = proxy_diagnostics(host, outcome);
-    let outcome = without_page.as_ref().unwrap_or(outcome);
     let e = match outcome {
         // An unusable agy stream need not contain a model reply (realm @nick/craft, node #995).
         Err(AgentError::NoAnswer { stderr, .. }) if host.kind == HostKind::Agy => {
@@ -177,13 +127,15 @@ pub(crate) fn judged(
     if let Some(line) = own_refusal(host.kind, e) {
         return Judged::Refused(line);
     }
+    if let Some(line) = status_line(host, e, lasting) {
+        return Judged::Refused(line);
+    }
     let refuses = marked(host, e, marks).is_some_and(|m| m.refuses());
     match reported(host, e) {
         Some(w) if refuses => Judged::Refused(w),
         Some(w) => Judged::Noted(format!(
             "its provider's error names no refusal of the model: {w}"
         )),
-        None if without_page.is_some() => Judged::Noted("a proxy returned a page".into()),
         None => Judged::Noted(one_line(&e.to_string()).unwrap_or_else(|| "no reply".into())),
     }
 }
@@ -194,7 +146,7 @@ struct Marked {
     /// opencode typed it a refusal of the request ([`REFUSAL_TYPE`]).
     typed: bool,
     /// The provider's answer is a proxy's page: its body (`stream::is_page` of `craft_agent`'s
-    /// opencode reader, the plugin's `page` mark) or its words ([`PAGE`]).
+    /// opencode reader, the plugin's `page` mark) or its words ([`page`]).
     page: bool,
 }
 
@@ -206,7 +158,7 @@ impl Marked {
             return false;
         }
         match self.status {
-            Some(s) => (400..500).contains(&s) && !PASSING_4XX.contains(&s),
+            Some(s) => lasting(s),
             None => self.typed,
         }
     }
@@ -214,7 +166,7 @@ impl Marked {
 
 /// What `host` marked of the provider's answer in the failure `e`, only where the host marks it,
 /// never from its words: an opencode error event's own status and type (`marks`, its last), a
-/// delegated child's kind as the plugin wrote it, Codex's own status line, pi's leading status.
+/// delegated child's kind as the plugin wrote it, Codex's own status line, agy's invalid selection.
 fn marked(host: &Host, e: &AgentError, marks: &[Marks]) -> Option<Marked> {
     let first = |re: &LazyLock<Option<Regex>>, text: &str| {
         re.as_ref()?
@@ -222,7 +174,6 @@ fn marked(host: &Host, e: &AgentError, marks: &[Marks]) -> Option<Marked> {
             .get(1)
             .and_then(|m| m.as_str().parse::<u16>().ok())
     };
-    let page = |words: &str| PAGE.as_ref().is_some_and(|re| re.is_match(words));
     let typed = |kind: &str| REFUSAL_TYPE.as_ref().is_some_and(|re| re.is_match(kind));
     Some(match (host.kind, e) {
         (_, AgentError::Failed { subtype }) => {
@@ -252,14 +203,14 @@ fn marked(host: &Host, e: &AgentError, marks: &[Marks]) -> Option<Marked> {
                 page: page(&line),
             }
         }
-        (HostKind::Pi | HostKind::Agy, AgentError::Quit { errors, .. }) => {
+        (HostKind::Agy, AgentError::Quit { errors, .. }) => {
             let last = errors.last()?;
             Marked {
-                status: leading_status(last),
+                status: None,
                 // Antigravity's result.error names a bad slug before contacting the provider
                 // (realm @nick/craft, node #994).
-                typed: host.kind == HostKind::Agy && last.starts_with("invalid model selection ("),
-                page: page(last),
+                typed: last.starts_with("invalid model selection ("),
+                page: false, // The agy transport already removed pages (realm @nick/craft, node #995).
             }
         }
         _ => return None,

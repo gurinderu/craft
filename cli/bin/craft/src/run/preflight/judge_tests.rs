@@ -99,6 +99,9 @@ fn a_count_of_402_does_not_override_a_rate_refusal() {
             "402 requests in the last minute; rate limit exceeded",
             "402 requests last minute\n429 Too Many Requests",
             "429: slow down\n402 requests in the last minute",
+            "402 requests in the last minute\n429: slow down",
+            "403 requests processed\n429: slow down",
+            "upstream failure\n429: slow down",
         ] {
             for rate in [quit("", &[text.into()]), quit(text, &[])] {
                 assert!(
@@ -120,6 +123,11 @@ fn pi_and_agy_do_not_read_counts_as_statuses() {
         "402.3 ms",
         "402 unauthorized requests",
         "402 failed requests",
+        "403 failed requests",
+        "403 unauthorized requests",
+        "404 failed requests",
+        "403 rejected API calls",
+        "404 cached responses",
     ] {
         for kind in [HostKind::Agy, Pi] {
             for answer in [quit("", &[count.into()]), quit(count, &[])] {
@@ -142,8 +150,13 @@ fn pi_and_agy_read_an_independent_status_on_stderr_beside_a_failed_message() {
             "402 Payment Required",
             "loading plugins\n402: payment required",
             "429: slow down\n402 Payment Required",
+            "402 Payment Required\n429: slow down",
         ] {
-            for answer in [quit(stderr, &message), quit(stderr, &[])] {
+            for answer in [
+                quit(stderr, &message),
+                quit(stderr, &[]),
+                quit("", &[format!("upstream failure\n{stderr}")]),
+            ] {
                 assert!(
                     matches!(judged(&h, &answer, &[]), Judged::Limit(line) if line.contains("balance or quota: 402")),
                     "{kind:?}: {answer:?}"
@@ -161,11 +174,63 @@ fn pi_and_agy_read_an_independent_status_on_stderr_beside_a_failed_message() {
 }
 
 #[test]
+fn pi_and_agy_report_the_refusing_line_even_beside_an_unrelated_error() {
+    let message = ["upstream failure".into()];
+    for kind in [HostKind::Agy, Pi] {
+        let h = host(kind);
+        for line in ["408: timeout", "409: conflict", "425", "499: closed"] {
+            assert!(matches!(
+                judged(&h, &quit(line, &message), &[]),
+                Judged::Noted(_)
+            ));
+        }
+        for line in [
+            "403 access denied",
+            "404 model not found",
+            "403 Forbidden",
+            "400 Bad Request",
+            "403 Forbidden for this request",
+        ] {
+            for answer in [
+                quit(line, &message),
+                quit(line, &[]),
+                quit("", &[format!("upstream failure\n{line}")]),
+            ] {
+                assert_eq!(judged(&h, &answer, &[]), Judged::Refused(line.into()));
+            }
+        }
+    }
+}
+
+#[test]
+fn pi_no_answer_uses_only_statuses_from_stderr_for_task_stops_and_pacing() {
+    let h = host(Pi);
+    for (stderr, balance, pace) in [
+        ("upstream failure\n402", true, false),
+        ("upstream failure\n429: slow down", false, true),
+        ("429: slow down\n402 Payment Required", true, false),
+        ("402 failed requests", false, false),
+    ] {
+        let error = AgentError::NoAnswer {
+            stderr: stderr.into(),
+            stdout: "402 Payment Required\n429: slow down".into(),
+            spent: Spent::default(),
+        };
+        assert_eq!(balance_of(&h, &error).is_some(), balance);
+        assert_eq!(refusal_of(&h, &Err(error)).is_some(), pace);
+    }
+}
+
+#[test]
 fn pi_keeps_its_plain_model_refusals_and_explicit_balance_lines() {
     let h = host(Pi);
     let probe = |message: &str| judged(&h, &quit("", &[message.to_owned()]), &[]);
     assert!(matches!(probe("404 model not found"), Judged::Refused(_)));
     assert!(matches!(probe("403 access denied"), Judged::Refused(_)));
+    assert!(matches!(
+        probe("403 You cannot make requests"),
+        Judged::Refused(_)
+    ));
     assert!(matches!(
         probe("403 The model is disabled for this user"),
         Judged::Refused(_)
@@ -179,60 +244,23 @@ fn pi_keeps_its_plain_model_refusals_and_explicit_balance_lines() {
 }
 
 #[test]
-fn agy_does_not_read_login_or_account_markers_from_a_proxy_body() {
-    let h = host(HostKind::Agy);
-    let page = ["403: <body>Authentication required</body>".to_string()];
-    assert!(matches!(
-        judged(&h, &quit("", &page), &[]),
-        Judged::Noted(_)
-    ));
-    assert!(matches!(
-        judged(&h, &quit("authentication failed or timed out", &page), &[]),
-        Judged::Refused(_)
-    ));
-    assert!(matches!(
-        judged(&h, &quit("Insufficient Balance", &page), &[]),
-        Judged::Limit(_)
-    ));
-    assert!(matches!(
-        judged(&h, &quit("429: slow down", &page), &[]),
-        Judged::Said(line) if line.contains("429: slow down")
-    ));
-    let page = ["403: <body>Insufficient Balance</body>".to_string()];
-    assert!(matches!(
-        judged(&h, &quit("", &page), &[]),
-        Judged::Noted(_)
-    ));
+fn pi_checks_the_channel_with_the_status_for_a_page() {
+    let h = host(Pi);
+    let page = "503 <html>\n402 Payment Required\n</html>";
+    for answer in [quit(page, &[]), quit("", &[page.into()])] {
+        assert!(matches!(judged(&h, &answer, &[]), Judged::Noted(_)));
+    }
+    let answer = quit("403 access denied", &["503 <html>Gateway</html>".into()]);
+    assert_eq!(
+        judged(&h, &answer, &[]),
+        Judged::Refused("403 access denied".into())
+    );
 }
 
 #[test]
-fn agy_leading_markup_after_a_status_leaves_the_model_unchecked() {
+fn model_names_in_angle_brackets_and_pi_refusals_still_count() {
     let h = host(HostKind::Agy);
     let probe = |error: &str| judged(&h, &quit("", &[error.to_owned()]), &[]);
-    for error in [
-        "403: <body>gateway denied the request</body>",
-        "403 \n <h1>Denied</h1>",
-        "403:<title>Forbidden</title>",
-        "403<gateway/>",
-        "403 Forbidden: <html>denied</html>",
-        "403 Forbidden: <body>gateway denied the request</body>",
-        "403: \u{feff}<head>Denied</head>",
-        "403 Forbidden <body>Authentication required</body>",
-        " 403: <body>Insufficient Balance</body>",
-        "\u{feff} 402 Payment Required <html>denied</html>",
-        "403 Forbidden <body>429 Too Many Requests</body>",
-        "429 Too Many Requests: <body>private-marker</body>",
-        "502 Bad Gateway <html>Authentication required</html>",
-        "403: Forbidden: <body>Insufficient Balance</body>",
-        "403 Access Denied: <body>Authentication required</body>",
-        "403 Forbidden\n<body>Authentication required</body>",
-    ] {
-        assert_eq!(
-            probe(error),
-            Judged::Noted("a proxy returned a page".into()),
-            "{error}"
-        );
-    }
     assert!(matches!(
         probe("403: model <x> is unavailable"),
         Judged::Refused(_)

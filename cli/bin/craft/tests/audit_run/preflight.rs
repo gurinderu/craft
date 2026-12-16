@@ -180,39 +180,174 @@ fn agy_a_separate_balance_refusal_survives_notice_redaction() {
     );
 }
 
-#[test]
-fn agy_rate_refusal_is_paced_and_the_same_task_is_asked_again() {
-    let b = Bench::new();
+#[expect(clippy::unwrap_used, reason = "fixture failures must fail the test")]
+fn agy_first_task(b: &Bench, error: &str, stderr: &str) -> std::process::Output {
     crate::common::write_executable(
         &b.path("host"),
         r#"#!/bin/sh
+case " $* " in
+  *" --json-schema "*) ;;
+  *) cat > /dev/null; printf '%s\n' "$PROBE"; exit 0;;
+esac
 if mkdir "$FIXTURE/first" 2>/dev/null; then
   cat > /dev/null
-  printf '%s\n' '{"event":"result","result":{"status":"ERROR","error":"429: slow down\n402 requests in the last minute"}}'
+  printf '%s\n' "$FIRST"
+  printf '%s\n' "$DIAGNOSTIC" >&2
   exit 1
 fi
 exec node "$FIXTURE/host.mjs" "$@"
 "#,
     )
     .unwrap();
-    let out = b
-        .new_run("agy", "ok")
+    b.preflighted("agy", "ok")
+        .arg("--cwd")
+        .arg(b.path("repo"))
+        .arg("--run-dir")
+        .arg(b.path("run"))
+        .env_remove("CRAFT_AGY_MODELS")
+        .env("PROBE", OK)
+        .env("FIRST", agy_failure(error))
+        .env("DIAGNOSTIC", stderr)
         .env("CRAFT_PACE_BACKOFF_MS", "1")
         .args(["--no-recall", "--no-dimensions"])
         .output()
-        .unwrap();
-    b.expect(&out, 0);
-    let ledger = std::fs::read_to_string(b.path("run/tasks.jsonl")).unwrap();
-    let mut attempts = ledger
-        .lines()
-        .map(|s| serde_json::from_str::<serde_json::Value>(s).unwrap())
-        .filter(|e| e["type"] == "attempt");
-    let refused = attempts.next().unwrap();
-    assert_eq!(refused["got"], "refused");
-    assert!(refused["id"].is_string());
-    let retried = attempts.next().unwrap();
-    assert_eq!(retried["got"], "answered");
-    assert_eq!(retried["id"], refused["id"]);
-    assert_eq!(retried["id"], b.calls().first().unwrap()["id"]);
-    assert!(String::from_utf8_lossy(&out.stderr).contains("its next task starts in"));
+        .unwrap()
+}
+
+fn agy_failure(error: &str) -> String {
+    serde_json::json!({"event":"result","result":{"status":"ERROR","error":error}}).to_string()
+}
+
+#[test]
+fn agy_proxy_pages_neither_stop_nor_pace_a_task_or_disclose_the_body() {
+    for (error, stderr) in [
+        ("429: <body>private-marker</body>", ""),
+        (
+            "403 Request Blocked\r\n<body>Insufficient Balance private-marker</body>",
+            "",
+        ),
+        (
+            "502 Bad Gateway <html>Authentication required private-marker</html>",
+            "",
+        ),
+        (
+            "upstream failure",
+            "429 Too Many Requests: <body>private-marker</body>",
+        ),
+        (
+            "",
+            "402 Payment Required <html>Insufficient Balance private-marker</html>",
+        ),
+    ] {
+        let b = Bench::new();
+        let out = agy_first_task(&b, error, stderr);
+        let events = String::from_utf8_lossy(&out.stderr);
+        let ledger = std::fs::read_to_string(b.path("run/tasks.jsonl")).unwrap();
+        let first = ledger
+            .lines()
+            .map(|s| serde_json::from_str::<serde_json::Value>(s).unwrap())
+            .find(|e| e["type"] == "attempt")
+            .unwrap();
+        assert_eq!(first["got"], "unanswered", "{error} {stderr}");
+        assert!(!events.contains("its next task starts in"));
+        assert!(!events.contains("private-marker"));
+        assert!(!stdout(&out).contains("private-marker"));
+        assert!(!ledger.contains("private-marker"));
+        assert!(
+            !read(&b.path("run/state.json"))
+                .to_string()
+                .contains("private-marker")
+        );
+        b.expect(&out, 0);
+    }
+}
+
+#[test]
+fn agy_stderr_and_result_pages_do_not_supply_a_probe_refusal() {
+    for page in [
+        "403 Request Blocked\n<body>Insufficient Balance private-marker</body>",
+        "502 Bad Gateway <html>Authentication required private-marker</html>",
+        "429: <body>private-marker</body>",
+        "402: <body>Tool requires approval\nInsufficient Balance private-marker\n</body>",
+        "loading\nHTTP/1.1 403 Forbidden\r\n\r\n<html>Tool requires approval\n402 Payment Required private-marker\n</html>",
+    ] {
+        private_probe(FAILED, page, "a proxy returned a page");
+        private_probe(&agy_failure(page), "", "a proxy returned a page");
+    }
+}
+
+#[test]
+fn agy_independent_refusals_survive_a_proxy_page_on_either_channel() {
+    let page = "403: <body>Tool requires approval\nInsufficient Balance private-marker\n</body>";
+    for (message, stderr) in [
+        (page.to_owned(), "402".to_owned()),
+        ("402".to_owned(), page.to_owned()),
+        (format!("{page}\n402"), String::new()),
+        (String::new(), format!("402\n{page}")),
+    ] {
+        let b = Bench::new();
+        let out = agy_probe(&b, &agy_failure(&message), &stderr);
+        b.expect(&out, 1);
+        assert_eq!(b.calls(), ["probe"]);
+        assert!(stdout(&out).contains("balance or quota: 402"));
+        assert!(!stdout(&out).contains("private-marker"));
+        assert!(!String::from_utf8_lossy(&out.stderr).contains("private-marker"));
+    }
+}
+
+#[test]
+fn agy_independent_stderr_is_decisive_even_with_a_failed_result() {
+    for message in ["", "upstream failure", "403: <body>private-marker</body>"] {
+        for line in ["403 access denied", "Authentication required"] {
+            let b = Bench::new();
+            let out = agy_probe(&b, &agy_failure(message), line);
+            b.expect(&out, 1);
+            assert_eq!(b.calls(), ["probe"]);
+            assert!(stdout(&out).contains(line), "{}", stdout(&out));
+            assert!(!stdout(&out).contains("private-marker"));
+        }
+    }
+    let b = Bench::new();
+    let out = agy_first_task(
+        &b,
+        "429: <body>private-marker</body>",
+        "402 Payment Required",
+    );
+    b.expect(&out, 1);
+    assert!(stdout(&out).contains("balance or quota: 402 Payment Required"));
+    assert!(!String::from_utf8_lossy(&out.stderr).contains("private-marker"));
+    assert_eq!(read(&b.path("run/state.json"))["stopped"]["cause"], "limit");
+}
+
+#[test]
+fn agy_rate_refusal_is_paced_and_the_same_task_is_asked_again() {
+    for (error, stderr) in [
+        ("429: slow down\n402 requests in the last minute", ""),
+        (
+            "403: <body>Tool requires approval\nInsufficient Balance private-marker\n</body>",
+            "429: slow down",
+        ),
+        (
+            "",
+            "403: <body>Tool requires approval\nInsufficient Balance private-marker\n</body>\n429: slow down",
+        ),
+    ] {
+        let b = Bench::new();
+        let out = agy_first_task(&b, error, stderr);
+        b.expect(&out, 0);
+        assert!(!String::from_utf8_lossy(&out.stderr).contains("private-marker"));
+        let ledger = std::fs::read_to_string(b.path("run/tasks.jsonl")).unwrap();
+        let mut attempts = ledger
+            .lines()
+            .map(|s| serde_json::from_str::<serde_json::Value>(s).unwrap())
+            .filter(|e| e["type"] == "attempt");
+        let refused = attempts.next().unwrap();
+        assert_eq!(refused["got"], "refused");
+        assert!(refused["id"].is_string());
+        let retried = attempts.next().unwrap();
+        assert_eq!(retried["got"], "answered");
+        assert_eq!(retried["id"], refused["id"]);
+        assert_eq!(retried["id"], b.calls().first().unwrap()["id"]);
+        assert!(String::from_utf8_lossy(&out.stderr).contains("its next task starts in"));
+    }
 }

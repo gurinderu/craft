@@ -78,6 +78,7 @@ fn notice(line: &str, purpose: NoticeUse) -> bool {
 }
 
 fn quit_diagnostics(message: &str) -> String {
+    let message = super::page::diagnostics(message);
     let mut safe = String::new();
     for line in message.split_inclusive('\n') {
         if notice(line, NoticeUse::Redact) {

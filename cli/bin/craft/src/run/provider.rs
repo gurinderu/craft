@@ -47,11 +47,34 @@ static BALANCE_WORDS: LazyLock<Vec<Regex>> = LazyLock::new(|| {
     ])
 });
 
-/// Pi and agy can lead with a bare code, a code introducing a body or a plain refusal.
-/// Require a matching reason for the statuses that stop or pace every task.
-pub(super) fn leading_status(line: &str) -> Option<u16> {
+/// A proxy's HTML page in a diagnostic from a host that doesn't strip pages.
+pub(super) fn page(words: &str) -> bool {
+    static PAGE: LazyLock<Option<Regex>> =
+        LazyLock::new(|| Regex::new(r"(?i)<html|<!doctype").ok());
+    PAGE.as_ref().is_some_and(|re| re.is_match(words))
+}
+
+/// A bare code, a code introducing a body, or a refusal. Pi's failed message leads
+/// with the provider's status; elsewhere require a recognizable reason (realm @nick/craft, node #995).
+fn leading_status(line: &str, pi_prefix: bool) -> Option<u16> {
     static COUNT: LazyLock<Option<Regex>> = LazyLock::new(|| {
-        Regex::new(r"(?i)^(?:requests?|tokens?|calls?|attempts?|bytes?|ms|seconds?)\b").ok()
+        Regex::new(
+            r"(?ix) ^ (?:
+                request|response|token|call|attempt|byte|second |
+                (?:[\w-]+\s+)* (?:requests|responses|tokens|calls|attempts|bytes|ms|seconds)
+            )\b",
+        )
+        .ok()
+    });
+    static REFUSAL: LazyLock<Option<Regex>> = LazyLock::new(|| {
+        Regex::new(
+            r"(?ix) ^ (?:
+                bad\ request | unauthorized | forbidden | (?:access|permission)\ denied | not\ found |
+                invalid\ (?:api\ key|model|request) | unknown\ model | unprocessable\ (?:content|entity) |
+                (?:the\ )?model\b.*\b(?:disabled|not\ (?:found|available|supported)|unavailable|does\ not\ exist)
+            )\b",
+        )
+        .ok()
     });
     let trim = |c: char| c.is_whitespace() || c == '\u{feff}';
     let (digits, tail) = line.trim_start_matches(trim).split_at_checked(3)?;
@@ -60,7 +83,7 @@ pub(super) fn leading_status(line: &str) -> Option<u16> {
     }
     let status = digits.parse().ok()?;
     let rest = tail.trim_start_matches(trim);
-    if rest.is_empty() || rest.starts_with([':', '{', '[']) || tail.starts_with(['\n', '\r']) {
+    if rest.is_empty() || rest.starts_with([':', '{', '[']) {
         return Some(status);
     }
     if tail == rest {
@@ -69,15 +92,29 @@ pub(super) fn leading_status(line: &str) -> Option<u16> {
     let reason = match status {
         402 => "payment required",
         429 => "too many requests",
-        _ => return (!COUNT.as_ref()?.is_match(rest)).then_some(status),
+        _ => {
+            let count = COUNT.as_ref()?.find(rest).is_some_and(|m| {
+                !m.as_str().split_whitespace().any(|word| {
+                    matches!(
+                        word.to_ascii_lowercase().as_str(),
+                        "you" | "cannot" | "for" | "to"
+                    )
+                })
+            });
+            return ((pi_prefix || REFUSAL.as_ref()?.is_match(rest)) && !count).then_some(status);
+        }
     };
     let (prefix, suffix) = rest.split_at_checked(reason.len())?;
     (prefix.eq_ignore_ascii_case(reason) && !suffix.starts_with(char::is_alphanumeric))
         .then_some(status)
 }
 
-/// Pi and agy give one failed message, but independent diagnostics on stderr.
-pub(super) fn status_line(host: &Host, e: &AgentError, wanted: u16) -> Option<String> {
+/// A standalone status can follow another diagnostic in either channel.
+pub(super) fn status_line(
+    host: &Host,
+    e: &AgentError,
+    wanted: impl Fn(u16) -> bool,
+) -> Option<String> {
     let (errors, stderr) = match (host.kind, e) {
         (HostKind::Agy | HostKind::Pi, AgentError::Quit { errors, stderr, .. }) => {
             (errors.as_slice(), stderr)
@@ -85,17 +122,24 @@ pub(super) fn status_line(host: &Host, e: &AgentError, wanted: u16) -> Option<St
         (HostKind::Pi, AgentError::NoAnswer { stderr, .. }) => (&[][..], stderr),
         _ => return None,
     };
+    let pi = host.kind == HostKind::Pi;
     errors
         .iter()
-        .filter_map(|s| plain::lines(s).find(|l| !l.is_empty()))
-        .chain(plain::lines(stderr))
-        .find(|line| leading_status(line) == Some(wanted))
-        .map(|line| line.chars().take(200).collect())
+        .map(|s| (s, pi))
+        .chain(std::iter::once((stderr, false)))
+        .filter(|(text, _)| !pi || !page(text))
+        .find_map(|(text, message)| {
+            plain::lines(text).enumerate().find_map(|(i, line)| {
+                leading_status(&line, message && i == 0)
+                    .is_some_and(&wanted)
+                    .then(|| line.chars().take(200).collect())
+            })
+        })
 }
 
 /// The balance refusal, plain as it reaches a terminal and cut to 200 characters.
 pub(super) fn balance_text(host: &Host, e: &AgentError, text: &str) -> Option<String> {
-    status_line(host, e, 402).or_else(|| {
+    status_line(host, e, |s| s == 402).or_else(|| {
         text.split(['\n', '\r'])
             .map(plain::line)
             .find(|line| BALANCE_WORDS.iter().any(|re| re.is_match(line)))

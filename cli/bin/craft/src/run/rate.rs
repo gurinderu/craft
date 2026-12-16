@@ -141,7 +141,7 @@ pub(crate) fn refusal_of(host: &Host, outcome: &Result<AgentReply, AgentError>) 
         return None;
     }
     Some(Refusal {
-        said: status_line(host, e, 429).or_else(|| rate_text(&words))?,
+        said: status_line(host, e, |s| s == 429).or_else(|| rate_text(&words))?,
         hint: retry_hint(&words),
     })
 }

@@ -573,7 +573,8 @@ the review footer's channel (`progress-rpc.ts`), an absent or failing binary onc
 (`craft-review`, `craft-triage`, `craft-audit`), `launch.md` and `run.sh`. Its private `craft/` tree
 holds the versioned binary wrapper, agents, skills and content. `run.sh` sets that root before calling the
 shared native driver with `--backend agy`. `cli/crates/craft-agent/src/agy.rs` sends one user event on stdin
-and the schema by file; `agy/reply.rs` reads the terminal result, tool errors and usage. Transport tests
+and the schema by file; `agy/reply.rs` reads the terminal result, tool errors and usage.
+`agy/page.rs` removes proxy pages from failed process diagnostics before notice redaction. Transport tests
 live in `cli/crates/craft-agent/tests/agy.rs` and `tests/agy/fixture.rs`; `cli/bin/craft/tests/plugin_layouts.rs` runs the relocated
 package. `cli/bin/craft/tests/plugin_layouts/agy.rs` checks the installed instructions and exercises their
 PR commands; `agy_package.rs` tests failed copies, interruption and concurrent publication.
