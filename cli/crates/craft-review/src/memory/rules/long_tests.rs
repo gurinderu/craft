@@ -81,3 +81,34 @@ fn beside_a_rule_too_long_to_judge_a_short_one_is_still_judged() {
     assert_eq!(out.covered.len(), 1, "{:?}", out.notices);
     assert_eq!(out.covered[0]["priorDecision"], "rule-a");
 }
+
+/// Each rule too long to judge is named with the findings in its scope, though another rule's
+/// judge died over the same finding and two long rules share it.
+#[test]
+fn every_rule_too_long_to_judge_is_named_whatever_else_left_its_finding_unjudged() {
+    let fs = [finding()];
+    let rules = [
+        rule("rule-a", 30),
+        rule("rule-long-1", TITLE_MAX),
+        rule("rule-long-2", TITLE_MAX),
+    ];
+    let p = Pairs::new(&fs, &rules, &[]);
+    assert_eq!(p.sent(), 1);
+    let out = apply(fs.to_vec(), &p, &[None], "why");
+    assert_eq!(out.kept.len(), 1);
+    for id in ["rule-long-1", "rule-long-2"] {
+        let named = format!("the title of rule {id} is over 1200 chars");
+        assert!(
+            out.notices.iter().any(|n| n.contains(&named)),
+            "{id}: {:?}",
+            out.notices
+        );
+    }
+    assert!(
+        out.notices
+            .iter()
+            .any(|n| n.contains("the rule judge died or answered unreadably")),
+        "{:?}",
+        out.notices
+    );
+}

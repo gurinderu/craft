@@ -322,7 +322,7 @@ the fix: it never judges silently without the project's memory.
    aside, the pairs and their records counted and the first ten named. Record a decision with the finding's file, line and
    lens so it matches without the judge. A record that does not fit (a missing title or reason, no `id` and
    no `kind` or `scope` to derive one from, a field past
-   its bound — the title has none on reading: a longer one is applied whole and shown clipped, and its judges read it whole up to 1200 chars; past that no judge is handed it, so it sets aside only what it answers outright and the report names its pairs —, a control character in `id`, `scope` or `commit`, a scope outside the repo or holding
+   its bound — the title has none on reading: a longer one is applied whole and shown clipped, its judges read it whole up to 1200 chars, and a lens, shown it cut at 200, sets nothing aside on it; past 1200 no judge is handed it, so it sets aside only what it answers outright and the report names its pairs and rules —, a control character in `id`, `scope` or `commit`, a scope outside the repo or holding
    characters other than letters, digits and `._@+/ -` — a scope `path:N` or `path:N-M` is read as
    `path` and line `N` instead),
    is refused and named — the report's **Prior decisions not applied** section — narrow the recall.

@@ -234,15 +234,16 @@ pub(super) fn apply(
     let r = read(p, findings.len(), answers);
     let against = r.against.iter().filter(|a| a.is_some()).count();
     let mut names: Vec<(String, Vec<String>)> = Vec::new();
+    for &(fi, ri) in &r.long {
+        let why = p.rules.get(ri).map(|d| format!(
+            "the title of rule {} is over {} chars — a judge is handed a rule's title whole or not at all, since a clipped one may lose the clause that narrows it; shorten the rule to its claim",
+            d.id,
+            judge::TITLE_MAX
+        ));
+        name_unjudged(&mut names, &findings, &r, fi, why);
+    }
     for (fi, why) in &r.unjudged {
-        let covered = r.covers.get(*fi).is_some_and(Option::is_some);
-        let Some(f) = findings.get(*fi).filter(|_| !covered) else {
-            continue;
-        };
-        match names.iter_mut().find(|(w, _)| w == why) {
-            Some((_, list)) => list.push(judge::finding_name(f)),
-            None => names.push((why.clone(), vec![judge::finding_name(f)])),
-        }
+        name_unjudged(&mut names, &findings, &r, *fi, Some(why.clone()));
     }
     for (fi, f) in findings.into_iter().enumerate() {
         let covers = r.covers.get(fi).and_then(Option::as_ref);
@@ -281,6 +282,25 @@ pub(super) fn apply(
         out.covered.len()
     ));
     out
+}
+
+/// Adds finding `fi` under `why` to the `names` of the findings a rule's scope holds that no
+/// verdict covered, unless another rule covers it.
+fn name_unjudged(
+    names: &mut Vec<(String, Vec<String>)>,
+    findings: &[Value],
+    r: &verdicts::Read,
+    fi: usize,
+    why: Option<String>,
+) {
+    let covered = r.covers.get(fi).is_some_and(Option::is_some);
+    let (Some(f), Some(why)) = (findings.get(fi).filter(|_| !covered), why) else {
+        return;
+    };
+    match names.iter_mut().find(|(w, _)| *w == why) {
+        Some((_, list)) => list.push(judge::finding_name(f)),
+        None => names.push((why, vec![judge::finding_name(f)])),
+    }
 }
 
 /// `f` covered by rule `d`, the judge's `why` its match, its mark appended to its field `key`.
