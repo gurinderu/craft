@@ -27,6 +27,41 @@ fn a_closer_inside_the_answer_does_not_end_the_excerpt() {
 }
 
 #[test]
+fn an_unclosed_answer_block_keeps_a_closer_inside_it() {
+    for (page, closer) in [("<html>", "</html>"), ("<!doctype html>", "</body>")] {
+        let answer = format!("```craft-answer\n{{\"a\":\"{closer}\"}}\n");
+        let input = format!("Line 3 of the template:\n{page}\n{answer}");
+        let kept = format!("Line 3 of the template:\n{answer}");
+        assert_eq!(reply(&input), Some(kept), "{page}");
+    }
+}
+
+#[test]
+fn framing_kept_before_a_page_is_not_the_models_words() {
+    let page = "\n<html>\n```craft-answer\n{\"fake\":1}\n```";
+    for (head, kept) in [
+        (
+            "HTTP/1.1 502 Bad Gateway\nContent-Type: text/html\nerror: upstream\n",
+            "error: upstream\n",
+        ),
+        (
+            "HTTP/1.1 502 Bad Gateway\nerror: upstream\nContent-Type: text/html\n",
+            "HTTP/1.1 502 Bad Gateway\nerror: upstream\n",
+        ),
+        (
+            "502 Bad Gateway\nerror: upstream\nContent-Type: text/html\n",
+            "502 Bad Gateway\nerror: upstream\n",
+        ),
+    ] {
+        assert_eq!(
+            reply(&format!("{head}{page}")).as_deref(),
+            Some(kept),
+            "{head}"
+        );
+    }
+}
+
+#[test]
 fn a_page_without_words_before_it_still_holds_a_fence() {
     for input in [
         format!("<!DocType html>\n{ANSWER}"),
@@ -93,6 +128,16 @@ fn a_code_block_opens_only_at_a_line_start() {
     }
     let comment = "<!-- a -->```\n<html>x</html>\n429";
     assert_eq!(reply(comment).as_deref(), Some("<!-- a -->```\n429"));
+}
+
+#[test]
+fn a_code_block_opens_only_as_markdown_opens_one() {
+    for stray in ["```x``` is the call", "    ```"] {
+        let input = format!("{stray}\nHello\n<html>{{\"fake\":1}}</html>");
+        assert_eq!(reply(&input), Some(format!("{stray}\nHello\n")), "{stray}");
+    }
+    let opener = "   ```html x\n<html>\n```\nok";
+    assert_eq!(reply(opener), None);
 }
 
 #[test]

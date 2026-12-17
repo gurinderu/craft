@@ -40,3 +40,14 @@ async fn a_raw_page_after_prose_cannot_supply_an_answer() {
     let structured = decoded.as_ref().ok().and_then(|r| r.structured.as_ref());
     assert_eq!(structured, Some(&json!({"fake": 1})), "{decoded:?}");
 }
+
+// An answer block the model left unclosed is still its own, a closer quoted
+// in its JSON included.
+#[tokio::test]
+async fn an_unclosed_answer_block_after_an_excerpt_keeps_it() {
+    let answer = json!({ "a": "</html>" });
+    let text = format!("Line 3 of the template:\n<html>\n```craft-answer\n{answer}\n");
+    let reply = pi_printing(&pi_message(&text)).await;
+    let structured = reply.as_ref().ok().and_then(|r| r.structured.as_ref());
+    assert_eq!(structured, Some(&answer), "{reply:?}");
+}

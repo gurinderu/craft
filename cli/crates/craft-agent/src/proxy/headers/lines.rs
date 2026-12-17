@@ -21,7 +21,7 @@ fn http_warning(value: &str) -> bool {
         && text.contains('"')
 }
 
-pub(super) fn diagnostic(line: &str) -> bool {
+pub(in crate::proxy) fn diagnostic(line: &str) -> bool {
     line.split_once(':').is_some_and(|(key, value)| {
         key.eq_ignore_ascii_case("error")
             || (key.eq_ignore_ascii_case("warning") && !http_warning(value))

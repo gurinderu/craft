@@ -6,7 +6,8 @@ use std::ops::Range;
 
 use super::{http_status, next_line, space, status};
 
-use lines::{diagnostic, field};
+pub(super) use lines::diagnostic;
+use lines::field;
 
 // A bare status can frame a page across blank lines, but may only
 // confirm fields immediately adjacent to it.
