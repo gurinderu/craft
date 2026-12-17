@@ -177,7 +177,7 @@ fn the_cut_line_counts_pairs_findings_and_records_apart() {
         record("decision-b", "src/g.rs", "b"),
         record("decision-c", "src/g.rs", "c"),
     ];
-    let line = super::cut_line(&fs, &ds, &[(0, 0), (0, 1), (0, 2), (1, 0)], "how");
+    let line = super::cut_line(&fs, &ds, &[(0, 0), (0, 1), (0, 2), (1, 0)], (false, "how"));
     assert!(
         line.starts_with(
             "4 disputed record–finding pair(s) past the judge's bound of 40 were not judged — how; "

@@ -24,6 +24,8 @@ use crate::tool::{finding_lenses, lens_words};
 
 #[cfg(test)]
 mod bound_tests;
+#[cfg(test)]
+mod long_tests;
 mod section;
 mod verdicts;
 
@@ -61,7 +63,8 @@ pub(super) fn candidate(f: &Value, r: &PriorDecision) -> bool {
 pub(super) struct Pairs {
     rules: Vec<PriorDecision>,
     superseded: Vec<String>,
-    /// Every candidate pair as (finding, rule) indices, ranked: those past [`SENT_MAX`] are cut.
+    /// Every candidate pair as (finding, rule) indices, ranked: those past [`SENT_MAX`] are cut,
+    /// the pairs of a rule whose title no judge takes whole ([`judge::judgeable`]) last.
     pairs: Vec<(usize, usize)>,
     /// No reviewed paths were given to rank by.
     pathless: bool,
@@ -128,7 +131,10 @@ impl Pairs {
                 .map_or(u8::MAX, |f| u8::from(is_critical(f)))
         };
         pairs.sort_by_key(|&(fi, ri)| group(fi, ri));
-        let pairs = bounds::spread(pairs, SENT_MAX, findings, focus, &group);
+        let fits = |&(_, ri): &(usize, usize)| rules.get(ri).is_some_and(judge::judgeable);
+        let (pairs, long): (Vec<_>, Vec<_>) = pairs.into_iter().partition(fits);
+        let mut pairs = bounds::spread(pairs, SENT_MAX, findings, focus, &group);
+        pairs.extend(long);
         Self {
             rules,
             superseded: gone.iter().map(|d| d.id.clone()).collect(),
@@ -137,8 +143,19 @@ impl Pairs {
         }
     }
 
+    /// How many of the pairs the judges are handed: those in the bound before the first of a rule
+    /// whose title no judge takes whole.
     pub(super) fn sent(&self) -> usize {
-        self.pairs.len().min(SENT_MAX)
+        self.pairs
+            .iter()
+            .take_while(|&&(_, ri)| self.rules.get(ri).is_some_and(judge::judgeable))
+            .count()
+            .min(SENT_MAX)
+    }
+
+    /// The rule of index `ri`.
+    pub(super) fn rule(&self, ri: usize) -> Option<&PriorDecision> {
+        self.rules.get(ri)
     }
 
     /// The rule judge's tasks over the pairs in its bound, [`PAIRS_MAX`] pairs each — `rule-judge`,

@@ -19,6 +19,8 @@ mod bound_tests;
 mod cut;
 #[cfg(test)]
 mod cut_tests;
+#[cfg(test)]
+mod long_tests;
 
 use cut::{cut_line, uncut};
 
@@ -32,7 +34,8 @@ const CUT_HOW_PATHLESS: &str = "no reviewed paths are given here, so judged firs
 /// and cut at the bound, then the re-raised outright matches in the room left.
 #[derive(Debug, Clone, Default)]
 pub(in crate::memory) struct Asked {
-    /// Every candidate pair, ranked: those past `disputed` were cut.
+    /// Every candidate pair, ranked: those past `disputed` were cut, the pairs of a record whose
+    /// title no judge takes whole ([`judge::judgeable`]) last.
     ranked: Vec<(usize, usize)>,
     pub pairs: Vec<(usize, usize)>,
     /// How many of `pairs` are candidates.
@@ -64,14 +67,17 @@ impl Asked {
             _ => u8::MAX,
         };
         ranked.sort_by_key(rank);
+        let fits = |&(_, di): &(usize, usize)| ds.get(di).is_some_and(judge::judgeable);
+        let (ranked, long): (Vec<_>, Vec<_>) = ranked.into_iter().partition(fits);
         // The same test as `pair_rank`: a High a human's decision answers is among the pairs a
         // record can set aside (realm @nick/craft, node #602).
         let severe = |fi: usize, di: usize| match (findings.get(fi), ds.get(di)) {
             (Some(f), Some(d)) => u8::from(matching::reraised_by_rank(f, d)),
             _ => 1,
         };
-        let ranked = bounds::spread(ranked, PAIRS_MAX, findings, focus, &severe);
+        let mut ranked = bounds::spread(ranked, PAIRS_MAX, findings, focus, &severe);
         let sent = ranked.len().min(PAIRS_MAX);
+        ranked.extend(long);
         let mut pairs: Vec<(usize, usize)> = ranked.iter().take(sent).copied().collect();
         let sure: Vec<(usize, usize)> = plans
             .iter()
@@ -79,8 +85,12 @@ impl Asked {
             .filter_map(|(fi, p)| Some((fi, p.sure.as_ref()?.at)))
             .filter(|&(fi, di)| reraised(fi, di))
             .collect();
+        let (sure, long): (Vec<_>, Vec<_>) = sure.into_iter().partition(fits);
         let room = PAIRS_MAX - sent;
         let mut notes = Vec::new();
+        if !long.is_empty() {
+            notes.push(format!("{} re-raised matched pair(s) whose record's title is over {} chars were not asked whether the code goes against the record", long.len(), judge::TITLE_MAX));
+        }
         if sure.len() > room {
             notes.push(format!("{} re-raised matched pair(s) past the judge's bound were not asked whether the code goes against the record", sure.len() - room));
         }
@@ -172,14 +182,23 @@ pub(in crate::memory) fn matched(
         ..Matched::default()
     };
     let cut: Vec<(usize, usize)> = asked.ranked.iter().skip(asked.disputed).copied().collect();
-    if !cut.is_empty() {
-        let how = if asked.pathless {
-            CUT_HOW_PATHLESS
-        } else {
-            CUT_HOW
-        };
-        out.refused.push(cut_line(findings, ds, &cut, how));
+    let fits = |&&(_, di): &&(usize, usize)| ds.get(di).is_some_and(judge::judgeable);
+    let (bound, long): (Vec<_>, Vec<_>) = cut.iter().partition(fits);
+    let how = if asked.pathless {
+        CUT_HOW_PATHLESS
+    } else {
+        CUT_HOW
+    };
+    for (is_long, part) in [(false, &bound), (true, &long)] {
+        if !part.is_empty() {
+            out.refused
+                .push(cut_line(findings, ds, part, (is_long, how)));
+        }
     }
+    let named_cut: Vec<usize> = [&bound, &long]
+        .iter()
+        .flat_map(|part| part.iter().take(CUT_NAMED_MAX).map(|p| p.0))
+        .collect();
     let v = if asked.pairs.is_empty() {
         BTreeMap::new()
     } else {
@@ -207,7 +226,7 @@ pub(in crate::memory) fn matched(
         .enumerate()
         .map(|(fi, (f, p))| matching::resolve(f, ds, &uncut(fi, p, &cut), by_finding.get(&fi)))
         .collect();
-    let plain = titleless(findings, asked, &cut, &by_finding, &out.matches);
+    let plain = titleless(findings, asked, &named_cut, &by_finding, &out.matches);
     if !plain.is_empty() {
         let names: Vec<String> = plain
             .iter()
@@ -244,15 +263,14 @@ fn note(v: &BTreeMap<usize, Verdict>, asked: &Asked, violating: usize) -> String
 }
 
 /// The tool findings naming no rule that an asked pair the judge did not decide leaves raised,
-/// each once, none the cut line names already (`cut` the pairs past its bound).
+/// each once, none a cut line names already (`named_cut`).
 fn titleless(
     findings: &[Value],
     asked: &Asked,
-    cut: &[(usize, usize)],
+    named_cut: &[usize],
     by_finding: &BTreeMap<usize, BTreeMap<usize, Verdict>>,
     matches: &[Option<Match>],
 ) -> Vec<usize> {
-    let named_cut: Vec<usize> = cut.iter().take(CUT_NAMED_MAX).map(|p| p.0).collect();
     let mut out: Vec<usize> = Vec::new();
     for &(fi, di) in asked.pairs.iter().take(asked.disputed) {
         let judged = by_finding.get(&fi).is_some_and(|m| m.contains_key(&di));
