@@ -43,7 +43,7 @@ pub(super) fn record<'a>(records: &'a [PriorDecision], id: &str) -> Option<&'a P
 fn raised_against(kept: &[Value], f: &Value, d: &PriorDecision) -> bool {
     let line = |v: &Value| v.get("line").and_then(Value::as_u64).unwrap_or(0);
     kept.iter().any(|k| {
-        against::record_of(k).is_some_and(|id| id == d.id || d.stores.iter().any(|s| s == id))
+        against::names(k, d)
             && text(k.get("file")) == text(f.get("file"))
             && line(k).abs_diff(line(f)) <= SURE_WINDOW
     })

@@ -91,8 +91,8 @@ const OWN_KEYS: [&str; 17] = [
 /// place among that run's priors, the judge's mark on it and a duplicate it dropped — and its
 /// `lens`, read by the matchers, so a row matches by its own fields alone. A round reopening it
 /// judges each of these afresh. Its `profile` is kept, so it is verified under its own
-/// (`state::own_profile_or_first`), and so is `againstRecord`: no step of the memory sets aside a
-/// finding a lens raised against a record (realm @nick/craft, node #874).
+/// (`state::own_profile_or_first`), and so is `againstRecord`: the record a lens raised it against
+/// never sets it aside, while any other record judges it (realm @nick/craft, nodes #874, #1038).
 const ROUND_MARKS: [&str; 17] = [
     "foundBy",
     "lensRound",

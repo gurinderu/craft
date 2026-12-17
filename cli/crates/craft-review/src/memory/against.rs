@@ -1,6 +1,8 @@
 //! A finding a lens raised against a record (`againstRecord`): the record's ground fell, so the
 //! finding violates it — neither that record nor any other sets it aside, and no later step of the
-//! memory does (realm @nick/craft, nodes #874, #230).
+//! memory does (realm @nick/craft, nodes #874, #230). A prior that carries the mark from the round
+//! that raised it is spared only by the record it names: any other record — a newer decision, one
+//! that supersedes it — judges it as it judges any prior (realm @nick/craft, node #1038).
 
 use serde_json::Value;
 
@@ -16,9 +18,21 @@ pub(super) fn record_of(f: &Value) -> Option<&str> {
         .filter(|id| !id.is_empty())
 }
 
-/// `judged` split: those the records may answer, and those a lens raised against one.
-pub(super) fn split(judged: Vec<Value>) -> (Vec<Value>, Vec<Value>) {
-    judged.into_iter().partition(|f| record_of(f).is_none())
+/// Whether `f` was raised against `d`, by any id `d` is known by.
+pub(super) fn names(f: &Value, d: &PriorDecision) -> bool {
+    record_of(f).is_some_and(|id| id == d.id || d.stores.iter().any(|s| s == id))
+}
+
+/// `judged` split: those the records may answer, and those a lens raised against one this round —
+/// a `carried` prior's mark spares it from the record it names alone ([`names`]), so it stays
+/// with those the records answer.
+pub(super) fn split(
+    judged: Vec<Value>,
+    carried: &dyn Fn(&Value) -> bool,
+) -> (Vec<Value>, Vec<Value>) {
+    judged
+        .into_iter()
+        .partition(|f| record_of(f).is_none() || carried(f))
 }
 
 /// Each of `raised` marked as going against the record of `records` it names, with the lens's
@@ -42,14 +56,17 @@ pub(super) fn marked(raised: Vec<Value>, records: &[PriorDecision]) -> Vec<Value
 mod tests {
     use serde_json::json;
 
-    use super::{marked, record_of, split};
+    use super::{marked, names, record_of, split};
     use crate::memory::PriorDecision;
 
     #[test]
     fn a_finding_naming_a_record_is_split_off_and_marked_against_it() {
         let raised = json!({"title": "t", "againstRecord": {"record": " decision-1 ", "why": "the guard is gone at a.rs:3"}});
         let blank = json!({"title": "u", "againstRecord": {"record": "  ", "why": ""}});
-        let (open, against) = split(vec![raised.clone(), blank.clone(), json!({"title": "v"})]);
+        let (open, against) = split(
+            vec![raised.clone(), blank.clone(), json!({"title": "v"})],
+            &|_| false,
+        );
         assert_eq!(open.len(), 2);
         assert_eq!(record_of(&blank), None);
         let d = PriorDecision {
@@ -62,5 +79,24 @@ mod tests {
         assert!(why.contains("the guard is gone at a.rs:3"), "{why}");
         let unknown = marked(vec![raised], &[]);
         assert!(unknown[0].get("memoryContradicts").is_none());
+    }
+
+    #[test]
+    fn a_carried_mark_stays_with_what_the_records_judge_and_names_its_record_by_any_id() {
+        let carried =
+            json!({"title": "t", "priorIndex": 0, "againstRecord": {"record": "store-9"}});
+        let (open, against) = split(vec![carried.clone()], &|f| f.get("priorIndex").is_some());
+        assert_eq!((open.len(), against.len()), (1, 0));
+        let d = PriorDecision {
+            id: "decision-1".into(),
+            stores: vec!["store-9".into()],
+            ..PriorDecision::default()
+        };
+        assert!(names(&carried, &d));
+        let other = PriorDecision {
+            id: "decision-2".into(),
+            ..PriorDecision::default()
+        };
+        assert!(!names(&carried, &other) && !names(&json!({"title": "v"}), &d));
     }
 }
