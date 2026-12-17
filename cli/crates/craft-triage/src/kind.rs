@@ -25,6 +25,17 @@ pub enum TriageKind {
     Plan,
 }
 
+impl TriageKind {
+    /// Whether its answer is read only for the very prompt it answered: a memory judge's verdicts
+    /// are by position over the pairs its prompt lists, and a resume by a binary that builds
+    /// another record list from the same records (one that reads titles an earlier one refused)
+    /// would read them over other pairs (realm @nick/craft, node #987).
+    #[must_use]
+    pub fn read_by_prompt(&self) -> bool {
+        matches!(self, Self::MatchJudge | Self::RuleJudge { .. })
+    }
+}
+
 /// The agents a triage task names: none — every task runs on the host's default agent.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Agent {}

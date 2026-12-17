@@ -4,7 +4,7 @@
 use serde_json::Value;
 
 use super::super::PriorDecision;
-use super::{WHY_MAX, body_of, clip, clip_field, lenses_text};
+use super::{TITLE_MAX, WHY_MAX, body_of, clip, clip_field, lenses_text};
 
 /// A JSON string, escaped as `JSON.stringify` escapes it.
 fn s(text: &str) -> String {
@@ -38,7 +38,7 @@ fn match_pair(i: usize, d: &PriorDecision, f: &Value) -> String {
     let record = object(&[
         ("kind", s(d.kind.name())),
         ("id", s(&d.id)),
-        ("title", s(&clip(&d.title, WHY_MAX))),
+        ("title", s(&clip(&d.title, TITLE_MAX))),
         ("file", s(&d.scope)),
         ("line", d.line.to_string()),
         ("lens", s(&clip(&d.lens, WHY_MAX))),
@@ -55,7 +55,7 @@ fn match_pair(i: usize, d: &PriorDecision, f: &Value) -> String {
 fn rule_pair(i: usize, r: &PriorDecision, f: &Value) -> String {
     let rule = object(&[
         ("id", s(&r.id)),
-        ("rule", s(&clip(&r.title, WHY_MAX))),
+        ("rule", s(&clip(&r.title, TITLE_MAX))),
         ("scope", s(&r.scope)),
         ("lens", s(&clip(&r.lens, WHY_MAX))),
     ]);

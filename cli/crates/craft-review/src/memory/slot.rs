@@ -19,6 +19,7 @@ mod pathspec;
 #[cfg(test)]
 mod tests;
 
+pub(in crate::memory) use block::shows_title_whole;
 pub use block::{lens_block, lens_shown};
 pub(crate) use pathspec::shows;
 
