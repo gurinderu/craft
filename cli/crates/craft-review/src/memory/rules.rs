@@ -116,7 +116,7 @@ impl Pairs {
         let mut pairs: Vec<(usize, usize)> = Vec::new();
         for (fi, f) in findings.iter().enumerate() {
             for (ri, r) in rules.iter().enumerate() {
-                if candidate(f, r) && !super::against::names(f, r) {
+                if candidate(f, r) {
                     pairs.push((fi, ri));
                 }
             }

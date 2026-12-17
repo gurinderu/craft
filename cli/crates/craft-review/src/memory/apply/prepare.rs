@@ -6,7 +6,6 @@ use std::collections::BTreeSet;
 
 use serde_json::Value;
 
-use super::super::against;
 use super::super::judge::{self, Judge};
 use super::super::matching::{self, Plan};
 use super::super::{MatchAsked, PriorDecision, RecordKind};
@@ -121,17 +120,9 @@ pub(in crate::memory) fn prepare(
         };
     }
     let order = matching::tried_order(&ds);
-    // A prior raised against a record is matched against every record but that one.
     let plans: Vec<Plan> = findings
         .iter()
-        .map(|f| {
-            let tried: Vec<usize> = order
-                .iter()
-                .copied()
-                .filter(|&i| ds.get(i).is_none_or(|d| !against::names(f, d)))
-                .collect();
-            matching::plan(f, &ds, &tried)
-        })
+        .map(|f| matching::plan(f, &ds, &order))
         .collect();
     let checked = to_check(findings, &ds, &plans);
     let mut scope = if checked.is_empty() {

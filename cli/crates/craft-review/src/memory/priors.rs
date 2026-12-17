@@ -74,7 +74,7 @@ impl Memory {
         focus: &[String],
     ) -> Result<Option<Task>, ContentError> {
         self.asked.matched = None;
-        let (judged, _) = split(pool(settled, chain));
+        let (judged, _) = against::split(pool(settled, chain));
         if self.decisions.is_empty() || judged.is_empty() {
             return Ok(None);
         }
@@ -99,7 +99,7 @@ impl Memory {
     ) {
         let kept = self.asked.matched.take();
         // One a lens raised against a record goes against it, set aside by none (node #874).
-        let (judged, raised) = split(pool(settled, chain));
+        let (judged, raised) = against::split(pool(settled, chain));
         let raised = against::marked(raised, &self.decisions);
         if self.decisions.is_empty() || (judged.is_empty() && raised.is_empty()) {
             return;
@@ -111,8 +111,6 @@ impl Memory {
             apply::prepare(&judged, &self.decisions, &check, focus)
         };
         let mut out = apply::apply(judged, &prepared, answer, REVIEW_NOTE);
-        // A prior raised against a record in its own round still goes against it when kept.
-        out.kept = against::marked(std::mem::take(&mut out.kept), &self.decisions);
         out.kept.extend(raised);
         // Beside what the look before verification set aside (realm @nick/craft, node #847).
         let aside = commit(settled, chain, out.kept, out.set_aside);
@@ -132,7 +130,7 @@ impl Memory {
         chain: &Chain,
         focus: &[String],
     ) -> Result<Vec<Task>, ContentError> {
-        let (judged, _) = split(pool(settled, chain));
+        let (judged, _) = against::split(pool(settled, chain));
         let pairs = rules::Pairs::new(&judged, &self.decisions, focus);
         self.asked.ruled = Some(pairs.pairs().to_vec());
         pairs.tasks(&judged)
@@ -149,7 +147,7 @@ impl Memory {
         (answers, focus): (&[Option<Value>], &[String]),
     ) {
         let kept = self.asked.ruled.take();
-        let (judged, raised) = split(pool(settled, chain));
+        let (judged, raised) = against::split(pool(settled, chain));
         if !self.decisions.iter().any(|d| d.kind == RecordKind::Rule) || judged.is_empty() {
             return;
         }
@@ -170,11 +168,6 @@ impl Memory {
         self.rule_notices = out.notices;
         notes.extend(out.notes.iter().map(|n| format!("project rules: {n}")));
     }
-}
-
-/// `pool` split by [`against::split`], a prior being one carried from an earlier round.
-fn split(pool: Vec<Value>) -> (Vec<Value>, Vec<Value>) {
-    against::split(pool, &|f| f.get(PRIOR_AT).is_some())
 }
 
 /// What the records are applied to: the findings of `settled` not refuted, then the priors still

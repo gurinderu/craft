@@ -5,7 +5,7 @@ use serde_json::{Value, json};
 
 use super::rules::{lint, look, rule};
 use super::{before, decision, finding, repo};
-use crate::memory::{Memory, PriorDecision};
+use crate::memory::Memory;
 use crate::rereview::Chain;
 
 fn against(mut f: Value, id: &str) -> Value {
@@ -121,90 +121,36 @@ fn prior_of(f: &Value) -> Chain {
     }
 }
 
-/// A human's decision on the same spot as [`decision`], recorded after it.
-fn newer(head: &str) -> PriorDecision {
-    PriorDecision {
-        id: "decision-0000000002".into(),
-        ..decision(head, true)
-    }
-}
-
-/// The memory of `records` applied to `settled` and `chain`, with no judge asked.
-fn applied(
-    dir: &std::path::Path,
-    records: Vec<PriorDecision>,
-    settled: &mut Vec<Value>,
-    chain: &mut Chain,
-) -> Memory {
-    let mut m = Memory {
-        decisions: records,
-        ..Memory::default()
-    };
-    let focus = ["src/a.rs".to_owned()];
-    m.apply(dir, settled, chain, &mut Vec::new(), (None, &focus));
-    m
-}
-
 #[test]
 fn a_reopened_prior_raised_against_a_record_is_not_set_aside_by_it() {
     let (t, head) = repo();
     let d = decision(&head, true);
+    let mut m = Memory {
+        decisions: vec![d.clone()],
+        ..Memory::default()
+    };
+    let focus = ["src/a.rs".to_owned()];
     let mut chain = prior_of(&against(finding("Medium"), &d.id));
-    let m = applied(t.path(), vec![d.clone()], &mut Vec::new(), &mut chain);
+    let (mut settled, mut notes) = (Vec::new(), Vec::new());
+    m.apply(
+        t.path(),
+        &mut settled,
+        &mut chain,
+        &mut notes,
+        (None, &focus),
+    );
     assert!(m.set_aside.is_empty(), "{:?}", m.set_aside);
     let p = &chain.priors[0];
     assert_eq!(p.fate, crate::rereview::Fate::StillOpen);
     assert_eq!(p.contradicts.as_ref().unwrap()["id"], json!(d.id));
     // Without the lens's word the same prior is the decision's.
     let mut plain = prior_of(&finding("Medium"));
-    applied(t.path(), vec![d], &mut Vec::new(), &mut plain);
-    assert_eq!(plain.priors[0].fate, crate::rereview::Fate::SetAside);
-}
-
-#[test]
-fn a_newer_record_sets_aside_a_prior_raised_against_an_older_one() {
-    let (t, head) = repo();
-    let (old, new) = (decision(&head, false), newer(&head));
-    let mut chain = prior_of(&against(finding("Medium"), &old.id));
-    let m = applied(
+    m.apply(
         t.path(),
-        vec![old, new.clone()],
-        &mut Vec::new(),
-        &mut chain,
-    );
-    assert_eq!(chain.priors[0].fate, crate::rereview::Fate::SetAside);
-    assert_eq!(m.set_aside.len(), 1);
-    assert_eq!(m.set_aside[0]["priorDecision"], json!(new.id));
-}
-
-#[test]
-fn in_the_round_that_raised_it_no_record_sets_it_aside() {
-    let (t, head) = repo();
-    let (old, new) = (decision(&head, false), newer(&head));
-    let mut settled = vec![against(finding("Medium"), &old.id)];
-    let m = applied(
-        t.path(),
-        vec![old.clone(), new],
         &mut settled,
-        &mut Chain::default(),
+        &mut plain,
+        &mut notes,
+        (None, &focus),
     );
-    assert!(m.set_aside.is_empty(), "{:?}", m.set_aside);
-    assert_eq!(settled.len(), 1);
-    assert_eq!(settled[0]["memoryContradicts"]["id"], json!(old.id));
-}
-
-#[test]
-fn a_rule_covers_a_prior_raised_against_another_record_but_not_its_own() {
-    let r = rule();
-    let m = Memory {
-        decisions: vec![r.clone()],
-        ..Memory::default()
-    };
-    let tasks = |id: &str| {
-        let chain = prior_of(&against(lint("clippy::unwrap_used"), id));
-        let mut m = m.clone();
-        m.rule_tasks(&[], &chain, &[]).unwrap().len()
-    };
-    assert_eq!(tasks(&r.id), 0, "its own rule is not asked");
-    assert_eq!(tasks("decision-0000000001"), 1, "another rule is");
+    assert_eq!(plain.priors[0].fate, crate::rereview::Fate::SetAside);
 }
