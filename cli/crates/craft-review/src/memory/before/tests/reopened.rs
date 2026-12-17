@@ -85,3 +85,36 @@ fn a_deferral_released_reaches_the_verifier_with_its_mark_and_not_the_questions_
         "{prompt}"
     );
 }
+
+#[test]
+fn a_cover_let_go_reaches_the_verifier_with_every_field_its_finding_had() {
+    let mut f = lint("clippy::unwrap_used");
+    let kept = [
+        (
+            "testGap",
+            serde_json::json!({"missing": true, "regression": "r"}),
+        ),
+        ("missingTestMerged", serde_json::json!(true)),
+        ("foundInRound", serde_json::json!(2)),
+    ];
+    for (k, v) in &kept {
+        f.as_object_mut().unwrap().insert((*k).into(), v.clone());
+    }
+    let (m, _) = look(vec![rule()], &f, &Chain::default());
+    let filed = serde_json::to_string(&m.ledger_rows()[0]).unwrap();
+    let mut chain = carried(serde_json::from_str(&filed).unwrap(), Fate::Covered);
+    Memory::default().hold_covered(&mut chain);
+    let (found, _) = rereview::reverify(&mut chain);
+    for (k, v) in &kept {
+        assert_eq!(found[0].get(*k), Some(v), "{k}: {}", found[0]);
+    }
+    for k in [
+        "priorKind",
+        "priorTier",
+        "priorDecision",
+        "priorMatch",
+        "ruleTitle",
+    ] {
+        assert!(found[0].get(k).is_none(), "{k}: {}", found[0]);
+    }
+}

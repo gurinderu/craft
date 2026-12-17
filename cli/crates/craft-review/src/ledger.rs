@@ -4,7 +4,7 @@
 
 use craft_store::js::JsStr;
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
+use serde_json::{Map, Value};
 
 use crate::memory::Pull;
 use crate::report::Tier;
@@ -55,7 +55,52 @@ pub struct LedgerRow {
     /// #847); absent on any other row.
     #[serde(skip_serializing_if = "String::is_empty")]
     pub set_aside_note: String,
+    /// Every other field of the finding the row was filed from — its harm, its test gap, any mark
+    /// a later version adds — so a round reopening it reads the finding it was, the guards that
+    /// hold its severity among them; none of the round's own marks ([`ROUND_MARKS`]). Absent in a
+    /// row written before it, which reopens with the fields above alone; a reader that knows only
+    /// those passes over them (realm @nick/craft, node #1038).
+    #[serde(flatten)]
+    pub kept: Map<String, Value>,
 }
+
+/// The keys a row files under fields of its own, which its kept fields never repeat.
+const OWN_KEYS: [&str; 17] = [
+    "file",
+    "line",
+    "symbol",
+    "severity",
+    "tier",
+    "disposition",
+    "source",
+    "ruleId",
+    "title",
+    "why",
+    "toolRule",
+    "sources",
+    "deferral",
+    "coveredBy",
+    "ruleBasis",
+    "verifySkipped",
+    "setAsideNote",
+];
+
+/// The marks a finding carries for the round that set it, which its row does not keep: how the
+/// memory set it aside (the row's disposition says that to the next round), its place among the
+/// round's priors and the judge's mark on it, a duplicate the round dropped — and its `lens`, read
+/// by the matchers, so a row matches by its own fields alone.
+const ROUND_MARKS: [&str; 10] = [
+    "priorTier",
+    "priorDecision",
+    "priorKind",
+    "priorMatch",
+    "ruleTitle",
+    "lensAside",
+    "priorIndex",
+    "memoryContradicts",
+    "ledgerDupOfUnverifiedPrior",
+    "lens",
+];
 
 /// A question's deferral as a ledger row carries it (`Deferral` in `integrations/shared/ledger-deferral.mjs`).
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -148,6 +193,15 @@ impl LedgerRow {
             rule_basis: text("ruleBasis"),
             verify_skipped: text("verifySkipped"),
             set_aside_note: text("setAsideNote"),
+            kept: f
+                .as_object()
+                .into_iter()
+                .flatten()
+                .filter(|(k, _)| {
+                    !OWN_KEYS.contains(&k.as_str()) && !ROUND_MARKS.contains(&k.as_str())
+                })
+                .map(|(k, v)| (k.clone(), v.clone()))
+                .collect(),
         }
     }
 
@@ -181,6 +235,13 @@ impl LedgerRow {
                 if !v.is_empty() {
                     obj.insert(k.into(), Value::String(v.clone()));
                 }
+            }
+            for (k, v) in self
+                .kept
+                .iter()
+                .filter(|(k, _)| !OWN_KEYS.contains(&k.as_str()))
+            {
+                obj.insert(k.clone(), v.clone());
             }
         }
         f
@@ -316,6 +377,10 @@ pub fn returns_as(f: &Value, t: &LedgerRow) -> bool {
         && text(f, "file") == t.file
         && fold_symbol(text(f, "symbol")) == fold_symbol(&t.symbol)
 }
+
+#[cfg(test)]
+#[path = "ledger_kept_tests.rs"]
+mod kept_tests;
 
 #[cfg(test)]
 mod tests {
