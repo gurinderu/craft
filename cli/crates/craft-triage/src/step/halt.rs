@@ -77,10 +77,7 @@ pub(super) fn finished_again(
     }
     // Its every task is settled, so only a memory judge asked another prompt asks again.
     let Some(done) = advance(s)? else {
-        return Err(TriageError::OtherJudges {
-            dir: dir.to_owned(),
-            version: s.args.craft_version.clone(),
-        });
+        return Err(TriageError::OtherJudges(dir.to_owned()));
     };
     let plan = finished::end(dir, s, &done, w)?;
     finished::step(dir, &plan, s)

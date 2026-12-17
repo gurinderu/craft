@@ -1,6 +1,6 @@
 //! A run another release handed a memory judge out for, resumed by this binary (realm @nick/craft,
 //! node #987): a pending judge whose prompt this binary does not build is failed, not run again,
-//! and asked anew; a finished run it cannot end again is refused naming the release that can.
+//! and asked anew; a finished run it cannot end again is refused naming its record, no release.
 
 use serde_json::{Map, Value, json};
 
@@ -148,7 +148,7 @@ fn a_resumed_pending_judge_this_binary_builds_is_handed_out_as_it_was() {
 }
 
 #[test]
-fn a_finished_run_this_binary_cannot_end_again_is_refused_naming_the_release_that_can() {
+fn a_finished_run_this_binary_cannot_end_again_is_refused_naming_no_release_but_its_record() {
     let (_repo, dir) = started(true);
     let mut s = state::load(dir.path()).unwrap();
     s.args.record = Some(crate::run::Recording::default());
@@ -159,6 +159,17 @@ fn a_finished_run_this_binary_cannot_end_again_is_refused_naming_the_release_tha
         ..Said::default()
     };
     let e = submit(dir.path(), None, &resumed, &Unused).unwrap_err();
-    assert!(matches!(e, TriageError::OtherJudges { .. }), "{e}");
-    assert!(e.to_string().contains("resume it with craft 0.67.0"), "{e}");
+    assert!(matches!(e, TriageError::OtherJudges(_)), "{e}");
+    let said = e.to_string();
+    assert!(!said.contains("0.67.0"), "names no release: {said}");
+    assert!(!said.contains("resume it with"), "{said}");
+    assert!(
+        said.contains("finished by a release that built its memory judges' prompts otherwise"),
+        "{said}"
+    );
+    let record = dir.path().join("record.json");
+    assert!(
+        said.ends_with(&record.display().to_string()) && record.is_file(),
+        "{said}"
+    );
 }

@@ -46,9 +46,11 @@ fn derive(s: &mut TriageState) -> Result<Progress, TriageError> {
     Ok(p)
 }
 
-/// A pending memory judge whose prompt this binary does not build — handed out by another release
-/// before a stop — is failed, not run again, and the judge asked anew ([`hand_out`]); one it
-/// builds stays as it is.
+/// When a memory judge is pending, the run is derived again and each judge the phase asks now
+/// whose pending task holds a prompt this binary does not build — handed out by another release
+/// before a stop — is failed, not run again, and asked anew ([`hand_out`]); one it builds stays as
+/// it is. Only the judges of the phase asked now are compared: a pending judge of another phase
+/// is left as it is.
 ///
 /// # Errors
 /// When a prompt or schema cannot be rendered.
