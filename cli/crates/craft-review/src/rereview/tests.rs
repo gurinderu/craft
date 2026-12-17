@@ -514,3 +514,21 @@ fn a_carry_check_or_a_red_team_that_reopens_a_prior_names_it_and_no_other() {
     take_attacks(&mut c, &[attack(0, false), attack(1, true)]);
     assert_eq!(c.reopened, [1]);
 }
+
+#[test]
+fn a_repeat_raised_this_round_against_a_record_stays_a_finding_of_its_own() {
+    let mut c = chained(vec![row("open one", "R1", "open", "confirmed")]);
+    judge(&mut c, &[adjudicated(0, Some(said("still-open", 3, "")))]);
+    let mut raised = settled("R1", 3, "High", "confirmed");
+    raised["againstRecord"] = json!({"record": "decision-2", "why": "the guard is gone"});
+    let mut found = vec![raised.clone()];
+    absorb(&mut c, &mut found);
+    assert_eq!((found, c.absorbed), (vec![raised], 0));
+    let mut plain = vec![settled("R1", 3, "High", "confirmed")];
+    absorb(&mut c, &mut plain);
+    assert_eq!(
+        (plain.len(), c.absorbed),
+        (0, 1),
+        "without the lens's word it is absorbed"
+    );
+}
