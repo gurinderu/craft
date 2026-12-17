@@ -1,10 +1,12 @@
 //! A question that failed otherwise than by time is what cut the answer, however the index then
-//! failed to be read again, so the answer is not kept for the head (realm @nick/craft, node #89).
+//! failed to be read again; with none, an index not read again leaves the answers unchecked. In
+//! neither case is the answer kept for the head (realm @nick/craft, node #89).
 
 use std::time::{Duration, Instant};
 
 use super::metrics::graph_metrics;
 use super::{GraphError, Ready, graph_callers};
+use crate::consumers::answer::Answer;
 use crate::consumers::cbm::{Cbm, CbmError, Index};
 use crate::consumers::symbols::Symbol;
 use crate::gate::lines::Lines;
@@ -31,7 +33,7 @@ fn ready(t: &std::path::Path, (later, index): (&str, &str), limit: Duration) -> 
         project: "p".into(),
         index: Index::default(),
         deadline: Instant::now() + Duration::from_secs(6),
-        contended: false,
+        unsettled: false,
     }
 }
 
@@ -65,12 +67,49 @@ fn a_later_symbol_s_failure_stands_over_an_index_not_read_again_in_time() {
     the_question_s(&why);
 }
 
+/// Fails unless `why` says the index was not read again after the questions.
+#[track_caller]
+fn unchecked(why: &GraphError) {
+    assert!(matches!(why, GraphError::Unchecked { .. }), "{why}");
+}
+
 #[test]
 fn an_index_that_failed_to_be_read_again_stands_over_a_later_symbol_s_time() {
     let t = tempfile::tempdir().unwrap();
     let r = ready(t.path(), SLOW, Duration::from_secs(1));
     let why = graph_callers(&r, &two_symbols(), Duration::ZERO).unwrap_err();
-    the_question_s(&why);
+    unchecked(&why);
+}
+
+/// Every question answers; the index, read again, does not answer within the time left.
+const ANSWERED: (&str, &str) = (":", "sleep 20");
+
+#[test]
+fn whole_callers_whose_index_is_not_read_again_in_time_are_not_kept() {
+    let t = tempfile::tempdir().unwrap();
+    let r = ready(t.path(), ANSWERED, LIMIT);
+    let changed = Lines::parse("");
+    let (answer, lasts) = Answer::of(Ok(r), &two_symbols(), &changed, false);
+    assert!(
+        answer.skipped.contains("could not be read again"),
+        "{answer:?}"
+    );
+    assert!(!lasts, "kept unchecked callers");
+}
+
+#[test]
+fn whole_numbers_whose_index_is_not_read_again_in_time_are_not_kept() {
+    let t = tempfile::tempdir().unwrap();
+    let r = ready(t.path(), ANSWERED, LIMIT);
+    let file =
+        |f: &str| format!("diff --git a/{f} b/{f}\n--- a/{f}\n+++ b/{f}\n@@ -0,0 +1 @@\n+a\n");
+    let changed = Lines::parse(&file("src/a.rs"));
+    let (answer, lasts) = Answer::of(Ok(r), &[], &changed, true);
+    assert!(
+        answer.metrics_failed.contains("could not be read again"),
+        "{answer:?}"
+    );
+    assert!(!lasts, "kept unchecked numbers");
 }
 
 #[test]

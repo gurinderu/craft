@@ -49,9 +49,10 @@ struct Entry {
 
 /// The graph's answer for a list, and the report's word on it when it was one kept: the answer a
 /// run of the same key kept under `at`'s directory, else `ask`ed and kept there when it lasts and
-/// `cancel` has not stopped the run. One run of a key asks at a time, under the key's lock: a run
-/// beside it waits for it and takes what it kept, so the first answer kept stands. A lock not
-/// had within [`WAIT`] asks the graph and keeps nothing.
+/// `cancel` has not stopped the run and the checkout still stands as the key says
+/// ([`Key::still_at`]). One run of a key asks at a time, under the key's lock: a run beside it
+/// waits for it and takes what it kept, so the first answer kept stands. A lock not had within
+/// [`WAIT`] asks the graph and keeps nothing.
 pub(super) fn answered(
     at: Option<(&Key, &Path)>,
     ask: impl FnOnce() -> (Answer, bool),
@@ -68,7 +69,7 @@ pub(super) fn answered(
     let (answer, word) = kept.unwrap_or_else(|| {
         let (answer, lasts) = ask();
         // A stopped run's answer is cut by the stop, not by the graph.
-        if held.is_some() && lasts && !cancel.is_cancelled() {
+        if held.is_some() && lasts && !cancel.is_cancelled() && key.still_at(&answer.head) {
             keep(dir, key, &answer);
         }
         (answer, String::new())

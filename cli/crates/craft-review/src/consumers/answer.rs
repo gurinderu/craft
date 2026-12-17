@@ -19,30 +19,33 @@ pub(super) struct Answer {
     pub(super) skipped: String,
     pub(super) read: Option<graph::Read>,
     pub(super) metrics_failed: String,
+    /// The commit the index named when it was found ready: never kept, only checked before a keep.
+    #[serde(skip)]
+    pub(super) head: String,
 }
 
 /// Whether an answer that failed this way may stand for a later run of the same head: a question
 /// past the budget or its own limit is the partial answer this head keeps, so its repeats agree,
 /// and the graph holding no numbers is its index's own; anything else — the program not run, its
-/// output unread, an error or no answer from it, an index another run moved, a stop — is this
-/// host's at this moment, asked again next run.
+/// output unread, an error or no answer from it, an index another run moved or one not read again
+/// after the questions, a stop — is this host's at this moment, asked again next run.
 fn lasting(why: &GraphError) -> bool {
     matches!(why, GraphError::Spent { .. } | GraphError::NoNumbers)
         || matches!(why, GraphError::Cbm(e) if e.of_time())
 }
 
-/// Whether an answer a question failed `why` in may be kept: the failure [`lasting`], and the
-/// index not taken only after waiting for another review's lock out of the budget (`contended`),
-/// which cut it, not this head.
-fn keeps(why: &GraphError, contended: bool) -> bool {
-    lasting(why) && !contended
+/// Whether an answer a question failed `why` in may be kept: the failure [`lasting`], in a run
+/// whose index was ready as it stood when it came (not `unsettled`): one that had to index, or
+/// wait for another review indexing, had its time cut by the machine, not by this head.
+fn keeps(why: &GraphError, unsettled: bool) -> bool {
+    lasting(why) && !unsettled
 }
 
 impl Answer {
     /// What asking `ready` of `found` (and, when `metrics`, of the numbers `changed` touches) came
     /// to, and whether it may be kept for a later run of the same head: only an index that was
-    /// ready, whose every question answered, or failed in a way [`lasting`] keeps without having
-    /// waited for another review's index lock out of its budget.
+    /// ready, whose every question answered, or failed in a way [`keeps`] keeps. The answer
+    /// carries the commit the index named, which a keep checks against the key's head.
     pub(super) fn of(
         ready: Result<Ready, GraphError>,
         found: &[Symbol],
@@ -65,9 +68,10 @@ impl Answer {
         let (asked, read) = graph::ask(&r, found, changed, metrics);
         let mut out = Self {
             indexed: true,
+            head: r.index.head.clone(),
             ..Self::default()
         };
-        let contended = r.contended;
+        let unsettled = r.unsettled;
         // A failure after the first question rides inside the answer; it decides as one before.
         let mut later: Vec<&CbmError> = Vec::new();
         if let Ok(Some(a)) = &asked {
@@ -78,11 +82,11 @@ impl Answer {
         }
         let mut keep = later
             .into_iter()
-            .all(|why| keeps(&GraphError::Cbm(why.clone()), contended));
+            .all(|why| keeps(&GraphError::Cbm(why.clone()), unsettled));
         let mut failed = |why: GraphError| {
             // An index that moved meanwhile may be another checkout's now.
             out.indexed &= !matches!(why, GraphError::Moved { .. });
-            keep &= keeps(&why, contended);
+            keep &= keeps(&why, unsettled);
             why.to_string()
         };
         let (callers, skipped) = match asked {

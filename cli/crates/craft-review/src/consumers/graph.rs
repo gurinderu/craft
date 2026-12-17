@@ -38,15 +38,19 @@ pub(super) use sites::graph_sites;
 pub use whole::{Whole, is_test_file, whole_graph};
 
 /// The graph brought to `top` and found ready to ask: its program, craft's own project, that
-/// project's index and the deadline of the graph's budget.
+/// project's index and the deadline of the graph's budget, counted from when the index was found
+/// ready, so the time its index took is not the questions'.
 pub(super) struct Ready {
     cbm: Cbm,
     project: String,
-    index: super::cbm::Index,
+    pub(super) index: super::cbm::Index,
     deadline: Instant,
-    /// Whether it waited for another review's index lock out of its budget, so a question the
-    /// budget cut was cut by that review, not by this head (realm @nick/craft, node #89).
-    pub(super) contended: bool,
+    /// Whether the index was not ready as it stood when this run came: it waited for another
+    /// review's index lock, or its own index changed the graph (a first index, another
+    /// checkout's, or this one's moved on). A question the time cut in such a run was cut by the
+    /// machine's indexing, not by this head, so its answer is not kept (realm @nick/craft, node
+    /// #89).
+    pub(super) unsettled: bool,
 }
 
 /// The graph indexed at `top` under craft's own project (realm @nick/craft, node #529) within the
@@ -63,25 +67,39 @@ pub(super) fn ready(
     cancel: &Cancel,
 ) -> Result<Ready, GraphError> {
     let cbm = Cbm::new(&g.tool).stopped_by(cancel).locked_in(locks);
-    let deadline = Instant::now() + cbm.budget;
+    let indexed_by = Instant::now() + cbm.budget;
     let project = target::own(top)?;
     let checkout = top.display().to_string();
-    let contended =
-        cbm.reindex(&checkout, &project, deadline)
-            .map_err(|why| GraphError::Reindex {
-                checkout: checkout.clone(),
-                why,
-            })?;
-    let index = cbm.index(&project, deadline)?;
+    // What the graph held before this run indexed: an incremental index that finds nothing
+    // changed keeps its time (`indexed_at`), so the same time and root after it say the index
+    // was ready as it stood.
+    let before = cbm.index(&project, indexed_by).ok();
+    let waited = cbm
+        .reindex(&checkout, &project, indexed_by)
+        .map_err(|why| GraphError::Reindex {
+            checkout: checkout.clone(),
+            why,
+        })?;
+    let index = cbm.index(&project, indexed_by)?;
     target::of_this_checkout(&project, &index, top)?;
     fresh::stale(merge_base, &project, &index)?;
+    let moved = before.is_none_or(|b| (&b.at, &b.root) != (&index.at, &index.root));
     Ok(Ready {
+        // The questions' budget starts once the index is ready.
+        deadline: Instant::now() + cbm.budget,
         cbm,
         project,
         index,
-        deadline,
-        contended,
+        unsettled: waited || moved,
     })
+}
+
+#[cfg(test)]
+impl Ready {
+    /// What is left of the questions' budget.
+    pub(super) fn time_left(&self) -> Duration {
+        self.deadline.saturating_duration_since(Instant::now())
+    }
 }
 
 /// The callers of `found` the ready graph names, asked and the index read again within its budget
@@ -118,14 +136,18 @@ pub(super) fn graph_callers(
     };
     let mut out = cbm.callers(project, &symbols, asked_until).map_err(spent)?;
     // Another run may index the same project while this one asks it: the graph swaps its new
-    // index in whole, so answers from before and after the swap would mix (node #533).
-    // A question that failed before, otherwise than by time, is what cut the answer, however
-    // the index then failed to be read again; else that failure stands.
+    // index in whole, so answers from before and after the swap would mix (node #533). A question
+    // that failed before, otherwise than by time, is what cut the answer; else an index not read
+    // again leaves the answers unchecked, which no later run takes (node #89).
     let after = cbm
         .index(project, deadline)
         .map_err(|e| match out.failed.clone() {
             Some(first) if !first.of_time() => GraphError::from(first),
-            _ => spent(e),
+            _ => GraphError::Unchecked {
+                project: project.clone(),
+                during: "its callers were asked",
+                why: e,
+            },
         })?;
     if (&after.at, &after.root) != (&index.at, &index.root) {
         return Err(GraphError::Moved {

@@ -14,17 +14,27 @@ use crate::project::CodeGraph;
 
 /// A run's scratch: the fixture's repository, the stand-in graph answering the numbers it finds in
 /// `rows`, and the directory the answers are kept in.
-struct Scratch {
-    t: tempfile::TempDir,
-    repo: PathBuf,
+pub(super) struct Scratch {
+    pub(super) t: tempfile::TempDir,
+    pub(super) repo: PathBuf,
     rows: PathBuf,
-    graph: CodeGraph,
+    pub(super) graph: CodeGraph,
 }
 
 impl Scratch {
-    fn new(moves: bool) -> Self {
+    pub(super) fn new(moves: bool) -> Self {
+        Self::naming(moves, "HEAD")
+    }
+
+    /// [`Scratch::new`], its index naming the commit `rev` names in the repository as the one its
+    /// root's HEAD is at.
+    pub(super) fn naming(moves: bool, rev: &str) -> Self {
         let t = tempfile::tempdir().unwrap();
         let repo = fixture(t.path(), "");
+        let head = format!(
+            r#","git":{{"head_sha":"'"$(git -C '{}' rev-parse {rev})"'"}}"#,
+            repo.display()
+        );
         let rows = t.path().join("rows.json");
         // Fails when a `rows.json.fail` stands beside the rows, then runs a `rows.json.hook`
         // when one does.
@@ -32,7 +42,7 @@ impl Scratch {
             "cat '{0}'; s=0; [ ! -e '{0}.fail' ] || s=1; [ ! -e '{0}.hook' ] || sh '{0}.hook'; exit $s",
             rows.display()
         );
-        let graph = stand_in(t.path(), ("", &cat, moves));
+        let graph = stand_in(t.path(), (&head, &cat, moves));
         Self {
             t,
             repo,
@@ -42,7 +52,7 @@ impl Scratch {
     }
 
     /// The graph answers `k8s_rule_to_api` over lines 1-3 with `cognitive`, `more` rows beside it.
-    fn answers(&self, cognitive: u32, more: &str) {
+    pub(super) fn answers(&self, cognitive: u32, more: &str) {
         let row = format!(
             r#"["k8s_rule_to_api","1","3","{cognitive}","1","0","0","1","0","false","false","1"]"#
         );
@@ -54,13 +64,13 @@ impl Scratch {
         self.t.path().join("asked")
     }
 
-    fn kept(&self) -> PathBuf {
+    pub(super) fn kept(&self) -> PathBuf {
         self.t.path().join("kept")
     }
 
     /// The list of the change against `base`, its graph answer kept under [`Scratch::kept`];
     /// whether the graph was asked its numbers.
-    fn run(&self, base: &str) -> (Consumers, bool) {
+    pub(super) fn run(&self, base: &str) -> (Consumers, bool) {
         drop(std::fs::remove_file(self.asked()));
         self.run_as_is(base)
     }
@@ -86,7 +96,7 @@ impl Scratch {
     }
 }
 
-fn cognitive(c: &Consumers) -> Vec<i64> {
+pub(super) fn cognitive(c: &Consumers) -> Vec<i64> {
     c.metrics
         .iter()
         .map(|m| m.metrics["cognitive"].as_i64().unwrap())
@@ -102,7 +112,7 @@ fn unsaid(c: &Consumers) -> Consumers {
 }
 
 /// The answers kept under `dir`, none when it does not stand.
-fn kept_files(dir: &Path) -> Vec<PathBuf> {
+pub(super) fn kept_files(dir: &Path) -> Vec<PathBuf> {
     let Ok(entries) = std::fs::read_dir(dir) else {
         return Vec::new();
     };

@@ -144,11 +144,19 @@ pub(in crate::consumers) fn graph_metrics(r: &Ready, changed: &Lines) -> Result<
     let holds = all_empty.then(|| r.cbm.holds_numbers(&r.project, until));
     // A moved index first: its answers, the probe's too, are another checkout's.
     // A question that failed before — a file's or the probe's — otherwise than by time, is what
-    // cut the answer, however the index then failed to be read again; else that failure stands.
+    // cut the answer; else an index not read again leaves the numbers unchecked, which no later
+    // run takes (node #89).
     let probed = holds.as_ref().and_then(|h| h.as_ref().err());
     let after = r.cbm.index(&r.project, r.deadline).map_err(|e| {
         let first = out.failed.iter().chain(probed).find(|f| !f.of_time());
-        budget_said(first.cloned().unwrap_or(e))
+        first.cloned().map_or_else(
+            || GraphError::Unchecked {
+                project: r.project.clone(),
+                during: ASKED,
+                why: e,
+            },
+            budget_said,
+        )
     })?;
     if (&after.at, &after.root) != (&r.index.at, &r.index.root) {
         return Err(GraphError::Moved {

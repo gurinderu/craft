@@ -61,6 +61,20 @@ pub(in crate::consumers) fn key(
     })
 }
 
+impl Key {
+    /// Whether an answer may be kept under this key: the index it came from named this key's head
+    /// (`index_head`), and the checkout still stands at that head with the same uncommitted
+    /// changes, read again now — a commit or an edit while the graph was asked makes it another
+    /// key's answer.
+    pub(in crate::consumers) fn still_at(&self, index_head: &str) -> bool {
+        let top = Path::new(&self.top);
+        let head = crate::git::git(top, &["rev-parse", "HEAD"]);
+        index_head == self.head
+            && head.is_ok_and(|h| h.trim() == self.head)
+            && crate::git::worktree(top).is_ok_and(|w| w == self.worktree)
+    }
+}
+
 /// The program `tool` names, as the path it resolves to with its size and modification time, so
 /// another build of it is another key; `None` when it cannot be found.
 fn identity(tool: &str) -> Option<String> {

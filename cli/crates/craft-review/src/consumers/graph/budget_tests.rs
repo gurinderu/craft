@@ -24,7 +24,7 @@ fn ready(t: &std::path::Path, left: Duration) -> (Ready, std::path::PathBuf) {
         project: "p".into(),
         index: Index::default(),
         deadline: Instant::now() + left,
-        contended: false,
+        unsettled: false,
     };
     (r, log)
 }
@@ -106,15 +106,15 @@ fn a_metrics_read_the_budget_cut_short_says_the_budget_ran_out() {
 }
 
 #[test]
-fn a_budget_cut_answer_is_kept_only_when_no_other_review_s_lock_was_waited_for() {
+fn a_time_cut_answer_is_kept_only_from_a_run_whose_index_was_ready_as_it_stood() {
     let t = tempfile::tempdir().unwrap();
-    for (contended, kept) in [(false, true), (true, false)] {
+    for (unsettled, kept) in [(false, true), (true, false)] {
         let (mut r, _) = ready(t.path(), Duration::ZERO);
-        r.contended = contended;
+        r.unsettled = unsettled;
         let (answer, lasts) =
             crate::consumers::answer::Answer::of(Ok(r), &found(), &changed(), true);
         assert!(!answer.skipped.is_empty(), "{answer:?}");
-        assert_eq!(lasts, kept, "contended: {contended}");
+        assert_eq!(lasts, kept, "unsettled: {unsettled}");
     }
 }
 
