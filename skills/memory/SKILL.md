@@ -88,7 +88,7 @@ a near miss (within 15 lines, the same lens, or shared title words) goes to a ju
 without `line` and `lens` included. Only when the judge gives no verdict does a near-verbatim title
 match on its own; a pair past the judge's bound sets nothing aside, not even by its title — its
 finding stays raised unless another of its records answers it, and the report counts those pairs,
-their findings and records, naming the first ten of each. A line counts only
+their findings and records, naming the first ten pairs and the first ten records. A line counts only
 when `scope` is the finding's own file: under a directory or `.` scope only the lens and the title
 words count, so give the file as scope whenever the finding has one. A gate tool's finding (lens
 `tool` or the tool's name — clippy-pedantic, semgrep, statix…) matches outright only when `toolRule`
