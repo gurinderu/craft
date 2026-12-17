@@ -95,11 +95,15 @@ fn a_cover_let_go_reaches_the_verifier_with_every_field_its_finding_had() {
             serde_json::json!({"missing": true, "regression": "r"}),
         ),
         ("missingTestMerged", serde_json::json!(true)),
-        ("foundInRound", serde_json::json!(2)),
+        ("whereChecked", serde_json::json!("src/a.rs:3")),
     ];
     for (k, v) in &kept {
         f.as_object_mut().unwrap().insert((*k).into(), v.clone());
     }
+    f.as_object_mut()
+        .unwrap()
+        .insert("profile".into(), serde_json::json!("rust"));
+    let f = crate::dedup::stamped(f, crate::dedup::LENS, Some(1));
     let (m, _) = look(vec![rule()], &f, &Chain::default());
     let filed = serde_json::to_string(&m.ledger_rows()[0]).unwrap();
     let mut chain = carried(serde_json::from_str(&filed).unwrap(), Fate::Covered);
@@ -114,6 +118,9 @@ fn a_cover_let_go_reaches_the_verifier_with_every_field_its_finding_had() {
         "priorDecision",
         "priorMatch",
         "ruleTitle",
+        "foundBy",
+        "lensRound",
+        "profile",
     ] {
         assert!(found[0].get(k).is_none(), "{k}: {}", found[0]);
     }

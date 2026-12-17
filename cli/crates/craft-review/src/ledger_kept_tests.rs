@@ -17,7 +17,7 @@ fn harmed() -> Value {
            "severity": "High", "tier": "confirmed", "source": "errors", "why": "w",
            "harmLevel": "data-loss", "harmClaims": [{"harmLevel": "security", "claim": "c"}],
            "testGap": {"missing": true, "regression": "r"}, "missingTestMerged": true,
-           "foundInRound": 2})
+           "whereChecked": "src/a.rs:3", "repoRule": {"file": "AGENTS.md", "text": "t"}})
 }
 
 /// The row filed from `f`, written and read back as the next round reads it.
@@ -75,30 +75,79 @@ fn a_reader_of_its_own_fields_reads_a_row_with_kept_fields_as_before() {
     assert_eq!(written, plain);
 }
 
+/// The marks of the run that raised and judged a finding, other than its pool's stamps.
+const RUN_MARKS: [&str; 15] = [
+    "profile",
+    "verifierReason",
+    "votesDiscarded",
+    "harmVerified",
+    "priorTier",
+    "priorDecision",
+    "priorKind",
+    "priorMatch",
+    "ruleTitle",
+    "lensAside",
+    "againstRecord",
+    "priorIndex",
+    "memoryContradicts",
+    "ledgerDupOfUnverifiedPrior",
+    "lens",
+];
+
+/// `f` as its run's pool stamps it, a lens round's finding merged with another's.
+fn pooled(f: &Value) -> Value {
+    let first = crate::dedup::stamped(f.clone(), crate::dedup::LENS, Some(2));
+    let mut other = crate::dedup::stamped(f.clone(), crate::dedup::LENS, Some(1));
+    other["foundInRound"] = json!(1);
+    crate::dedup::with_rounds(first.clone(), &[&first, &other])
+}
+
 #[test]
-fn the_rounds_own_marks_are_not_kept() {
+fn where_its_run_found_it_is_not_kept() {
+    let f = harmed();
+    let stamped = pooled(&f);
+    let stamps: Vec<&String> = stamped
+        .as_object()
+        .unwrap()
+        .keys()
+        .filter(|k| f.get(k.as_str()).is_none())
+        .collect();
+    assert!(stamps.len() >= 4, "{stamps:?}");
+    let row = filed(&stamped);
+    let back = row.finding();
+    for k in stamps {
+        assert!(!row.kept.contains_key(k) && back.get(k).is_none(), "{k}");
+    }
+    assert_eq!(back["harmLevel"], json!("data-loss"));
+}
+
+#[test]
+fn what_its_run_said_of_it_is_not_kept() {
     let mut f = harmed();
-    let marks = [
-        "priorTier",
-        "priorDecision",
-        "priorKind",
-        "priorMatch",
-        "ruleTitle",
-        "lensAside",
-        "priorIndex",
-        "memoryContradicts",
-        "ledgerDupOfUnverifiedPrior",
-        "lens",
-    ];
-    for k in marks {
+    for k in RUN_MARKS {
         f.as_object_mut().unwrap().insert(k.into(), json!("x"));
     }
     let row = filed(&f);
     let back = row.finding();
-    for k in marks {
+    for k in RUN_MARKS {
         assert!(!row.kept.contains_key(k) && back.get(k).is_none(), "{k}");
     }
     assert_eq!(back["harmLevel"], json!("data-loss"));
+}
+
+#[test]
+fn a_run_mark_a_row_was_filed_with_is_not_read_back() {
+    let mut row = filed(&harmed());
+    for k in RUN_MARKS {
+        row.kept.insert(k.into(), json!("x"));
+    }
+    let text = serde_json::to_string(&row).unwrap();
+    let back: LedgerRow = serde_json::from_str(&text).unwrap();
+    let f = back.finding();
+    for k in RUN_MARKS {
+        assert!(f.get(k).is_none(), "{k}: {f}");
+    }
+    assert_eq!(f["testGap"], json!({"missing": true, "regression": "r"}));
 }
 
 #[test]

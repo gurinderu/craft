@@ -85,22 +85,39 @@ const OWN_KEYS: [&str; 17] = [
     "setAsideNote",
 ];
 
-/// The marks a finding carries for the round that set it, which its row does not keep: how the
-/// memory set it aside (the row's disposition says that to the next round), its place among the
-/// round's priors and the judge's mark on it, a duplicate the round dropped — and its `lens`, read
-/// by the matchers, so a row matches by its own fields alone.
-const ROUND_MARKS: [&str; 10] = [
+/// The marks a finding carries for the run that raised it, which its row does not keep: where in
+/// that run it came from and which profile's part it was routed to (`dedup::stamped`,
+/// `dedup::with_rounds`), what that run's verifiers said of it, how its memory set it aside (the
+/// row's disposition says that to the next round) or what its lens said of a record's ground then,
+/// its place among that run's priors, the judge's mark on it and a duplicate it dropped — and its
+/// `lens`, read by the matchers, so a row matches by its own fields alone. A round reopening it
+/// judges each of these afresh.
+const ROUND_MARKS: [&str; 19] = [
+    "foundBy",
+    "lensRound",
+    "foundInRound",
+    "foundInRounds",
+    "profile",
+    "verifierReason",
+    "votesDiscarded",
+    "harmVerified",
     "priorTier",
     "priorDecision",
     "priorKind",
     "priorMatch",
     "ruleTitle",
     "lensAside",
+    "againstRecord",
     "priorIndex",
     "memoryContradicts",
     "ledgerDupOfUnverifiedPrior",
     "lens",
 ];
+
+/// Whether `key` of a finding rides its row as a kept field: neither the row's own nor the run's.
+fn kept_key(key: &str) -> bool {
+    !OWN_KEYS.contains(&key) && !ROUND_MARKS.contains(&key)
+}
 
 /// A question's deferral as a ledger row carries it (`Deferral` in `integrations/shared/ledger-deferral.mjs`).
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -197,9 +214,7 @@ impl LedgerRow {
                 .as_object()
                 .into_iter()
                 .flatten()
-                .filter(|(k, _)| {
-                    !OWN_KEYS.contains(&k.as_str()) && !ROUND_MARKS.contains(&k.as_str())
-                })
+                .filter(|(k, _)| kept_key(k))
                 .map(|(k, v)| (k.clone(), v.clone()))
                 .collect(),
         }
@@ -236,11 +251,7 @@ impl LedgerRow {
                     obj.insert(k.into(), Value::String(v.clone()));
                 }
             }
-            for (k, v) in self
-                .kept
-                .iter()
-                .filter(|(k, _)| !OWN_KEYS.contains(&k.as_str()))
-            {
+            for (k, v) in self.kept.iter().filter(|(k, _)| kept_key(k)) {
                 obj.insert(k.clone(), v.clone());
             }
         }
