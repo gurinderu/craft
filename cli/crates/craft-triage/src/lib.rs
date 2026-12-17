@@ -67,6 +67,17 @@ pub enum TriageError {
     RunExists(std::path::PathBuf),
     #[error("the triage in {} is done", .0.display())]
     Done(std::path::PathBuf),
+    /// A finished run's plan cannot be built again from its answers: this binary builds its memory
+    /// judges' prompts otherwise than the release that finished it, and their verdicts are by
+    /// position (realm @nick/craft, node #987).
+    #[error(
+        "the triage in {} cannot be ended again by this craft: it builds the memory judges' prompts otherwise than craft {version}, which finished it, so their answers do not read over its pairs — resume it with craft {version}",
+        dir.display()
+    )]
+    OtherJudges {
+        dir: std::path::PathBuf,
+        version: String,
+    },
     #[error("answer for {0}, which is no pending task of this triage")]
     UnknownTask(String),
     /// An argument the triage refuses before any agent.

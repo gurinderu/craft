@@ -60,7 +60,8 @@ pub(super) fn stopped(dir: &Path, s: &TriageState) -> Value {
 
 /// A finished run submitted again: with `--resume`, a run that records and whose record is not
 /// kept filed ends once more — its record filed as a retry, its plan built again from the same
-/// answers —; any other is refused as done.
+/// answers —, unless this binary builds its memory judges' prompts otherwise, refused as
+/// [`TriageError::OtherJudges`]; any other is refused as done.
 ///
 /// # Errors
 /// [`TriageError::Done`], or as the run's end.
@@ -74,8 +75,12 @@ pub(super) fn finished_again(
     if !said.resume || !unfiled {
         return Err(TriageError::Done(dir.to_owned()));
     }
+    // Its every task is settled, so only a memory judge asked another prompt asks again.
     let Some(done) = advance(s)? else {
-        return Err(TriageError::Done(dir.to_owned()));
+        return Err(TriageError::OtherJudges {
+            dir: dir.to_owned(),
+            version: s.args.craft_version.clone(),
+        });
     };
     let plan = finished::end(dir, s, &done, w)?;
     finished::step(dir, &plan, s)
