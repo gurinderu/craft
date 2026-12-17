@@ -35,8 +35,10 @@ fn a_reopened_finding_keeps_its_harm_its_test_gap_and_every_other_field() {
         "harmClaims",
         "testGap",
         "missingTestMerged",
-        "foundInRound",
+        "whereChecked",
+        "repoRule",
     ] {
+        assert!(f.get(k).is_some(), "{k}");
         assert_eq!(back.get(k), f.get(k), "{k}: {back}");
     }
 }
