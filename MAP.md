@@ -425,7 +425,8 @@ beside its state model. Ordinary tables share comfy-table through
 In the agent crate, `src/pi.rs` filters proxy pages from zero-exit stdout before reading
 events and from the final assistant text before extracting an answer. `src/proxy.rs`
 locates standalone pages, `src/proxy/scan.rs` walks the message to what precedes a page and
-the comments where one may begin, `src/proxy/headers.rs` identifies their headers and
+the comments where one may begin, `src/proxy/headers.rs` identifies their headers,
+`src/proxy/headers/lines.rs` telling a header field from a diagnostic line, and
 `src/proxy/markup.rs` finds where the page ends, `src/proxy/markup/scope.rs` following SVG
 and MathML content within it. `src/proxy/tests.rs` and its modules in `src/proxy/tests/` —
 `suffix.rs`, `boundary.rs`, `foreign.rs` and `framing.rs` — check those boundaries; `tests/host_cli_spawn/pi_documents.rs`

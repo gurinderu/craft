@@ -1,38 +1,12 @@
 //! The framing before a confirmed document (nodes #1010, #1026).
 
+mod lines;
+
 use std::ops::Range;
 
 use super::{http_status, next_line, space, status};
 
-fn field(line: &str) -> Option<&str> {
-    let (key, _) = line.split_once(':')?;
-    (!key.is_empty()
-        && key
-            .bytes()
-            .all(|b| b.is_ascii_alphanumeric() || b"!#$%&'*+-.^_`|~".contains(&b)))
-    .then_some(key)
-}
-
-fn http_warning(value: &str) -> bool {
-    let Some((prefix, text)) = value.split_once('"') else {
-        return false;
-    };
-    let mut words = prefix.split_ascii_whitespace();
-    words
-        .next()
-        .is_some_and(|code| code.len() == 3 && code.bytes().all(|b| b.is_ascii_digit()))
-        && words.next().is_some()
-        && words.next().is_none()
-        && prefix.ends_with([' ', '\t'])
-        && text.contains('"')
-}
-
-fn diagnostic(line: &str) -> bool {
-    line.split_once(':').is_some_and(|(key, value)| {
-        key.eq_ignore_ascii_case("error")
-            || (key.eq_ignore_ascii_case("warning") && !http_warning(value))
-    })
-}
+use lines::{diagnostic, field};
 
 // A bare status can frame a page across blank lines, but may only
 // confirm fields immediately adjacent to it.
