@@ -5,7 +5,7 @@
 use serde_json::{Value, json};
 
 use super::{Pairs, apply};
-use crate::memory::judge::TITLE_MAX;
+use crate::memory::judge::{TITLE_MAX, judgeable};
 use crate::memory::{PriorDecision, RecordKind};
 
 const CLAUSE: &str = "but only in test code";
@@ -111,4 +111,20 @@ fn every_rule_too_long_to_judge_is_named_whatever_else_left_its_finding_unjudged
         "{:?}",
         out.notices
     );
+}
+
+#[test]
+fn a_title_of_exactly_the_judges_bound_is_judged_and_one_char_more_is_not() {
+    let titled = |n: usize| PriorDecision {
+        title: "a".repeat(n),
+        ..rule("rule-a", 0)
+    };
+    assert!(judgeable(&titled(TITLE_MAX)), "1200 chars");
+    assert!(!judgeable(&titled(TITLE_MAX + 1)), "1201 chars");
+    // Its whitespace collapsed as the prompt collapses it: 1200 chars once two spaces are one.
+    let spaced = PriorDecision {
+        title: format!("{}  {}", "a".repeat(600), "a".repeat(599)),
+        ..rule("rule-a", 0)
+    };
+    assert!(judgeable(&spaced));
 }

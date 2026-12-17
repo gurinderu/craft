@@ -89,24 +89,22 @@ pub(crate) fn sift(
     let values = as_values(&collapsed.kept);
     let judged = match memory.match_ask(&values, &[], scope)? {
         None => None,
-        Some(ask) => match answers.answer(&TriageKind::MatchJudge) {
-            None => {
-                return Ok(Ready::Ask(
-                    Phase::Match,
-                    vec![asked(args, TriageKind::MatchJudge, ask)],
-                ));
+        Some(ask) => {
+            let ask = asked(args, TriageKind::MatchJudge, ask);
+            match answers.answer_to(&TriageKind::MatchJudge, &ask.prompt) {
+                None => return Ok(Ready::Ask(Phase::Match, vec![ask])),
+                Some(a) => a.as_ref().map(plain),
             }
-            Some(a) => a.as_ref().map(plain),
-        },
+        }
     };
     let mut decided = memory.decide(values, (judged.as_ref(), &[]), scope, NOTE);
     let asks = memory.rule_asks(&decided.kept, &[])?;
     let mut ruled = Vec::new();
     let mut missing = Vec::new();
     for (at, ask) in asks.into_iter().enumerate() {
-        let kind = TriageKind::RuleJudge { at };
-        match answers.answer(&kind) {
-            None => missing.push(asked(args, kind, ask)),
+        let ask = asked(args, TriageKind::RuleJudge { at }, ask);
+        match answers.answer_to(&ask.kind, &ask.prompt) {
+            None => missing.push(ask),
             Some(a) => ruled.push(a.as_ref().map(plain)),
         }
     }

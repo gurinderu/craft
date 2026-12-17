@@ -111,8 +111,9 @@ pub(super) fn check(item: &Value, f: &Value, g: &Gates<'_>) -> Result<(), Back> 
     let d = handed(item, f, g)?;
     if !shows_title_whole(&d.title) {
         return Err(Back::because(format!(
-            "record {}'s title is longer than its lens was shown — a lens sets nothing aside on a title it saw cut; the judge reads it",
-            d.id
+            "record {}'s title is longer than its lens was shown — a lens sets nothing aside on a title it saw cut; a judge reads it whole up to {} chars, and past that none is handed it",
+            d.id,
+            crate::memory::judge::TITLE_MAX
         )));
     }
     let holds = item.get("groundHolds").and_then(Value::as_bool) == Some(true);

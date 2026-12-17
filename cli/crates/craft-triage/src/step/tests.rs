@@ -186,6 +186,7 @@ mod pinned;
 mod recording;
 mod refile;
 mod repo;
+mod stale;
 mod told;
 
 fn file(path: &Path) -> String {
