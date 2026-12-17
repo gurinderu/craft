@@ -1,3 +1,6 @@
+#[path = "pi_bodies.rs"]
+mod bodies;
+
 use super::{AgentError, json, pi_message, pi_printing};
 use craft_agent::AgentReply;
 
@@ -89,9 +92,6 @@ async fn text_on_the_first_line_of_a_confirmed_body_belongs_to_the_page() {
         let result = pi_printing(&format!("{page}{sep}{ERROR}")).await;
         assert!(a_balance_stop(&result), "{result:?}");
     }
-    let quoted = json!({ "document": "<html>x</html>" });
-    let reply = pi_printing(&format!("{head}{quoted}")).await.unwrap();
-    assert_eq!(reply.structured, Some(quoted));
     for head in [
         "",
         "403\n\n",

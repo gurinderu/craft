@@ -1,7 +1,9 @@
 //! Find a document boundary across lines, skipping comments, quotes and raw text.
 
+mod raw;
 mod scope;
 
+use raw::raw_end;
 use scope::{Scope, Start};
 
 fn name(text: &str) -> &str {
@@ -21,16 +23,6 @@ fn tag_end(text: &str) -> Option<&str> {
         }
     }
     None
-}
-
-fn raw_end<'a>(mut text: &'a str, tag: &str) -> Option<&'a str> {
-    loop {
-        let (_, tail) = text.split_once("</")?;
-        if name(tail) == tag {
-            return tag_end(tail);
-        }
-        text = tail;
-    }
 }
 
 enum Tag<'a> {

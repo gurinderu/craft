@@ -1,4 +1,4 @@
-use super::clean;
+use super::{clean, reply};
 
 #[test]
 fn a_field_block_starts_before_its_first_known_header() {
@@ -84,4 +84,23 @@ fn labels_stop_at_the_body_and_keep_their_original_bytes() {
     let input = "до\nSet-Cookie: private-marker\n\tERROR: отказ\r\
                  Warning: 110 proxy \"stale\"\n\nError: private-marker\n<html>x</html>\nafter";
     assert_eq!(clean(input), "до\n\tERROR: отказ\r\nafter");
+}
+
+#[test]
+fn a_quote_or_brace_before_markup_in_a_confirmed_body_belongs_to_the_page() {
+    let head = "HTTP/1.1 502 Bad Gateway\nContent-Type: text/html\n\n";
+    let page = r#"<html><script>window.cfg={"challenge":true}</script></html>"#;
+    for line in ["Upstream \"api\" failed: ", "{blocked} ", "{\"a\":\""] {
+        let input = format!("before\n{head}{line}{page}\nafter");
+        assert_eq!(clean(&input), "before\nafter", "{line}");
+    }
+    let words = "Upstream \"api\" failed: <html>x</html>";
+    for head in [
+        "",
+        "403\n\n",
+        "HTTP/1.1 502 Bad Gateway\nContent-Type: text/html\n",
+    ] {
+        assert_eq!(reply(&format!("{head}{words}")), None, "{head}");
+    }
+    assert_eq!(reply(&format!("{head}{{\"a\":\"x\"}}")), None);
 }

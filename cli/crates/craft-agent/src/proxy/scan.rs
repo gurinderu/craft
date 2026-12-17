@@ -53,12 +53,11 @@ impl<'a> Scan<'a> {
     /// What precedes a document that may begin at `at`.
     pub(super) fn prefix(&mut self, at: usize) -> Option<&'a str> {
         let before = self.lower.split_at(at).0.split_at(self.from).1;
-        let line = before.rsplit(['\r', '\n']).next().unwrap_or_default();
-        (self.start)(before)
-            .or_else(|| (!line.contains(['{', '"']) && self.in_body()).then_some(before))
+        (self.start)(before).or_else(|| self.in_body().then_some(before))
     }
 
-    // Text before markup on the first body line belongs to the page.
+    // Text before markup on the first body line belongs to the page, quotes
+    // and braces too: no reply follows a confirmed response's framing.
     fn in_body(&mut self) -> bool {
         let mut lines = self.lower.split_at(self.line).0.split_at(self.fed).1;
         while !lines.is_empty() {

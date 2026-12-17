@@ -428,9 +428,10 @@ locates standalone pages, `src/proxy/scan.rs` walks the message to what precedes
 the comments where one may begin, `src/proxy/headers.rs` identifies their headers,
 `src/proxy/headers/lines.rs` telling a header field from a diagnostic line, and
 `src/proxy/markup.rs` finds where the page ends, `src/proxy/markup/scope.rs` following SVG
-and MathML content within it. `src/proxy/tests.rs` and its modules in `src/proxy/tests/` —
-`suffix.rs`, `boundary.rs`, `foreign.rs` and `framing.rs` — check those boundaries; `tests/host_cli_spawn/pi_documents.rs`
-checks replies, errors and spend through a stand-in pi process.
+and MathML content within it and `src/proxy/markup/raw.rs` where raw text and a script's
+escaped states end. `src/proxy/tests.rs` and its modules in `src/proxy/tests/` —
+`suffix.rs`, `boundary.rs`, `foreign.rs`, `framing.rs` and `script.rs` — check those boundaries; `tests/host_cli_spawn/pi_documents.rs`
+and its `pi_bodies.rs` check replies, errors and spend through a stand-in pi process.
 
 `cli/` is a Cargo workspace for `craft review`, designed so the binary decides a review's work and
 a host (the `review` engine above) runs its agents. The step protocol was observed end to end
