@@ -25,10 +25,16 @@ impl Lifecycle for Triage {
         stepped::hint(again)
     }
 
-    /// A triage done already: its status ends it on its plan, filing nothing.
+    /// A triage done already, or done under a release whose memory judges this binary does not
+    /// build (realm @nick/craft, node #987): its status ends it on its plan, filing nothing — a
+    /// refiling the binary refuses is said beside the plan.
     fn answered_by_status(e: &anyhow::Error) -> bool {
-        crate::run::untaken::as_cause::<craft_triage::TriageError>(e)
-            .is_some_and(|t| matches!(t, craft_triage::TriageError::Done(_)))
+        crate::run::untaken::as_cause::<craft_triage::TriageError>(e).is_some_and(|t| {
+            matches!(
+                t,
+                craft_triage::TriageError::Done(_) | craft_triage::TriageError::OtherJudges(_)
+            )
+        })
     }
 
     fn ended<P: Protocol>(d: &Driver<'_, P>, ending: Ending, r: &mut Running) -> Answer {

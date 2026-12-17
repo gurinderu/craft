@@ -64,7 +64,7 @@ pub(super) fn stopped(dir: &Path, s: &TriageState) -> Value {
 /// [`TriageError::OtherJudges`]; any other is refused as done.
 ///
 /// # Errors
-/// [`TriageError::Done`], or as the run's end.
+/// [`TriageError::Done`], [`TriageError::OtherJudges`], or as the run's end.
 pub(super) fn finished_again(
     dir: &Path,
     s: &mut TriageState,
