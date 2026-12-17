@@ -198,3 +198,21 @@ fn a_name_of_very_many_components_resolves_without_overflowing_the_stack() {
         .unwrap();
     assert_eq!(got, base.join(rest.trim_end_matches('/')));
 }
+
+/// Rust's path components drop a trailing slash before `resolved` resolves the name, though the
+/// system itself refuses `<file>/` (ENOTDIR): `lnk/`, `lnk` leading to a file, names that file as
+/// `lnk` does, never the link itself, and `<file>/` names the file; a name under it keeps its rest
+/// as written.
+#[cfg(unix)]
+#[test]
+fn a_trailing_slash_after_a_link_to_a_file_names_the_file_it_leads_to() {
+    let d = tempfile::tempdir().unwrap();
+    let base = d.path().canonicalize().unwrap();
+    let file = base.join("file");
+    std::fs::write(&file, "").unwrap();
+    std::os::unix::fs::symlink(&file, base.join("lnk")).unwrap();
+    for name in ["lnk", "lnk/", "lnk/.", "file/"] {
+        assert_eq!(resolved(&base.join(name)), file, "{name}");
+    }
+    assert_eq!(resolved(&base.join("lnk/x/")), file.join("x"));
+}

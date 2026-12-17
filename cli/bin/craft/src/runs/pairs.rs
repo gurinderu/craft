@@ -1,6 +1,8 @@
 //! `craft runs round-pairs`: consecutive review rounds of one branch paired over the whole store,
 //! a resumed run once, each round priced by its parts' shares ([`craft_store::parts`]); a pair
-//! compared only when nothing but memory differs, any other named with what confounds it.
+//! compared only when nothing but memory differs, any other named with what confounds it; and
+//! sibling runs — two rounds on one head chained from the same prior round — with their findings
+//! compared by ledger identity ([`siblings`]).
 
 use std::collections::BTreeMap;
 use std::io::Write;
@@ -14,6 +16,7 @@ use craft_store::retro::pairs::{self, Pair};
 use super::visit::{self, Seen};
 
 mod reason;
+mod siblings;
 
 use reason::reason;
 
@@ -111,6 +114,12 @@ fn pair_text(p: &Pair) -> String {
     )
 }
 
+/// One NDJSON line, every control spelled.
+fn json_line(out: &mut dyn Write, o: Obj) -> Result<()> {
+    let text = craft_review::plain::visible(&Js::Obj(o).compact());
+    writeln!(out, "{text}").map_err(Into::into)
+}
+
 /// The pairs over the store at `store`, as text or NDJSON.
 pub(super) fn report(
     out: &mut dyn Write,
@@ -119,11 +128,13 @@ pub(super) fn report(
     skipped: &mut Skipped,
 ) -> Result<()> {
     let mut rounds: Vec<(String, Obj)> = Vec::new();
+    let mut seen_rounds = siblings::Seen::default();
     let mut excluded: BTreeMap<&'static str, u64> = BTreeMap::new();
     let (counts, parts) = visit::walk(store, &|_| true, skipped, &mut |seen| {
         let r = match seen {
             Seen::Standing(name, r) if pairs::is_round(r) => {
                 rounds.push((name.to_owned(), pairs::kept(r)));
+                seen_rounds.see(name, r);
                 return Ok(());
             }
             Seen::Legacy(r) | Seen::Died(r) | Seen::Standing(_, r) => r,
@@ -134,16 +145,22 @@ pub(super) fn report(
         }
         Ok(())
     })?;
-    let rounds: Vec<Obj> = rounds
+    let rounds: Vec<(String, Obj)> = rounds
         .into_iter()
         .map(|(id, mut r)| {
             match parts.cost_of(&id, &r) {
                 Some(c) => r.set("cost", c),
                 None => drop(r.remove("cost")),
             }
-            r
+            (id, r)
         })
         .collect();
+    let costs: BTreeMap<&str, Option<f64>> = rounds
+        .iter()
+        .map(|(id, r)| (id.as_str(), siblings::total(r.get("cost"))))
+        .collect();
+    let sibs = siblings::siblings(seen_rounds, &|id| costs.get(id).copied().flatten());
+    let rounds: Vec<Obj> = rounds.into_iter().map(|(_, r)| r).collect();
     let found = pairs::pairs(&rounds);
     if json {
         for p in &found {
@@ -152,6 +169,9 @@ pub(super) fn report(
                 "{}",
                 craft_review::plain::visible(&Js::Obj(pair_json(p)).compact())
             )?;
+        }
+        for s in &sibs {
+            json_line(out, siblings::json(s))?;
         }
         for (why, n) in &excluded {
             let o = Obj::new()
@@ -184,6 +204,9 @@ pub(super) fn report(
     }
     for p in &found {
         writeln!(out, "{}", pair_text(p))?;
+    }
+    for s in &sibs {
+        writeln!(out, "{}", siblings::text(s))?;
     }
     if !excluded.is_empty() {
         let why: Vec<String> = excluded.iter().map(|(k, n)| format!("{n} {k}")).collect();

@@ -327,6 +327,8 @@ struct Bench {
     /// How many tasks' processes the stopping signal also waits for, each known by its `call-`
     /// file in the log, within the same bound.
     stop_calls: usize,
+    /// What the host's preflight said of it: nothing but where a test gives it.
+    identity: crate::run::identity::Identity,
 }
 
 impl Bench {
@@ -369,6 +371,7 @@ impl Bench {
             stop_after: None,
             stop_once: None,
             stop_calls: 0,
+            identity: crate::run::identity::Identity::default(),
         }
     }
 
@@ -402,6 +405,7 @@ impl Bench {
             command: self.path("host"),
             agents: self.agents.clone(),
             delegate: self.delegate.clone(),
+            identity: self.identity.clone(),
         };
         let (root, repo) = (self.path("root"), self.path("repo"));
         // The kind's own command, as each kind's run names it.
@@ -864,6 +868,9 @@ mod norun;
 
 #[path = "exit_drive_tests.rs"]
 mod exit;
+
+#[path = "identity_drive_tests.rs"]
+mod identity;
 
 #[path = "kept_drive_tests.rs"]
 mod kept;

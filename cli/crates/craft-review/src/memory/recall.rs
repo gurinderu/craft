@@ -75,6 +75,33 @@ pub(super) struct Recalled {
     pub source: MemorySource,
     /// The records the store withdrew or superseded, named only: they hold back a passed copy.
     pub inactive: Vec<oppose::Inactive>,
+    /// The active decisions the recall left out as no longer holding against the code (`stale`).
+    pub stale: Vec<String>,
+}
+
+impl Recalled {
+    /// Every id of a record this recall names out of force: withdrawn or superseded, or stale.
+    pub(super) fn out_of_force(&self) -> Vec<String> {
+        let mut ids: Vec<String> = self
+            .inactive
+            .iter()
+            .flat_map(|i| i.ids.iter().cloned())
+            .chain(self.stale.iter().cloned())
+            .collect();
+        ids.sort();
+        ids.dedup();
+        ids
+    }
+}
+
+/// The ids of the recall's `stale` list.
+fn stale_ids(list: Option<&Value>) -> Vec<String> {
+    list.and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .map(|x| one_line(x.get("id")))
+        .filter(|id| !id.is_empty())
+        .collect()
 }
 
 /// One line of an answer's text, its whitespace collapsed (`recallText`).
@@ -189,6 +216,7 @@ pub(super) fn read(raw: Option<&Value>, cut: usize, grouped: usize) -> Recalled 
         source.recall_died = Some("the recall agent died or returned no decision list".into());
         return Recalled {
             inactive,
+            stale: stale_ids(r.get("stale")),
             records: Vec::new(),
             source,
         };
@@ -243,5 +271,6 @@ pub(super) fn read(raw: Option<&Value>, cut: usize, grouped: usize) -> Recalled 
         records,
         source,
         inactive,
+        stale: stale_ids(r.get("stale")),
     }
 }

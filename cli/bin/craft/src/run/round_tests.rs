@@ -172,6 +172,7 @@ fn a_run_asked_again_is_its_own_attempt_and_the_given_up_one_lends_its_spend() {
         command: PathBuf::from("x"),
         agents: None,
         delegate: None,
+        identity: crate::run::identity::Identity::default(),
     };
     let tasks: Vec<Task> = ["a", "b", "c"].into_iter().map(task).collect();
     let spent = |cost| Spent {
@@ -184,7 +185,13 @@ fn a_run_asked_again_is_its_own_attempt_and_the_given_up_one_lends_its_spend() {
         (0, spent(2.0), true),
         (1, spent(3.0), false),
     ];
-    let asked = [Some("p/two".to_owned()), None];
+    let asked = [
+        crate::run::attempt::Placed {
+            model: Some("p/two".to_owned()),
+            ..crate::run::attempt::Placed::default()
+        },
+        crate::run::attempt::Placed::default(),
+    ];
     let (lines, gave_up) = asked_again(&set_aside, (&[2, 0], &tasks), (&host, &asked));
     let said: Vec<(String, Option<String>, Option<f64>, String)> = lines
         .into_iter()
@@ -224,6 +231,7 @@ fn the_given_up_run_carries_its_refusal_s_spend() {
         command: PathBuf::from("x"),
         agents: None,
         delegate: None,
+        identity: crate::run::identity::Identity::default(),
     };
     let spent = Spent {
         usage: None,
@@ -232,7 +240,12 @@ fn the_given_up_run_carries_its_refusal_s_spend() {
     let cost = |reply: &Result<AgentReply, AgentError>, gave_up: Option<&Spent>| {
         let said = said_of(reply, gave_up);
         let limit = Outcome::Limit("x".into());
-        match crate::run::attempt::attempt(&task("a"), (&host, None), &said, &limit) {
+        match crate::run::attempt::attempt(
+            &task("a"),
+            (&host, &crate::run::attempt::Placed::default()),
+            &said,
+            &limit,
+        ) {
             Some(craft_step::ledger::Line::Attempt(a)) => a.cost_usd,
             other => panic!("{other:?}"),
         }
@@ -323,13 +336,28 @@ fn a_stop_fails_the_run_it_cut_off_and_leaves_the_waiting_one_never_started() {
         command: PathBuf::from("x"),
         agents: None,
         delegate: None,
+        identity: crate::run::identity::Identity::default(),
     };
     let [cut, waiting]: [Result<AgentReply, AgentError>; 2] = replies.try_into().unwrap();
     let cut = outcome_of(&task("a"), cut, &host);
-    assert!(attempt(&task("a"), (&host, None), &Said::default(), &cut).is_some());
+    assert!(
+        attempt(
+            &task("a"),
+            (&host, &crate::run::attempt::Placed::default()),
+            &Said::default(),
+            &cut
+        )
+        .is_some()
+    );
     let waiting = outcome_of(&task("b"), waiting, &host);
     assert!(
-        attempt(&task("b"), (&host, None), &Said::default(), &waiting).is_none(),
+        attempt(
+            &task("b"),
+            (&host, &crate::run::attempt::Placed::default()),
+            &Said::default(),
+            &waiting
+        )
+        .is_none(),
         "a request a stop found waiting ran no process"
     );
 }

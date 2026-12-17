@@ -80,6 +80,15 @@ pub struct PriorDecision {
     pub decided_by: String,
 }
 
+impl PriorDecision {
+    /// What the record is known by from round to round: the store's own ids its links name, else
+    /// its id — a derived id is only a label.
+    pub fn keys(&self) -> impl Iterator<Item = &str> {
+        let own = self.stores.is_empty().then_some(self.id.as_str());
+        self.stores.iter().map(String::as_str).chain(own)
+    }
+}
+
 /// A string field trimmed, '' when it is no string (`decisionText`).
 pub(super) fn text(v: Option<&Value>) -> String {
     v.and_then(Value::as_str)

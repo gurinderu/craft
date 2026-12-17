@@ -287,6 +287,9 @@ mod tests {
         for (run, read) in [
             ("./runs/./1-1/", "runs/1-1"),
             ("../runs/1-1", "../runs/1-1"),
+            ("runs/../1-1", "runs/../1-1"),
+            ("./runs/x/../1-1/", "runs/x/../1-1"),
+            ("runs/x/..", "runs/x/.."),
         ] {
             assert_eq!(
                 cli_run(&rec("1", run, "Block")).as_str(),

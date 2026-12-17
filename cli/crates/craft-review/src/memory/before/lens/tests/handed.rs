@@ -75,3 +75,26 @@ fn a_set_aside_kept_before_the_shown_records_were_cites_none() {
         "{kept:?}"
     );
 }
+
+/// A lens is shown a record's title cut at 200 chars, and the cut may lose the clause that narrows
+/// it: its set-aside on such a record goes back to verification, the judge reading the whole
+/// title (realm @nick/craft, node #987); one on a title shown whole stands.
+#[test]
+fn a_set_aside_on_a_title_its_lens_saw_cut_goes_back_and_one_shown_whole_stands() {
+    let (t, head) = repo();
+    let f = finding("Medium");
+    let at = |title: String| {
+        let d = crate::memory::PriorDecision {
+            title,
+            ..decision(&head, false)
+        };
+        let it = item(&d.id, &f, AT, true, "");
+        back(t.path(), vec![d], it, vec![], true)
+    };
+    assert_eq!(at("a".repeat(200)), "", "a title shown whole");
+    let cut = at(format!("{} but only in test code", "a".repeat(200)));
+    assert!(
+        cut.contains("title is longer than its lens was shown — a lens sets nothing aside on a title it saw cut"),
+        "{cut}"
+    );
+}

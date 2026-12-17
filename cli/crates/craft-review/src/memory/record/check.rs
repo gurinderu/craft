@@ -9,10 +9,11 @@ use super::{
     PriorDecision, RecordKind, has_control, json, record_kind, record_line, scope_parts, text,
 };
 
-/// Each field's ceiling, in the order a refusal names the first one over it.
-const FIELD_MAX: [(&str, usize); 7] = [
+/// Each field's ceiling, in the order a refusal names the first one over it. The title has none:
+/// a long one is applied whole — matched and its id derived by all of it — and clipped wherever it
+/// is shown (realm @nick/craft, node #987).
+const FIELD_MAX: [(&str, usize); 6] = [
     ("id", 80),
-    ("title", 200),
     ("scope", 300),
     ("reason", 1200),
     ("who", 120),
@@ -78,7 +79,6 @@ fn missing_problem(d: &PriorDecision) -> String {
 fn field<'a>(d: &'a PriorDecision, k: &str) -> &'a str {
     match k {
         "id" => &d.id,
-        "title" => &d.title,
         "scope" => &d.scope,
         "reason" => &d.reason,
         "who" => &d.who,

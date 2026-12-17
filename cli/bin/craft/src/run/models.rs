@@ -8,7 +8,7 @@ use std::collections::BTreeMap;
 use regex::Regex;
 
 /// The tiers a task may name (`craft_review::agent::Model`).
-const TIERS: [&str; 3] = ["opus", "sonnet", "haiku"];
+pub(crate) const TIERS: [&str; 3] = ["opus", "sonnet", "haiku"];
 
 /// pi's thinking levels (observed `pi --help`; realm `@nick/craft`, node #519).
 const LEVELS: [&str; 7] = ["off", "minimal", "low", "medium", "high", "xhigh", "max"];

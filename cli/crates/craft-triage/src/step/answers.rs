@@ -20,4 +20,9 @@ impl Answers for TaskAnswers<'_> {
             TaskState::Answered => Some(task.answer.as_ref().map(Js::from)),
         }
     }
+
+    fn answer_to(&self, kind: &TriageKind, prompt: &str) -> Option<Option<Js>> {
+        let asked = |t: &&Task| t.kind == *kind && (!kind.read_by_prompt() || t.prompt == prompt);
+        TaskAnswers(std::slice::from_ref(self.0.iter().find(asked)?)).answer(kind)
+    }
 }

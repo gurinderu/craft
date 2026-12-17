@@ -86,7 +86,9 @@ finding's anchor. The review rewords titles every round, so the engine matches a
 file inside `scope`, its line and its lens: within 3 lines and the same lens it matches outright;
 a near miss (within 15 lines, the same lens, or shared title words) goes to a judge, an older record
 without `line` and `lens` included. Only when the judge gives no verdict does a near-verbatim title
-match on its own. A line counts only
+match on its own; a pair past the judge's bound sets nothing aside, not even by its title — its
+finding stays raised unless another of its records answers it, and the report counts those pairs,
+their findings and records, naming the first ten pairs and the first ten records. A line counts only
 when `scope` is the finding's own file: under a directory or `.` scope only the lens and the title
 words count, so give the file as scope whenever the finding has one. A gate tool's finding (lens
 `tool` or the tool's name — clippy-pedantic, semgrep, statix…) matches outright only when `toolRule`
@@ -316,10 +318,11 @@ the fix: it never judges silently without the project's memory.
    apart, up to 100 of their own, so the decisions never push a rule out. Past 60 changed paths the
    recall lists them by directory; past a judge's bound (40 pairs for the match judge, 400 over
    several prompts for the rule judge) it sees those of the reviewed paths first, each finding's
-   closest record before any finding's second. Record a decision with the finding's file, line and
+   closest record before any finding's second; a pair past the match judge's bound sets nothing
+   aside, the pairs and their records counted and the first ten named. Record a decision with the finding's file, line and
    lens so it matches without the judge. A record that does not fit (a missing title or reason, no `id` and
    no `kind` or `scope` to derive one from, a field past
-   its bound, a control character in `id`, `scope` or `commit`, a scope outside the repo or holding
+   its bound — the title has none on reading: a longer one is applied whole and shown clipped, its judges read it whole up to 1200 chars, and a lens, shown it cut at 200, sets nothing aside on it; past 1200 no judge is handed it, so it sets aside only what it answers outright and the report names its pairs and rules —, a control character in `id`, `scope` or `commit`, a scope outside the repo or holding
    characters other than letters, digits and `._@+/ -` — a scope `path:N` or `path:N-M` is read as
    `path` and line `N` instead),
    is refused and named — the report's **Prior decisions not applied** section — narrow the recall.

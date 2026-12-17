@@ -600,6 +600,15 @@ impl Rounds {
             .collect()
     }
 
+    /// Whether the dispatch of `profile`'s `lens` over `slice` (`None`, its whole part) was sent
+    /// and never returned: a hole.
+    #[must_use]
+    pub fn left_hole(&self, profile: &str, lens: &str, slice: Option<&str>) -> bool {
+        let k = lens_key(profile, lens);
+        let k = slice.map_or_else(|| k.clone(), |s| format!("{k}{SLICE_SEP}{s}"));
+        self.expected.contains(&k) && !self.returned.contains(&k)
+    }
+
     /// The lenses of `profile`'s plan that answered: a sliced one on every slice it was sent.
     #[must_use]
     pub fn ran(&self, profile: &str, plan: &Plan) -> Vec<String> {

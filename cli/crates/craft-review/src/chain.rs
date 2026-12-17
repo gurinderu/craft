@@ -44,6 +44,11 @@ pub struct RoundRecord {
     /// change, as a record written before it reads.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub scope: String,
+    /// What the round's lenses read ([`crate::read`]), which a later round's shadow compares its
+    /// own reads with. Absent in a record written before it, which reads as a round that filed
+    /// none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub read: Option<crate::read::Read>,
 }
 
 #[expect(
@@ -220,6 +225,7 @@ pub fn record(
         ledger,
         restart: false,
         scope: String::new(),
+        read: None,
     }
 }
 

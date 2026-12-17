@@ -455,6 +455,7 @@ pub fn markdown(state: &RunState, verdict: &str) -> String {
     }
     out.push_str(&crate::critic::section(state));
     out.push_str(&crate::units::section(&state.units));
+    out.push_str(&crate::read::shadow::section(&state.read.shadow));
     out.push_str("\n## Not run\n\n");
     for n in &not_run(state) {
         out.push_str(&format!("- {}\n", one_line(n)));
