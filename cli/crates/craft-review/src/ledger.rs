@@ -87,13 +87,13 @@ const OWN_KEYS: [&str; 17] = [
 
 /// The marks a finding carries for the run that raised it, which its row does not keep: where in
 /// that run it came from (`dedup::stamped`, `dedup::with_rounds`), what that run's verifiers said
-/// of it, how its memory set it aside (the row's disposition says that to the next round), its
-/// place among that run's priors, the judge's mark on it and a duplicate it dropped — and its
-/// `lens`, read by the matchers, so a row matches by its own fields alone. A round reopening it
-/// judges each of these afresh. Its `profile` is kept, so it is verified under its own
-/// (`state::own_profile_or_first`), and so is `againstRecord`: no step of the memory sets aside a
-/// finding a lens raised against a record (realm @nick/craft, node #874).
-const ROUND_MARKS: [&str; 17] = [
+/// of it, how its memory set it aside (the row's disposition says that to the next round) or what
+/// its lens said of a record's ground then (`againstRecord`: how such a mark should outlive its
+/// round is a question of its own, realm @nick/craft, node #1038), its place among that run's
+/// priors, the judge's mark on it and a duplicate it dropped — and its `lens`, read by the
+/// matchers, so a row matches by its own fields alone. A round reopening it judges each of these
+/// afresh. Its `profile` is kept, so it is verified under its own (`state::own_profile_or_first`).
+const ROUND_MARKS: [&str; 18] = [
     "foundBy",
     "lensRound",
     "foundInRound",
@@ -107,6 +107,7 @@ const ROUND_MARKS: [&str; 17] = [
     "priorMatch",
     "ruleTitle",
     "lensAside",
+    "againstRecord",
     "priorIndex",
     "memoryContradicts",
     "ledgerDupOfUnverifiedPrior",

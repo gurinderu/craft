@@ -122,7 +122,7 @@ fn prior_of(f: &Value) -> Chain {
 }
 
 #[test]
-fn a_reopened_prior_raised_against_a_record_is_not_set_aside_by_it() {
+fn a_reopened_prior_does_not_carry_the_lens_word_against_a_record() {
     let (t, head) = repo();
     let d = decision(&head, true);
     let mut m = Memory {
@@ -131,6 +131,7 @@ fn a_reopened_prior_raised_against_a_record_is_not_set_aside_by_it() {
     };
     let focus = ["src/a.rs".to_owned()];
     let mut chain = prior_of(&against(finding("Medium"), &d.id));
+    assert!(chain.priors[0].row.finding().get("againstRecord").is_none());
     let (mut settled, mut notes) = (Vec::new(), Vec::new());
     m.apply(
         t.path(),
@@ -139,18 +140,9 @@ fn a_reopened_prior_raised_against_a_record_is_not_set_aside_by_it() {
         &mut notes,
         (None, &focus),
     );
-    assert!(m.set_aside.is_empty(), "{:?}", m.set_aside);
-    let p = &chain.priors[0];
-    assert_eq!(p.fate, crate::rereview::Fate::StillOpen);
-    assert_eq!(p.contradicts.as_ref().unwrap()["id"], json!(d.id));
-    // Without the lens's word the same prior is the decision's.
-    let mut plain = prior_of(&finding("Medium"));
-    m.apply(
-        t.path(),
-        &mut settled,
-        &mut plain,
-        &mut notes,
-        (None, &focus),
+    assert_eq!(
+        chain.priors[0].fate,
+        crate::rereview::Fate::SetAside,
+        "the records judge it as they judge any prior"
     );
-    assert_eq!(plain.priors[0].fate, crate::rereview::Fate::SetAside);
 }

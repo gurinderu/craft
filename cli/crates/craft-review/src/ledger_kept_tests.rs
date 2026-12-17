@@ -18,7 +18,7 @@ fn harmed() -> Value {
            "harmLevel": "data-loss", "harmClaims": [{"harmLevel": "security", "claim": "c"}],
            "testGap": {"missing": true, "regression": "r"}, "missingTestMerged": true,
            "whereChecked": "src/a.rs:3", "repoRule": {"file": "AGENTS.md", "text": "t"},
-           "profile": "nix", "againstRecord": {"record": "decision-1", "why": "w"}})
+           "profile": "nix"})
 }
 
 /// The row filed from `f`, written and read back as the next round reads it.
@@ -39,7 +39,6 @@ fn a_reopened_finding_keeps_its_harm_its_test_gap_and_every_other_field() {
         "whereChecked",
         "repoRule",
         "profile",
-        "againstRecord",
     ] {
         assert!(f.get(k).is_some(), "{k}");
         assert_eq!(back.get(k), f.get(k), "{k}: {back}");
@@ -81,7 +80,7 @@ fn a_reader_of_its_own_fields_reads_a_row_with_kept_fields_as_before() {
 }
 
 /// The marks of the run that raised and judged a finding, other than its pool's stamps.
-const RUN_MARKS: [&str; 13] = [
+const RUN_MARKS: [&str; 14] = [
     "verifierReason",
     "votesDiscarded",
     "harmVerified",
@@ -91,6 +90,7 @@ const RUN_MARKS: [&str; 13] = [
     "priorMatch",
     "ruleTitle",
     "lensAside",
+    "againstRecord",
     "priorIndex",
     "memoryContradicts",
     "ledgerDupOfUnverifiedPrior",
