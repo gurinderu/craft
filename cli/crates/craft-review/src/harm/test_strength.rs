@@ -3,8 +3,8 @@
 //! verdict (realm @nick/craft, nodes #895, #986). The verifier says so in `testStrengthOnly`; a
 //! finding naming wrong behaviour, a lost record, a security or data-loss path, or a promised
 //! behaviour with no test at all is not this class, and its verifier answers false. A finding that
-//! names a security or data-loss harm — its own or one of its merged claims — is never held,
-//! whatever its votes say.
+//! names a security or data-loss harm — its own or one of its merged claims — or that is a missing
+//! test (`testGap` `missing`: no test pins the behaviour at all) is never held, whatever its votes say.
 
 use serde_json::{Map, Value};
 
@@ -18,6 +18,8 @@ pub(crate) const MARK: &str = "testStrengthAtCorrectCode";
 const HELD: &str = "Low";
 /// The harm levels a finding naming one keeps its severity at, held or not.
 const NEVER_HELD: [&str; 2] = ["security", "data-loss"];
+/// The test gap that is no test at all, never held.
+const MISSING: &str = "missing";
 
 /// Whether a strict majority of the shaped `votes` judge the finding test strength at correct code.
 pub(crate) fn judged(votes: &[&Value]) -> bool {
@@ -58,14 +60,15 @@ fn names_kept_harm(f: &Value) -> bool {
         .any(|l| NEVER_HELD.contains(&l))
 }
 
-/// `f` held at Low, with a note saying why, when it carries the mark, sits above Low and names no
-/// security or data-loss harm; else unchanged.
+/// `f` held at Low, with a note saying why, when it carries the mark, sits above Low, names no
+/// security or data-loss harm and is not a missing test; else unchanged.
 pub(crate) fn hold(f: &Value) -> Value {
     let severity = text(f, "severity").unwrap_or("");
     let above = severity_rank(severity)
         .zip(severity_rank(HELD))
         .is_some_and(|(at, held)| at < held);
-    if f.get(MARK) != Some(&Value::Bool(true)) || !above || names_kept_harm(f) {
+    let missing = text(f, "testGap") == Some(MISSING);
+    if f.get(MARK) != Some(&Value::Bool(true)) || !above || names_kept_harm(f) || missing {
         return f.clone();
     }
     let mut out = f.as_object().cloned().unwrap_or_default();

@@ -15,7 +15,7 @@ const HELD: &str = "held at Low from High: test strength at correct code";
 fn finding(extra: &Value) -> Value {
     let mut f = json!({"severity": "Medium", "title": "t", "file": "src/a.rs", "line": 3,
                        "why": "w", "ruleId": "", "source": "tests", "harmLevel": "intent-unmet",
-                       "harm": "callers get the old value", "testGap": "missing"});
+                       "harm": "callers get the old value"});
     if let (Some(o), Some(e)) = (f.as_object_mut(), extra.as_object()) {
         o.extend(e.clone());
     }
@@ -90,16 +90,21 @@ fn the_floors_do_not_lift_a_test_strength_finding_past_low() {
 
 #[test]
 fn a_finding_its_verifiers_say_is_more_than_test_strength_keeps_its_severity() {
-    // A promised behaviour with no test at all, and wrong behaviour the tests lens found.
-    let none = finding(&json!({"title": "the promised retry has no test at all"}));
-    let wrong = finding(&json!({"severity": "High", "testGap": null,
-        "title": "the handler drops the field; its test asserts the drop"}));
-    for f in [none, wrong] {
-        let out = settled(&f, &both(false));
-        assert_eq!(out["severity"], "High", "{out}");
-        assert!(out.get(MARK).is_none(), "{out}");
-        assert!(!why(&out).contains("test strength"), "{out}");
-    }
+    let wrong =
+        finding(&json!({"title": "the handler drops the field; its test asserts the drop"}));
+    let out = settled(&wrong, &both(false));
+    assert_eq!(out["severity"], "High", "{out}");
+    assert!(out.get(MARK).is_none(), "{out}");
+    assert!(!why(&out).contains("test strength"), "{out}");
+}
+
+#[test]
+fn a_missing_test_is_never_held_whatever_its_votes_say() {
+    let none = finding(&json!({"testGap": "missing",
+        "title": "the promised retry has no test at all"}));
+    let out = settled(&none, &both(true));
+    assert_eq!(out["severity"], "High", "{out}");
+    assert!(!why(&out).contains("held at Low"), "{out}");
 }
 
 #[test]

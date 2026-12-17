@@ -1514,8 +1514,7 @@
         "ruleId": "",
         "source": "tests",
         "harmLevel": "intent-unmet",
-        "harm": "callers get the old value",
-        "testGap": "missing"
+        "harm": "callers get the old value"
       },
       "votes": [
         {
@@ -1556,8 +1555,7 @@
         "ruleId": "",
         "source": "tests",
         "harmLevel": "intent-unmet",
-        "harm": "callers get the old value",
-        "testGap": "missing"
+        "harm": "callers get the old value"
       },
       "votes": [
         {
