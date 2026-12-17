@@ -80,7 +80,8 @@ fn a_reader_of_its_own_fields_reads_a_row_with_kept_fields_as_before() {
 }
 
 /// The marks of the run that raised and judged a finding, other than its pool's stamps.
-const RUN_MARKS: [&str; 14] = [
+const RUN_MARKS: [&str; 15] = [
+    "lineFrom",
     "verifierReason",
     "votesDiscarded",
     "harmVerified",
