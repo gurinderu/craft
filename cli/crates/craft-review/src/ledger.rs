@@ -60,7 +60,7 @@ pub struct LedgerRow {
     /// hold its severity among them; none of the round's own marks ([`ROUND_MARKS`]). Absent in a
     /// row written before it, which reopens with the fields above alone; a reader that knows only
     /// those passes over them (realm @nick/craft, node #1038).
-    #[serde(flatten)]
+    #[serde(flatten, serialize_with = "own_free")]
     pub kept: Map<String, Value>,
 }
 
@@ -86,18 +86,18 @@ const OWN_KEYS: [&str; 17] = [
 ];
 
 /// The marks a finding carries for the run that raised it, which its row does not keep: where in
-/// that run it came from and which profile's part it was routed to (`dedup::stamped`,
-/// `dedup::with_rounds`), what that run's verifiers said of it, how its memory set it aside (the
-/// row's disposition says that to the next round) or what its lens said of a record's ground then,
-/// its place among that run's priors, the judge's mark on it and a duplicate it dropped — and its
+/// that run it came from (`dedup::stamped`, `dedup::with_rounds`), what that run's verifiers said
+/// of it, how its memory set it aside (the row's disposition says that to the next round), its
+/// place among that run's priors, the judge's mark on it and a duplicate it dropped — and its
 /// `lens`, read by the matchers, so a row matches by its own fields alone. A round reopening it
-/// judges each of these afresh.
-const ROUND_MARKS: [&str; 19] = [
+/// judges each of these afresh. Its `profile` is kept, so it is verified under its own
+/// (`state::own_profile_or_first`), and so is `againstRecord`: no step of the memory sets aside a
+/// finding a lens raised against a record (realm @nick/craft, node #874).
+const ROUND_MARKS: [&str; 17] = [
     "foundBy",
     "lensRound",
     "foundInRound",
     "foundInRounds",
-    "profile",
     "verifierReason",
     "votesDiscarded",
     "harmVerified",
@@ -107,12 +107,17 @@ const ROUND_MARKS: [&str; 19] = [
     "priorMatch",
     "ruleTitle",
     "lensAside",
-    "againstRecord",
     "priorIndex",
     "memoryContradicts",
     "ledgerDupOfUnverifiedPrior",
     "lens",
 ];
+
+/// `kept` as a row files it, without a key the row writes under a field of its own: one written
+/// twice would make a reader refuse the whole round record.
+fn own_free<S: serde::Serializer>(kept: &Map<String, Value>, s: S) -> Result<S::Ok, S::Error> {
+    s.collect_map(kept.iter().filter(|(k, _)| !OWN_KEYS.contains(&k.as_str())))
+}
 
 /// Whether `key` of a finding rides its row as a kept field: neither the row's own nor the run's.
 fn kept_key(key: &str) -> bool {

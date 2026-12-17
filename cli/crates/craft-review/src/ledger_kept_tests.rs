@@ -17,7 +17,8 @@ fn harmed() -> Value {
            "severity": "High", "tier": "confirmed", "source": "errors", "why": "w",
            "harmLevel": "data-loss", "harmClaims": [{"harmLevel": "security", "claim": "c"}],
            "testGap": {"missing": true, "regression": "r"}, "missingTestMerged": true,
-           "whereChecked": "src/a.rs:3", "repoRule": {"file": "AGENTS.md", "text": "t"}})
+           "whereChecked": "src/a.rs:3", "repoRule": {"file": "AGENTS.md", "text": "t"},
+           "profile": "nix", "againstRecord": {"record": "decision-1", "why": "w"}})
 }
 
 /// The row filed from `f`, written and read back as the next round reads it.
@@ -37,6 +38,8 @@ fn a_reopened_finding_keeps_its_harm_its_test_gap_and_every_other_field() {
         "missingTestMerged",
         "whereChecked",
         "repoRule",
+        "profile",
+        "againstRecord",
     ] {
         assert!(f.get(k).is_some(), "{k}");
         assert_eq!(back.get(k), f.get(k), "{k}: {back}");
@@ -78,8 +81,7 @@ fn a_reader_of_its_own_fields_reads_a_row_with_kept_fields_as_before() {
 }
 
 /// The marks of the run that raised and judged a finding, other than its pool's stamps.
-const RUN_MARKS: [&str; 15] = [
-    "profile",
+const RUN_MARKS: [&str; 13] = [
     "verifierReason",
     "votesDiscarded",
     "harmVerified",
@@ -89,7 +91,6 @@ const RUN_MARKS: [&str; 15] = [
     "priorMatch",
     "ruleTitle",
     "lensAside",
-    "againstRecord",
     "priorIndex",
     "memoryContradicts",
     "ledgerDupOfUnverifiedPrior",
@@ -189,4 +190,37 @@ fn rows_match_as_they_did_whatever_they_keep() {
     let lensed =
         filed(&json!({"file": "src/a.rs", "ruleId": "R1", "source": "errors", "lens": "deadnix"}));
     assert!(lensed.finding().get("lens").is_none());
+}
+
+#[test]
+fn a_kept_key_the_row_writes_itself_is_never_written_twice() {
+    let mut row = filed(&harmed());
+    for (k, v) in [
+        ("file", json!("src/b.rs")),
+        ("toolRule", json!("clippy::y")),
+        ("disposition", json!("rejected")),
+    ] {
+        row.kept.insert(k.into(), v);
+    }
+    let text = serde_json::to_string(&row).unwrap();
+    assert_eq!(text.matches("\"file\":\"src/").count(), 1, "{text}");
+    assert!(!text.contains("src/b.rs"), "{text}");
+    assert!(
+        !text.contains("toolRule") && !text.contains("rejected"),
+        "{text}"
+    );
+    let back: crate::chain::RoundRecord = serde_json::from_str(&format!(
+        r#"{{"version":1,"repo":"r","branch":"b","head":"h","round":2,"finishedAtMs":1,"ledger":[{text}]}}"#
+    ))
+    .unwrap();
+    let back = &back.ledger[0];
+    assert_eq!(
+        (
+            back.file.as_str(),
+            back.tool_rule.as_str(),
+            back.disposition.as_str()
+        ),
+        ("src/a.rs", "", "open")
+    );
+    assert_eq!(back.kept, filed(&harmed()).kept);
 }
