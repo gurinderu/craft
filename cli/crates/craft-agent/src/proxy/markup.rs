@@ -1,5 +1,9 @@
 //! Find a document boundary across lines, skipping comments, quotes and raw text.
 
+mod scope;
+
+use scope::{Scope, Start};
+
 fn name(text: &str) -> &str {
     text.split(['<', '>', '/', ' ', '\t', '\r', '\n', '\x0c'])
         .next()
@@ -35,29 +39,13 @@ enum Tag<'a> {
     Complete,
 }
 
-fn single(tag: &str, token: &str) -> bool {
-    const VOID: &[&str] = &[
-        "area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "param",
-        "source", "track", "wbr",
-    ];
-    // A slash at the end of an unquoted attribute value belongs to the value.
-    VOID.contains(&tag)
-        || tag.starts_with(['!', '?'])
-        || token.strip_suffix("/>").is_some_and(|head| {
-            head == tag || head.ends_with([' ', '\t', '\r', '\n', '\x0c', '\'', '"'])
-        })
-}
-
 fn starts_tag(body: &str) -> bool {
     body.strip_prefix('/')
         .unwrap_or(body)
         .starts_with(|c: char| c.is_ascii_alphabetic() || matches!(c, '!' | '?'))
 }
 
-fn next_tag<'a>(text: &mut &'a str, suffix: bool) -> Option<Tag<'a>> {
-    const RAW: &[&str] = &[
-        "script", "style", "textarea", "title", "iframe", "xmp", "noembed", "noframes",
-    ];
+fn next_tag<'a>(text: &mut &'a str, suffix: bool, scope: &mut Scope<'a>) -> Option<Tag<'a>> {
     loop {
         let (_, body) = text.split_once('<')?;
         *text = body;
@@ -65,22 +53,30 @@ fn next_tag<'a>(text: &mut &'a str, suffix: bool) -> Option<Tag<'a>> {
             *text = comment.split_once("-->")?.1;
             continue;
         }
+        if let Some(cdata) = body.strip_prefix("![cdata[").filter(|_| scope.cdata()) {
+            *text = cdata.split_once("]]>")?.1;
+            continue;
+        }
         if !starts_tag(body) {
             continue;
         }
         *text = tag_end(body)?;
         if let Some(close) = body.strip_prefix('/') {
-            return Some(Tag::Close(name(close)));
+            let tag = name(close);
+            scope.close(tag);
+            return Some(Tag::Close(tag));
         }
         let tag = name(body);
-        if suffix && single(tag, body.split_at(body.len() - text.len()).0) {
-            return Some(Tag::Complete);
-        }
-        if RAW.contains(&tag) {
-            *text = raw_end(text, tag)?;
-            return Some(Tag::Complete);
-        }
-        return Some(Tag::Open(tag));
+        return Some(
+            match scope.start(tag, body.split_at(body.len() - text.len()).0, suffix) {
+                Start::Complete => Tag::Complete,
+                Start::Raw => {
+                    *text = raw_end(text, tag)?;
+                    Tag::Complete
+                }
+                Start::Open => Tag::Open(tag),
+            },
+        );
     }
 }
 
@@ -89,8 +85,9 @@ fn next_tag<'a>(text: &mut &'a str, suffix: bool) -> Option<Tag<'a>> {
 fn document_end(mut text: &str) -> Option<&str> {
     let mut html = 0_usize;
     let mut bodies = 0_usize;
+    let mut scope = Scope::default();
     loop {
-        match next_tag(&mut text, false)? {
+        match next_tag(&mut text, false, &mut scope)? {
             Tag::Open("html") => html += 1,
             Tag::Close("html") if html > 0 => html -= 1,
             _ if html > 0 => continue,
@@ -108,12 +105,13 @@ fn document_end(mut text: &str) -> Option<&str> {
 // The opener is on the closing line. Consume its entire element once, even
 // across newlines, counting only nested elements with the same name.
 fn element_end(mut text: &str) -> Option<&str> {
-    let Tag::Open(root) = next_tag(&mut text, true)? else {
+    let mut scope = Scope::default();
+    let Tag::Open(root) = next_tag(&mut text, true, &mut scope)? else {
         return Some(text);
     };
     let mut depth = 1_usize;
     while depth != 0 {
-        match next_tag(&mut text, true)? {
+        match next_tag(&mut text, true, &mut scope)? {
             Tag::Open(tag) if tag == root => depth += 1,
             Tag::Close(tag) if tag == root => depth -= 1,
             Tag::Open(_) | Tag::Close(_) | Tag::Complete => {}

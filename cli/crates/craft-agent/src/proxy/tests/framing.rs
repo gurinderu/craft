@@ -83,5 +83,5 @@ fn only_diagnostics_escape_a_confirmed_field_block() {
 fn labels_stop_at_the_body_and_keep_their_original_bytes() {
     let input = "до\nSet-Cookie: private-marker\n\tERROR: отказ\r\
                  Warning: 110 proxy \"stale\"\n\nError: private-marker\n<html>x</html>\nafter";
-    assert_eq!(clean(input), "до\n\tERROR: отказ\rafter");
+    assert_eq!(clean(input), "до\n\tERROR: отказ\r\nafter");
 }

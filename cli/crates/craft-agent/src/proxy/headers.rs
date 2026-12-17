@@ -36,7 +36,8 @@ fn diagnostic(line: &str) -> bool {
 
 // A bare status can frame a page across blank lines, but may only
 // confirm fields immediately adjacent to it.
-enum Headers {
+#[derive(Clone, Copy)]
+pub(super) enum Headers {
     Empty,
     Bare(usize),
     Separated(usize),
@@ -77,6 +78,39 @@ impl Headers {
             }
             _ => Self::Fields(start),
         }
+    }
+}
+
+/// Whole lines read so far; their framing opens a body at a blank line.
+#[derive(Clone, Copy)]
+pub(super) enum Body {
+    Head(Headers),
+    // Only blank lines since the separator.
+    Open,
+    Past,
+}
+
+impl Body {
+    pub(super) const fn new() -> Self {
+        Self::Head(Headers::Empty)
+    }
+
+    pub(super) fn push(self, line: &str) -> Self {
+        let line = line.trim_matches(space);
+        match self {
+            Self::Head(Headers::Http(_) | Headers::Confirmed(_)) | Self::Open
+                if line.is_empty() =>
+            {
+                Self::Open
+            }
+            Self::Head(headers) => Self::Head(headers.push(line, 0)),
+            Self::Open | Self::Past => Self::Past,
+        }
+    }
+
+    /// The next line is the first of a confirmed response's body.
+    pub(super) const fn open(self) -> bool {
+        matches!(self, Self::Open)
     }
 }
 

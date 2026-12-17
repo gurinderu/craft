@@ -2,8 +2,11 @@
 
 mod headers;
 mod markup;
+mod scan;
 #[cfg(test)]
 mod tests;
+
+use scan::Scan;
 
 pub(crate) fn space(c: char) -> bool {
     c.is_whitespace() || c == '\u{feff}'
@@ -84,30 +87,37 @@ fn filtered(
         return None;
     }
     let lower = message.to_ascii_lowercase();
-    let mut rest = lower.as_str();
+    let mut scan = Scan::new(&lower, start);
     let mut safe = String::new();
-    let mut from = 0;
-    while !rest.is_empty() {
+    let mut at = 0;
+    while let Some((_, rest)) = lower.split_at_checked(at)
+        && !rest.is_empty()
+    {
         let (line, next) = next_line(rest);
-        if let Some(at) = opening(line, rest) {
-            let document = rest.split_at(at).1;
-            let before = lower
-                .split_at(lower.len() - document.len())
-                .0
-                .split_at(from)
-                .1;
-            if let Some(prefix) = start(before) {
-                headers::keep_before(&mut safe, message.split_at(from).1, prefix);
-                rest = markup::after(document).unwrap_or_default();
-                from = lower.len() - rest.len();
-                continue;
-            }
+        if let Some(end) = scan.comments(at, line, opening) {
+            at = end;
+            continue;
         }
-        rest = next;
+        if let Some(open) = opening(line, rest)
+            && let Some(prefix) = scan.prefix(at + open)
+        {
+            headers::keep_before(&mut safe, message.split_at(scan.from).1, prefix);
+            let rest = markup::after(rest.split_at(open).1).unwrap_or_default();
+            at = lower.len() - rest.len();
+            // Give back the channel's LF the page's closing line consumed, or
+            // the retained text would run into the next line.
+            if !safe.is_empty() && !safe.ends_with('\n') && lower.split_at(at).0.ends_with('\n') {
+                safe.push('\n');
+            }
+            scan.reset(at);
+            continue;
+        }
+        at = lower.len() - next.len();
+        scan.line = at;
     }
-    if from == 0 {
+    if scan.from == 0 {
         return None;
     }
-    safe.push_str(message.split_at(from).1);
+    safe.push_str(message.split_at(scan.from).1);
     Some(safe)
 }
