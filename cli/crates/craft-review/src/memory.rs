@@ -46,7 +46,6 @@ mod tests;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-pub(crate) use against::record_of as raised_against;
 pub use anchor::Pull;
 pub(crate) use anchor::calendar_date as calendar_day;
 pub use apply::{Applied, Scope};

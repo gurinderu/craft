@@ -104,7 +104,6 @@ impl Memory {
         if self.decisions.is_empty() || (judged.is_empty() && raised.is_empty()) {
             return;
         }
-
         let prepared = if let Some(asked) = &kept {
             apply::prepare_asked(&judged, &self.decisions, asked, focus)
         } else {
@@ -112,8 +111,8 @@ impl Memory {
             apply::prepare(&judged, &self.decisions, &check, focus)
         };
         let mut out = apply::apply(judged, &prepared, answer, REVIEW_NOTE);
-        // A carried prior kept goes against the record it names, whatever a judge marked.
-        out.kept = against::own_marked(std::mem::take(&mut out.kept), &self.decisions);
+        // A prior raised against a record in its own round still goes against it when kept.
+        out.kept = against::marked(std::mem::take(&mut out.kept), &self.decisions);
         out.kept.extend(raised);
         // Beside what the look before verification set aside (realm @nick/craft, node #847).
         let aside = commit(settled, chain, out.kept, out.set_aside);

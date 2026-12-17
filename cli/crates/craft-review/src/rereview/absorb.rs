@@ -67,10 +67,6 @@ fn landing(chain: &Chain, hosts: &[usize], f: &Value) -> Landing {
     });
     match host.and_then(|i| Some((i, chain.priors.get(i)?.row.finding()))) {
         Some((_, h)) if sev_rank(f) < sev_rank(&h) => Landing::Severer,
-        // Raised this round against a record, it stays a finding of its own, which no record sets
-        // aside: the prior carries only an earlier round's mark (realm @nick/craft, nodes #874,
-        // #1038).
-        Some(_) if crate::memory::raised_against(f).is_some() => Landing::Own,
         Some((i, _)) => Landing::Into(i),
         None => Landing::Own,
     }

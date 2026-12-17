@@ -10,7 +10,7 @@ use super::PriorDecision;
 use super::judge::mark_contradicting;
 
 /// The id of the record `f` was raised against; `None` when it names none.
-pub(crate) fn record_of(f: &Value) -> Option<&str> {
+pub(super) fn record_of(f: &Value) -> Option<&str> {
     f.get("againstRecord")?
         .get("record")?
         .as_str()
@@ -52,28 +52,11 @@ pub(super) fn marked(raised: Vec<Value>, records: &[PriorDecision]) -> Vec<Value
         .collect()
 }
 
-/// Each of `kept` that names a record in hand marked as going against that record, in place of
-/// any other mark a judge gave it; the rest as they are.
-pub(super) fn own_marked(kept: Vec<Value>, records: &[PriorDecision]) -> Vec<Value> {
-    let unmarked = kept
-        .into_iter()
-        .map(|mut f| {
-            if records.iter().any(|d| names(&f, d))
-                && let Some(o) = f.as_object_mut()
-            {
-                o.remove("memoryContradicts");
-            }
-            f
-        })
-        .collect();
-    marked(unmarked, records)
-}
-
 #[cfg(test)]
 mod tests {
-    use serde_json::{Value, json};
+    use serde_json::json;
 
-    use super::{marked, names, own_marked, record_of, split};
+    use super::{marked, names, record_of, split};
     use crate::memory::PriorDecision;
 
     #[test]
@@ -115,43 +98,5 @@ mod tests {
             ..PriorDecision::default()
         };
         assert!(!names(&carried, &other) && !names(&json!({"title": "v"}), &d));
-    }
-
-    #[test]
-    fn a_kept_finding_goes_against_the_record_it_names_over_a_judges_other_mark() {
-        let judged = |record: Option<&str>| {
-            let mut f = json!({"title": "t", "memoryContradicts": {"id": "decision-2", "kind": "decision", "why": "w"}});
-            if let Some(id) = record {
-                f["againstRecord"] = json!({"record": id, "why": "the guard is gone"});
-            }
-            f
-        };
-        let records = [
-            PriorDecision {
-                id: "decision-1".into(),
-                ..PriorDecision::default()
-            },
-            PriorDecision {
-                id: "decision-2".into(),
-                ..PriorDecision::default()
-            },
-        ];
-        let out = own_marked(
-            vec![
-                judged(Some("decision-1")),
-                judged(Some("decision-9")),
-                judged(None),
-            ],
-            &records,
-        );
-        let ids: Vec<&Value> = out.iter().map(|f| &f["memoryContradicts"]["id"]).collect();
-        assert_eq!(
-            ids,
-            [
-                &json!("decision-1"),
-                &json!("decision-2"),
-                &json!("decision-2")
-            ]
-        );
     }
 }
