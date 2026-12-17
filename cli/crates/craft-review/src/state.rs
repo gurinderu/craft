@@ -426,6 +426,20 @@ pub fn finding_profile<'a>(run: &'a RunState, f: &'a Value) -> &'a str {
         .unwrap_or("")
 }
 
+/// A reopened prior `f` keeps the `profile` its row carried while the run has a part of that
+/// profile, so it is verified under its own; else the profile is dropped and it is verified under
+/// the run's first, as one that names none ([`finding_profile`]).
+pub fn own_profile_or_first(run: &RunState, f: &mut Value) {
+    let Some(o) = f.as_object_mut() else { return };
+    let known = |p: &str| run.tracks.iter().any(|t| t.profile == p);
+    if !o.get("profile").and_then(Value::as_str).is_some_and(known) {
+        o.remove("profile");
+    }
+}
+
+#[cfg(test)]
+mod profile_tests;
+
 /// The state file of the run in `dir`.
 #[must_use]
 pub fn state_path(dir: &Path) -> PathBuf {
