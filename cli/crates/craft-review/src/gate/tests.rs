@@ -12,6 +12,12 @@ pub(crate) mod exe;
 #[path = "../../../../test-support/private_tmp.rs"]
 pub(crate) mod private_tmp;
 
+/// A tool that never answers within a test's budget, yet ends on its own: once the test that
+/// started it is gone, killed from outside, or 30 s on (realm @nick/craft, node #1043). It waits
+/// without spinning; `sleep` by its path, the gate's PATH being the stubs'.
+pub(crate) const HANGS: &str =
+    "n=0; while [ $n -lt 300 ] && kill -0 $PPID 2>/dev/null; do /bin/sleep 0.1; n=$((n+1)); done";
+
 pub(super) fn tool(dir: &Path, name: &str, script: &str) {
     exe::write_executable(&dir.join(name), &format!("#!/bin/sh\n{script}\n")).unwrap();
 }
@@ -216,7 +222,7 @@ fn a_tool_past_the_budget_is_cut_and_its_signal_unknown() {
         tempfile::tempdir().unwrap(),
         tempfile::tempdir().unwrap(),
     );
-    tool(tools.path(), "nix", "while :; do :; done");
+    tool(tools.path(), "nix", HANGS);
     let started = std::time::Instant::now();
     let (gate, _) = run(
         repo.path(),
@@ -343,7 +349,7 @@ fn clippy_builds_without_locked_and_leaves_the_lockfile_as_it_was() {
     let cut = package(Some("pinned\n"));
     let gate = clippy_with(
         cut.path(),
-        &format!("{writes}; while :; do :; done"),
+        &format!("{writes}; {HANGS}"),
         Duration::from_millis(500),
     );
     assert_eq!(gate.tracks[0].status, Status::Unknown);
