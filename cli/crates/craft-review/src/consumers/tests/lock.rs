@@ -42,8 +42,27 @@ fn an_index_that_ends_in_time_removes_its_lock() {
     let t = tempfile::tempdir().unwrap();
     let cbm = slow(t.path(), 0);
     let far = Instant::now() + Duration::from_secs(30);
-    cbm.reindex("/r", "proj", far).unwrap();
+    assert!(!cbm.reindex("/r", "proj", far).unwrap(), "it waited");
     assert!(!lock(t.path()).exists());
+}
+
+#[test]
+fn an_index_that_waited_for_another_review_s_lock_says_so() {
+    let t = tempfile::tempdir().unwrap();
+    std::fs::create_dir_all(lock(t.path())).unwrap();
+    std::fs::write(lock(t.path()).join("owner"), "another").unwrap();
+    let held = lock(t.path());
+    let freed = std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_millis(300));
+        std::fs::remove_dir_all(held).unwrap();
+    });
+    let cbm = slow(t.path(), 0);
+    let waited = cbm
+        .reindex("/r", "proj", Instant::now() + Duration::from_secs(30))
+        .unwrap();
+    freed.join().unwrap();
+    assert!(waited);
+    assert!(t.path().join("finished").exists());
 }
 
 #[test]
@@ -79,8 +98,10 @@ fn a_dead_holder_s_lock_is_taken_over() {
         .unwrap();
     assert!(old.success());
     let cbm = slow(t.path(), 0);
-    cbm.reindex("/r", "proj", Instant::now() + Duration::from_secs(30))
+    let waited = cbm
+        .reindex("/r", "proj", Instant::now() + Duration::from_secs(30))
         .unwrap();
+    assert!(!waited, "a dead holder's lock is no other review's");
     assert!(t.path().join("finished").exists());
 }
 

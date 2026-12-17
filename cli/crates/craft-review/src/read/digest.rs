@@ -69,13 +69,16 @@ pub fn brief_digest(
 /// The consumers list as a lens is briefed by it — its consumers block (the Rust profile's lenses)
 /// or its metrics table: what the list was built from (the code graph answered or why not, a stale
 /// index among the reasons), what it cut (unasked, truncated, unlisted, unsearched, capped) and its
-/// lines, the metrics read beside them — everything but the run directory's file it is kept in.
-/// None of it follows from the head and range alone: the graph may answer one round and not the
-/// next, and a time bound cut one round's list (realm @nick/craft, node #89).
+/// lines, the metrics read beside them — everything but the run directory's file it is kept in and
+/// the report's word that the graph's answer was an earlier run's of this head, which the lens is
+/// not told. None of it follows from the head and range alone when the graph is asked: it may
+/// answer one round and not the next, and a time bound cut one round's list; a run of a head
+/// whose answer was kept takes it as it is (realm @nick/craft, node #89).
 fn consumers_part(c: &crate::consumers::Consumers) -> serde_json::Value {
     let mut v = serde_json::to_value(c).unwrap_or_default();
     if let Some(o) = v.as_object_mut() {
         o.remove("file");
+        o.remove("graphReused");
     }
     v
 }

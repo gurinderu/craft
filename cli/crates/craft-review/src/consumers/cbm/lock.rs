@@ -27,11 +27,13 @@ pub fn scratch_locks() -> PathBuf {
     std::env::temp_dir().join("craft-cbm-locks")
 }
 
-/// A lock this run holds: its directory and the token in its `owner`.
+/// A lock this run holds: its directory, the token in its `owner`, and whether it waited for a
+/// live holder before it took it.
 #[derive(Debug)]
 pub(super) struct Lock {
     pub(super) dir: PathBuf,
     pub(super) token: String,
+    pub(super) waited: bool,
 }
 
 /// Takes the lock of `project` under `locks`, waiting for another holder until `deadline`.
@@ -48,9 +50,10 @@ pub(super) fn take(
     let failed = |e: std::io::Error| CbmError::Output(format!("the index lock of {project}: {e}"));
     craft_store::home_dir::create_dir_all(locks).map_err(failed)?;
     let dir = locks.join(format!("{project}.lock"));
+    let mut waited = false;
     loop {
         if let Some(lock) = made(locks, &dir).map_err(failed)? {
-            return Ok(lock);
+            return Ok(Lock { waited, ..lock });
         }
         // Its owner is read before its age, so the lock moved aside is the one found stale.
         let found = std::fs::read_to_string(dir.join("owner")).unwrap_or_default();
@@ -66,6 +69,7 @@ pub(super) fn take(
                 lock: dir.display().to_string(),
             });
         }
+        waited = true;
         std::thread::sleep(POLL);
     }
 }
@@ -95,6 +99,7 @@ fn made(locks: &Path, dir: &Path) -> std::io::Result<Option<Lock>> {
         return Ok(Some(Lock {
             dir: dir.to_path_buf(),
             token,
+            waited: false,
         }));
     }
     std::fs::remove_dir_all(&new).unwrap_or(());

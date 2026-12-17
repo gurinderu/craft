@@ -28,3 +28,21 @@ pub(in crate::consumers) fn ask(
         .transpose();
     (asked, metrics.then(|| graph_metrics(r, changed)))
 }
+
+/// The bounds the walk of `tool` asks within, which a kept answer follows from (realm @nick/craft,
+/// node #89): its budget and each question's limit, the share kept for reading the index again and
+/// for the metrics read, and the rows and files it reads.
+pub(in crate::consumers) fn walk(tool: &str) -> String {
+    let c = crate::consumers::cbm::Cbm::new(tool);
+    format!(
+        "budget {:?}, question {:?}, recheck {:?}, metrics floor {:?}, {} rows a symbol, \
+         {} rows a file, {} files",
+        c.budget,
+        c.timeout,
+        super::RECHECK,
+        super::metrics::METRICS_FLOOR,
+        crate::consumers::cbm::ROWS_PER_SYMBOL,
+        crate::consumers::cbm::ROWS_PER_FILE,
+        super::metrics::FILES_MAX,
+    )
+}

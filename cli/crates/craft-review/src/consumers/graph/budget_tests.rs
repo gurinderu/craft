@@ -24,6 +24,7 @@ fn ready(t: &std::path::Path, left: Duration) -> (Ready, std::path::PathBuf) {
         project: "p".into(),
         index: Index::default(),
         deadline: Instant::now() + left,
+        contended: false,
     };
     (r, log)
 }
@@ -101,5 +102,27 @@ fn a_metrics_read_the_budget_cut_short_says_the_budget_ran_out() {
         why.to_string()
             .starts_with("the graph's budget ran out before"),
         "{why}"
+    );
+}
+
+#[test]
+fn a_budget_cut_answer_is_kept_only_when_no_other_review_s_lock_was_waited_for() {
+    let t = tempfile::tempdir().unwrap();
+    for (contended, kept) in [(false, true), (true, false)] {
+        let (mut r, _) = ready(t.path(), Duration::ZERO);
+        r.contended = contended;
+        let (answer, lasts) =
+            crate::consumers::answer::Answer::of(Ok(r), &found(), &changed(), true);
+        assert!(!answer.skipped.is_empty(), "{answer:?}");
+        assert_eq!(lasts, kept, "contended: {contended}");
+    }
+}
+
+#[test]
+fn the_walk_names_every_bound_a_kept_answer_follows_from() {
+    assert_eq!(
+        super::walk("cbm"),
+        "budget 90s, question 30s, recheck 5s, metrics floor 20s, 50 rows a symbol, 500 rows a \
+         file, 40 files"
     );
 }

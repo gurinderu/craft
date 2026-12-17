@@ -86,6 +86,10 @@ pub(super) fn all(c: &Consumers) -> Vec<Gap> {
             "Changed lines in no item this list could name (find what they change and its uses yourself)",
         ),
         report(
+            "graphReused",
+            (!c.graph_reused.is_empty()).then(|| format!("- {GRAPH} {}\n", c.graph_reused)),
+        ),
+        report(
             "graphSkipped",
             (!c.graph_skipped.is_empty()).then(|| format!("- {GRAPH} not used: {}\n", c.graph_skipped)),
         ),

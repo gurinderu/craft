@@ -64,6 +64,7 @@ fn every_gap() -> Consumers {
         unlisted: one("unlisted_x (a.rs)"),
         unreadable: one("unreadable_x.rs (why)"),
         graph_skipped: "skipped_x".into(),
+        graph_reused: "reused_x".into(),
         graph_unlocated: 7,
         graph_unasked: one("unasked_x (why)"),
         graph_unreadable: one("graph_unreadable_x.rs (why)"),
@@ -102,6 +103,7 @@ fn each_gap_reaches_its_audiences_and_no_other() {
         "unreadable_x.rs",
     ];
     let report_only = [
+        "reused_x",
         "skipped_x",
         "7 codebase-memory",
         "unasked_x",

@@ -44,14 +44,16 @@ ours && rm -rf "$lock"
 exit $s"#;
 
 impl Cbm {
-    /// Indexes the checkout at `repo` as the project `name`, refused past `deadline`.
+    /// Indexes the checkout at `repo` as the project `name`, refused past `deadline`; whether it
+    /// waited for another review holding the project's lock first.
     ///
     /// # Errors
     /// When another review holds the project's lock past `deadline`, the index runs past it or a
     /// stop comes first (it is then left running), or the graph answers with an error or says
     /// the index is not done.
-    pub fn reindex(&self, repo: &str, name: &str, deadline: Instant) -> Result<(), CbmError> {
+    pub fn reindex(&self, repo: &str, name: &str, deadline: Instant) -> Result<bool, CbmError> {
         let lock = lock::take((&self.locks, self.lock_stale), name, deadline, &self.cancel)?;
+        let waited = lock.waited;
         // An accepted limit (realm @nick/craft, node #530): a craft killed here, before the index
         // run below holds the lock, leaves a lock with no process behind it, and every review
         // skips the graph as locked until it goes stale, up to the stale age.
@@ -60,7 +62,7 @@ impl Cbm {
         let (child, out, err) = started.inspect_err(|_| lock.release())?;
         let answer = self.wait(child, out, err, deadline)?;
         match answer.get("status").and_then(Value::as_str) {
-            Some("indexed") => Ok(()),
+            Some("indexed") => Ok(waited),
             other => Err(CbmError::Graph(format!(
                 "index_repository: its answer says {}, not indexed",
                 other.unwrap_or("no status")

@@ -5,7 +5,7 @@
 use std::path::Path;
 use std::time::{Duration, Instant};
 
-use super::cbm::{Asked, Cbm};
+use super::cbm::{Asked, Cbm, CbmError};
 use super::fresh;
 use super::symbols::Symbol;
 use crate::cancel::Cancel;
@@ -18,6 +18,8 @@ mod error;
 mod found;
 mod metrics;
 mod owner;
+#[cfg(test)]
+mod recheck_tests;
 mod sites;
 mod target;
 mod whole;
@@ -27,10 +29,11 @@ pub use target::own as craft_project;
 /// The part of the graph's budget kept for reading its index again once its callers are asked.
 const RECHECK: Duration = Duration::from_secs(5);
 
-pub(super) use ask::ask;
+pub(super) use ask::{ask, walk};
 pub use error::GraphError;
 pub use found::{graph_found, graph_of};
 pub use metrics::Measured;
+pub(super) use metrics::Read;
 pub(super) use sites::graph_sites;
 pub use whole::{Whole, is_test_file, whole_graph};
 
@@ -41,6 +44,9 @@ pub(super) struct Ready {
     project: String,
     index: super::cbm::Index,
     deadline: Instant,
+    /// Whether it waited for another review's index lock out of its budget, so a question the
+    /// budget cut was cut by that review, not by this head (realm @nick/craft, node #89).
+    pub(super) contended: bool,
 }
 
 /// The graph indexed at `top` under craft's own project (realm @nick/craft, node #529) within the
@@ -60,11 +66,12 @@ pub(super) fn ready(
     let deadline = Instant::now() + cbm.budget;
     let project = target::own(top)?;
     let checkout = top.display().to_string();
-    cbm.reindex(&checkout, &project, deadline)
-        .map_err(|why| GraphError::Reindex {
-            checkout: checkout.clone(),
-            why,
-        })?;
+    let contended =
+        cbm.reindex(&checkout, &project, deadline)
+            .map_err(|why| GraphError::Reindex {
+                checkout: checkout.clone(),
+                why,
+            })?;
     let index = cbm.index(&project, deadline)?;
     target::of_this_checkout(&project, &index, top)?;
     fresh::stale(merge_base, &project, &index)?;
@@ -73,6 +80,7 @@ pub(super) fn ready(
         project,
         index,
         deadline,
+        contended,
     })
 }
 
@@ -100,7 +108,7 @@ pub(super) fn graph_callers(
     let deadline = r.deadline.checked_sub(reserve).unwrap_or(r.deadline);
     let asked_until = deadline.checked_sub(RECHECK).unwrap_or(deadline);
     let spent = |e: super::cbm::CbmError| {
-        if matches!(e, super::cbm::CbmError::TimeBound) {
+        if matches!(e, CbmError::TimeBound) {
             GraphError::Spent {
                 what: "its callers were asked",
             }
@@ -111,7 +119,14 @@ pub(super) fn graph_callers(
     let mut out = cbm.callers(project, &symbols, asked_until).map_err(spent)?;
     // Another run may index the same project while this one asks it: the graph swaps its new
     // index in whole, so answers from before and after the swap would mix (node #533).
-    let after = cbm.index(project, deadline).map_err(spent)?;
+    // A question that failed before, otherwise than by time, is what cut the answer, however
+    // the index then failed to be read again; else that failure stands.
+    let after = cbm
+        .index(project, deadline)
+        .map_err(|e| match out.failed.clone() {
+            Some(first) if !first.of_time() => GraphError::from(first),
+            _ => spent(e),
+        })?;
     if (&after.at, &after.root) != (&index.at, &index.root) {
         return Err(GraphError::Moved {
             project: project.clone(),
