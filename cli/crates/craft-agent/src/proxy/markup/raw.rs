@@ -11,8 +11,11 @@ fn named(tail: &str, tag: &str) -> bool {
 }
 
 pub(super) fn raw_end<'a>(mut text: &'a str, tag: &str) -> Option<&'a str> {
-    if tag == "script" {
-        return script_end(text);
+    match tag {
+        "script" => return script_end(text),
+        // No end tag ends it.
+        "plaintext" => return Some(""),
+        _ => {}
     }
     loop {
         let (_, tail) = text.split_once("</")?;

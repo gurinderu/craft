@@ -9,7 +9,9 @@ use crate::opencode::stream::count;
 use crate::reply::Identity;
 use crate::{Tally, Usage};
 
-pub(super) fn read(stdout: &str) -> (String, Option<Identity>) {
+/// The final assistant message's text, else the output itself; once a page was cut from it, the
+/// output without pi's own events, which are never the answer (realm @nick/craft, node #1012).
+pub(super) fn read(stdout: &str, cut: bool) -> (String, Option<Identity>) {
     let mut text = None;
     let mut models = Vec::new();
     for event in stdout
@@ -34,7 +36,19 @@ pub(super) fn read(stdout: &str) -> (String, Option<Identity>) {
         models,
         source: "pi.message_end".into(),
     });
-    (text.unwrap_or_else(|| stdout.to_owned()), identity)
+    let rest = || {
+        if cut {
+            stdout.split_inclusive('\n').filter(|l| !event(l)).collect()
+        } else {
+            stdout.to_owned()
+        }
+    };
+    (text.unwrap_or_else(rest), identity)
+}
+
+/// Whether a line is one of pi's events: a JSON object naming its `type`.
+fn event(line: &str) -> bool {
+    serde_json::from_str::<Value>(line).is_ok_and(|v| v.get("type").is_some_and(Value::is_string))
 }
 
 /// Every assistant message's spend summed, and its price; each `None` when no message said one,
@@ -285,6 +299,7 @@ mod tests {
 {"type":"message_end","message":{"role":"assistant","provider":"p","model":"one","content":[{"type":"text","text":"looking"}]}}
 {"type":"message_end","message":{"role":"assistant","provider":"p","model":"one","content":[]}}
 {"type":"message_end","message":{"role":"assistant","provider":"q","model":"two","content":[{"type":"thinking","thinking":"private"},{"type":"text","text":"final"}]}}"#,
+            true,
         );
         assert_eq!(text, "final");
         assert_eq!(
@@ -299,10 +314,11 @@ mod tests {
 
     #[test]
     fn absent_metadata_stays_unknown_and_plain_legacy_output_still_reads() {
-        assert_eq!(read("plain answer"), ("plain answer".into(), None));
+        assert_eq!(read("plain answer", false), ("plain answer".into(), None));
         assert_eq!(
             read(
-                r#"{"type":"message_end","message":{"role":"assistant","content":[{"type":"text","text":"final"}]}}"#
+                r#"{"type":"message_end","message":{"role":"assistant","content":[{"type":"text","text":"final"}]}}"#,
+                false
             ),
             ("final".into(), None)
         );
@@ -311,5 +327,12 @@ mod tests {
             Some("m".into())
         );
         assert_eq!(model_of(&serde_json::json!({"model":" "})), None);
+    }
+
+    #[test]
+    fn once_a_page_was_cut_pis_own_events_are_not_the_text() {
+        let out = "{\"type\":\"agent_start\"}\r\nleft\r\n{\"a\":1}\n{\"type\":1}\n{\"type\":\"turn_start\"}";
+        assert_eq!(read(out, true).0, "left\r\n{\"a\":1}\n{\"type\":1}\n");
+        assert_eq!(read(out, false).0, out, "no page cut, no change");
     }
 }

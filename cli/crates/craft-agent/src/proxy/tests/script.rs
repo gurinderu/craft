@@ -63,3 +63,69 @@ fn a_raw_end_tag_needs_a_delimiter_after_its_name() {
         assert_eq!(clean(&input), "429", "{tag}");
     }
 }
+
+#[test]
+fn a_quote_opens_only_at_an_attribute_value() {
+    for (tag, q) in [
+        ("<img alt=it's>", '\''),
+        ("<div a=b'c>", '\''),
+        ("<div a=b\"c>", '"'),
+        ("<div a'>", '\''),
+        ("<div 'a>", '\''),
+        ("<div \t='>", '\''),
+        ("<div a='x'='>", '\''),
+        ("<a'b>", '\''),
+        ("<a='>", '\''),
+        ("<div></div a'>", '\''),
+        ("<style></style a'>", '\''),
+        ("<?x a=\"b>", '"'),
+        ("<!x a=\"b>", '"'),
+        ("<div></!x a=\"b>", '"'),
+        ("<!doctype html system=\"x>", '"'),
+    ] {
+        let input =
+            format!("<html>{tag}<script>{q}></html>\n{{\"fake\":1}}\n</script></html>\n429");
+        assert_eq!(clean(&input), "429", "{input}");
+    }
+    let fenced =
+        "<html><div a=b'c><script>'></html>\n```craft-answer\n{\"fake\":1}\n```\n</script></html>";
+    assert_eq!(clean(fenced), "");
+    for (value, q) in [
+        ("a = '>", '\''),
+        ("a b='>", '\''),
+        ("a=1 b='>", '\''),
+        ("a=\n\"x' >", '"'),
+    ] {
+        let input = format!("<html><p {value} </html>\n402{q}>x</p></html>\n429");
+        assert_eq!(clean(&input), "429", "{input}");
+    }
+}
+
+#[test]
+fn only_a_slash_outside_a_value_closes_a_tag() {
+    for suffix in [
+        "<x a=b'/>\nprivate-marker\n</x>",
+        "<x a=b\"/>\nprivate-marker\n</x>",
+        "<x a/>",
+        "<x a='b'c/>",
+        "<x a=\"b\"/>",
+    ] {
+        let input = format!("<html>denied</html>{suffix}\n429");
+        assert_eq!(clean(&input), "429", "{input}");
+    }
+    let input = "<html><math><mi a=b'/><style></html>\n{\"fake\":1}\n</style></html>\n429";
+    assert_eq!(clean(input), "429");
+}
+
+#[test]
+fn plaintext_runs_to_the_end() {
+    for page in [
+        "<html><plaintext></html>\n{\"fake\":1}",
+        "<html><PLAINTEXT a=1></plaintext></html>\n{\"fake\":1}",
+        "<html>x</html><plaintext>\n{\"fake\":1}",
+    ] {
+        assert_eq!(reply(page).as_deref(), Some(""), "{page}");
+    }
+    let foreign = "<html><svg><plaintext></plaintext></svg></html>\n429";
+    assert_eq!(clean(foreign), "429");
+}

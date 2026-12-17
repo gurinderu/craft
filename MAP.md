@@ -428,10 +428,16 @@ locates standalone pages, `src/proxy/scan.rs` walks the message to what precedes
 the comments where one may begin, `src/proxy/headers.rs` identifies their headers,
 `src/proxy/headers/lines.rs` telling a header field from a diagnostic line, and
 `src/proxy/markup.rs` finds where the page ends, `src/proxy/markup/scope.rs` following SVG
-and MathML content within it and `src/proxy/markup/raw.rs` where raw text and a script's
-escaped states end. `src/proxy/tests.rs` and its modules in `src/proxy/tests/` —
-`suffix.rs`, `boundary.rs`, `foreign.rs`, `framing.rs` and `script.rs` — check those boundaries; `tests/host_cli_spawn/pi_documents.rs`
-and its `pi_bodies.rs` check replies, errors and spend through a stand-in pi process.
+and MathML content within it, `src/proxy/markup/raw.rs` where raw text and a script's
+escaped states end and `src/proxy/markup/tag.rs` where a tag ends, a quote opening only an attribute value;
+`src/proxy/excerpt.rs` keeps the model's own HTML excerpts — in its code block, or in its
+words before its answer — from reading as a page, in the decoded text only.
+`src/proxy/tests.rs` and its modules in `src/proxy/tests/` — `suffix.rs`, `boundary.rs`,
+`foreign.rs`, `framing.rs`, `script.rs`, `comment.rs` for every comment ending HTML knows and
+`excerpt.rs` for the model's excerpts — check those boundaries;
+`tests/host_cli_spawn/pi_documents.rs` and its `pi_bodies.rs` check replies, errors and spend
+through a stand-in pi process, its `pi_excerpts.rs` an answer after an HTML excerpt, and
+`tests/host_cli_spawn/pi_lifecycle.rs` pi's own lifecycle events beside a page.
 
 `cli/` is a Cargo workspace for `craft review`, designed so the binary decides a review's work and
 a host (the `review` engine above) runs its agents. The step protocol was observed end to end

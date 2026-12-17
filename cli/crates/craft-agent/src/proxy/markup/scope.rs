@@ -28,12 +28,7 @@ const BREAKOUT: &str = "b big blockquote body br center code dd div dl dt em emb
     table tt u ul var";
 
 fn single(tag: &str, token: &str) -> bool {
-    // A slash at the end of an unquoted attribute value belongs to the value.
-    VOID.contains(&tag)
-        || tag.starts_with(['!', '?'])
-        || token.strip_suffix("/>").is_some_and(|head| {
-            head == tag || head.ends_with([' ', '\t', '\r', '\n', '\x0c', '\'', '"'])
-        })
+    VOID.contains(&tag) || tag.starts_with(['!', '?']) || super::tag::self_closed(token)
 }
 
 /// The elements open since the outermost `<svg>` or `<math>`; empty means
@@ -54,7 +49,15 @@ impl<'a> Scope<'a> {
     /// A foreign element is never raw text, and complete when self-closed.
     pub(super) fn start(&mut self, tag: &'a str, token: &str, suffix: bool) -> Start {
         const RAW: &[&str] = &[
-            "script", "style", "textarea", "title", "iframe", "xmp", "noembed", "noframes",
+            "script",
+            "style",
+            "textarea",
+            "title",
+            "iframe",
+            "xmp",
+            "noembed",
+            "noframes",
+            "plaintext",
         ];
         let foreign = self.foreign(tag);
         if (suffix || foreign) && single(tag, token) {

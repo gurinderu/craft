@@ -1,4 +1,4 @@
-//! The framing before a confirmed document (nodes #1010, #1026).
+//! The framing before a confirmed document (realm `@nick/craft`, nodes #1010, #1026).
 
 mod lines;
 

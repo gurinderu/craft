@@ -1,5 +1,6 @@
-//! Document boundaries shared by host output readers (node #1012).
+//! Proxy page boundaries in pi's output (realm `@nick/craft`, node #1012).
 
+mod excerpt;
 mod headers;
 mod markup;
 mod scan;
@@ -57,13 +58,20 @@ fn standalone(before: &str) -> bool {
     prefix.is_empty() || bare || http
 }
 
+// The text before a comment that ends `text`, read forward as the scan reads
+// it: a comment closed earlier ends there.
+fn trailing_comment(text: &str) -> Option<&str> {
+    let text = text.trim_end_matches(space);
+    if !(text.ends_with("-->") || text.ends_with("--!>")) {
+        return None;
+    }
+    let (head, body) = text.rsplit_once("<!--")?;
+    (markup::comment_end(body) == Some("")).then_some(head)
+}
+
 fn reply_start(before: &str) -> Option<&str> {
     let mut prefix = before;
-    while let Some((head, _)) = prefix
-        .trim_end_matches(space)
-        .strip_suffix("-->")
-        .and_then(|s| s.rsplit_once("<!--"))
-    {
+    while let Some(head) = trailing_comment(prefix) {
         prefix = head;
     }
     if standalone(prefix) {
@@ -75,25 +83,36 @@ fn reply_start(before: &str) -> Option<&str> {
 
 /// `None` when no document was found. An unfinished one runs to the end.
 pub(crate) fn reply(message: &str) -> Option<String> {
-    filtered(message, |line, _| document(line), reply_start)
+    filtered(message, |line, _| document(line), reply_start, false)
+}
+
+/// As [`reply`], for the model's decoded message: its own excerpts are not
+/// pages (realm `@nick/craft`, node #1012).
+pub(crate) fn reply_text(message: &str) -> Option<String> {
+    filtered(message, |line, _| document(line), reply_start, true)
 }
 
 fn filtered(
     message: &str,
     opening: fn(&str, &str) -> Option<usize>,
     start: fn(&str) -> Option<&str>,
+    excerpts: bool,
 ) -> Option<String> {
     if !message.contains('<') {
         return None;
     }
     let lower = message.to_ascii_lowercase();
     let mut scan = Scan::new(&lower, start);
+    let mut fence = excerpt::Fence::default();
     let mut safe = String::new();
     let mut at = 0;
-    while let Some((_, rest)) = lower.split_at_checked(at)
+    while let Some((head, rest)) = lower.split_at_checked(at)
         && !rest.is_empty()
     {
         let (line, next) = next_line(rest);
+        if excerpts && (at == 0 || head.ends_with(['\n', '\r'])) {
+            scan.fenced = fence.read(line);
+        }
         if let Some(end) = scan.comments(at, line, opening) {
             at = end;
             continue;
@@ -101,8 +120,10 @@ fn filtered(
         if let Some(open) = opening(line, rest)
             && let Some(prefix) = scan.prefix(at + open)
         {
+            let kept = safe.len();
             headers::keep_before(&mut safe, message.split_at(scan.from).1, prefix);
-            let rest = markup::after(rest.split_at(open).1).unwrap_or_default();
+            let words = excerpts && excerpt::words(safe.split_at(kept).1);
+            let rest = excerpt::page_end(rest.split_at(open).1, words);
             at = lower.len() - rest.len();
             // Give back the channel's LF the page's closing line consumed, or
             // the retained text would run into the next line.

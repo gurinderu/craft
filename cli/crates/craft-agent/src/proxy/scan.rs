@@ -1,13 +1,13 @@
 //! The cursor over a message: what precedes a document and the comments
 //! where one may begin.
 
-use super::{headers, next_line, space};
+use super::{headers, markup::comment_end, next_line, space};
 
 /// The length of the complete comments that open `text`.
 fn comments(text: &str) -> usize {
     let mut rest = text;
     while let Some(comment) = rest.trim_start_matches(space).strip_prefix("<!--")
-        && let Some((_, after)) = comment.split_once("-->")
+        && let Some(after) = comment_end(comment)
     {
         rest = after;
     }
@@ -28,6 +28,8 @@ pub(super) struct Scan<'a> {
     fed: usize,
     // No comment closes past the cursor.
     unclosed: bool,
+    // The line is in the model's code block: only a confirmed body opens a page.
+    pub(super) fenced: bool,
 }
 
 impl<'a> Scan<'a> {
@@ -40,6 +42,7 @@ impl<'a> Scan<'a> {
             body: headers::Body::new(),
             fed: 0,
             unclosed: false,
+            fenced: false,
         }
     }
 
@@ -53,7 +56,8 @@ impl<'a> Scan<'a> {
     /// What precedes a document that may begin at `at`.
     pub(super) fn prefix(&mut self, at: usize) -> Option<&'a str> {
         let before = self.lower.split_at(at).0.split_at(self.from).1;
-        (self.start)(before).or_else(|| self.in_body().then_some(before))
+        let start = (!self.fenced).then(|| (self.start)(before)).flatten();
+        start.or_else(|| self.in_body().then_some(before))
     }
 
     // Text before markup on the first body line belongs to the page, quotes
@@ -70,7 +74,7 @@ impl<'a> Scan<'a> {
     }
 
     /// Past the comments where a document may begin: a tag inside one opens
-    /// nothing, the opener after them does (node #1012).
+    /// nothing, the opener after them does (realm `@nick/craft`, node #1012).
     pub(super) fn comments(
         &mut self,
         at: usize,

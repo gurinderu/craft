@@ -1,6 +1,8 @@
 use super::reply;
 
 mod boundary;
+mod comment;
+mod excerpt;
 mod foreign;
 mod framing;
 mod script;

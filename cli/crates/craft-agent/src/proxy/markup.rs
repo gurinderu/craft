@@ -2,9 +2,11 @@
 
 mod raw;
 mod scope;
+mod tag;
 
 use raw::raw_end;
 use scope::{Scope, Start};
+use tag::tag_end;
 
 fn name(text: &str) -> &str {
     text.split(['<', '>', '/', ' ', '\t', '\r', '\n', '\x0c'])
@@ -12,23 +14,22 @@ fn name(text: &str) -> &str {
         .unwrap_or_default()
 }
 
-fn tag_end(text: &str) -> Option<&str> {
-    let mut quote = None;
-    for (at, c) in text.char_indices() {
-        match (quote, c) {
-            (None, '>') => return text.split_at(at).1.strip_prefix('>'),
-            (None, '\'' | '"') => quote = Some(c),
-            (Some(q), _) if q == c => quote = None,
-            _ => {}
-        }
-    }
-    None
-}
-
 enum Tag<'a> {
     Open(&'a str),
     Close(&'a str),
     Complete,
+}
+
+/// The text after a comment whose `<!--` precedes `body`. HTML ends it at
+/// `-->` or `--!>`, and an empty one at once: `<!-->` and `<!--->`.
+pub(super) fn comment_end(body: &str) -> Option<&str> {
+    if let Some(rest) = body.strip_prefix('>').or_else(|| body.strip_prefix("->")) {
+        return Some(rest);
+    }
+    body.match_indices('-').find_map(|(at, _)| {
+        let tail = body.split_at(at + 1).1;
+        tail.strip_prefix("->").or_else(|| tail.strip_prefix("-!>"))
+    })
 }
 
 fn starts_tag(body: &str) -> bool {
@@ -42,7 +43,7 @@ fn next_tag<'a>(text: &mut &'a str, suffix: bool, scope: &mut Scope<'a>) -> Opti
         let (_, body) = text.split_once('<')?;
         *text = body;
         if let Some(comment) = body.strip_prefix("!--") {
-            *text = comment.split_once("-->")?.1;
+            *text = comment_end(comment)?;
             continue;
         }
         if let Some(cdata) = body.strip_prefix("![cdata[").filter(|_| scope.cdata()) {
@@ -120,7 +121,7 @@ pub(super) fn after(text: &str) -> Option<&str> {
         let marker = rest.split_at(at).1;
         let adjacent = marker.trim_start_matches(super::space);
         if let Some(comment) = adjacent.strip_prefix("<!--") {
-            rest = comment.split_once("-->")?.1;
+            rest = comment_end(comment)?;
         } else if let Some(end) = adjacent
             .strip_prefix("</html")
             .and_then(|tail| tail.trim_start().strip_prefix('>'))

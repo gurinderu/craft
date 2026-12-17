@@ -119,9 +119,9 @@ impl AgentBackend for Pi {
         if let Some(said) = failure {
             return Err(quit(said.clone(), Some(said), spent));
         }
-        let (text, identity) = stream::read(stdout);
+        let (text, identity) = stream::read(stdout, outside.is_some());
         // A page in the decoded message is not visible on the wire.
-        let decoded = proxy::reply(&text);
+        let decoded = proxy::reply_text(&text);
         let had_page = outside.is_some() || decoded.is_some();
         let text = decoded.unwrap_or(text);
         let Some(answer) = answer::answer_of(&text) else {

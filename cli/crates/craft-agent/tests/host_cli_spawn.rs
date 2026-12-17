@@ -4,6 +4,8 @@
 mod common;
 #[path = "host_cli_spawn/pi_documents.rs"]
 mod pi_documents;
+#[path = "host_cli_spawn/pi_lifecycle.rs"]
+mod pi_lifecycle;
 
 use std::path::{Path, PathBuf};
 use std::time::Duration;

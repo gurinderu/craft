@@ -1,5 +1,7 @@
 #[path = "pi_bodies.rs"]
 mod bodies;
+#[path = "pi_excerpts.rs"]
+mod excerpts;
 
 use super::{AgentError, json, pi_message, pi_printing};
 use craft_agent::AgentReply;

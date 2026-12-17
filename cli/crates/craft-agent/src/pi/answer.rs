@@ -11,7 +11,15 @@
 use serde_json::{Map, Value};
 
 /// The fence the answer is printed in.
-const OPENER: &str = "```craft-answer";
+pub(crate) const OPENER: &str = "```craft-answer";
+
+/// What follows an opener at `at` that stands at a line start with only blanks after it on
+/// its line; `None` when it does not.
+pub(crate) fn opener_body(out: &str, at: usize) -> Option<&str> {
+    let line_start = at == 0 || out.get(..at).is_some_and(|b| b.ends_with('\n'));
+    let (tail, body) = out.get(at + OPENER.len()..)?.split_once('\n')?;
+    (line_start && tail.trim().is_empty()).then_some(body)
+}
 
 /// The answer in what pi printed, `None` when there is none.
 #[must_use]
@@ -23,17 +31,9 @@ pub fn answer_of(out: &str) -> Option<Map<String, Value>> {
 fn fenced(out: &str) -> Option<Map<String, Value>> {
     let mut found = None;
     for (at, _) in out.match_indices(OPENER) {
-        let line_start = at == 0 || out.get(..at).is_some_and(|b| b.ends_with('\n'));
-        let Some(rest) = out.get(at + OPENER.len()..) else {
+        let Some(body) = opener_body(out, at) else {
             continue;
         };
-        // The opener is a line of its own: only blanks may follow it on the line.
-        let Some((tail, body)) = rest.split_once('\n') else {
-            continue;
-        };
-        if !line_start || !tail.trim().is_empty() {
-            continue;
-        }
         let trimmed = body.trim_start();
         if !trimmed.starts_with('{') {
             continue;
