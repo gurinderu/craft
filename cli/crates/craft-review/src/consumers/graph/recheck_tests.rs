@@ -13,15 +13,25 @@ use crate::gate::lines::Lines;
 use crate::gate::tests::exe;
 
 /// The columns of the metrics question as codebase-memory-mcp 0.12.1 names them (node #613).
-const COLS: &str = r#"["f.name","f.start_line","f.end_line","f.cognitive","f.complexity","f.loop_depth","f.transitive_loop_depth","f.param_count","f.linear_scan_in_loop","f.alloc_in_loop","f.recursion_in_loop","f.unguarded_recursion"]"#;
+pub(super) const COLS: &str = r#"["f.name","f.start_line","f.end_line","f.cognitive","f.complexity","f.loop_depth","f.transitive_loop_depth","f.param_count","f.linear_scan_in_loop","f.alloc_in_loop","f.recursion_in_loop","f.unguarded_recursion"]"#;
 
 /// A graph whose first two questions answer and every later one runs `later`, and whose index,
 /// read again, runs `index`, its questions given `limit` each and 6 s in all.
-fn ready(t: &std::path::Path, (later, index): (&str, &str), limit: Duration) -> Ready {
+fn ready(t: &std::path::Path, ran: (&str, &str), limit: Duration) -> Ready {
+    ready_after(t, 2, ran, limit)
+}
+
+/// [`ready`], its first `answered` questions answering.
+pub(super) fn ready_after(
+    t: &std::path::Path,
+    answered: u32,
+    (later, index): (&str, &str),
+    limit: Duration,
+) -> Ready {
     let tool = t.join("cbm");
     let count = t.join("asked");
     let script = format!(
-        "#!/bin/sh\ncase \"$3\" in\n index_status) {index};;\n *) echo x >> '{0}'; [ \"$(wc -l < '{0}')\" -le 2 ] || {{ {later}; }}; echo '{{\"columns\":{COLS},\"rows\":[]}}';;\nesac\n",
+        "#!/bin/sh\ncase \"$3\" in\n index_status) {index};;\n *) echo x >> '{0}'; [ \"$(wc -l < '{0}')\" -le {answered} ] || {{ {later}; }}; echo '{{\"columns\":{COLS},\"rows\":[]}}';;\nesac\n",
         count.display()
     );
     exe::write_executable(&tool, &script).unwrap();

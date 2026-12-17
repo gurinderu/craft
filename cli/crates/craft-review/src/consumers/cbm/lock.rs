@@ -36,6 +36,17 @@ pub(super) struct Lock {
     pub(super) waited: bool,
 }
 
+/// The lock of `project` under `locks`.
+fn lock_dir(locks: &Path, project: &str) -> PathBuf {
+    locks.join(format!("{project}.lock"))
+}
+
+/// Whether a review holds the index lock of `project` under `locks` now (or a dead holder's
+/// stands until it goes stale).
+pub(in crate::consumers) fn held(locks: &Path, project: &str) -> bool {
+    lock_dir(locks, project).is_dir()
+}
+
 /// Takes the lock of `project` under `locks`, waiting for another holder until `deadline`.
 ///
 /// # Errors
@@ -49,7 +60,7 @@ pub(super) fn take(
 ) -> Result<Lock, CbmError> {
     let failed = |e: std::io::Error| CbmError::Output(format!("the index lock of {project}: {e}"));
     craft_store::home_dir::create_dir_all(locks).map_err(failed)?;
-    let dir = locks.join(format!("{project}.lock"));
+    let dir = lock_dir(locks, project);
     let mut waited = false;
     loop {
         if let Some(lock) = made(locks, &dir).map_err(failed)? {

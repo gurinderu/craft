@@ -71,7 +71,9 @@ impl Answer {
             head: r.index.head.clone(),
             ..Self::default()
         };
-        let unsettled = r.unsettled;
+        // Read once the questions and the index's second read are done: another review indexing
+        // now cut them as much as one this run waited for.
+        let unsettled = r.unsettled || r.indexing_elsewhere();
         // A failure after the first question rides inside the answer; it decides as one before.
         let mut later: Vec<&CbmError> = Vec::new();
         if let Ok(Some(a)) = &asked {

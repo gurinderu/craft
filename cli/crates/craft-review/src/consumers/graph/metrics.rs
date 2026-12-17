@@ -131,7 +131,14 @@ pub(in crate::consumers) fn graph_metrics(r: &Ready, changed: &Lines) -> Result<
         asked += 1;
         match r.cbm.functions(&r.project, file, until) {
             Ok(fns) => take(&mut out, file, ranges, fns),
-            Err(why) if asked == 1 => return Err(budget_said(why)),
+            Err(why) if asked == 1 => {
+                // A first file the time cut is checked too: an index read again says its time
+                // was this head's, not another run's index (node #89).
+                if why.of_time() {
+                    super::recheck::recheck(r, r.deadline, ASKED)?;
+                }
+                return Err(budget_said(why));
+            }
             Err(why) => {
                 out.failed.push(why.clone());
                 out.unread.push(format!("{file} ({})", budget_said(why)));
@@ -142,28 +149,17 @@ pub(in crate::consumers) fn graph_metrics(r: &Ready, changed: &Lines) -> Result<
     // all, else a property it renamed would read as a change with nothing to judge (node #613).
     let all_empty = out.measured.is_empty() && out.unread.is_empty() && !out.empty.is_empty();
     let holds = all_empty.then(|| r.cbm.holds_numbers(&r.project, until));
-    // A moved index first: its answers, the probe's too, are another checkout's.
-    // A question that failed before — a file's or the probe's — otherwise than by time, is what
-    // cut the answer; else an index not read again leaves the numbers unchecked, which no later
-    // run takes (node #89).
+    // A moved index first: its answers, the probe's too, are another checkout's. A question that
+    // failed before — a file's or the probe's — otherwise than by time, is what cut the answer,
+    // however the index then failed to be read again.
     let probed = holds.as_ref().and_then(|h| h.as_ref().err());
-    let after = r.cbm.index(&r.project, r.deadline).map_err(|e| {
+    super::recheck::recheck(r, r.deadline, ASKED).map_err(|e| {
         let first = out.failed.iter().chain(probed).find(|f| !f.of_time());
-        first.cloned().map_or_else(
-            || GraphError::Unchecked {
-                project: r.project.clone(),
-                during: ASKED,
-                why: e,
-            },
-            budget_said,
-        )
+        match (e, first) {
+            (GraphError::Unchecked { .. }, Some(first)) => budget_said(first.clone()),
+            (e, _) => e,
+        }
     })?;
-    if (&after.at, &after.root) != (&r.index.at, &r.index.root) {
-        return Err(GraphError::Moved {
-            project: r.project.clone(),
-            during: ASKED,
-        });
-    }
     if let Some(holds) = holds
         && !holds.map_err(budget_said)?
     {

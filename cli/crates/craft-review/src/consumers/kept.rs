@@ -14,6 +14,7 @@ use std::time::{Duration, SystemTime};
 use serde::{Deserialize, Serialize};
 
 use super::answer::Answer;
+use super::graph;
 use crate::cancel::Cancel;
 
 mod key;
@@ -31,9 +32,6 @@ const VERSION: u32 = 1;
 /// The directory under the answers that holds each key's lock while a run asks the graph. Its
 /// files are empty and never swept: one removed while a run opens it would let two hold the key.
 const LOCKS: &str = "locks";
-/// How long a run waits for another asking the graph of the same key: past the graph's budget
-/// (90 s) that run asks within.
-const WAIT: Duration = Duration::from_secs(120);
 /// How long a kept answer is left before a later keep removes it.
 const KEPT_FOR: Duration = Duration::from_hours(30 * 24);
 
@@ -51,11 +49,22 @@ struct Entry {
 /// run of the same key kept under `at`'s directory, else `ask`ed and kept there when it lasts and
 /// `cancel` has not stopped the run and the checkout still stands as the key says
 /// ([`Key::still_at`]). One run of a key asks at a time, under the key's lock: a run beside it
-/// waits for it and takes what it kept, so the first answer kept stands. A lock not had within
-/// [`WAIT`] asks the graph and keeps nothing.
+/// waits for it as long as a run can hold the graph ([`graph::held_at_most`] the graph's budget)
+/// and takes what it kept, so the first answer kept stands. A lock not had by then asks the graph
+/// and keeps nothing.
 pub(super) fn answered(
     at: Option<(&Key, &Path)>,
     ask: impl FnOnce() -> (Answer, bool),
+    cancel: &Cancel,
+) -> (Answer, String) {
+    let wait = graph::held_at_most(super::cbm::Cbm::new("").budget);
+    answered_within(at, (ask, wait), cancel)
+}
+
+/// [`answered`], a run beside waited for `wait`.
+pub(super) fn answered_within(
+    at: Option<(&Key, &Path)>,
+    (ask, wait): (impl FnOnce() -> (Answer, bool), Duration),
     cancel: &Cancel,
 ) -> (Answer, String) {
     let Some((key, dir)) = at else {
@@ -64,7 +73,7 @@ pub(super) fn answered(
     if let Some(kept) = taken(dir, key) {
         return kept;
     }
-    let held = lock::locked(&dir.join(LOCKS), &digest(key), WAIT, cancel);
+    let held = lock::locked(&dir.join(LOCKS), &digest(key), wait, cancel);
     let kept = taken(dir, key);
     let (answer, word) = kept.unwrap_or_else(|| {
         let (answer, lasts) = ask();

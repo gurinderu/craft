@@ -5,7 +5,7 @@
 use super::kept::{Scratch, cognitive, kept_files};
 use crate::cancel::Cancel;
 use crate::consumers::answer::Answer;
-use crate::consumers::kept::{answered, key};
+use crate::consumers::kept::{answered, answered_within, key};
 
 /// The hook the stand-in runs while the graph is asked its numbers.
 fn while_asked(s: &Scratch, hook: &str) {
@@ -104,4 +104,45 @@ fn a_run_without_the_key_s_lock_keeps_nothing() {
         1,
         "nothing kept at all"
     );
+}
+
+#[test]
+fn a_run_beside_waits_out_a_holder_that_spends_both_its_budgets() {
+    let s = Scratch::new(false);
+    let diff = crate::git::read_diff(&s.repo, Some("base"), None).unwrap();
+    let walk = crate::consumers::graph::walk(&s.graph.tool);
+    let k = key(&s.repo, &diff, (&s.graph.tool, walk), &[], true).unwrap();
+    // Short budgets: the holder spends an index's and its questions' whole.
+    let budget = std::time::Duration::from_secs(2);
+    let wait = crate::consumers::graph::held_at_most(budget);
+    let answer = |cognitive: &str| Answer {
+        indexed: true,
+        skipped: cognitive.into(),
+        head: diff.head.clone(),
+        ..Answer::default()
+    };
+    let dir = s.kept();
+    let none = Cancel::default();
+    let (first, second) = std::thread::scope(|sc| {
+        let holder = sc.spawn(|| {
+            let ask = || {
+                std::thread::sleep(budget * 2);
+                (answer("the holder's"), true)
+            };
+            answered_within(Some((&k, &dir)), (ask, wait), &none)
+        });
+        std::thread::sleep(std::time::Duration::from_millis(300));
+        let beside = answered_within(
+            Some((&k, &dir)),
+            (|| (answer("asked beside"), true), wait),
+            &none,
+        );
+        (holder.join().unwrap(), beside)
+    });
+    assert_eq!(first.0.skipped, "the holder's");
+    assert_eq!(
+        second.0.skipped, "the holder's",
+        "the run beside gave up and asked"
+    );
+    assert!(second.1.starts_with("not asked again"), "{}", second.1);
 }

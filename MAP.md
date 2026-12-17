@@ -475,13 +475,14 @@ when it moved), the graph's callers merged in (`graph/sites.rs`: none from a che
 numbers of the functions the change touches read after them within a floor of the budget kept for it (`graph/ask.rs`,
 `graph/metrics.rs`, `cbm/functions.rs`), what the two questions came to and whether it lasts (`answer.rs`: an
 index that was ready, each question — a later symbol's or file's too — answered, cut by the time or finding the graph
-holds no numbers, the index read again after them, a time cut kept only from a run that found the index ready as it stood
-rather than indexing it or waiting for another review's index; the questions' budget counted from when the index is ready)
+holds no numbers, the index read again after them — after a first question the time cut too (`graph/recheck.rs`) —, a
+time cut kept only from a run that found the index ready as it stood rather than indexing it, waiting for another review's
+index or finding one indexing when its answers are read; the questions' budget counted from when the index is ready)
 kept in `~/.craft/cbm-answers` under a key of craft's own build, the graph's program, the walk's bounds, the checkout, its
 head, where the diff starts, its uncommitted changes, changed files and symbols, and whether the numbers were asked —
 kept only while the index named that head and the checkout still stands at it with those changes —, one run of a key
 asking at a time under the key's lock, the system's own on a file of its name (`kept/lock.rs`), and a run beside it
-waiting to take what it kept, and a later run of that key taking it as it is, partial too,
+waiting, as long as a run can hold the graph (both budgets and a margin), to take what it kept, and a later run of that key taking it as it is, partial too,
 without asking the graph, the report alone saying so (`kept.rs`, its key in `kept/key.rs`), whether the complexity lens could look decided once (`src/complexity/look.rs`), the report
 naming which sources built it and why the graph was not asked; the whole list
 saved as `consumers.json` in the run directory, each lens task given its own scope's part of it — a directory slice the symbols its files declare, a unit batch the lines under its units — cut to a budget, the rest left in that file (`src/consumers/scope.rs`), to go through line by line; `craft

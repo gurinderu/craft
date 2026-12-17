@@ -30,6 +30,7 @@ pub use error::CbmError;
 pub(crate) use functions::ROWS_PER_FILE;
 pub use functions::{Function, Functions};
 pub use index::Index;
+pub(super) use lock::held as index_held;
 pub use lock::scratch_locks;
 
 pub use probe::{RECORD, answers, look, probe, roots_of, said};

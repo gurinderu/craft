@@ -18,6 +18,9 @@ mod error;
 mod found;
 mod metrics;
 mod owner;
+mod recheck;
+#[cfg(test)]
+mod recheck_first_tests;
 #[cfg(test)]
 mod recheck_tests;
 mod sites;
@@ -94,11 +97,39 @@ pub(super) fn ready(
     })
 }
 
+/// The question the callers ask, as an error about it names it.
+const CALLERS: &str = "its callers were asked";
+
+/// The longest a run holds the graph from its start: its index's budget, then its questions'
+/// (each counted on its own, [`ready`]), and a share of one more for what neither bounds — the git
+/// reads that place the index and the checkout. A run waiting for another of the same head waits
+/// this long before it asks itself (realm @nick/craft, node #89).
+pub(super) fn held_at_most(budget: Duration) -> Duration {
+    budget * 2 + budget / 2
+}
+
+impl Ready {
+    /// Whether another review holds the project's index lock now, indexing it while this run's
+    /// answers were read: a question the time cut was cut by that index, not by this head (realm
+    /// @nick/craft, node #89).
+    pub(super) fn indexing_elsewhere(&self) -> bool {
+        super::cbm::index_held(&self.cbm.locks, &self.project)
+    }
+}
+
 #[cfg(test)]
 impl Ready {
     /// What is left of the questions' budget.
     pub(super) fn time_left(&self) -> Duration {
         self.deadline.saturating_duration_since(Instant::now())
+    }
+
+    /// This, its questions' budget `left` from now.
+    pub(super) fn with_left(self, left: Duration) -> Self {
+        Self {
+            deadline: Instant::now() + left,
+            ..self
+        }
     }
 }
 
@@ -125,36 +156,29 @@ pub(super) fn graph_callers(
     // can still be read once after them.
     let deadline = r.deadline.checked_sub(reserve).unwrap_or(r.deadline);
     let asked_until = deadline.checked_sub(RECHECK).unwrap_or(deadline);
-    let spent = |e: super::cbm::CbmError| {
+    let spent = |e: CbmError| {
         if matches!(e, CbmError::TimeBound) {
-            GraphError::Spent {
-                what: "its callers were asked",
-            }
+            GraphError::Spent { what: CALLERS }
         } else {
             e.into()
         }
     };
-    let mut out = cbm.callers(project, &symbols, asked_until).map_err(spent)?;
-    // Another run may index the same project while this one asks it: the graph swaps its new
-    // index in whole, so answers from before and after the swap would mix (node #533). A question
-    // that failed before, otherwise than by time, is what cut the answer; else an index not read
-    // again leaves the answers unchecked, which no later run takes (node #89).
-    let after = cbm
-        .index(project, deadline)
-        .map_err(|e| match out.failed.clone() {
-            Some(first) if !first.of_time() => GraphError::from(first),
-            _ => GraphError::Unchecked {
-                project: project.clone(),
-                during: "its callers were asked",
-                why: e,
-            },
-        })?;
-    if (&after.at, &after.root) != (&index.at, &index.root) {
-        return Err(GraphError::Moved {
-            project: project.clone(),
-            during: "its callers were asked",
-        });
-    }
+    let mut out = match cbm.callers(project, &symbols, asked_until) {
+        Ok(out) => out,
+        // A first question the time cut is checked too, within the whole budget: the callers'
+        // share may be spent, and one read of the index takes little of the metrics' floor.
+        Err(e) if e.of_time() => {
+            recheck::recheck(r, r.deadline, CALLERS)?;
+            return Err(spent(e));
+        }
+        Err(e) => return Err(spent(e)),
+    };
+    // A question that failed before, otherwise than by time, is what cut the answer, however the
+    // index then failed to be read again.
+    recheck::recheck(r, deadline, CALLERS).map_err(|e| match (e, out.failed.clone()) {
+        (GraphError::Unchecked { .. }, Some(first)) if !first.of_time() => first.into(),
+        (e, _) => e,
+    })?;
     let not_indexed = left_out
         .iter()
         .map(|s| format!("{} (file not indexed by the graph)", s.name));
