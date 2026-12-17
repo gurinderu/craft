@@ -7,6 +7,9 @@
 //! that passes against an implementation broken exactly the way the change promises not to break is
 //! at least Medium, its harm the unmet promise (realm @nick/craft, node #619): the tests lens's brief
 //! and the verifier both read [`PROMISE_FLOOR`], and the floor below raises it once it names that harm.
+//! Every floor here yields to the test-strength hold (realm @nick/craft, node #986): a weak assertion
+//! its verifiers judge test strength at correct code is held at Low after the floors and the cap —
+//! never one naming a security or data-loss harm, nor a missing test ([`super::test_strength`]).
 
 use craft_store::js::JsStr;
 use serde_json::{Map, Value};
@@ -20,7 +23,7 @@ const WEAK: &str = "weak-assertion";
 /// The most a weak assertion is allowed: should-fix.
 pub(super) const WEAK_CEILING: &str = "Medium";
 /// The rule both the tests lens's brief (`lens-briefs/general-tests`) and a test gap's verifier read.
-pub(crate) const PROMISE_FLOOR: &str = "A TEST THAT CANNOT FAIL ON THE CHANGE'S OWN PROMISE is at least Medium: when the change's test passes against an implementation broken exactly the way the change promises not to break (it asserts only a message prefix, its fixture derives the expected value the same way the code does, its assertion cannot tell the right answer from a substituted one), it is a weak assertion whose regression is that broken promise and whose harm is intent-unmet, at Medium (should-fix); a plain coverage gap — the change pinned by a test, only not from every side — stays Low. Its verifiers still judge whether the code that test covers is correct as written; when they judge it correct, the finding is test strength at correct code and is held at Low.";
+pub(crate) const PROMISE_FLOOR: &str = "A TEST THAT CANNOT FAIL ON THE CHANGE'S OWN PROMISE is at least Medium: when the change's test passes against an implementation broken exactly the way the change promises not to break (it asserts only a message prefix, its fixture derives the expected value the same way the code does, its assertion cannot tell the right answer from a substituted one), it is a weak assertion whose regression is that broken promise and whose harm is intent-unmet, at Medium (should-fix); a plain coverage gap — the change pinned by a test, only not from every side — stays Low. Its verifiers still judge whether the code that test covers is correct as written; when they judge it correct, the finding is test strength at correct code and is held at Low — unless it names a security or data-loss harm or is a missing test (no test pins the behaviour at all), which keep their severity.";
 /// The weak-assertion floor's note, after the severity it raised from.
 const NOTE_HEAD: &str = " (raised to Medium from ";
 const NOTE_MARK: &str =

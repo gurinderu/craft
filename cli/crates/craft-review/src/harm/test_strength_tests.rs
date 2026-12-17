@@ -108,6 +108,39 @@ fn a_missing_test_is_never_held_whatever_its_votes_say() {
 }
 
 #[test]
+fn a_missing_test_merged_under_a_weak_assertion_base_is_never_held() {
+    let missing = finding(&json!({"severity": "Medium", "testGap": "missing",
+        "title": "the egress side has no test at all"}));
+    let weak = finding(&json!({"severity": "High", "testGap": "weak-assertion",
+        "regression": "egress stops applying the rule", "title": "the rule test asserts only the status"}));
+    let (pool, _) = crate::dedup::merge(&[missing, weak], Some(&json!({"groups": [[0, 1]]})));
+    let [merged] = pool.as_slice() else {
+        panic!("one merged finding: {pool:?}");
+    };
+    assert_eq!(
+        merged["testGap"], "weak-assertion",
+        "the base is the worst: {merged}"
+    );
+    let out = settled(merged, &both(true));
+    assert_eq!(out[MARK], true, "{out}");
+    assert_ne!(out["severity"], "Low", "{out}");
+    assert!(!why(&out).contains("held at Low"), "{out}");
+    let (alone, _) = crate::dedup::merge(
+        &[
+            finding(&json!({"severity": "High", "testGap": "weak-assertion",
+            "regression": "r", "title": "a"})),
+            finding(&json!({"severity": "Medium", "title": "b", "line": 9})),
+        ],
+        Some(&json!({"groups": [[0, 1]]})),
+    );
+    assert_eq!(
+        settled(&alone[0], &both(true))["severity"],
+        "Low",
+        "no missing member: {alone:?}"
+    );
+}
+
+#[test]
 fn a_finding_naming_a_security_or_data_loss_harm_is_never_held() {
     let mut rejects = vote(true, "none");
     rejects["harmSupported"] = json!(false);

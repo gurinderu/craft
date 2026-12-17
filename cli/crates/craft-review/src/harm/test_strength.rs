@@ -4,7 +4,8 @@
 //! finding naming wrong behaviour, a lost record, a security or data-loss path, or a promised
 //! behaviour with no test at all is not this class, and its verifier answers false. A finding that
 //! names a security or data-loss harm — its own or one of its merged claims — or that is a missing
-//! test (`testGap` `missing`: no test pins the behaviour at all) is never held, whatever its votes say.
+//! test (`testGap` `missing`: no test pins the behaviour at all), itself or any finding merged into
+//! it, is never held, whatever its votes say.
 
 use serde_json::{Map, Value};
 
@@ -20,6 +21,26 @@ const HELD: &str = "Low";
 const NEVER_HELD: [&str; 2] = ["security", "data-loss"];
 /// The test gap that is no test at all, never held.
 const MISSING: &str = "missing";
+/// A merged finding's mark that one of its members was a missing test, whatever its base's own
+/// `testGap` says: the merge keeps the base's reading, and this keeps the guard.
+const MISSING_MEMBER: &str = "missingTestMerged";
+
+/// Whether `f` is a missing test, or a finding a missing test was merged into.
+fn is_missing(f: &Value) -> bool {
+    text(f, "testGap") == Some(MISSING) || f.get(MISSING_MEMBER) == Some(&Value::Bool(true))
+}
+
+/// Marks the merged finding `out` when one of its `members` was a missing test and its base is
+/// not one itself.
+pub(crate) fn carry_missing(out: &mut Map<String, Value>, members: &[&Value]) {
+    if text_of(out, "testGap") != Some(MISSING) && members.iter().any(|m| is_missing(m)) {
+        out.insert(MISSING_MEMBER.into(), Value::Bool(true));
+    }
+}
+
+fn text_of<'a>(m: &'a Map<String, Value>, k: &str) -> Option<&'a str> {
+    m.get(k).and_then(Value::as_str)
+}
 
 /// Whether a strict majority of the shaped `votes` judge the finding test strength at correct code.
 pub(crate) fn judged(votes: &[&Value]) -> bool {
@@ -61,14 +82,13 @@ fn names_kept_harm(f: &Value) -> bool {
 }
 
 /// `f` held at Low, with a note saying why, when it carries the mark, sits above Low, names no
-/// security or data-loss harm and is not a missing test; else unchanged.
+/// security or data-loss harm and is not a missing test, nor merged from one; else unchanged.
 pub(crate) fn hold(f: &Value) -> Value {
     let severity = text(f, "severity").unwrap_or("");
     let above = severity_rank(severity)
         .zip(severity_rank(HELD))
         .is_some_and(|(at, held)| at < held);
-    let missing = text(f, "testGap") == Some(MISSING);
-    if f.get(MARK) != Some(&Value::Bool(true)) || !above || names_kept_harm(f) || missing {
+    if f.get(MARK) != Some(&Value::Bool(true)) || !above || names_kept_harm(f) || is_missing(f) {
         return f.clone();
     }
     let mut out = f.as_object().cloned().unwrap_or_default();
