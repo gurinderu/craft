@@ -144,8 +144,8 @@ fn a_project_rule_the_judge_puts_a_finding_under_covers_it() {
     assert_contains_all(
         &prompt_of(&s["tasks"][0]),
         &[
-            "whether a finding of this code review falls under a project rule",
-            r#""rule":{"id":"rule-0123456789","rule":"f may return any constant","scope":"src","lens":""}"#,
+            "whether that finding of this code review falls under that project rule",
+            r#""rules":[{"index":0,"id":"rule-0123456789","rule":"f may return any constant","scope":"src","lens":""}]"#,
         ],
     );
     let done = submit(

@@ -11,9 +11,9 @@ fn finding(file: &str, severity: &str) -> Value {
 }
 
 #[test]
-fn past_the_bound_a_high_is_judged_with_the_lows_and_a_critical_goes_last() {
+fn past_the_bound_a_high_is_judged_with_the_mediums_and_a_critical_goes_last() {
     let mut findings: Vec<Value> = (0..SENT_MAX)
-        .map(|i| finding(&format!("o{i}.rs"), "Low"))
+        .map(|i| finding(&format!("o{i}.rs"), "Medium"))
         .collect();
     findings.push(finding("c.rs", "Critical"));
     findings.push(finding("h.rs", "High"));
@@ -71,7 +71,7 @@ fn a_critical_read_through_javascripts_trim_is_raised_under_a_covering_rule() {
 /// paths, or none.
 fn cut_notice(focus: &[String]) -> String {
     let findings: Vec<Value> = (0..=SENT_MAX)
-        .map(|i| finding(&format!("o{i}.rs"), "Low"))
+        .map(|i| finding(&format!("o{i}.rs"), "Medium"))
         .collect();
     let rule = PriorDecision {
         id: "rule-a".into(),
@@ -128,4 +128,89 @@ fn a_long_rule_title_is_clipped_in_the_covered_note_and_kept_whole_beside_it() {
         "{note}"
     );
     assert_eq!(f["ruleTitle"], title.as_str());
+}
+
+#[test]
+fn low_and_info_findings_are_skipped_by_the_rule_judge_and_tasks_use_sonnet() {
+    let rule = PriorDecision {
+        id: "rule-a".into(),
+        kind: RecordKind::Rule,
+        title: "clones are fine".into(),
+        scope: ".".into(),
+        reason: "r".into(),
+        ..PriorDecision::default()
+    };
+    let only_low_info = vec![
+        finding("a.rs", "Low"),
+        finding("b.rs", "Info"),
+        finding("c.rs", " low "),
+        finding("d.rs", "\u{feff}info"),
+    ];
+    let skipped = Pairs::new(&only_low_info, std::slice::from_ref(&rule), &[]);
+    assert!(skipped.pairs().is_empty());
+    assert!(skipped.tasks(&only_low_info).unwrap().is_empty());
+    let out = apply(only_low_info, &skipped, &[], "why");
+    assert_eq!(out.kept.len(), 4);
+    assert!(out.covered.is_empty() && out.notices.is_empty());
+
+    let mixed = vec![
+        finding("a.rs", "Low"),
+        finding("b.rs", "Medium"),
+        finding("c.rs", "High"),
+        finding("d.rs", "Critical"),
+        finding("e.rs", "Info"),
+    ];
+    let p = Pairs::new(&mixed, &[rule], &[]);
+    assert_eq!(p.pairs(), [(1, 0), (2, 0), (3, 0)]);
+    let tasks = p.tasks(&mixed).unwrap();
+    assert_eq!(tasks.len(), 1);
+    assert_eq!(tasks[0].model, crate::agent::Model::Sonnet);
+}
+
+#[test]
+fn rule_judge_prompt_deduplicates_shared_rules_and_findings() {
+    let rules = vec![
+        PriorDecision {
+            id: "rule-1".into(),
+            kind: RecordKind::Rule,
+            title: "UNIQUE_RULE_ONE_MARKER ".repeat(10),
+            scope: ".".into(),
+            reason: "r".into(),
+            ..PriorDecision::default()
+        },
+        PriorDecision {
+            id: "rule-2".into(),
+            kind: RecordKind::Rule,
+            title: "UNIQUE_RULE_TWO_MARKER ".repeat(10),
+            scope: ".".into(),
+            reason: "r".into(),
+            ..PriorDecision::default()
+        },
+    ];
+    let findings = vec![
+        finding("a.rs", "Medium"),
+        finding("b.rs", "High"),
+        finding("c.rs", "Medium"),
+    ];
+    let p = Pairs::new(&findings, &rules, &[]);
+    assert_eq!(p.pairs().len(), 6);
+    let asks = p.asks(&findings).unwrap();
+    assert_eq!(asks.len(), 1);
+    let prompt = &asks[0].prompt;
+    assert_eq!(
+        prompt.matches("UNIQUE_RULE_ONE_MARKER").count(),
+        10,
+        "rule-1 text appears once, not repeated across 3 findings"
+    );
+    assert_eq!(
+        prompt.matches("UNIQUE_RULE_TWO_MARKER").count(),
+        10,
+        "rule-2 text appears once, not repeated across 3 findings"
+    );
+    assert_eq!(
+        prompt.matches("defect in a.rs").count(),
+        1,
+        "finding a.rs appears once, not repeated across 2 rules"
+    );
+    assert!(prompt.contains(r#""pairs":[{"pair":0,"rule":0,"finding":0}"#));
 }

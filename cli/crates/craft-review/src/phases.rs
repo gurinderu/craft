@@ -217,7 +217,7 @@ fn plan_tracks(run: &mut RunState, profiles: &[Profile]) {
         let unscouted = crate::composition::allow::names_none(run.context.allowed.as_ref(), p);
         if scout.is_none() && !unscouted {
             run.not_run.push(format!(
-                "{} scout classification — the plan is the conservative fallback (the security floor, 3-vote, 2 rounds — 3 when its counted lines make it large), not a scouted one ({})",
+                "{} scout classification — the plan is the conservative fallback (the security floor, 3-vote, 2 rounds), not a scouted one ({})",
                 p.id,
                 why_failed(task)
             ));

@@ -1,13 +1,29 @@
 //! Which lens dispatches a later round sends again (realm @nick/craft, node #625): round 2 and
 //! later send only the dispatches — a lens of a profile, on its slice when sliced — whose answer in
-//! the round before held a finding the pool lacked, a lens past its own round limit excepted. A
-//! dispatch that gave no answer after its retries within its round is a hole the verdict reads as
-//! INCOMPLETE, as in a one-round plan; no later round sends it again. The plan's `max_rounds`
-//! stays the ceiling.
+//! the round before held a new Medium or higher (`Critical`, `High`, or `Medium`) finding the pool
+//! lacked, a lens past its own round limit excepted. A dispatch that gave no answer after its
+//! retries within its round is a hole the verdict reads as INCOMPLETE, as in a one-round plan; no
+//! later round sends it again. The plan's `max_rounds` stays the ceiling.
+
+use craft_store::js::JsStr;
+use serde_json::Value;
 
 use super::{Rounds, SLICE_SEP, lens_key};
 use crate::plan::Plan;
 use crate::profile::Profile;
+
+/// Whether a finding's severity warrants rerunning its lens in a later round: `Critical`, `High`,
+/// or `Medium` only (`Low` and `Info` findings do not hold verdicts or merges).
+pub(super) fn warrants_rerun(f: &Value) -> bool {
+    let s = f
+        .get("severity")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .js_trim();
+    s.eq_ignore_ascii_case("critical")
+        || s.eq_ignore_ascii_case("high")
+        || s.eq_ignore_ascii_case("medium")
+}
 
 /// The rounds `lens` runs at most, `None` when only the plan bounds it: one for a metrics lens,
 /// which reads numbers another round would not change, and for the design lens, whose decisions

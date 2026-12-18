@@ -46,6 +46,14 @@ pub(super) fn is_critical(f: &Value) -> bool {
         .eq_ignore_ascii_case("critical")
 }
 
+/// Whether a finding is Low or Info, which the rule judge skips because neither holds a verdict or
+/// merge.
+fn is_low_or_info(f: &Value) -> bool {
+    let s = crate::js::text(f.get("severity"));
+    let s = s.js_trim();
+    s.eq_ignore_ascii_case("low") || s.eq_ignore_ascii_case("info")
+}
+
 /// Whether rule `r` may cover `f`: its file inside the rule's scope, and, when the rule names a
 /// lens, raised by it (`ruleCandidate`).
 pub(super) fn candidate(f: &Value, r: &PriorDecision) -> bool {
@@ -118,6 +126,9 @@ impl Pairs {
         let rules: Vec<PriorDecision> = rules.into_iter().cloned().collect();
         let mut pairs: Vec<(usize, usize)> = Vec::new();
         for (fi, f) in findings.iter().enumerate() {
+            if is_low_or_info(f) {
+                continue;
+            }
             for (ri, r) in rules.iter().enumerate() {
                 if candidate(f, r) {
                     pairs.push((fi, ri));
