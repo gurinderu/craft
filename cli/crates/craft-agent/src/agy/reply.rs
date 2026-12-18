@@ -1,6 +1,7 @@
 //! Only the final result counts. A headless refusal need not fail the process
 //! or even its result (realm @nick/craft, node #995).
 
+use std::ops::Range;
 use std::process::Output;
 
 use serde_json::Value;
@@ -47,61 +48,99 @@ fn negation(word: &str) -> bool {
     matches!(word, "never" | "cannot" | "isn" | "wasn" | "must")
 }
 
-fn question_target(head: &str) -> bool {
+fn question_target(head: &str) -> Option<&str> {
     let prompt = head
         .rsplit(|c: char| !name_char(c) && !c.is_whitespace())
         .next()
         .unwrap_or_default();
     let mut parts = prompt.split_whitespace().rev();
-    let Some(name) = parts.next() else {
-        return false;
-    };
-    let verb = match parts.next() {
-        Some("tool") => parts.next(),
-        other => other,
-    };
-    matches!(verb, Some("allow" | "approve" | "confirm"))
-        && !name.ends_with('.')
-        && name.chars().all(name_char)
+    let name = parts.next()?;
+    let mut verb = parts.next()?;
+    if verb.eq_ignore_ascii_case("tool") {
+        verb = parts.next()?;
+    }
+    (!name.ends_with('.')
+        && matches!(
+            verb.to_ascii_lowercase().as_str(),
+            "allow" | "approve" | "confirm"
+        ))
+    .then_some(verb)
 }
 
-// Read the whole question before sentence or clause punctuation can split
-// a dotted target or its arguments. Each parenthesis is visited once.
-fn approval_question(line: &str) -> bool {
-    let mut depth = 0;
-    let mut parts = line.split_inclusive(['(', ')', '?']).peekable();
-    while let Some(part) = parts.next() {
-        if part.strip_suffix('?').is_some_and(question_target) {
-            return true;
+// Index each suffix independently so a truncated call cannot hide the next
+// prompt or force a rescan (realm @nick/craft, node #1010). At either paren
+// record the next unmatched ')' to its right, or EOF. An opening quote skips
+// to the state after the next like quote, regardless of earlier broken quotes.
+fn call_ends(message: &str) -> Vec<usize> {
+    let eof = message.len();
+    let mut ends = vec![eof; eof];
+    let (mut next, mut single, mut double) = (eof, eof, eof);
+    for (at, mark) in message.rmatch_indices(['(', ')', '\'', '"']) {
+        let prefix = message.split_at(at).0;
+        if prefix.bytes().rev().take_while(|&b| b == b'\\').count() % 2 == 1 {
+            continue;
         }
-        if let Some(head) = part.strip_suffix('(') {
-            if depth > 0 || question_target(head) {
-                depth += 1;
-            }
-        } else if depth > 0 && part.ends_with(')') {
-            depth -= 1;
-            if depth == 0
-                && parts
-                    .peek()
-                    .is_some_and(|s| s.trim_start().starts_with('?'))
-            {
-                return true;
-            }
+        if let Some(slot) = ends.get_mut(at) {
+            *slot = next;
+        }
+        match mark {
+            ")" => next = at,
+            "(" => next = ends.get(next).copied().unwrap_or(eof),
+            "'" => std::mem::swap(&mut single, &mut next),
+            "\"" => std::mem::swap(&mut double, &mut next),
+            _ => {}
         }
     }
-    false
+    ends
+}
+
+// Find complete prompts before splitting dotted names, clauses or lines.
+// Advance past each call once, even when it isn't followed by a question.
+fn approval_questions(message: &str) -> impl Iterator<Item = Range<usize>> {
+    let ends = std::cell::LazyCell::new(|| call_ends(message));
+    let mut rest = message;
+    std::iter::from_fn(move || {
+        while let Some(at) = rest.find(['(', '?']) {
+            let (head, tail) = rest.split_at(at);
+            rest = tail.split_at(1).1;
+            let Some(verb) = question_target(head) else {
+                continue;
+            };
+            if tail.starts_with('(') {
+                let end = *ends.get(message.len() - tail.len())?;
+                let Some(after) = message.get(end..)?.strip_prefix(')') else {
+                    continue;
+                };
+                rest = after.trim_start();
+                let Some(next) = rest.strip_prefix('?') else {
+                    continue;
+                };
+                rest = next;
+            }
+            return Some(message.substr_range(verb)?.start..message.len() - rest.len());
+        }
+        None
+    })
+}
+
+fn denial(word: &str) -> bool {
+    matches!(
+        word,
+        "denied" | "denial" | "blocked" | "forbidden" | "refused" | "rejected" | "disallowed"
+    )
 }
 
 fn status_code(token: &str) -> bool {
-    token.split_once(['_', '-']).is_some_and(|(head, _)| {
-        (permission(head) || negation(head) || matches!(head, "access" | "soft" | "not"))
-            && refusal(token, true)
+    token.split_once(['_', '-', '.']).is_some_and(|(head, _)| {
+        denial(head)
+            || ((permission(head) || negation(head) || matches!(head, "access" | "soft" | "not"))
+                && refusal(token, true))
     })
 }
 
 // A label alone is ambiguous: "Tool" can introduce a status instead of a name.
 fn tool_target(previous: &str, token: &str, tail: &str, rest: &str) -> bool {
-    if !matches!(previous, "" | "tool") || permission(token) || status_code(token) {
+    if !matches!(previous, "" | "tool") || permission(token) {
         return false;
     }
     let compound = token.contains(['_', '-', '.']);
@@ -116,10 +155,10 @@ fn tool_target(previous: &str, token: &str, tail: &str, rest: &str) -> bool {
         Some("is" | "was") => next.next(),
         first => first,
     };
-    let verb = verb
-        .unwrap_or_default()
-        .trim_end_matches(['.', ',', ';', ':', '!']);
-    (grant(verb) || (compound && verb == "completed")) && !next.next().is_some_and(permission)
+    let raw = verb.unwrap_or_default();
+    let verb = raw.trim_end_matches(['.', ',', ';', ':', '!']);
+    (grant(verb) || (compound && verb == "completed"))
+        && (raw.ends_with(['.', ',', ';', '!']) || !next.next().is_some_and(permission))
 }
 
 // Keep target identifiers out of both the word scan and the sentence splitter.
@@ -135,7 +174,11 @@ fn notice_text(line: &str) -> String {
         let token = part.trim_end_matches(|c| !name_char(c) || c == '.');
         let tail = part.strip_prefix(token).unwrap_or_default();
         if !token.is_empty() {
-            let current = if target || tool_target(previous, token, tail, rest) {
+            let current = if target {
+                "id"
+            } else if status_code(token) {
+                "denied"
+            } else if tool_target(previous, token, tail, rest) {
                 "id"
             } else if token == "request-review" {
                 "mode"
@@ -164,14 +207,13 @@ fn notice_text(line: &str) -> String {
 
 fn notice(line: &str) -> bool {
     let text = notice_text(line);
-    approval_question(&text)
-        || text.split_inclusive(['.', '!', '?']).any(|sentence| {
-            let mut subject = false;
-            sentence.split([';', ',']).any(|clause| {
-                subject = words(clause).any(permission) || (subject && continuation(clause));
-                refusal(clause, subject)
-            })
+    text.split_inclusive(['.', '!', '?']).any(|sentence| {
+        let mut subject = false;
+        sentence.split([';', ',']).any(|clause| {
+            subject = words(clause).any(permission) || (subject && continuation(clause));
+            refusal(clause, subject)
         })
+    })
 }
 
 fn status_reason(line: &str) -> Option<&str> {
@@ -183,11 +225,15 @@ fn status_reason(line: &str) -> Option<&str> {
     (code.len() == 3 && code.bytes().all(|c| c.is_ascii_digit())).then(|| rest.trim_start())
 }
 
+const ACCESS_ERRORS: &[&str] = &[
+    "forbidden",
+    "access denied",
+    "permission denied",
+    "permission_denied",
+];
+
 fn access_error(reason: &str) -> bool {
-    matches!(
-        reason,
-        "forbidden" | "access denied" | "permission denied" | "permission_denied"
-    )
+    ACCESS_ERRORS.contains(&reason)
 }
 
 fn model_name(name: &str) -> bool {
@@ -208,26 +254,57 @@ fn invalid_selection(line: &str) -> bool {
     name == echoed && model_name(name)
 }
 
+fn counted_explanation(detail: &str) -> bool {
+    let Some((when, rest)) = detail.split_once(' ') else {
+        return false;
+    };
+    let Some((count, unit)) = rest.split_once(' ') else {
+        return false;
+    };
+    matches!(when, "after" | "beyond")
+        && !count.is_empty()
+        && count.bytes().all(|b| b.is_ascii_digit())
+        && matches!(
+            unit,
+            "attempts to send requests"
+                | "seconds while processing requests"
+                | "requests"
+                | "api calls"
+        )
+}
+
 fn provider_refusal(reason: &str) -> bool {
-    if let Some(head) = reason
-        .strip_suffix(" on all requests")
-        .or_else(|| reason.strip_suffix(" while processing requests"))
-    {
-        return access_error(head);
-    }
-    let (head, target) = reason.split_once(" for ").unwrap_or((reason, ""));
-    access_error(head)
-        && (matches!(target, "" | "this request")
-            || target
-                .strip_prefix("model <")
+    let Some(detail) = ACCESS_ERRORS
+        .iter()
+        .find_map(|head| reason.strip_prefix(head))
+    else {
+        return false;
+    };
+    match detail {
+        ""
+        | " for this request"
+        | " on all requests"
+        | " while processing requests"
+        | " because requests to this model require additional tokens"
+        | " since the account has insufficient tokens"
+        | " as requests are disabled" => true,
+        _ => {
+            detail
+                .strip_prefix(" for model <")
                 .and_then(|s| s.strip_suffix('>'))
-                .is_some_and(model_name))
+                .is_some_and(model_name)
+                || detail.strip_prefix(' ').is_some_and(counted_explanation)
+        }
+    }
 }
 
 // On failure only, keep standalone host diagnostics (realm @nick/craft, nodes #913, #995).
 // Match the whole line: a notice can itself quote a login or balance error.
 fn host_diagnostic(line: &str) -> bool {
-    let line = line.trim().trim_end_matches('.');
+    let line = line
+        .trim_start_matches(|c: char| c.is_whitespace() || c == '\u{feff}')
+        .trim_end()
+        .trim_end_matches('.');
     if invalid_selection(line) {
         return true;
     }
@@ -245,6 +322,7 @@ fn host_diagnostic(line: &str) -> bool {
     match head.trim() {
         "request rejected" | "payment rejected" => {
             BALANCE_CODES.contains(&detail)
+                || matches!(detail, "package has expired" | "plan does not yet include")
                 || matches!(
                     detail.replace(['_', '-'], " ").as_str(),
                     "insufficient balance" | "insufficient balance error" | "insufficient quota"
@@ -258,16 +336,45 @@ fn host_diagnostic(line: &str) -> bool {
     }
 }
 
+// A complete question yields one None, so neither path can read the
+// arguments as diagnostics (realm @nick/craft, node #1010).
+fn diagnostic_lines(message: &str) -> impl Iterator<Item = Option<&str>> {
+    let mut questions = approval_questions(message).peekable();
+    // CRLF is one boundary; a lone CR is another.
+    let mut lines = message.lines().flat_map(|line| line.split('\r'));
+    std::iter::from_fn(move || {
+        let first = lines.next()?;
+        let mut end = message.substr_range(first).unwrap_or_default().end;
+        let mut line = Some(first);
+        while let Some(span) = questions.next_if(|span| span.start < end) {
+            line = None;
+            while end < span.end {
+                end = message.substr_range(lines.next()?).unwrap_or_default().end;
+            }
+        }
+        Some(line)
+    })
+}
+
 fn redact_notices(message: &str) -> String {
     let mut safe = String::new();
-    for line in message.split_inclusive('\n') {
-        if notice(line) && !host_diagnostic(line) {
-            safe.push_str(APPROVAL);
-            if line.ends_with('\n') {
-                safe.push('\n');
+    let mut lines = diagnostic_lines(message).peekable();
+    while let Some(line) = lines.next() {
+        match line {
+            None => safe.push_str(APPROVAL),
+            Some(line) if notice(line) && !host_diagnostic(line) => {
+                // Indented targets and arguments belong to this notice, even
+                // when they contain words that look like a provider refusal.
+                while lines
+                    .next_if(|s| s.is_some_and(|s| s.starts_with([' ', '\t'])))
+                    .is_some()
+                {}
+                safe.push_str(APPROVAL);
             }
-        } else {
-            safe.push_str(line);
+            Some(line) => safe.push_str(line),
+        }
+        if lines.peek().is_some() || message.ends_with('\n') {
+            safe.push('\n');
         }
     }
     safe
@@ -352,15 +459,7 @@ fn refusal(line: &str, subject: bool) -> bool {
     if has(&["allow", "approve", "confirm"]) && (line.contains('?') || has(&["please", "to"])) {
         return true;
     }
-    if has(&[
-        "denied",
-        "denial",
-        "blocked",
-        "forbidden",
-        "refused",
-        "rejected",
-        "disallowed",
-    ]) {
+    if words(line).any(denial) {
         return true;
     }
     let mut pending = line.contains('?') || has(&["cannot", "missing", "unable", "without"]);
@@ -487,7 +586,11 @@ pub(super) fn read(output: &Output, shaped: bool) -> Result<AgentReply, AgentErr
     let failure = stream
         .tool_error
         .as_deref()
-        .or_else(|| stderr.lines().any(notice).then_some(APPROVAL))
+        .or_else(|| {
+            diagnostic_lines(&stderr)
+                .any(|line| line.is_none_or(notice))
+                .then_some(APPROVAL)
+        })
         .or(stream.failure)
         .or_else(|| (shaped && structured.is_none()).then_some("agy gave no structured object"))
         .or_else(|| (!shaped && text.is_none()).then_some("agy gave no response"));

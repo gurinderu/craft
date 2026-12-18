@@ -209,8 +209,12 @@ fn agy_a_separate_balance_refusal_survives_notice_redaction() {
     assert_marker_absent(&b, &out);
 }
 
-#[expect(clippy::unwrap_used, reason = "fixture failures must fail the test")]
 fn agy_first_task(b: &Bench, error: &str, stderr: &str) -> std::process::Output {
+    agy_task_stream(b, &agy_failure(error), stderr, 1)
+}
+
+#[expect(clippy::unwrap_used, reason = "fixture failures must fail the test")]
+fn agy_task_stream(b: &Bench, stream: &str, stderr: &str, exit: u8) -> std::process::Output {
     crate::common::write_executable(
         &b.path("host"),
         r#"#!/bin/sh
@@ -222,7 +226,7 @@ if mkdir "$FIXTURE/first" 2>/dev/null; then
   cat > /dev/null
   printf '%s\n' "$FIRST"
   printf '%s\n' "$DIAGNOSTIC" >&2
-  exit 1
+  exit "$FIRST_EXIT"
 fi
 exec node "$FIXTURE/host.mjs" "$@"
 "#,
@@ -235,7 +239,8 @@ exec node "$FIXTURE/host.mjs" "$@"
         .arg(b.path("run"))
         .env_remove("CRAFT_AGY_MODELS")
         .env("PROBE", OK)
-        .env("FIRST", agy_failure(error))
+        .env("FIRST", stream)
+        .env("FIRST_EXIT", exit.to_string())
         .env("DIAGNOSTIC", stderr)
         .env("CRAFT_PACE_BACKOFF_MS", "1")
         .args(["--no-recall", "--no-dimensions"])
@@ -245,6 +250,74 @@ exec node "$FIXTURE/host.mjs" "$@"
 
 fn agy_failure(error: &str) -> String {
     serde_json::json!({"event":"result","result":{"status":"ERROR","error":error}}).to_string()
+}
+
+#[test]
+fn agy_failed_task_records_usage_once_without_a_price() {
+    let stream = serde_json::json!({"event":"result","result":{
+        "status":"ERROR","error":"402 Payment Required","usage":{
+            "input_tokens":100,"cache_read_tokens":37,"output_tokens":19,
+            "thinking_tokens":8,"total_tokens":119
+        }
+    }});
+    for exit in [0, 1] {
+        let b = Bench::new();
+        let out = agy_task_stream(&b, &stream.to_string(), "", exit);
+        b.expect(&out, 1);
+        let ledger = std::fs::read_to_string(b.path("run/tasks.jsonl")).unwrap();
+        let mut attempts = ledger
+            .lines()
+            .map(|line| serde_json::from_str::<serde_json::Value>(line).unwrap())
+            .filter(|e| e["type"] == "attempt");
+        let attempt = attempts.next().unwrap();
+        assert!(attempts.next().is_none(), "{ledger}");
+        assert_eq!(attempt["backend"], "agy");
+        assert_eq!(attempt["got"], "limit");
+        assert_eq!(
+            attempt["tokens"],
+            serde_json::json!({"input":63,"output":19,"cacheRead":37,"cacheWrite":0,"total":119})
+        );
+        assert_eq!(attempt.get("costUsd"), Some(&serde_json::Value::Null));
+    }
+}
+
+#[test]
+fn agy_only_host_errors_stop_a_probe_or_task_for_login_or_usage() {
+    for (signal, cause) in [
+        ("Authentication required", "login"),
+        ("Weekly limit reached", "limit"),
+    ] {
+        let prose = format!("private-marker {signal}");
+        let step = serde_json::json!({"event":"step_update","step_update":{
+            "text_delta":prose,"tool_info":{"output":prose,"error":{"message":prose}}
+        }});
+        let error = "peer disconnected";
+        let result = serde_json::json!({"event":"result","result":{
+            "status":"ERROR","response":prose,"error":error
+        }});
+        let stream = format!("{step}\n{result}");
+        private_probe(&stream, "", error);
+
+        let b = Bench::new();
+        let out = agy_probe(&b, &agy_failure(signal), "");
+        b.expect(&out, 1);
+        assert_eq!(b.calls(), ["probe"]);
+        assert!(stdout(&out).contains(signal), "{}", stdout(&out));
+
+        for (first, got, code) in [(&stream, "unanswered", 0), (&agy_failure(signal), cause, 1)] {
+            let b = Bench::new();
+            let out = agy_task_stream(&b, first, "", 1);
+            b.expect(&out, code);
+            assert_marker_absent(&b, &out);
+            let ledger = std::fs::read_to_string(b.path("run/tasks.jsonl")).unwrap();
+            let attempt = ledger
+                .lines()
+                .map(|line| serde_json::from_str::<serde_json::Value>(line).unwrap())
+                .find(|e| e["type"] == "attempt")
+                .unwrap();
+            assert_eq!(attempt["got"], got, "{signal}: {ledger}");
+        }
+    }
 }
 
 const HTTP_RATE: &str = "HTTP 429 Too Many Requests\r\n\r\n<html>private-marker</html>";
@@ -294,6 +367,29 @@ fn agy_proxy_pages_neither_stop_nor_pace_a_task_or_disclose_the_body() {
 }
 
 #[test]
+fn agy_only_approval_outside_a_proxy_page_invalidates_a_successful_probe() {
+    let page = format!("<html>\n<body>\n{NOTICE}\n</body>\n</html>");
+    let b = Bench::new();
+    let out = agy_probe(&b, OK, &page);
+    b.expect(&out, 1);
+    assert_eq!(b.calls(), ["probe", "task"]);
+    assert!(stdout(&out).contains("balance or quota: 402 Payment Required"));
+    assert_marker_absent(&b, &out);
+    let events = String::from_utf8_lossy(&out.stderr);
+    assert!(
+        events.contains("preflight: agy's own model answers"),
+        "{events}"
+    );
+    assert!(!events.contains("could not be checked"));
+    let state = read(&b.path("run/state.json"));
+    assert!(!state.to_string().contains("could not be checked"));
+
+    for outside in [format!("{NOTICE}\n{page}"), format!("{page}\n{NOTICE}")] {
+        private_probe(OK, &outside, "Tool requires approval");
+    }
+}
+
+#[test]
 fn agy_stderr_and_result_pages_do_not_supply_a_probe_refusal() {
     for page in [
         HTTP_RATE,
@@ -306,6 +402,121 @@ fn agy_stderr_and_result_pages_do_not_supply_a_probe_refusal() {
     ] {
         private_probe(FAILED, page, "a proxy returned a page");
         private_probe(&agy_failure(page), "", "a proxy returned a page");
+    }
+}
+
+#[expect(
+    clippy::unwrap_used,
+    clippy::indexing_slicing,
+    reason = "malformed events must fail the test"
+)]
+fn has_event(out: &std::process::Output, kind: &str, field: &str, reason: &str) -> bool {
+    String::from_utf8_lossy(&out.stderr).lines().any(|line| {
+        let e: serde_json::Value = serde_json::from_str(line).unwrap();
+        e["type"] == kind && e[field].as_str().is_some_and(|s| s.contains(reason))
+    })
+}
+
+#[test]
+fn agy_only_a_rate_line_outside_the_page_counts_at_preflight() {
+    // The page has its own status so a preceding 429 cannot be its header.
+    let body = "HTTP 502 Bad Gateway\n\n<html>\nprivate-marker";
+    let page = format!("{body}\n</html>");
+    for rate in ["429 Too Many Requests", "429"] {
+        for (stderr, outside) in [
+            (format!("{body}\n{rate}\n</html>"), false),
+            (format!("{rate}\n{page}"), true),
+            (format!("{page}\n{rate}"), true),
+        ] {
+            let b = Bench::new();
+            let out = agy_probe(&b, FAILED, &stderr);
+            b.expect(&out, 1);
+            assert_marker_absent(&b, &out);
+            assert_eq!(b.calls(), ["probe", "task"]);
+            let cause =
+                format!("preflight: agy's own model — refused for the request rate ({rate})");
+            assert_eq!(has_event(&out, "log", "line", &cause), outside, "{stderr}");
+            assert_eq!(has_event(&out, "degraded", "note", "preflight:"), !outside);
+            let state = read(&b.path("run/state.json"));
+            let notes = state["degraded"].to_string();
+            assert_eq!(notes.contains("preflight:"), !outside, "{notes}");
+            if !outside {
+                let page_reason = "a proxy returned a page";
+                assert!(has_event(&out, "degraded", "note", page_reason));
+                assert!(has_event(&out, "log", "line", "could not be checked"));
+                assert!(notes.contains(page_reason));
+            }
+            assert_eq!(state["stopped"]["cause"], "limit");
+            assert!(
+                state["stopped"]["text"]
+                    .to_string()
+                    .contains("402 Payment Required")
+            );
+            assert_eq!(agy_attempts(&b), ["limit"]);
+        }
+    }
+}
+
+#[expect(
+    clippy::unwrap_used,
+    clippy::indexing_slicing,
+    reason = "malformed attempts must fail the test"
+)]
+fn agy_attempts(b: &Bench) -> Vec<String> {
+    let ledger = std::fs::read_to_string(b.path("run/tasks.jsonl")).unwrap();
+    assert!(!ledger.contains("private-marker"));
+    ledger
+        .lines()
+        .map(|line| serde_json::from_str::<serde_json::Value>(line).unwrap())
+        .filter(|e| e["type"] == "attempt")
+        .map(|e| e["got"].as_str().unwrap().to_owned())
+        .collect()
+}
+
+#[test]
+fn agy_stderr_login_beside_a_notice_stops_the_probe_or_the_first_task() {
+    for line in [
+        "Authentication required",
+        "authentication failed or timed out",
+    ] {
+        let embedded = format!("{NOTICE}; {line}");
+        private_probe(FAILED, &embedded, "Tool requires approval");
+        let b = Bench::new();
+        let out = agy_task_stream(&b, FAILED, &embedded, 1);
+        b.expect(&out, 0);
+        assert_marker_absent(&b, &out);
+        assert_eq!(agy_attempts(&b).first().unwrap(), "unanswered");
+
+        let login = format!("agy is not logged in ({line})");
+        for stderr in [format!("{NOTICE}\n{line}"), format!("{line}\n{NOTICE}")] {
+            let b = Bench::new();
+            let out = agy_probe(&b, FAILED, &stderr);
+            b.expect(&out, 1);
+            assert_marker_absent(&b, &out);
+            assert_eq!(b.calls(), ["probe"]);
+            let said = stdout(&out);
+            assert!(
+                said.contains(&format!("refused before any task ran: {login}")),
+                "{said}"
+            );
+
+            let b = Bench::new();
+            let out = agy_task_stream(&b, FAILED, &stderr, 1);
+            b.expect(&out, 1);
+            assert_marker_absent(&b, &out);
+            assert!(has_event(
+                &out,
+                "log",
+                "line",
+                "preflight: agy's own model answers"
+            ));
+            let diagnostic = stderr
+                .replace(NOTICE, "Tool requires approval")
+                .replace('\n', " ");
+            assert!(has_event(&out, "task_failed", "reason", &diagnostic));
+            assert_eq!(agy_attempts(&b), ["login"]);
+            assert!(stdout(&out).contains(&login), "{}", stdout(&out));
+        }
     }
 }
 

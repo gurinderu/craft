@@ -17,7 +17,7 @@ use super::HostKind;
 use super::host::Host;
 use super::limit::usage_limit_text;
 use super::outcome::{one_line, runtime_words};
-use super::rate::{codex_own, compiled, host_words, whole};
+use super::rate::{codex_own, compiled, host_words, provider_line, whole};
 
 /// How the stop names its cause, before the host's line.
 pub(crate) const BALANCE: &str = "the provider refused for its account's balance or quota: ";
@@ -55,15 +55,17 @@ pub(super) fn page(words: &str) -> bool {
     PAGE.as_ref().is_some_and(|re| re.is_match(words))
 }
 
-/// Stop at the first unit: in "unauthorized requests for 30 seconds" only
-/// "unauthorized" modifies the count, unlike "Forbidden on all requests".
+/// Only after a recognizable refusal: a clause or another number before
+/// the first unit makes it part of the explanation ("Forbidden after 3
+/// attempts"), not a count ("forbidden requests after 3 attempts", #1010).
 fn quantity(rest: &str) -> bool {
+    const CLAUSE_WORDS: &[&str] = &[
+        "you", "cannot", "for", "to", "on", "while", "when", "because", "since", "as",
+    ];
     static COUNT: LazyLock<Option<Regex>> = LazyLock::new(|| {
         Regex::new(
-            r"(?ix) ^ (?:
-                request|response|token|call|attempt|byte|second |
-                (?:[\w-]+\s+)*? (?:requests|responses|tokens|calls|attempts|bytes|ms|seconds)
-            )\b",
+            r"(?ix) ^ (?:[\w/-]+\s+)*?
+                (?:requests|responses|tokens|calls|attempts|bytes|ms|seconds|errors|items|jobs)\b",
         )
         .ok()
     });
@@ -72,22 +74,21 @@ fn quantity(rest: &str) -> bool {
         .and_then(|re| re.find(rest))
         .is_some_and(|m| {
             !m.as_str().split_whitespace().any(|word| {
-                matches!(
-                    word.to_ascii_lowercase().as_str(),
-                    "you" | "cannot" | "for" | "to" | "on" | "while" | "when"
-                )
+                word.bytes().all(|b| b.is_ascii_digit())
+                    || CLAUSE_WORDS.iter().any(|w| word.eq_ignore_ascii_case(w))
             })
         })
 }
 
-/// A bare code, a code introducing a body, or a refusal. Pi's failed message leads
-/// with the provider's status; elsewhere require a recognizable reason (realm @nick/craft, node #995).
-fn leading_status(line: &str, pi_prefix: bool) -> Option<u16> {
+/// A bare status, one introducing a body, or a recognizable refusal.
+/// A number alone before arbitrary prose is not a status, even at the
+/// start of a failed message (realm @nick/craft, nodes #1006, #1010).
+fn leading_status(line: &str) -> Option<u16> {
     static REFUSAL: LazyLock<Option<Regex>> = LazyLock::new(|| {
         Regex::new(
             r"(?ix) ^ (?:
-                bad\ request | unauthorized | forbidden | (?:access|permission)\ denied | not\ found |
-                method\ not\ allowed | payload\ too\ large |
+                you\ cannot | bad\ request | unauthorized | forbidden | (?:access|permission)\ denied |
+                not\ found | method\ not\ allowed | payload\ too\ large |
                 invalid\ (?:api\ key|model|request) | unknown\ model | unprocessable\ (?:content|entity) |
                 (?:the\ )?model\b.*\b(?:disabled|not\ (?:found|available|supported)|unavailable|does\ not\ exist)
             )\b",
@@ -110,10 +111,7 @@ fn leading_status(line: &str, pi_prefix: bool) -> Option<u16> {
     let reason = match status {
         402 => "payment required",
         429 => "too many requests",
-        _ => {
-            return ((pi_prefix || REFUSAL.as_ref()?.is_match(rest)) && !quantity(rest))
-                .then_some(status);
-        }
+        _ => return (REFUSAL.as_ref()?.is_match(rest) && !quantity(rest)).then_some(status),
     };
     let (prefix, suffix) = rest.split_at_checked(reason.len())?;
     (prefix.eq_ignore_ascii_case(reason) && !suffix.starts_with(char::is_alphanumeric))
@@ -155,9 +153,9 @@ pub(super) fn status_line(
     e: &AgentError,
     wanted: impl Fn(u16) -> bool,
 ) -> Option<String> {
-    channels(host.kind, e)?.find_map(|(text, message)| {
-        plain::lines(&text).enumerate().find_map(|(i, line)| {
-            leading_status(&line, message && i == 0)
+    channels(host.kind, e)?.find_map(|(text, _)| {
+        plain::lines(&text).find_map(|line| {
+            leading_status(&line)
                 .is_some_and(&wanted)
                 .then(|| line.chars().take(200).collect())
         })
@@ -166,12 +164,7 @@ pub(super) fn status_line(
 
 /// The balance refusal, plain as it reaches a terminal and cut to 200 characters.
 pub(super) fn balance_text(host: &Host, e: &AgentError, text: &str) -> Option<String> {
-    status_line(host, e, |s| s == 402).or_else(|| {
-        text.split(['\n', '\r'])
-            .map(plain::line)
-            .find(|line| BALANCE_WORDS.iter().any(|re| re.is_match(line)))
-            .map(|line| line.chars().take(200).collect())
-    })
+    status_line(host, e, |s| s == 402).or_else(|| provider_line(host.kind, text, &BALANCE_WORDS))
 }
 
 /// The stop's text for a failure `e` the provider refused for its account's balance or quota, read
@@ -179,7 +172,7 @@ pub(super) fn balance_text(host: &Host, e: &AgentError, text: &str) -> Option<St
 /// missing login, whose own stops are read first.
 pub(crate) fn balance_of(host: &Host, e: &AgentError) -> Option<String> {
     let words = host_words(host, e)?;
-    let all = whole(e);
+    let all = whole(host, e);
     if usage_limit_text(&all).is_some() || host.not_logged_in(&all).is_some() {
         return None;
     }
@@ -210,18 +203,15 @@ static USAGE_CAPS: LazyLock<Vec<Regex>> = LazyLock::new(|| {
 
 /// The line of `text` that names a usage limit of opencode's own service, plain and cut to 200
 /// characters; `None` when no line does.
-pub(crate) fn usage_cap_text(text: &str) -> Option<String> {
-    text.split(['\n', '\r'])
-        .map(plain::line)
-        .find(|l| USAGE_CAPS.iter().any(|re| re.is_match(l)))
-        .map(|l| l.chars().take(200).collect())
+pub(super) fn usage_cap_text(kind: HostKind, text: &str) -> Option<String> {
+    provider_line(kind, text, &USAGE_CAPS)
 }
 
 /// The usage-limit stop's text for a failure `e` that, in `host`'s own words, is a usage limit of
 /// opencode's own service — it resets, so the run stops as on the account's usage limit, resumed
 /// after the reset — `None` for any other (realm @nick/craft, node #639).
 pub(crate) fn usage_cap_of(host: &Host, e: &AgentError) -> Option<String> {
-    usage_cap_text(&host_words(host, e)?)
+    usage_cap_text(host.kind, &host_words(host, e)?)
 }
 
 /// The error the host reported for a task that gave no answer, as one line: opencode's last error

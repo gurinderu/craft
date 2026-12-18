@@ -21,7 +21,7 @@ use super::super::host::Host;
 use super::super::limit::usage_limit_text;
 use super::super::outcome::{child_failure, one_line};
 use super::super::provider::{balance_of, page, reported, status_line, usage_cap_of};
-use super::super::rate::{codex_own, refusal_of, whole};
+use super::super::rate::{AGY_SELECTION, codex_own, refusal_of, whole};
 
 /// What a probe came to.
 #[derive(Debug, PartialEq, Eq)]
@@ -105,15 +105,15 @@ pub(crate) fn judged(
         }
         Err(e) => e,
     };
-    let all = whole(e);
-    if let Some(limit) = usage_cap_of(host, e)
-        .or_else(|| balance_of(host, e))
-        .or_else(|| usage_limit_text(&all))
-    {
+    let all = whole(host, e);
+    if let Some(limit) = usage_cap_of(host, e).or_else(|| usage_limit_text(&all)) {
         return Judged::Limit(limit);
     }
     if let Some(login) = host.not_logged_in(&all) {
         return Judged::Refused(login);
+    }
+    if let Some(balance) = balance_of(host, e) {
+        return Judged::Limit(balance);
     }
     if let AgentError::HostGone(_) = e {
         return Judged::Gone(e.to_string());
@@ -207,9 +207,7 @@ fn marked(host: &Host, e: &AgentError, marks: &[Marks]) -> Option<Marked> {
             let last = errors.last()?;
             Marked {
                 status: None,
-                // Antigravity's result.error names a bad slug before contacting the provider
-                // (realm @nick/craft, node #994).
-                typed: last.starts_with("invalid model selection ("),
+                typed: last.starts_with(AGY_SELECTION),
                 page: false, // The agy transport already removed pages (realm @nick/craft, node #995).
             }
         }

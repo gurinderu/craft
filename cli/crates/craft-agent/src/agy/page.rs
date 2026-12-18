@@ -1,12 +1,18 @@
 //! Filter one process channel before notice redaction or refusal classification
-//! (realm @nick/craft, node #995).
+//! (realm @nick/craft, nodes #995, #1010).
 
 mod markup;
 #[cfg(test)]
 mod tests;
 
+const PAGE: &str = "a proxy returned a page\n";
+
+fn space(c: char) -> bool {
+    c.is_whitespace() || c == '\u{feff}'
+}
+
 fn trim(text: &str) -> &str {
-    text.trim_matches(|c: char| c.is_whitespace() || c == '\u{feff}')
+    text.trim_matches(space)
 }
 
 fn status(line: &str) -> bool {
@@ -32,33 +38,84 @@ fn field_name(line: &str) -> Option<&str> {
     .then_some(key)
 }
 
+fn known_header(key: &str) -> bool {
+    matches!(
+        key,
+        "content-type"
+            | "content-length"
+            | "set-cookie"
+            | "server"
+            | "date"
+            | "retry-after"
+            | "cache-control"
+            | "transfer-encoding"
+            | "location"
+            | "connection"
+            | "vary"
+            | "via"
+            | "etag"
+            | "expires"
+            | "last-modified"
+            | "www-authenticate"
+            | "content-encoding"
+            | "strict-transport-security"
+    )
+}
+
 #[derive(Default)]
 struct Headers {
     start: Option<usize>,
-    framed: bool,
-    fields: bool,
+    confirmed: bool,
+    has_fields: bool,
+    in_body: bool,
+    saw_body: bool,
 }
 
 impl Headers {
-    // A bare status can introduce a body directly. A colon alone, though,
-    // doesn't bind a diagnostic to it as an HTTP response field.
+    // A bare status can introduce a body directly. Ordinary log labels (Warning:, Error:)
+    // never bind to an unframed status as HTTP response fields.
     fn push(&mut self, line: &str, offset: usize) {
-        if line.is_empty() {
-            self.framed |= self.fields;
+        if self.in_body {
+            if line.is_empty() {
+                if self.saw_body {
+                    *self = Self::default();
+                }
+            } else {
+                self.saw_body = true;
+            }
             return;
         }
-        if let Some(key) = field_name(line) {
-            let known = matches!(key, "content-type" | "content-length" | "set-cookie");
-            if self.framed || known || (self.start.is_some() && !status(line)) {
+        if line.is_empty() {
+            if self.confirmed {
+                self.in_body = true;
+            } else {
+                *self = Self::default();
+            }
+            return;
+        }
+        if !status(line)
+            && let Some(key) = field_name(line)
+        {
+            let known = known_header(key);
+            let tentative =
+                key.starts_with("x-") || key.starts_with("x_") || key.starts_with("cf-");
+            if self.confirmed || known || tentative {
                 self.start.get_or_insert(offset);
-                self.framed |= known;
-                self.fields = true;
+                self.confirmed |= known;
+                self.has_fields = true;
                 return;
             }
         }
-        self.fields = false;
-        self.framed = http_status(line);
-        self.start = (self.framed || (status(line) && !line.contains('<'))).then_some(offset);
+        self.has_fields = false;
+        self.confirmed = http_status(line);
+        self.start = (self.confirmed || (status(line) && !line.contains('<'))).then_some(offset);
+    }
+
+    fn truncate_to(&self, prefix: &str) -> Option<usize> {
+        let bound = self.in_body
+            || (self.confirmed && !status(prefix) && !http_status(prefix))
+            || (!self.has_fields && prefix.is_empty());
+        self.start.filter(|_| bound)
     }
 }
 
@@ -77,7 +134,7 @@ fn next_line(input: &str) -> (&str, &str) {
 /// document signatures: a bracketed error like `403: <gateway/>` is a refusal.
 #[must_use]
 pub fn pi_diagnostics(message: &str) -> String {
-    filtered(message, |line| {
+    filtered(message, |line, _| {
         line.match_indices('<').find_map(|(at, _)| {
             let tail = line.split_at(at).1;
             (tail.starts_with("<html") || tail.starts_with("<!doctype")).then_some(at)
@@ -102,22 +159,29 @@ fn pi_only_filters_documents_and_preserves_a_separate_bracketed_error() {
     );
 }
 
-pub(super) fn diagnostics(message: &str) -> String {
-    filtered(message, markup::opening)
-}
-
-#[test]
-fn a_new_status_starts_its_own_response() {
-    let before = "HTTP 402 Payment Required\r\n";
-    for own in ["403:", "HTTP 403 Forbidden"] {
-        assert_eq!(
-            diagnostics(&format!("{before}{own} <html>denied</html>")),
-            format!("{before}a proxy returned a page\n")
-        );
+fn strip_cookies(text: &str) -> String {
+    let mut safe = String::with_capacity(text.len());
+    let mut rest = text;
+    while !rest.is_empty() {
+        let (line, next) = next_line(rest);
+        if !line
+            .trim_matches(space)
+            .split_once(':')
+            .is_some_and(|(key, _)| key.trim_end().eq_ignore_ascii_case("set-cookie"))
+        {
+            safe.push_str(rest.split_at(rest.len() - next.len()).0);
+        }
+        rest = next;
     }
+    safe
 }
 
-fn filtered(message: &str, opening: fn(&str) -> Option<usize>) -> String {
+pub(super) fn diagnostics(message: &str) -> String {
+    // A truncated or plain-text response may never open a document.
+    strip_cookies(&filtered(message, markup::openings(message)))
+}
+
+fn filtered(message: &str, opening: impl Fn(&str, &str) -> Option<usize>) -> String {
     if !message.contains('<') {
         return message.to_owned();
     }
@@ -127,17 +191,13 @@ fn filtered(message: &str, opening: fn(&str) -> Option<usize>) -> String {
     let mut headers = Headers::default();
     while !rest.is_empty() {
         let (line, next) = next_line(rest);
-        if let Some(at) = opening(line) {
+        if let Some(at) = opening(line, rest) {
             let prefix = trim(line.split_at(at).0);
-            let framed = headers.framed && !status(prefix) && !http_status(prefix);
-            if let Some(start) = headers
-                .start
-                .filter(|_| framed || (!headers.fields && prefix.is_empty()))
-            {
+            if let Some(start) = headers.truncate_to(prefix) {
                 safe.truncate(start);
             }
             headers = Headers::default();
-            safe.push_str("a proxy returned a page\n");
+            safe.push_str(PAGE);
             rest = markup::after(rest.split_at(at).1).unwrap_or_default();
         } else {
             headers.push(trim(line), safe.len());

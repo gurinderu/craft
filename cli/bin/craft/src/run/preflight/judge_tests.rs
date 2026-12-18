@@ -51,7 +51,135 @@ fn agy_invalid_model_selection_stops_the_run_before_dispatch() {
     let message = "invalid model selection (--model \"absent\" --effort \"\"): model absent is not recognized as a known model or custom model in settings\nAvailable models:\n  Gemini";
     let answer = quit("", &[message.to_owned()]);
     assert!(refused(&judged(&host(HostKind::Agy), &answer, &[])).contains("absent"));
+    assert!(matches!(
+        judged(&host(HostKind::Agy), &quit(message, &[]), &[]),
+        Judged::Noted(_)
+    ));
     assert!(matches!(judged(&host(Pi), &answer, &[]), Judged::Noted(_)));
+}
+
+#[test]
+fn agy_model_refusals_leave_the_task_unanswered_with_the_original_reason() {
+    use crate::run::outcome::{Outcome, outcome_of, stops};
+    use crate::run::task::Task;
+
+    let h = host(HostKind::Agy);
+    let task = Task {
+        id: "t".into(),
+        label: "t".into(),
+        model: "opus".into(),
+        prompt_file: PathBuf::new(),
+        schema_file: PathBuf::new(),
+        answer_file: PathBuf::new(),
+        agent_type: None,
+        consumer_agent: None,
+        kind: None,
+    };
+    for line in [
+        "403 Forbidden for model <denied-billing_error>",
+        "403: model <billing_error> is unavailable",
+        "403 Access denied for model <vendor/budgetlimiterror>",
+        "403: Model <vendor/rate_limit_error> is unavailable",
+    ] {
+        for reply in [quit(line, &[]), quit("", &[line.into()])] {
+            assert_eq!(judged(&h, &reply, &[]), Judged::Refused(line.into()));
+            assert!(!stops(&h, reply.as_ref().unwrap_err()));
+            let result = outcome_of(&task, reply, &h);
+            assert!(
+                matches!(&result, Outcome::Unanswered { wrote: Some(w), .. } if w == line),
+                "{result:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn agy_keeps_balance_evidence_outside_the_model_identifier() {
+    let h = host(HostKind::Agy);
+    let model = "403 Forbidden for model <denied-billing_error>";
+    let balance = "Request rejected: insufficient_quota";
+    let stop = |line: &str| Judged::Limit(format!("{}{line}", crate::run::provider::BALANCE));
+    for reply in [
+        quit(model, &[balance.into()]),
+        quit(balance, &[model.into()]),
+        quit("", &[format!("{model}\n{balance}")]),
+        quit("", &[format!("{balance}\r{model}")]),
+        quit(&format!("{model}\r\n{balance}"), &[]),
+        quit(&format!("{balance}\n{model}"), &[]),
+    ] {
+        assert_eq!(judged(&h, &reply, &[]), stop(balance));
+    }
+    for line in [
+        "403 Forbidden for model <x>: <billing_error>",
+        "403: model <rate_limit_error> is unavailable: insufficient_quota",
+        "403: billing_error for model <vendor/x>",
+        r#"invalid model selection (--model "x" --effort ""): model x is not recognized: billing_error"#,
+        "403: <billing_error>",
+        "403: submodel <billing_error>",
+        "403: error-model <billing_error>",
+        "403: model <vendor//billing_error>",
+        "403: model <not billing_error>",
+    ] {
+        assert_eq!(judged(&h, &quit("", &[line.into()]), &[]), stop(line));
+    }
+}
+
+#[test]
+fn agy_uses_the_real_rate_or_cap_beside_a_model_name_and_only_agy_excludes_it() {
+    let h = host(HostKind::Agy);
+    let line = "403: model <billing_error> is unavailable";
+    let cap = format!("{line}: budgetlimiterror");
+    assert_eq!(judged(&h, &quit(&cap, &[]), &[]), Judged::Limit(cap));
+    let rate = "rate limit for model <retry-after-42>: retry-after: 7";
+    let refusal = refusal_of(&h, &quit(rate, &[])).unwrap();
+    assert_eq!(refusal.said, rate);
+    assert_eq!(refusal.hint, Some(Duration::from_secs(7)));
+    assert!(matches!(
+        judged(&host(OpenCode), &quit("", &[line.into()]), &[]),
+        Judged::Limit(_)
+    ));
+}
+
+#[test]
+fn agy_does_not_classify_stdout_as_another_host_diagnostic() {
+    use crate::run::outcome::{Outcome, outcome_of, stops};
+    use crate::run::task::Task;
+
+    let h = host(HostKind::Agy);
+    let task = Task {
+        id: "t".into(),
+        label: "t".into(),
+        model: "opus".into(),
+        prompt_file: PathBuf::new(),
+        schema_file: PathBuf::new(),
+        answer_file: PathBuf::new(),
+        agent_type: None,
+        consumer_agent: None,
+        kind: None,
+    };
+    for stdout in [
+        "Weekly limit reached",
+        "Authentication required",
+        "402",
+        "403 Forbidden",
+    ] {
+        let reply = Err(AgentError::Quit {
+            code: Some(1),
+            stderr: "429: slow down".into(),
+            stdout: stdout.into(),
+            errors: Vec::new(),
+            spent: Box::default(),
+        });
+        assert!(
+            matches!(judged(&h, &reply, &[]), Judged::Said(_)),
+            "{reply:?}"
+        );
+        assert!(!stops(&h, reply.as_ref().unwrap_err()));
+        assert!(matches!(
+            outcome_of(&task, reply, &h),
+            Outcome::Unanswered { .. }
+        ));
+    }
 }
 
 #[test]
@@ -118,6 +246,9 @@ fn a_count_of_402_does_not_override_a_rate_refusal() {
 #[test]
 fn pi_and_agy_do_not_read_counts_as_statuses() {
     for count in [
+        "403 errors in the last minute",
+        "404 items processed",
+        "403 forbidden HTTP/2 requests",
         "402 requests",
         "403 requests processed",
         "429 tokens",
@@ -128,6 +259,11 @@ fn pi_and_agy_do_not_read_counts_as_statuses() {
         "403 unauthorized requests",
         "403 unauthorized requests for 30 seconds",
         "403 unauthorized requests for 100 tokens",
+        "403 forbidden requests because the model requires more tokens",
+        "403 denied API requests",
+        "403 forbidden requests after 10 attempts",
+        "403 unauthorized v2 API requests",
+        "403 HTTP 2 requests",
         "403 requests to 2 endpoints in 5 seconds",
         "404 failed requests",
         "403 rejected API calls",
@@ -189,6 +325,7 @@ fn pi_and_agy_report_the_refusing_line_even_beside_an_unrelated_error() {
             ));
         }
         for line in [
+            "403 You cannot make requests",
             "403 access denied",
             "404 model not found",
             "403 Forbidden",
@@ -196,6 +333,14 @@ fn pi_and_agy_report_the_refusing_line_even_beside_an_unrelated_error() {
             "403 Forbidden for this request",
             "403 Forbidden on all requests",
             "403 Access denied while processing requests",
+            "403 Forbidden when processing requests",
+            "403 Access denied because requests to this model require additional tokens",
+            "403 Permission denied since the account has insufficient tokens",
+            "403 Forbidden as requests are disabled",
+            "403 Forbidden after 3 attempts to send requests",
+            "403 Access denied after 5 seconds while processing requests",
+            "403 Access denied after 10 requests",
+            "403 Forbidden beyond 7 API calls",
             "405 Method Not Allowed",
             "413 Payload Too Large",
         ] {
