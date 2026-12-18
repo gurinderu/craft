@@ -23,9 +23,10 @@ static CODEX_LOGIN: LazyLock<Option<Regex>> = LazyLock::new(|| {
     Regex::new(r"(?:401 Unauthorized: Missing bearer or basic authentication|Not logged in)[^\n,]*")
         .ok()
 });
-/// Antigravity 1.5.30 without credentials (realm @nick/craft, node #994).
-static AGY_LOGIN: LazyLock<Option<Regex>> =
-    LazyLock::new(|| Regex::new(r"(?i)authentication (?:required|failed or timed out)").ok());
+/// Antigravity 1.5.32 without credentials (realm @nick/craft, node #994).
+static AGY_LOGIN: LazyLock<Option<Regex>> = LazyLock::new(|| {
+    Regex::new(r"(?i)(?:authentication (?:required|failed or timed out)|not signed in)").ok()
+});
 /// What pi says with no provider logged in (observed with pi 1.5.2).
 static PI_LOGIN: LazyLock<Option<Regex>> =
     LazyLock::new(|| Regex::new(r"No API key found[^\n]*").ok());

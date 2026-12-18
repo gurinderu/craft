@@ -32,6 +32,36 @@ fn usage(raw: &Value) -> Option<Usage> {
 }
 
 const APPROVAL: &str = "Tool requires approval";
+const LOGIN_REQUIRED: &str = "authentication required; run 'agy login' to sign in";
+
+fn starts_with_ascii_ci(text: &str, prefix: &str) -> bool {
+    text.as_bytes()
+        .get(..prefix.len())
+        .is_some_and(|head| head.eq_ignore_ascii_case(prefix.as_bytes()))
+}
+
+fn login_prompt_line(line: &str) -> bool {
+    let trimmed = line.trim_start_matches(|c: char| c.is_whitespace() || c == '\u{feff}');
+    starts_with_ascii_ci(trimmed, "authentication required.")
+        || starts_with_ascii_ci(trimmed, "waiting for authentication")
+}
+
+/// Detect the interactive OAuth login prompt that unauthenticated `agy` prints
+/// before hanging (and ignoring SIGTERM), skipping proxy HTML pages.
+pub(super) fn login_prompt(stderr: &[u8]) -> Option<&'static str> {
+    let text = String::from_utf8_lossy(stderr);
+    diagnostics(&text)
+        .lines()
+        .flat_map(|line| line.split('\r'))
+        .any(login_prompt_line)
+        .then_some(LOGIN_REQUIRED)
+}
+
+fn has_denied_actions(result: &Value) -> bool {
+    result
+        .get("denied_actions")
+        .is_some_and(|v| !v.is_null() && v.as_array().is_none_or(|a| !a.is_empty()))
+}
 
 fn name_char(c: char) -> bool {
     c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | '.')
@@ -596,6 +626,7 @@ pub(super) fn read(output: &Output, shaped: bool) -> Result<AgentReply, AgentErr
     let failure = stream
         .tool_error
         .as_deref()
+        .or_else(|| has_denied_actions(&result).then_some(APPROVAL))
         .or_else(|| {
             diagnostic_lines(&stderr)
                 .any(|line| line.is_none_or(notice))

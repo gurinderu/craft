@@ -1,6 +1,6 @@
 # Google Antigravity CLI
 
-Use `agy` (CLI surface checked on 1.5.30), a POSIX shell and a checkout of a craft release with this adapter.
+Use `agy` (CLI surface checked on 1.5.32), a POSIX shell and a checkout of a craft release with this adapter.
 From the checkout's root, pick a destination that does not exist under a directory you control.
 Keep that parent path stable. The script needs exclusive use of its private `.craft-agy.*`
 directory from creation through cleanup. Other installers may compete for the destination;
@@ -41,15 +41,17 @@ For a pinned MCP store, supply the records from the calling session as [launch.m
 ## Permissions
 
 The [headless CLI](https://antigravity.google/docs/cli/headless) can finish successfully even when a tool
-needed approval. Craft discards an answer on a tool error or an approval or denial notice on stderr.
-Check the reported tool if the run is incomplete. Some prompts need `git diff`, `git show` or other read
-commands; review your host's permissions for these specific reads. A triage task reads the report by
-path. For a report outside the workspace, allow `read_file(/absolute/path/to/report.md)` for that file
-in the [CLI permissions](https://antigravity.google/docs/permissions). Avoid blanket command approval.
+needed approval. Craft discards an answer on `denied_actions` in the result, a tool error, or an approval
+or denial notice on stderr. Check the reported tool if the run is incomplete. Session settings allow
+read-only `git` inspection commands (`git diff`, `git show`, `git status`, `git log`, `git rev-parse`, and
+`git merge-base`, including with `-C`) while denying file writes, MCP, URL tools, and unsandboxed access.
+A triage task reads the report by path. For a report outside the workspace, allow
+`read_file(/absolute/path/to/report.md)` for that file in the
+[CLI permissions](https://antigravity.google/docs/permissions). Avoid blanket command approval.
 
 Craft requests the default mode, review of commands, a terminal sandbox, explicit access to the installed
-rubrics, and denials for file writes, MCP and unsandboxed access. This does not make the shell read-only.
-The host can inherit local rules, credentials and plugins, and sandbox support varies. Run untrusted code in
-an isolated environment with `--no-gate`. Plugin installation and the missing-login path were checked with
-the CLI; successful model responses and tool refusals were tested with a stand-in. Enforcement after login
-has not been verified.
+rubrics, read-only `git` command allow rules, and denials for file writes, MCP, URL tools, and unsandboxed
+access. This does not make the shell read-only. The host can inherit local rules, credentials and plugins,
+and sandbox support varies. Run untrusted code in an isolated environment with `--no-gate`. Plugin
+installation, the missing-login prompt, headless auto-denial, and read-only `git` allow rules were checked
+with `agy` 1.5.32.

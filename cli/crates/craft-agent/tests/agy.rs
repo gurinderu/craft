@@ -5,6 +5,7 @@ mod common;
 mod fixture;
 
 use std::path::Path;
+use std::time::Duration;
 
 use craft_agent::{AgentBackend, AgentError, Spent, Usage};
 use fixture::{GOOD, host, request};
@@ -69,11 +70,10 @@ fn check_permissions(flags: &str) {
     let mut args = flags.lines().skip_while(|a| *a != "--settings");
     let mut settings: Value = serde_json::from_str(args.nth(1).unwrap()).unwrap();
     assert!(!args.any(|a| a == "--settings"));
-    if let Some(deny) = settings
-        .pointer_mut("/permissions/deny")
-        .and_then(Value::as_array_mut)
-    {
-        deny.sort_unstable_by(|a, b| a.as_str().cmp(&b.as_str()));
+    for pointer in ["/permissions/allow", "/permissions/deny"] {
+        if let Some(rules) = settings.pointer_mut(pointer).and_then(Value::as_array_mut) {
+            rules.sort_unstable_by(|a, b| a.as_str().cmp(&b.as_str()));
+        }
     }
     assert_eq!(
         settings,
@@ -81,10 +81,21 @@ fn check_permissions(flags: &str) {
             "agentMode": "",
             "toolPermission": "request-review",
             "allowNonWorkspaceAccess": false,
-            "permissions": {"deny": [
-                "download_url(*)", "execute_url(*)", "mcp(*)", "read_url(*)",
-                "unsandboxed(*)", "write_file(*)"
-            ]}
+            "permissions": {
+                "allow": [
+                    "command(git diff)",
+                    "command(git log)",
+                    "command(git merge-base)",
+                    "command(git rev-parse)",
+                    "command(git show)",
+                    "command(git status)",
+                    "command(regex:git -C .+ (diff|show|status|log|rev-parse|merge-base))"
+                ],
+                "deny": [
+                    "download_url(*)", "execute_url(*)", "mcp(*)", "read_url(*)",
+                    "unsandboxed(*)", "write_file(*)"
+                ]
+            }
         })
     );
 }
@@ -240,4 +251,154 @@ async fn agy_removes_the_schema_on_timeout() {
 #[tokio::test(start_paused = true)]
 async fn agy_removes_the_schema_on_cancellation() {
     check_schema_cleanup(true).await.unwrap();
+}
+
+#[cfg(unix)]
+#[expect(
+    clippy::unwrap_used,
+    reason = "a missing pid file or surviving process fails the test"
+)]
+async fn assert_pid_dead(pid_file: &Path) {
+    let raw: i32 = std::fs::read_to_string(pid_file)
+        .unwrap()
+        .trim()
+        .parse()
+        .unwrap();
+    let pid = nix::unistd::Pid::from_raw(raw);
+    tokio::time::timeout(Duration::from_secs(1), async {
+        while nix::sys::signal::kill(pid, None).is_ok() {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .unwrap();
+}
+
+#[tokio::test]
+async fn agy_aborts_unauthenticated_login_prompt_even_when_sigterm_is_ignored() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    let mut agy = host(
+        dir,
+        r#"trap '' TERM
+while [ "$1" != --json-schema ]; do shift || exit 1; done
+printf '%s' "$2" > schema_path
+echo $$ > sh.pid
+sleep 60 &
+echo $! > sleep.pid
+printf 'Authentication required. Please visit the URL to log in:\n  https://accounts.google.com/o/oauth2/auth?secret=oauth-token\n\nWaiting for authentication (timeout 60s)...\nOr, paste the authorization code here and press Enter: ' >&2
+wait"#,
+    );
+    agy.timeout = Duration::from_secs(30);
+    let reply = tokio::time::timeout(Duration::from_secs(3), agy.run(&request(dir)))
+        .await
+        .expect("unauthenticated agy must abort before timeout");
+    let Err(AgentError::Quit {
+        code,
+        stderr,
+        stdout,
+        errors,
+        ..
+    }) = reply
+    else {
+        panic!("expected Quit on login prompt: {reply:?}");
+    };
+    assert_eq!(code, None);
+    assert_eq!(
+        stderr,
+        "authentication required; run 'agy login' to sign in"
+    );
+    assert!(stdout.is_empty());
+    assert!(errors.is_empty());
+    assert!(!stderr.contains("accounts.google.com"));
+    assert!(!stderr.contains("oauth-token"));
+    let schema = std::fs::read_to_string(dir.join("schema_path")).unwrap();
+    assert!(!Path::new(&schema).exists(), "leaked schema: {schema}");
+    #[cfg(unix)]
+    {
+        assert_pid_dead(&dir.join("sh.pid")).await;
+        assert_pid_dead(&dir.join("sleep.pid")).await;
+    }
+}
+
+#[tokio::test]
+async fn agy_aborts_on_login_prompt_variants_and_skips_proxy_pages() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    let expected = "authentication required; run 'agy login' to sign in";
+    for script in [
+        "trap '' TERM\nprintf 'Waiting for authentication (timeout 60s)...\\n' >&2\nexec sleep 60",
+        "trap '' TERM\nprintf '  Authentication required. Please visit:\\n' >&2\nexec sleep 60",
+        "trap '' TERM\nprintf '\\357\\273\\277Authentication required. Please visit:\\n' >&2\nexec sleep 60",
+        "trap '' TERM\nprintf 'loading\\rAuthentication required. Please visit:\\n' >&2\nexec sleep 60",
+        "trap '' TERM\nprintf 'Auth' >&2; sleep 0.05; printf 'entication required. Please visit:\\n' >&2\nexec sleep 60",
+        "trap '' TERM\nprintf '<html>proxy</html>\\nAuthentication required. Please visit:\\n' >&2\nexec sleep 60",
+    ] {
+        let mut agy = host(dir, script);
+        agy.timeout = Duration::from_secs(30);
+        let reply = tokio::time::timeout(Duration::from_secs(3), agy.run(&request(dir)))
+            .await
+            .expect("login prompt variant must abort before timeout");
+        assert!(
+            matches!(&reply, Err(AgentError::Quit { stderr, stdout, errors, .. })
+                if stderr == expected && stdout.is_empty() && errors.is_empty()),
+            "{script}: {reply:?}"
+        );
+    }
+    let page = "<html>\nAuthentication required. Please visit the URL to log in:\n</html>";
+    let agy = host(dir, &format!("printf '%s\\n' '{page}' >&2\necho '{GOOD}'"));
+    let reply = agy.run(&request(dir)).await.unwrap();
+    assert_eq!(reply.structured, Some(json!({"a":"ok"})));
+}
+
+#[tokio::test]
+async fn agy_vetoes_success_when_result_reports_denied_actions() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    for denied in [
+        json!([{"action": "command", "display_name": "Bash"}]),
+        json!({"action": "command"}),
+    ] {
+        let mut event: Value = serde_json::from_str(GOOD).unwrap();
+        event["result"]["denied_actions"] = denied.clone();
+        let agy = host(dir, &format!("echo '{event}'"));
+        let reply = agy.run(&request(dir)).await;
+        assert!(
+            matches!(&reply, Err(AgentError::NoAnswer { stderr, stdout, .. })
+                if stderr == "Tool requires approval" && stdout.is_empty()),
+            "{denied}: {reply:?}"
+        );
+        assert_eq!(Spent::of(&reply).usage.unwrap().total(), Some(11072));
+    }
+    for empty in [json!(null), json!([])] {
+        let mut event: Value = serde_json::from_str(GOOD).unwrap();
+        event["result"]["denied_actions"] = empty.clone();
+        let agy = host(dir, &format!("echo '{event}'"));
+        let reply = agy.run(&request(dir)).await.unwrap();
+        assert_eq!(reply.structured, Some(json!({"a":"ok"})), "{empty}");
+    }
+}
+
+#[tokio::test]
+async fn agy_redacts_jetski_auto_denied_stderr_on_success_and_quit() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    let jetski = r#"jetski: no output produced — a tool required the "command" permission that headless mode cannot prompt for, so it was auto-denied. Add an allow-rule under permissions.allow in settings.json (e.g. command(<target>)). Alternatively, re-run with --dangerously-skip-permissions to auto-approve all tools."#;
+    let agy = host(
+        dir,
+        &format!("printf '%s\\n' '{jetski}' >&2\necho '{GOOD}'"),
+    );
+    let reply = agy.run(&request(dir)).await;
+    assert!(
+        matches!(&reply, Err(AgentError::NoAnswer { stderr, stdout, .. })
+            if stderr == "Tool requires approval" && stdout.is_empty()),
+        "success veto: {reply:?}"
+    );
+    let agy = host(dir, &format!("printf '%s\\n' '{jetski}' >&2\nexit 1"));
+    let reply = agy.run(&request(dir)).await;
+    assert!(
+        matches!(&reply, Err(AgentError::Quit { stderr, stdout, errors, .. })
+            if stderr == "Tool requires approval" && stdout.is_empty() && errors.is_empty()),
+        "quit redaction: {reply:?}"
+    );
 }

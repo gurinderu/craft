@@ -1,4 +1,4 @@
-//! Antigravity CLI 1.5.30 (realm @nick/craft, nodes #994, #995). One user event on
+//! Antigravity CLI 1.5.32 (realm @nick/craft, nodes #994, #995). One user event on
 //! stdin, then EOF. With stream input there is no `-p` argument.
 
 mod page;
@@ -32,10 +32,21 @@ fn settings() -> String {
         "agentMode": "",
         "toolPermission": "request-review",
         "allowNonWorkspaceAccess": false,
-        "permissions": {"deny": [
-            "write_file(*)", "mcp(*)", "read_url(*)", "execute_url(*)",
-            "download_url(*)", "unsandboxed(*)"
-        ]}
+        "permissions": {
+            "allow": [
+                "command(git diff)",
+                "command(git show)",
+                "command(git status)",
+                "command(git log)",
+                "command(git rev-parse)",
+                "command(git merge-base)",
+                "command(regex:git -C .+ (diff|show|status|log|rev-parse|merge-base))"
+            ],
+            "deny": [
+                "write_file(*)", "mcp(*)", "read_url(*)", "execute_url(*)",
+                "download_url(*)", "unsandboxed(*)"
+            ]
+        }
     })
     .to_string()
 }
@@ -79,7 +90,13 @@ impl AgentBackend for Agy {
             stdin: input.as_bytes(),
             env: &[],
         };
-        let run = subprocess::bounded_output(spawn, STDOUT_BYTES, STDERR_BYTES, EVENT_BYTES);
+        let run = subprocess::bounded_output(
+            spawn,
+            STDOUT_BYTES,
+            STDERR_BYTES,
+            EVENT_BYTES,
+            reply::login_prompt,
+        );
         let output = tokio::time::timeout(self.timeout, run)
             .await
             .map_err(|_elapsed| AgentError::TimedOut(self.timeout))??;

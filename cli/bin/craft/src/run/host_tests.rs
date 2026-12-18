@@ -148,6 +148,15 @@ fn a_missing_login_is_named_with_how_to_log_in() {
             .contains("run `pi` and `/login`")
     );
     assert_eq!(host(HostKind::Pi).not_logged_in("boom"), None);
+    for msg in [
+        "authentication required; run 'agy login' to sign in",
+        "Not signed in",
+        "authentication failed or timed out",
+    ] {
+        let got = host(HostKind::Agy).not_logged_in(msg).unwrap();
+        assert!(got.contains("run `agy login`"), "{msg}: {got}");
+    }
+    assert_eq!(host(HostKind::Agy).not_logged_in("boom"), None);
 }
 
 /// What the host printed is read plain: an escape sequence or a line redrawn in place never

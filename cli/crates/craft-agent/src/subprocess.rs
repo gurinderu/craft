@@ -50,16 +50,31 @@ pub(crate) async fn output(spawn: Spawn<'_>) -> Result<Output, AgentError> {
     Ok(child.wait_with_output().await?)
 }
 
+enum CollectError {
+    Io(io::Error),
+    Abort(&'static str),
+}
+
+impl From<io::Error> for CollectError {
+    fn from(error: io::Error) -> Self {
+        Self::Io(error)
+    }
+}
+
 /// Drain both pipes while feeding stdin. On any overflow drop the entire attempt,
 /// including the group guard, without waiting for another byte or the child's exit.
+/// If `abort_stderr` matches accumulated stderr bytes, immediately SIGKILL the
+/// process group, reap the child, and return `AgentError::Quit` with its static reason.
 pub(crate) async fn bounded_output(
     spawn: Spawn<'_>,
     stdout_limit: usize,
     stderr_limit: usize,
     event_limit: usize,
+    abort_stderr: impl Fn(&[u8]) -> Option<&'static str>,
 ) -> Result<Output, AgentError> {
     let mut child = start(spawn)?;
-    let _group = GroupGuard::new(child.id());
+    let mut group = GroupGuard::new(child.id());
+    let stdin = child.stdin.take();
     let stdout = child
         .stdout
         .take()
@@ -68,17 +83,33 @@ pub(crate) async fn bounded_output(
         .stderr
         .take()
         .ok_or_else(|| io::Error::other("missing stderr"))?;
-    let ((), stdout, stderr, status) = tokio::try_join!(
-        feed(child.stdin.take(), spawn.stdin),
-        collect(stdout, stdout_limit, "stdout", Some(event_limit)),
-        collect(stderr, stderr_limit, "stderr", None),
-        child.wait(),
-    )?;
-    Ok(Output {
-        status,
-        stdout,
-        stderr,
-    })
+    let joined = tokio::try_join!(
+        async { feed(stdin, spawn.stdin).await.map_err(CollectError::Io) },
+        collect(stdout, stdout_limit, "stdout", Some(event_limit), |_| None),
+        collect(stderr, stderr_limit, "stderr", None, abort_stderr),
+        async { child.wait().await.map_err(CollectError::Io) },
+    );
+    match joined {
+        Ok(((), stdout, stderr, status)) => Ok(Output {
+            status,
+            stdout,
+            stderr,
+        }),
+        Err(CollectError::Io(err)) => Err(err.into()),
+        Err(CollectError::Abort(reason)) => {
+            group.kill_now();
+            #[cfg(not(unix))]
+            let _killed = child.start_kill();
+            let _status = child.wait().await;
+            Err(AgentError::Quit {
+                code: None,
+                stderr: reason.to_owned(),
+                stdout: String::new(),
+                errors: Vec::new(),
+                spent: Box::default(),
+            })
+        }
+    }
 }
 
 async fn collect(
@@ -86,7 +117,8 @@ async fn collect(
     limit: usize,
     stream: &str,
     event_limit: Option<usize>,
-) -> io::Result<Vec<u8>> {
+    abort: impl Fn(&[u8]) -> Option<&'static str>,
+) -> Result<Vec<u8>, CollectError> {
     let mut reader = BufReader::new(pipe);
     let mut data = Vec::new();
     let mut event = 0;
@@ -96,14 +128,14 @@ async fn collect(
             return Ok(data);
         }
         if data.len() + chunk.len() > limit {
-            return Err(overflow(stream, limit));
+            return Err(overflow(stream, limit).into());
         }
         if let Some(max) = event_limit {
             for part in chunk.split_inclusive(|&b| b == b'\n') {
                 let line = part.strip_suffix(b"\n");
                 event += line.unwrap_or(part).len();
                 if event > max {
-                    return Err(overflow("event", max));
+                    return Err(overflow("event", max).into());
                 }
                 if line.is_some() {
                     event = 0;
@@ -113,6 +145,9 @@ async fn collect(
         data.extend_from_slice(chunk);
         let n = chunk.len();
         reader.consume(n);
+        if let Some(reason) = abort(&data) {
+            return Err(CollectError::Abort(reason));
+        }
     }
 }
 
