@@ -4,7 +4,7 @@
 use super::{headers, markup::comment_end, next_line, space};
 
 /// The length of the complete comments that open `text`.
-fn comments(text: &str) -> usize {
+pub(super) fn comments(text: &str) -> usize {
     let mut rest = text;
     while let Some(comment) = rest.trim_start_matches(space).strip_prefix("<!--")
         && let Some(after) = comment_end(comment)
@@ -28,8 +28,6 @@ pub(super) struct Scan<'a> {
     fed: usize,
     // No comment closes past the cursor.
     unclosed: bool,
-    // The line is in the model's code block: only a confirmed body opens a page.
-    pub(super) fenced: bool,
 }
 
 impl<'a> Scan<'a> {
@@ -42,7 +40,6 @@ impl<'a> Scan<'a> {
             body: headers::Body::new(),
             fed: 0,
             unclosed: false,
-            fenced: false,
         }
     }
 
@@ -56,8 +53,7 @@ impl<'a> Scan<'a> {
     /// What precedes a document that may begin at `at`.
     pub(super) fn prefix(&mut self, at: usize) -> Option<&'a str> {
         let before = self.lower.split_at(at).0.split_at(self.from).1;
-        let start = (!self.fenced).then(|| (self.start)(before)).flatten();
-        start.or_else(|| self.in_body().then_some(before))
+        (self.start)(before).or_else(|| self.in_body().then_some(before))
     }
 
     // Text before markup on the first body line belongs to the page, quotes

@@ -1,12 +1,12 @@
 //! Proxy page boundaries in pi's output (realm `@nick/craft`, node #1012).
 
-mod excerpt;
 mod headers;
 mod markup;
 mod scan;
 #[cfg(test)]
 mod tests;
 
+use crate::pi::answer::{OPENER, opener_body};
 use scan::Scan;
 
 pub(crate) fn space(c: char) -> bool {
@@ -83,36 +83,50 @@ fn reply_start(before: &str) -> Option<&str> {
 
 /// `None` when no document was found. An unfinished one runs to the end.
 pub(crate) fn reply(message: &str) -> Option<String> {
-    filtered(message, |line, _| document(line), reply_start, false)
+    filtered(message, |line, _| document(line), reply_start)
 }
 
-/// As [`reply`], for the model's decoded message: its own excerpts are not
-/// pages (realm `@nick/craft`, node #1012).
+/// As [`reply`], for the model's decoded message (realm `@nick/craft`, node #1012):
+/// text that opens as a page or a status line is read as raw output; otherwise
+/// an answer block of its own line leaves the model's words unfiltered.
 pub(crate) fn reply_text(message: &str) -> Option<String> {
-    filtered(message, |line, _| document(line), reply_start, true)
+    if opens_as_page(message) || !answered(message) {
+        reply(message)
+    } else {
+        None
+    }
+}
+
+// The first line past leading blanks, BOMs and complete comments.
+fn opens_as_page(message: &str) -> bool {
+    let lower = message.to_ascii_lowercase();
+    let rest = lower.split_at(scan::comments(&lower)).1;
+    let (line, _) = next_line(rest.trim_start_matches(space));
+    document(line) == Some(0) || status(line) || http_status(line)
+}
+
+fn answered(message: &str) -> bool {
+    message
+        .match_indices(OPENER)
+        .any(|(at, _)| opener_body(message, at).is_some())
 }
 
 fn filtered(
     message: &str,
     opening: fn(&str, &str) -> Option<usize>,
     start: fn(&str) -> Option<&str>,
-    excerpts: bool,
 ) -> Option<String> {
     if !message.contains('<') {
         return None;
     }
     let lower = message.to_ascii_lowercase();
     let mut scan = Scan::new(&lower, start);
-    let mut fence = excerpt::Fence::default();
     let mut safe = String::new();
     let mut at = 0;
-    while let Some((head, rest)) = lower.split_at_checked(at)
+    while let Some((_, rest)) = lower.split_at_checked(at)
         && !rest.is_empty()
     {
         let (line, next) = next_line(rest);
-        if excerpts && (at == 0 || head.ends_with(['\n', '\r'])) {
-            scan.fenced = fence.read(line);
-        }
         if let Some(end) = scan.comments(at, line, opening) {
             at = end;
             continue;
@@ -120,10 +134,8 @@ fn filtered(
         if let Some(open) = opening(line, rest)
             && let Some(prefix) = scan.prefix(at + open)
         {
-            let kept = safe.len();
             headers::keep_before(&mut safe, message.split_at(scan.from).1, prefix);
-            let words = excerpts && excerpt::words(safe.split_at(kept).1);
-            let rest = excerpt::page_end(rest.split_at(open).1, words);
+            let rest = markup::after(rest.split_at(open).1).unwrap_or_default();
             at = lower.len() - rest.len();
             // Give back the channel's LF the page's closing line consumed, or
             // the retained text would run into the next line.
