@@ -65,13 +65,17 @@ function postedLine(p) {
  * weaker than asked, its stop and how to resume it — the words its parents read (cliDegraded, limitInReport).
  * @param {Ended} step @param {string} line @param {string} [driver] @returns {string[]}
  */
-const endedParts = (step, line, driver) => [
-  ...publication(step),
-  ...sentence(step.worktree),
-  ...(step.degraded ? [degradedBlock(step.degradedNotes ?? [])] : []),
-  ...(step.stopNote && !line.includes(step.stopNote) ? [`${step.stopNote}.`] : []),
-  ...(step.stopped ? [resumeHint(step.run, driver)] : []),
-]
+const endedParts = (step, line, driver) => {
+  // One line like the verdict line beside it (realm @nick/craft, node #884).
+  const stop = oneLine(step.stopNote)
+  return [
+    ...publication(step),
+    ...sentence(oneLine(step.worktree)),
+    ...(step.degraded ? [degradedBlock(step.degradedNotes ?? [])] : []),
+    ...(stop && !line.includes(stop) ? [`${stop}.`] : []),
+    ...(step.stopped ? [resumeHint(step.run, driver)] : []),
+  ]
+}
 
 /**
  * The finished run: its verdict line and where its report is. No model copies the report: the caller reads the file.

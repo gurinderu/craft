@@ -6,7 +6,6 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
 use craft_agent::codex::Codex;
-use craft_agent::opencode::OpenCode;
 use craft_agent::pace::Pace;
 use craft_agent::pi::Pi;
 use craft_review::cancel::Cancel;
@@ -172,35 +171,83 @@ pub(crate) async fn steps<P: Protocol>(
     }
     // The tasks run where the run reviews: craft's own worktree of the PR given, or on a resume
     // the checkout the run recorded (realm `@nick/craft`, node #517).
+    let (host, repo) = match host_there(d, &run, &step) {
+        Ok(there) => there,
+        Err(ending) => return ending,
+    };
+    let host = if P::Life::terminal(&step) {
+        host
+    } else {
+        identified(d, host, &repo).await
+    };
+    let there = Driver {
+        proto: d.proto,
+        round: RoundCtx {
+            host: &host,
+            repo: &repo,
+            ..d.round.clone()
+        },
+        again: d.again,
+    };
+    rounds(&there, &run, step, r).await
+}
+
+/// The host as it runs where the run reviews, which the open `step` of `run` names, and that
+/// checkout; how the run ends when its tasks cannot run there.
+fn host_there<P: Protocol>(
+    d: &Driver<'_, P>,
+    run: &Path,
+    step: &Value,
+) -> Result<(super::host::Host, PathBuf), Ending> {
     let repo = step.get("repo").and_then(Value::as_str).map(PathBuf::from);
-    match repo.filter(|p| !same_dir(p, d.round.repo)) {
-        Some(repo) => {
-            let host = match super::there::host_in(d.round.host, &repo, d.round.root, d.round.log) {
-                Ok(host) => host,
-                Err(why) => {
-                    let hint = d.hint(&run);
-                    return Ending::Stopped(
-                        format!(
-                            "{name} cannot run its tasks: {why}. The run is in {}. {hint}",
-                            run.display()
-                        ),
-                        StopCause::Host,
-                    );
-                }
-            };
-            let there = Driver {
-                proto: d.proto,
-                round: RoundCtx {
-                    host: &host,
-                    repo: &repo,
-                    ..d.round.clone()
-                },
-                again: d.again,
-            };
-            rounds(&there, &run, step, r).await
-        }
-        None => rounds(d, &run, step, r).await,
+    let Some(repo) = repo.filter(|p| !same_dir(p, d.round.repo)) else {
+        return Ok((d.round.host.clone(), d.round.repo.to_owned()));
+    };
+    match super::there::host_in(d.round.host, &repo, d.round.root, d.round.log) {
+        Ok(host) => Ok((host, repo)),
+        Err(why) => Err(Ending::Stopped(
+            format!(
+                "{} cannot run its tasks: {why}. The run is in {}. {}",
+                P::Life::NAME,
+                run.display(),
+                d.hint(run)
+            ),
+            StopCause::Host,
+        )),
     }
+}
+
+/// `host` with what it says of itself for the run's attempt lines ([`super::identity::of`]),
+/// asked where its tasks run, `repo`, under the run's plugin root: once the run is open — a run its
+/// start or resume refused asks its host nothing more — and before its first round, a stop meanwhile
+/// ending the ask; a host that could not say noted once.
+async fn identified<P: Protocol>(
+    d: &Driver<'_, P>,
+    mut host: super::host::Host,
+    repo: &Path,
+) -> super::host::Host {
+    let mut stop = d.round.stop.clone();
+    let stopped = async move {
+        // A sender gone without a signal never stops the ask.
+        if stop.wait_for(Option::is_some).await.is_err() {
+            std::future::pending::<()>().await;
+        }
+    };
+    let asked = tokio::select! {
+        id = super::identity::of(&host, (repo, d.round.root)) => Some(id),
+        // Dropped, the ask's processes are stopped with their group.
+        () = stopped => None,
+    };
+    // A stopped ask is no host that could not say: the run ends before any task, and says why.
+    let Some(asked) = asked else {
+        host.identity = super::identity::Identity::known(host.identity.version.clone());
+        return host;
+    };
+    host.identity = asked;
+    if let Some(note) = host.identity.note(&host) {
+        d.log(&format!("⚠️ {note}"));
+    }
+    host
 }
 
 /// The run opened by the binary, a stopping signal meanwhile cutting its gate, sources and
@@ -208,6 +255,12 @@ pub(crate) async fn steps<P: Protocol>(
 /// handed on by a task the runtime's workers run — on a multi-threaded runtime, which `main`'s is;
 /// on a current-thread one the stop is seen only once the start returns.
 fn start<P: Protocol>(d: &Driver<'_, P>) -> anyhow::Result<Value> {
+    stoppable(d, |cancel| d.proto.start(cancel))
+}
+
+/// `work` run on this thread, a stopping signal meanwhile handed on to it through the cancel it is
+/// given — as [`start`] runs the start.
+fn stoppable<P, T>(d: &Driver<'_, P>, work: impl FnOnce(&Cancel) -> T) -> T {
     let cancel = Cancel::default();
     let stopping = {
         let (cancel, mut stop) = (cancel.clone(), d.round.stop.clone());
@@ -217,13 +270,13 @@ fn start<P: Protocol>(d: &Driver<'_, P>) -> anyhow::Result<Value> {
             }
         })
     };
-    let first = match Handle::current().runtime_flavor() {
-        // Off its worker's queue, so no task waiting there is held behind the start.
-        RuntimeFlavor::MultiThread => block_in_place(|| d.proto.start(&cancel)),
-        RuntimeFlavor::CurrentThread | _ => d.proto.start(&cancel),
+    let done = match Handle::current().runtime_flavor() {
+        // Off its worker's queue, so no task waiting there is held behind it.
+        RuntimeFlavor::MultiThread => block_in_place(|| work(&cancel)),
+        RuntimeFlavor::CurrentThread | _ => work(&cancel),
     };
     stopping.abort();
-    first
+    done
 }
 
 /// A round's answers handed in, the loop saying what the step waits on meanwhile and handing a
@@ -500,10 +553,7 @@ fn heard(r: &mut Running, res: RoundResult) -> (Said, Option<String>) {
 /// A round through the host's backend under `pace`, each process told the plugin root.
 async fn round_of(ctx: &RoundCtx<'_>, round: (&[Task], usize), pace: &mut Pace) -> RoundResult {
     let tasks = round.0;
-    let env = vec![(
-        "CLAUDE_PLUGIN_ROOT".to_owned(),
-        ctx.root.display().to_string(),
-    )];
+    let env = super::identity::task_env(ctx.root);
     let command = ctx.host.command.clone();
     match ctx.host.kind {
         HostKind::Agy => run_round(super::host::agy(command, ctx.root), round, ctx, pace).await,
@@ -528,11 +578,8 @@ async fn round_of(ctx: &RoundCtx<'_>, round: (&[Task], usize), pace: &mut Pace) 
             run_round(delegate.clone(), round, ctx, pace).await
         }
         HostKind::OpenCode => {
-            let opencode = OpenCode {
-                command,
-                env,
-                ..OpenCode::default()
-            };
+            // Its tasks run as the host was asked what it is (`identity::Via`).
+            let opencode = super::identity::Via::tasks(ctx.host, ctx.root, ctx.repo).opencode();
             run_round(opencode, round, ctx, pace).await
         }
     }

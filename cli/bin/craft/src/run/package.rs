@@ -34,9 +34,11 @@ pub(crate) fn cached(
         taken(&base, &generation, version)
             .map_err(|why| {
                 let Some(why) = why else { return };
+                // The reason names paths from the cache: spelled, one line (realm @nick/craft, node #976).
                 log(&format!(
-                    "⚠️ OpenCode's cached craft package in {} is not taken as the plugin root: {why}",
-                    craft_review::plain::visible(&generation.display().to_string())
+                    "⚠️ OpenCode's cached craft package in {} is not taken as the plugin root: {}",
+                    craft_review::plain::visible(&generation.display().to_string()),
+                    craft_review::plain::visible(&why)
                 ));
             })
             .ok()

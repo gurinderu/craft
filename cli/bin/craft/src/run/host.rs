@@ -44,6 +44,8 @@ pub(crate) struct Host {
     /// opencode's tasks handed to the process that runs the review (`--delegate`), not run as
     /// `opencode run`.
     pub(crate) delegate: Option<super::delegate::Delegate>,
+    /// What the host said of itself once for the run, which every attempt line carries.
+    pub(crate) identity: super::identity::Identity,
 }
 
 impl Host {

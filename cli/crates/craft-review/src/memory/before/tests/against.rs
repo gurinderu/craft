@@ -104,3 +104,45 @@ fn with_no_record_the_decisions_leave_the_findings_as_they_were() {
     );
     assert_eq!((settled, notes.len()), (was, 0));
 }
+
+/// The chain whose one prior, still open, is the row filed from `f`.
+fn prior_of(f: &Value) -> Chain {
+    let mut f = f.clone();
+    f["tier"] = json!("confirmed");
+    let filed = serde_json::to_string(&crate::ledger::LedgerRow::open(&f)).unwrap();
+    Chain {
+        priors: vec![crate::rereview::PriorFinding {
+            row: serde_json::from_str(&filed).unwrap(),
+            fate: crate::rereview::Fate::StillOpen,
+            located: false,
+            contradicts: None,
+        }],
+        ..Chain::default()
+    }
+}
+
+#[test]
+fn a_reopened_prior_does_not_carry_the_lens_word_against_a_record() {
+    let (t, head) = repo();
+    let d = decision(&head, true);
+    let mut m = Memory {
+        decisions: vec![d.clone()],
+        ..Memory::default()
+    };
+    let focus = ["src/a.rs".to_owned()];
+    let mut chain = prior_of(&against(finding("Medium"), &d.id));
+    assert!(chain.priors[0].row.finding().get("againstRecord").is_none());
+    let (mut settled, mut notes) = (Vec::new(), Vec::new());
+    m.apply(
+        t.path(),
+        &mut settled,
+        &mut chain,
+        &mut notes,
+        (None, &focus),
+    );
+    assert_eq!(
+        chain.priors[0].fate,
+        crate::rereview::Fate::SetAside,
+        "the records judge it as they judge any prior"
+    );
+}

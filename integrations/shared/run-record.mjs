@@ -31,7 +31,7 @@
  *   engineRevision?: unknown, runEngineRevision?: unknown, workflowEngineRevisionDisputed?: unknown, runtimeStats?: RecordRuntimeStats | null,
  *   outputTokens?: unknown, outputTokensScope?: unknown, surfaceGate?: RecordSurfaceGate | null, savedByFloor?: unknown,
  *   savedByFloorPremiseHeld?: unknown, harmCap?: { lowered?: unknown } | null, uncoveredFiles?: unknown, dimensions?: unknown,
- *   phases?: unknown, ledger?: unknown, ledgerSource?: unknown, memory?: unknown, [k: string]: unknown
+ *   phases?: unknown, ledger?: unknown, ledgerSource?: unknown, memory?: unknown, narrowedShadow?: unknown, [k: string]: unknown
  * }} RunRecord
  */
 

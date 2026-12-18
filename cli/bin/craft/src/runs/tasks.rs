@@ -35,7 +35,9 @@ pub(crate) struct Source {
 fn from_records(store: &Path, filter: &Filter, skipped: &mut Skipped) -> Result<Vec<Source>> {
     let mut by_dir: BTreeMap<PathBuf, (String, Source)> = BTreeMap::new();
     read::records(store, skipped, |name, r| {
-        let dir = r.text_units("cliRun").to_utf8_lossy();
+        // Read as the retro reads it: one directory however its records spelled it (realm
+        // @nick/craft, node #984).
+        let dir = craft_store::parts::cli_run(&r).to_utf8_lossy();
         if dir.is_empty() || !filter.keeps(&r) {
             return;
         }
@@ -110,5 +112,8 @@ pub(crate) fn report(
     Ok(())
 }
 
+#[cfg(test)]
+#[cfg(unix)]
+mod spelled_tests;
 #[cfg(test)]
 mod tests;

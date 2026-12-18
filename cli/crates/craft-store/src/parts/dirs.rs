@@ -51,7 +51,7 @@ impl Parts {
         if let Some(k) = refiled.clone().filter(|_| !(stopped && key.is_some())) {
             dirs.refiled.offer(k, r.text_units("ts"), id.to_owned());
         }
-        let run = r.text_units("cliRun").to_utf8_lossy();
+        let run = crate::parts::cli_run(r).to_utf8_lossy();
         if run.is_empty() || !crate::retro::is_run(r) {
             return;
         }

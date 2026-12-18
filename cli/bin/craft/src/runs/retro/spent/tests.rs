@@ -15,6 +15,10 @@ fn attempt_got(tokens: Option<[u64; 4]>, usd: Option<f64>, got: &str) -> Line {
         backend: "opencode".into(),
         tier: "opus".into(),
         model: None,
+        host_version: None,
+        default_model: None,
+        agent: None,
+        body: None,
         models: vec![],
         tokens: tokens.map(|[cache_read, cache_write, input, output]| Tokens {
             input,

@@ -15,9 +15,6 @@ use serde::{Deserialize, Serialize};
 
 use crate::profile::Profile;
 
-/// The security lens, which the composition never touches, as it never touches a profile's safety
-/// lens (`safetyLens`).
-const SECURITY: &str = "security";
 /// The lens the composition may hold to the first round but never turn off.
 const NEVER_OFF: &str = "concurrency";
 
@@ -85,7 +82,7 @@ impl Composition {
                 .find(|p| p.id == profile)
                 .filter(|p| p.offers(lens))
                 .ok_or_else(|| Refused::NoSuchLens(id.clone()))?;
-            let floor = lens == SECURITY || p.safety_lens == lens;
+            let floor = p.security_floor(lens);
             match state {
                 State::Always => {}
                 _ if floor => return Err(Refused::Floor(id.clone())),

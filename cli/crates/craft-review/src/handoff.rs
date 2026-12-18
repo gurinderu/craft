@@ -36,3 +36,7 @@ pub(crate) fn write_pending(dir: &Path, run: &RunState) -> Result<(), Error> {
 fn is_lens(kind: &TaskKind) -> bool {
     matches!(kind, TaskKind::Lens { .. } | TaskKind::CriticLens { .. })
 }
+
+#[cfg(test)]
+#[path = "handoff_tests.rs"]
+mod tests;

@@ -96,7 +96,9 @@ fn a_2x_opencode_with_review_task_is_ready_and_its_agents_read() {
         "opencode v2.2.7",
         "build,review-task,rust-reviewer",
     );
-    let got = preflight(&oc, dir.path(), &|_| {}).unwrap();
+    let mut got = preflight(&oc, dir.path(), &|_| {}).unwrap();
+    assert!(!got.version.is_empty(), "what --version said is kept");
+    got.version = String::new();
     assert_eq!(
         got,
         Ready {
@@ -111,10 +113,35 @@ fn a_2x_opencode_with_review_task_is_ready_and_its_agents_read() {
 }
 
 #[test]
+fn a_2x_list_names_each_agent_s_own_model_as_it_resolves_it() {
+    // As 2.5.1 lists an agent configured with a `model` of its own (observed), and one naming it
+    // as a string.
+    let list = r#"[{"id":"build","model":{"id":"claude-sonnet-5-5","providerID":"meridian"}},
+        {"id":"review-task"},{"id":"rust-reviewer","model":"p/r"},{"model":"no/id"},
+        {"id":"odd","model":{"provider":"p","modelID":"x"}},{"id":"blank","model":""}]"#;
+    let want: crate::run::identity::AgentModels = [
+        ("build", Some("meridian/claude-sonnet-5-5")),
+        ("review-task", None),
+        ("rust-reviewer", Some("p/r")),
+    ]
+    .into_iter()
+    .map(|(a, m)| (a.to_owned(), m.map(str::to_owned)))
+    .collect();
+    assert_eq!(super::models_in(list), Some(want));
+    assert_eq!(
+        super::models_in("review-task (all)"),
+        None,
+        "no JSON, no list"
+    );
+}
+
+#[test]
 fn a_1x_opencode_lists_its_runnable_agents_from_agent_list() {
     let dir = tempfile::tempdir().unwrap();
     let oc = fake(dir.path(), "1.19.5", "build,review-task,rust-reviewer");
-    let got = preflight(&oc, dir.path(), &|_| {}).unwrap();
+    let mut got = preflight(&oc, dir.path(), &|_| {}).unwrap();
+    assert!(!got.version.is_empty(), "what --version said is kept");
+    got.version = String::new();
     assert_eq!(
         got,
         Ready {
@@ -178,6 +205,7 @@ fn an_unreadable_agent_list_on_1x_runs_every_task_on_review_task() {
         got,
         Ready {
             agents: Some(vec![TASK_AGENT.to_owned()]),
+            version: "1.19.5\n".into(),
             ..Ready::default()
         }
     );
@@ -223,6 +251,9 @@ fn a_2x_list_that_is_not_json_is_not_read_as_1x_lines() {
     .unwrap();
     assert_eq!(
         preflight(&path, dir.path(), &|_| {}).unwrap(),
-        Ready::default()
+        Ready {
+            version: "opencode v2.4.3\n".into(),
+            ..Ready::default()
+        }
     );
 }

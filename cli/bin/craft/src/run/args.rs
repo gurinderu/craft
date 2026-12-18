@@ -90,6 +90,7 @@ fn host_with(args: &HostArgs, env: &dyn Fn(&str) -> Option<String>) -> Result<Ho
         command,
         agents: None,
         delegate: None,
+        identity: crate::run::identity::Identity::default(),
     })
 }
 

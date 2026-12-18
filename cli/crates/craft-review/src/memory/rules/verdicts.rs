@@ -15,6 +15,9 @@ pub(super) struct Read {
     pub covers: Vec<Option<(usize, String)>>,
     pub against: Vec<Option<(usize, String)>>,
     pub unjudged: Vec<(usize, String)>,
+    /// Each pair of a rule whose title no judge takes whole, as (finding, rule): named per rule,
+    /// whatever else left its finding unjudged (realm @nick/craft, node #987).
+    pub long: Vec<(usize, usize)>,
 }
 
 /// The verdicts of `answers` (the judges' in their tasks' order, [`PAIRS_MAX`] pairs each) over
@@ -38,8 +41,13 @@ pub(super) fn read(p: &Pairs, n: usize, answers: &[Option<Value>]) -> Read {
         covers: vec![None; n],
         against: vec![None; n],
         unjudged: Vec::new(),
+        long: Vec::new(),
     };
     for (i, &(fi, ri)) in p.pairs().iter().enumerate() {
+        if p.rule(ri).is_some_and(|r| !judge::judgeable(r)) {
+            out.long.push((fi, ri));
+            continue;
+        }
         let v: Option<&Verdict> = verdicts.get(&i);
         let first = |slot: Option<&mut Option<(usize, String)>>, v: &Verdict| {
             if let Some(s) = slot.filter(|s| s.is_none()) {

@@ -125,3 +125,8 @@ mod tests {
         }
     }
 }
+
+/// A run directory reached through a symbolic link and `..`, laid for the tests.
+#[cfg(all(test, unix))]
+#[path = "../../../test-support/linked_run.rs"]
+mod linked_run;
