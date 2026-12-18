@@ -360,6 +360,15 @@ test('a Claude Opus #high caller derives tiered --models from verified provider 
   assert.equal(fs.readFileSync(argv, 'utf8').trim(), 'review run --backend opencode --events json --delegate --base main --agents review-task')
   assert.equal(listed, 0)
 
+  // Whitespace-only CRAFT_OPENCODE_MODELS is treated as unset, matching models.rs and turn-budget.ts.
+  process.env['CRAFT_OPENCODE_MODELS'] = '   '
+  await review.run(explicitHost, { args: '--base main' }, { sessionID: 'ses_caller' })
+  assert.equal(
+    fs.readFileSync(argv, 'utf8').trim(),
+    'review run --backend opencode --events json --delegate --base main --models opus=meridian/claude-opus-5-5,sonnet=meridian/claude-sonnet-5-5,haiku=meridian/claude-haiku-5-5 --agents review-task',
+  )
+  assert.equal(listed, 1)
+
   // A failing host.models() never breaks the run; falls back safely to caller without #high.
   delete process.env['CRAFT_OPENCODE_MODELS']
   const brokenModels = { ...opusHost, models: () => Promise.reject(new Error('model list down')) }

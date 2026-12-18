@@ -14,7 +14,7 @@ import { childCap, childTasks, taskAgents } from './review-children.ts'
 
 const hasModels = (words: string[]) => words.some(w => w === '--models' || w.startsWith('--models='))
 
-const hasExplicitModels = (words: string[]) => hasModels(words) || Boolean(process.env['CRAFT_OPENCODE_MODELS'])
+const hasExplicitModels = (words: string[]) => hasModels(words) || Boolean(process.env['CRAFT_OPENCODE_MODELS']?.trim())
 
 /** The flags with the calling session's tiered models added, unless they or the environment name the models. */
 function withCallerModel(forwarded: string[], caller: ModelRef | undefined, available: readonly ModelRef[]): string[] {

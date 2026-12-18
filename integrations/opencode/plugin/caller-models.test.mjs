@@ -107,3 +107,89 @@ test('non-Claude callers and callers with no listed siblings fall back safely wi
     'meridian/claude-opus-5-5',
   )
 })
+
+test('canonical unsuffixed IDs always beat :thinking, -thinking, :free, :beta; dated snapshots break ties by newer 8-digit date', () => {
+  const suffixedFirst = models('openrouter', [
+    'anthropic/claude-opus-4.7',
+    'anthropic/claude-sonnet-4.6:thinking',
+    'anthropic/claude-sonnet-4.6:free',
+    'anthropic/claude-sonnet-4.6:beta',
+    'anthropic/claude-sonnet-4.6',
+    'anthropic/claude-haiku-4.5-thinking',
+    'anthropic/claude-haiku-4.5',
+  ])
+  assert.equal(
+    tierSpec({ providerID: 'openrouter', modelID: 'anthropic/claude-opus-4.7' }, suffixedFirst),
+    'opus=openrouter/anthropic/claude-opus-4.7,sonnet=openrouter/anthropic/claude-sonnet-4.6,haiku=openrouter/anthropic/claude-haiku-4.5',
+  )
+  assert.equal(
+    tierSpec({ providerID: 'openrouter', modelID: 'anthropic/claude-opus-4.7' }, [...suffixedFirst].reverse()),
+    'opus=openrouter/anthropic/claude-opus-4.7,sonnet=openrouter/anthropic/claude-sonnet-4.6,haiku=openrouter/anthropic/claude-haiku-4.5',
+  )
+  // Dash-suffixed -thinking never beats canonical claude-sonnet-4-5.
+  assert.equal(
+    tierSpec(
+      { providerID: 'anthropic', modelID: 'claude-opus-4-6' },
+      models('anthropic', ['claude-opus-4-6', 'claude-sonnet-4-5', 'claude-sonnet-4-5-thinking']),
+    ),
+    'opus=anthropic/claude-opus-4-6,sonnet=anthropic/claude-sonnet-4-5,haiku=anthropic/claude-sonnet-4-5',
+  )
+  // Dated snapshots break ties by newer 8-digit date, and canonical dated still beats :thinking.
+  const dated = models('anthropic', ['claude-opus-4-6', 'claude-sonnet-4-5-20250514', 'claude-sonnet-4-5-20251001', 'claude-sonnet-4-5-20251001:thinking'])
+  assert.equal(
+    tierSpec({ providerID: 'anthropic', modelID: 'claude-opus-4-6' }, dated),
+    'opus=anthropic/claude-opus-4-6,sonnet=anthropic/claude-sonnet-4-5-20251001,haiku=anthropic/claude-sonnet-4-5-20251001',
+  )
+  assert.equal(
+    tierSpec({ providerID: 'anthropic', modelID: 'claude-opus-4-6' }, [...dated].reverse()),
+    'opus=anthropic/claude-opus-4-6,sonnet=anthropic/claude-sonnet-4-5-20251001,haiku=anthropic/claude-sonnet-4-5-20251001',
+  )
+})
+
+test('Bedrock dot-region prefixes (eu.anthropic., us.anthropic., etc.) stay scoped and never cross-route', () => {
+  const bedrock = models('bedrock', [
+    'eu.anthropic.claude-opus-4-5-20250901-v1:0',
+    'eu.anthropic.claude-sonnet-4-5-20250929-v1:0',
+    'us.anthropic.claude-sonnet-4-6-v1:0',
+    'us.anthropic.claude-haiku-4-5-20251001-v1:0',
+    'apac.anthropic.claude-haiku-4-5-20251001-v1:0',
+    'global.anthropic.claude-haiku-4-5-20251001-v1:0',
+    'anthropic.claude-haiku-4-5-20251001-v1:0',
+  ])
+  assert.equal(
+    tierSpec({ providerID: 'bedrock', modelID: 'eu.anthropic.claude-opus-4-5-20250901-v1:0' }, bedrock),
+    'opus=bedrock/eu.anthropic.claude-opus-4-5-20250901-v1:0,sonnet=bedrock/eu.anthropic.claude-sonnet-4-5-20250929-v1:0,haiku=bedrock/eu.anthropic.claude-sonnet-4-5-20250929-v1:0',
+  )
+  // Without any eu.anthropic.* siblings, never falls back to us.anthropic.*.
+  assert.equal(
+    tierSpec(
+      { providerID: 'bedrock', modelID: 'eu.anthropic.claude-opus-4-5-20250901-v1:0' },
+      models('bedrock', ['us.anthropic.claude-sonnet-4-5-20250929-v1:0', 'us.anthropic.claude-haiku-4-5-20251001-v1:0']),
+    ),
+    'bedrock/eu.anthropic.claude-opus-4-5-20250901-v1:0',
+  )
+})
+
+test('non-Claude tier-named callers, tier names in slash prefixes, and @-delimited Vertex IDs are handled cleanly', () => {
+  // Non-Claude caller containing "opus" never pairs with Claude siblings.
+  assert.equal(
+    tierSpec({ providerID: 'hf', modelID: 'opus-mt-en-de' }, models('hf', ['opus-mt-en-de', 'claude-sonnet-4-6', 'claude-haiku-4-5'])),
+    'hf/opus-mt-en-de',
+  )
+  // Slash prefix containing "opus/" is not mistaken for the model's tier.
+  assert.equal(
+    tierSpec(
+      { providerID: 'proxy', modelID: 'opus/claude-sonnet-4.6' },
+      models('proxy', ['opus/claude-opus-4.6', 'opus/claude-sonnet-4.6', 'opus/claude-haiku-4.5']),
+    ),
+    'opus=proxy/opus/claude-sonnet-4.6,sonnet=proxy/opus/claude-sonnet-4.6,haiku=proxy/opus/claude-haiku-4.5',
+  )
+  // `@` delimiter (Vertex-style snapshots) matches the tier cleanly.
+  assert.equal(
+    tierSpec(
+      { providerID: 'vertex', modelID: 'claude-opus@20250514' },
+      models('vertex', ['claude-opus@20250514', 'claude-sonnet@20250514', 'claude-haiku@20250514']),
+    ),
+    'opus=vertex/claude-opus@20250514,sonnet=vertex/claude-sonnet@20250514,haiku=vertex/claude-haiku@20250514',
+  )
+})

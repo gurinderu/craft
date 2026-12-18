@@ -9,7 +9,11 @@ type Tier = 'opus' | 'sonnet' | 'haiku'
 const INFLATED_VARIANTS = new Set(['high', 'xhigh', 'max'])
 // Matches `HostKind::OpenCode` in `cli/bin/craft/src/run/args.rs`.
 const OPENCODE_MODEL = /^[\w.@-]{1,60}\/[\w.:/@#-]{1,120}$/
-const TIER_TOKEN = /(^|[-/_.:])(opus|sonnet|haiku)(?=$|[-/_.:])/i
+const TIER_TOKEN = /(^|[-/_.:@])(opus|sonnet|haiku)(?=$|[-/_.:@])/i
+const DOT_PREFIX = /^(?:(?![^.]*(?:claude|opus|sonnet|haiku))[a-z][a-z0-9_-]*\.)+(?=[a-z])/i
+const CANONICAL_TAIL = /^(?:claude[-_.]?)?(?:\d+(?:[-_.]\d+)*[-_.])?(?:opus|sonnet|haiku)(?:[-_.@](?:v\d+(?::\d+)?|\d+(?:[-_.]\d+)*))*$/i
+const VERSION_PART = /(?:^|[-_.@])(\d+)(?=$|[-_.@:])/g
+const DATE_STAMP = /(?:^|[-_.@])(\d{8})(?=$|[-_.@:])/g
 
 /** A model formatted for the binary's `--models` flag: `provider/model`, with `#variant` when present. */
 const modelName = (m: ModelRef): string => `${m.providerID}/${m.modelID}${m.variant ? `#${m.variant}` : ''}`
@@ -20,17 +24,28 @@ export function stripInflatedVariant(m: ModelRef): ModelRef {
   return { providerID: m.providerID, modelID: m.modelID }
 }
 
-/** The directory-like slash prefix of a model ID (`anthropic/` in `anthropic/claude-opus-4.6`), or `""`. */
-function slashPrefix(modelID: string): string {
+/** Leading slash and dot-region/vendor prefix (`anthropic/`, `eu.anthropic.`), or `""`. */
+function modelPrefix(modelID: string): string {
   const slash = modelID.lastIndexOf('/')
-  return slash >= 0 ? modelID.slice(0, slash + 1) : ''
+  const afterSlash = slash >= 0 ? slash + 1 : 0
+  const dot = DOT_PREFIX.exec(modelID.slice(afterSlash))
+  return modelID.slice(0, afterSlash + (dot?.[0].length ?? 0))
 }
 
+const tailOf = (modelID: string): string => modelID.slice(modelPrefix(modelID).length)
+
 /** Numeric version components of a model ID's tail, skipping 8-digit date stamps (`20250929`). */
-function versionOf(modelID: string): number[] {
-  const tail = modelID.slice(slashPrefix(modelID).length)
-  return (tail.match(/\d+/g) ?? []).filter(n => n.length !== 8).map(Number)
-}
+const versionOf = (modelID: string): number[] =>
+  [...tailOf(modelID).matchAll(VERSION_PART)]
+    .map(m => m[1] ?? '')
+    .filter(n => n.length !== 8)
+    .map(Number)
+
+/** Trailing 8-digit date stamp in a model ID's tail (`20250929`), or 0 when undated. */
+const dateOf = (modelID: string): number => Number([...tailOf(modelID).matchAll(DATE_STAMP)].at(-1)?.[1] ?? 0)
+
+/** Whether a model ID's tail is a canonical unsuffixed name (not `:thinking`, `-thinking`, `:free`, `:beta`, etc.). */
+const isCanonical = (modelID: string): boolean => CANONICAL_TAIL.test(tailOf(modelID))
 
 /** Lexicographic version comparison, missing trailing parts treated as 0. */
 function compareVersion(a: readonly number[], b: readonly number[]): number {
@@ -42,40 +57,59 @@ function compareVersion(a: readonly number[], b: readonly number[]): number {
   return 0
 }
 
-/** The matched Claude tier segment in `modelID`, or undefined for non-Claude / non-tiered models. */
+/** Compare 8-digit dates of equal-version candidates: undated canonical alias beats dated; newer date beats older. */
+function compareDate(a: string, b: string): number {
+  const dateA = dateOf(a)
+  const dateB = dateOf(b)
+  if (dateA === dateB) return 0
+  if (dateA === 0) return 1
+  if (dateB === 0) return -1
+  return dateA - dateB
+}
+
+/** Compare two candidate IDs; positive means `a` is preferred over `b`. */
+function compareCandidate(a: string, b: string): number {
+  const ver = compareVersion(versionOf(a), versionOf(b))
+  if (ver !== 0) return ver
+  const canon = Number(isCanonical(a)) - Number(isCanonical(b))
+  if (canon !== 0) return canon
+  const date = compareDate(a, b)
+  if (date !== 0) return date
+  if (a.length !== b.length) return b.length - a.length
+  return a > b ? 1 : a < b ? -1 : 0
+}
+
+/** The matched Claude tier segment in `modelID`'s tail, or undefined for non-tiered models. */
 function matchTier(modelID: string): { tier: Tier; replace: (target: Tier) => string } | undefined {
-  const match = TIER_TOKEN.exec(modelID)
+  const offset = modelPrefix(modelID).length
+  const match = TIER_TOKEN.exec(modelID.slice(offset))
   const sep = match?.[1]
   const raw = match?.[2]
   if (match === null || sep === undefined || raw === undefined) return undefined
   const tier = raw.toLowerCase() as Tier
-  const start = match.index + sep.length
+  const start = offset + match.index + sep.length
   return { tier, replace: target => `${modelID.slice(0, start)}${target}${modelID.slice(start + raw.length)}` }
 }
 
-/** Validated model IDs on the same provider and slash prefix as `caller`. */
+/** Validated model IDs on the same provider, namespace/region prefix, and Claude family as `caller`. */
 function sameProviderIDs(caller: ModelRef, available: readonly ModelRef[]): string[] {
-  const prefix = slashPrefix(caller.modelID)
+  const prefix = modelPrefix(caller.modelID)
   const wantClaude = caller.modelID.slice(prefix.length).toLowerCase().includes('claude')
   const seen = new Set<string>()
   for (const m of available) {
-    if (m.providerID !== caller.providerID || slashPrefix(m.modelID) !== prefix) continue
-    if (wantClaude && !m.modelID.slice(prefix.length).toLowerCase().includes('claude')) continue
+    if (m.providerID !== caller.providerID || modelPrefix(m.modelID) !== prefix) continue
+    const candHasClaude = m.modelID.slice(prefix.length).toLowerCase().includes('claude')
+    if (candHasClaude !== wantClaude) continue
     if (OPENCODE_MODEL.test(`${m.providerID}/${m.modelID}`)) seen.add(m.modelID)
   }
   return [...seen]
 }
 
-/** Highest-versioned model ID in `ids`, breaking ties lexicographically for determinism. */
+/** Highest-versioned model ID in `ids`, preferring canonical unsuffixed IDs and newer dated snapshots. */
 function highestVersion(ids: readonly string[]): string | undefined {
   let best: string | undefined
-  let bestVer: number[] = []
   for (const id of ids) {
-    const ver = versionOf(id)
-    if (best === undefined || compareVersion(ver, bestVer) > 0 || (compareVersion(ver, bestVer) === 0 && id > best)) {
-      best = id
-      bestVer = ver
-    }
+    if (best === undefined || compareCandidate(id, best) > 0) best = id
   }
   return best
 }

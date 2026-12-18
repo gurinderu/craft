@@ -174,11 +174,25 @@ test('task-specific caps tighten verify/scout/dedup to 8 and widen reconciler/ne
     'craft review: verify-batch:src/a.rs(3)',
     'craft review: scout:rust',
     'craft review: dedup:rust',
+    'craft audit: verify 3 rust finding(s)',
   ]) {
     assertTitleCap(title, 8)
   }
-  for (const title of ['craft review: lens:rust:reconciler r1', 'craft review: lens:general:negative-space r1']) {
+  for (const title of [
+    'craft review: lens:rust:reconciler r1',
+    'craft review: lens:rust:reconciler r1 verify',
+    'craft review: lens:general:negative-space r1',
+    'craft review: lens:rust+general:negative-space r1',
+  ]) {
     assertTitleCap(title, 20)
+  }
+  for (const title of [
+    'craft review: lens:rust:contract r1 unit:verify',
+    'craft review: lens:rust:correctness r1 dedup',
+    'craft review: lens:rust:errors r1 reconciler',
+    'craft review: lens:rust:contract r1 unit:negative-space',
+  ]) {
+    assertTitleCap(title, 16)
   }
 })
 

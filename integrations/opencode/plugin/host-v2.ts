@@ -9,6 +9,7 @@ import { shellIn } from './shell.mjs'
 import { progressChannel, withProgress, type ProgressChannel, type Say } from './progress-rpc.ts'
 import { observeIdentity } from './child-identity.ts'
 import { UNKNOWN, sessionSpend } from './child-spend.ts'
+import { field } from './host-v1-read.ts'
 import { hookWork, releaseAll } from './host-v2-work.ts'
 
 export { ChildSessionFailed }
@@ -147,6 +148,19 @@ const createInput = (req: ChildRequest) => ({
   ...(req.parentID ? { parentID: req.parentID } : {}),
 })
 
+/** Validated `ModelRef`s from a 2.x `model.list()` response, skipping non-list shapes or malformed entries. */
+function listedModels(res: unknown): ModelRef[] {
+  const data = field(res, 'data')
+  if (!Array.isArray(data)) return []
+  const out: ModelRef[] = []
+  for (const m of data) {
+    const providerID = field(m, 'providerID')
+    const modelID = field(m, 'id')
+    if (typeof providerID === 'string' && providerID && typeof modelID === 'string' && modelID) out.push({ providerID, modelID })
+  }
+  return out
+}
+
 export function v2Host(ctx: V2Context, pollMs = POLL_MS, polling: Partial<Omit<Polling, 'pollMs'>> = {}): Host {
   const p: Polling = { ...POLLING, ...polling, pollMs }
   const directory = ctx.location.directory
@@ -179,7 +193,7 @@ export function v2Host(ctx: V2Context, pollMs = POLL_MS, polling: Partial<Omit<P
     },
     async models() {
       if (!ctx.model) return []
-      return (await ctx.model.list()).data.map(m => ({ providerID: m.providerID, modelID: m.id }))
+      return listedModels(await ctx.model.list())
     },
     // The session's own model, set at creation or by a switch (observed on opencode 2.2.7); none when it has none.
     async callerModel(sessionID) {

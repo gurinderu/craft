@@ -9,8 +9,8 @@ const DEEP_CAP = 20
 const MAX_ENV_CAP = 200
 const SOFT_MARGIN = 2
 
-const TIGHT_TASK = /(?:^|[\s:])(?:verify(?:-batch)?|scout|dedup)(?:$|[\s:])/i
-const DEEP_TASK = /(?:^|[\s:])(?:reconciler|negative-space)(?:$|[\s:])/i
+const TIGHT_TASK = /^(?:craft\s+\w+:\s*)?(?:verify(?:-batch)?|scout|dedup)(?:$|[\s:])/i
+const DEEP_TASK = /^(?:craft\s+\w+:\s*)?lens:(?:[^:\s]+:)?(?:reconciler|negative-space)(?:$|[\s:])/i
 
 /** Parse `CRAFT_OPENCODE_MAX_TURNS` when set to a positive integer within bounds, else undefined. */
 function envCap(env: NodeJS.ProcessEnv): number | undefined {
