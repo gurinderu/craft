@@ -157,6 +157,32 @@ fn a_model_name_does_not_start_a_page_or_hide_a_later_opener() {
 }
 
 #[test]
+fn colon_qualified_model_names_do_not_start_a_page_while_self_closing_tags_do() {
+    let mut failures = Vec::new();
+    for model in [
+        "google:gemini-2.5-pro",
+        "vendor:org/model:v1",
+        "main:v1",
+        "html:v1",
+    ] {
+        let refusal = format!("403 Forbidden for model <{model}>");
+        let paired = format!("{refusal}\n</{model}>");
+        let unavailable = format!("403: model <{model}> is unavailable\n</{model}>");
+        let with_after = format!("{refusal}\n402 Payment Required");
+        if diagnostics(&with_after) != with_after
+            || diagnostics(&paired) != paired
+            || diagnostics(&unavailable) != unavailable
+            || diagnostics(&format!("{refusal}\n<html>x</html>")) != format!("{refusal}\n{PAGE}")
+            || diagnostics(&format!("{refusal}: <html>private-marker</html>")) != PAGE
+        {
+            failures.push(model);
+        }
+    }
+    assert!(failures.is_empty(), "{failures:?}");
+    check_pages(&["403: <foo:bar/>", "403 Forbidden for model <foo:bar/>"]);
+}
+
+#[test]
 fn inline_command_markup_never_swallows_an_approval_notice() {
     let mut failures = Vec::new();
     for command in [

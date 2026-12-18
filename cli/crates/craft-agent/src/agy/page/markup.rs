@@ -109,7 +109,7 @@ fn model(prefix: &str, body: &str) -> bool {
     let Some((id, _)) = body.split_once(['<', '>']) else {
         return false;
     };
-    id.split('/').all(|part| {
+    id.split(['/', ':']).all(|part| {
         !part.is_empty()
             && part
                 .bytes()

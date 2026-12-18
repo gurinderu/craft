@@ -95,7 +95,7 @@ pub(super) const AGY_SELECTION: &str = "invalid model selection (";
 /// An agy model name can itself spell a provider code (realm @nick/craft, node #1010).
 fn provider_words(kind: HostKind, text: &str) -> Cow<'_, str> {
     static MODEL: LazyLock<Option<Regex>> = LazyLock::new(|| {
-        let name = r"[a-zA-Z0-9_.-]+(?:/[a-zA-Z0-9_.-]+)*";
+        let name = r"[a-zA-Z0-9_.-]+(?:[:/][a-zA-Z0-9_.-]+)*";
         let selection = regex::escape(AGY_SELECTION);
         Regex::new(&format!(
             r#"(^|[\s:])(?i:model) <{name}>|{selection}--model "{name}" --effort ""\): model {name} is not recognized"#
@@ -124,12 +124,9 @@ pub(super) fn host_words(host: &Host, e: &AgentError) -> Option<String> {
             HostKind::Codex,
             AgentError::Quit { stderr, .. } | AgentError::NoAnswer { stderr, .. },
         ) => Some(codex_errors(stderr)),
-        (HostKind::Pi | HostKind::Agy, _) => Some(
-            channels(host.kind, e)?
-                .map(|(text, _)| text)
-                .collect::<Vec<_>>()
-                .join("\n"),
-        ),
+        (HostKind::Pi | HostKind::Agy, _) => {
+            Some(channels(host.kind, e)?.collect::<Vec<_>>().join("\n"))
+        }
         _ => None,
     }
 }

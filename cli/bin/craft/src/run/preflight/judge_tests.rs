@@ -80,6 +80,10 @@ fn agy_model_refusals_leave_the_task_unanswered_with_the_original_reason() {
         "403: model <billing_error> is unavailable",
         "403 Access denied for model <vendor/budgetlimiterror>",
         "403: Model <vendor/rate_limit_error> is unavailable",
+        "403 Forbidden for model <vendor:billing_error>",
+        "403: model <vendor:billing_error> is unavailable",
+        "403: model <vendor:rate_limit> is unavailable",
+        "403 Access denied for model <vendor:org/budgetlimiterror>",
     ] {
         for reply in [quit(line, &[]), quit("", &[line.into()])] {
             assert_eq!(judged(&h, &reply, &[]), Judged::Refused(line.into()));
@@ -90,6 +94,20 @@ fn agy_model_refusals_leave_the_task_unanswered_with_the_original_reason() {
                 "{result:?}"
             );
         }
+    }
+    for model in ["vendor:rate_limit", "vendor:billing_error"] {
+        let selection = format!(
+            r#"invalid model selection (--model "{model}" --effort ""): model {model} is not recognized as a known model or custom model in settings"#
+        );
+        let reply = quit("", std::slice::from_ref(&selection));
+        assert_eq!(judged(&h, &reply, &[]), Judged::Refused(selection.clone()));
+        assert!(refusal_of(&h, &reply).is_none(), "{selection}");
+        assert!(!stops(&h, reply.as_ref().unwrap_err()), "{selection}");
+        let result = outcome_of(&task, reply, &h);
+        assert!(
+            matches!(&result, Outcome::Unanswered { wrote: Some(w), .. } if w == &selection),
+            "{result:?}"
+        );
     }
 }
 
@@ -118,9 +136,105 @@ fn agy_keeps_balance_evidence_outside_the_model_identifier() {
         "403: submodel <billing_error>",
         "403: error-model <billing_error>",
         "403: model <vendor//billing_error>",
+        "403: model <vendor::billing_error>",
+        "403: model <vendor:rate_limit>: insufficient_quota",
         "403: model <not billing_error>",
     ] {
         assert_eq!(judged(&h, &quit("", &[line.into()]), &[]), stop(line));
+    }
+}
+
+#[test]
+fn pi_and_agy_read_http_prefixed_statuses() {
+    use crate::run::outcome::{Outcome, outcome_of};
+    use crate::run::task::Task;
+
+    let task = Task {
+        id: "t".into(),
+        label: "t".into(),
+        model: "opus".into(),
+        prompt_file: PathBuf::new(),
+        schema_file: PathBuf::new(),
+        answer_file: PathBuf::new(),
+        agent_type: None,
+        consumer_agent: None,
+        kind: None,
+    };
+    for kind in [HostKind::Agy, Pi] {
+        let h = host(kind);
+        for line in [
+            "HTTP 402 Payment Required",
+            "HTTP/1.1 402 Payment Required",
+            "HTTP/2 402 Payment Required",
+            "http/1.0 402",
+        ] {
+            let answer = quit("", &[line.into()]);
+            let expected = format!("{}{line}", crate::run::provider::BALANCE);
+            assert_eq!(judged(&h, &answer, &[]), Judged::Limit(expected.clone()));
+            assert!(refusal_of(&h, &answer).is_none(), "{kind:?}: {line}");
+            assert_eq!(outcome_of(&task, answer, &h), Outcome::Limit(expected));
+        }
+        for line in [
+            "HTTP 403 Forbidden",
+            "HTTP/2 403 Forbidden",
+            "HTTP 405 Method Not Allowed",
+            "HTTP/1.1 403 Forbidden for model <google:gemini-2.5-pro>",
+        ] {
+            for answer in [quit("", &[line.into()]), quit(line, &[])] {
+                assert_eq!(
+                    judged(&h, &answer, &[]),
+                    Judged::Refused(line.into()),
+                    "{kind:?}: {line}"
+                );
+            }
+        }
+        for line in [
+            "HTTP/1.1 429",
+            "HTTP/2 429",
+            "HTTP/1.1 429: slow down",
+            "HTTP/2 429 Too Many Requests",
+        ] {
+            for answer in [quit("", &[line.into()]), quit(line, &[])] {
+                assert!(
+                    matches!(judged(&h, &answer, &[]), Judged::Said(_)),
+                    "{kind:?}: {line}"
+                );
+                assert_eq!(
+                    refusal_of(&h, &answer).map(|r| r.said),
+                    Some(line.to_owned()),
+                    "{kind:?}: {line}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn pi_and_agy_reject_http_prefixed_prose_and_counts() {
+    for kind in [HostKind::Agy, Pi] {
+        let h = host(kind);
+        for prose in [
+            "403 lines checked",
+            "HTTP/2 requests: 429",
+            "HTTP 403 lines checked",
+            "HTTP/2 403 forbidden requests",
+            "HTTP/2 402 requests",
+            "HTTP/2 429 requests",
+            "HTTP/foo 403 Forbidden",
+            "HTTP/ 403 Forbidden",
+            "HTTP/1..1 403 Forbidden",
+            "HTTP/1. 403 Forbidden",
+            "HTTP/1.1 4020 Payment Required",
+        ] {
+            for answer in [quit("", &[prose.into()]), quit(prose, &[])] {
+                assert!(
+                    matches!(judged(&h, &answer, &[]), Judged::Noted(_)),
+                    "{kind:?}: {prose}"
+                );
+                assert!(balance_of(&h, answer.as_ref().unwrap_err()).is_none());
+                assert!(refusal_of(&h, &answer).is_none());
+            }
+        }
     }
 }
 

@@ -174,3 +174,33 @@ fn triage_import_requires_the_thread_node_id_even_at_identical_sites() {
             .is_file()
     );
 }
+
+#[test]
+fn run_sh_ignores_cdpath_when_invoked_by_relative_path() {
+    let tmp = tempfile::tempdir().unwrap();
+    let parent = tmp.path().canonicalize().unwrap();
+    let root = installed(&parent);
+    let decoy = parent.join("decoy");
+    fs::create_dir_all(decoy.join("installed/craft")).unwrap();
+    let bin = parent.join("print-root");
+    common::write_executable(&bin, "#!/bin/sh\nprintf '%s\\0' \"$CRAFT_ROOT\" \"$@\"\n").unwrap();
+    let out = Command::new("sh")
+        .args(["installed/run.sh", "review", "--no-recall"])
+        .current_dir(&parent)
+        .env("CDPATH", format!("{}:.", decoy.display()))
+        .env("CRAFT_BIN", &bin)
+        .output()
+        .unwrap();
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert_eq!(
+        String::from_utf8(out.stdout).unwrap(),
+        format!(
+            "{}\0review\0run\0--backend\0agy\0--no-recall\0",
+            root.join("craft").display()
+        )
+    );
+}

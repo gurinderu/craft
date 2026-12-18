@@ -400,3 +400,25 @@ fn a_refusal_for_the_balance_or_quota_is_no_refusal_for_the_rate_whatever_its_st
         Some(rate)
     );
 }
+
+#[test]
+fn agy_masks_colon_qualified_model_names_without_swallowing_outer_refusals() {
+    let selection = r#"invalid model selection (--model "vendor:rate_limit" --effort ""): model vendor:rate_limit is not recognized as a known model or custom model in settings"#;
+    assert_eq!(said(HostKind::Agy, &quit("", "", &[selection])), None);
+    assert_eq!(
+        said(
+            HostKind::Agy,
+            &quit("", "", &["403: model <vendor:rate_limit> is unavailable"])
+        ),
+        None
+    );
+    let rate = "rate limit for model <vendor:retry-after-42>: retry-after: 7";
+    let refusal = refusal_of(&host(HostKind::Agy), &quit(rate, "", &[])).unwrap();
+    assert_eq!(refusal.said, rate);
+    assert_eq!(refusal.hint, Some(Duration::from_secs(7)));
+    let trailing = "403: model <vendor:rate_limit>: too many requests";
+    assert_eq!(
+        said(HostKind::Agy, &quit("", "", &[trailing])).as_deref(),
+        Some(trailing)
+    );
+}

@@ -146,6 +146,9 @@ async fn agy_refuses_the_model_even_when_its_name_says_balance_cap_or_rate() {
         "denied-billing_error",
         "vendor/budgetlimiterror",
         "rate_limit_error",
+        "vendor:denied-billing_error",
+        "vendor:rate_limit",
+        "vendor:org/budgetlimiterror",
     ] {
         let error = agy_selection(model);
         let bench = agy_failure(model, &error, &error, true);

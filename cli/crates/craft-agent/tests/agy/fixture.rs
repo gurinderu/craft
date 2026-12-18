@@ -726,6 +726,41 @@ async fn a_denial_word_in_the_model_name_preserves_the_preflight_signal() {
 }
 
 #[tokio::test]
+async fn colon_qualified_model_names_survive_failure_without_exposing_tails() {
+    let tmp = tempfile::tempdir().unwrap();
+    let selection = r#"invalid model selection (--model "vendor:denied" --effort ""): model vendor:denied is not recognized as a known model or custom model in settings"#;
+    for diagnostic in [
+        "403 Forbidden for model <google:gemini-2.5-pro>",
+        "403 Forbidden for model <vendor:billing_error>",
+        "HTTP/2 403 Forbidden for model <google:gemini-2.5-pro>",
+        "403: model <vendor:billing_error> is unavailable",
+        "403: model <vendor:denied> is unavailable",
+        selection,
+    ] {
+        assert_diagnostics(tmp.path(), diagnostic, diagnostic).await;
+    }
+    for notice in [
+        "403 Forbidden for model <google:gemini-2.5-pro>: private-marker",
+        "403 Forbidden for model <google:gemini-2.5-pro>: Tool requires approval for private-marker",
+        "403 Forbidden for model <vendor::private-marker>",
+        "403 Forbidden for model <vendor:private-marker:>",
+        "403: model <vendor:denied> is unavailable: private-marker",
+        "403: model <vendor::denied> is unavailable",
+        "model <vendor:denied> is unavailable",
+        &format!("{selection}; Tool denied: private-marker"),
+        &selection.replace("vendor:denied", "vendor::denied"),
+    ] {
+        assert_diagnostics(tmp.path(), notice, "Tool requires approval").await;
+    }
+    assert_diagnostics(
+        tmp.path(),
+        "403 Forbidden for model <vendor:private-marker/>",
+        "a proxy returned a page\n",
+    )
+    .await;
+}
+
+#[tokio::test]
 async fn a_provider_status_does_not_expose_an_adjacent_notice_in_any_quit_copy() {
     let tmp = tempfile::tempdir().unwrap();
     let notice = "403 Permission denied for private-marker";

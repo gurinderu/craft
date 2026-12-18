@@ -80,6 +80,21 @@ fn quantity(rest: &str) -> bool {
         })
 }
 
+/// Strip an optional `HTTP` or `HTTP/<version>` prefix before a status line.
+fn without_http_prefix(line: &str) -> &str {
+    let Some((prefix, rest)) = line.split_once(char::is_whitespace) else {
+        return line;
+    };
+    let is_http = prefix.eq_ignore_ascii_case("http")
+        || prefix.split_at_checked(5).is_some_and(|(head, version)| {
+            head.eq_ignore_ascii_case("http/")
+                && version
+                    .split('.')
+                    .all(|part| !part.is_empty() && part.bytes().all(|b| b.is_ascii_digit()))
+        });
+    if is_http { rest } else { line }
+}
+
 /// A bare status, one introducing a body, or a recognizable refusal.
 /// A number alone before arbitrary prose is not a status, even at the
 /// start of a failed message (realm @nick/craft, nodes #1006, #1010).
@@ -96,6 +111,7 @@ fn leading_status(line: &str) -> Option<u16> {
         .ok()
     });
     let trim = |c: char| c.is_whitespace() || c == '\u{feff}';
+    let line = without_http_prefix(line.trim_start_matches(trim));
     let (digits, tail) = line.trim_start_matches(trim).split_at_checked(3)?;
     if !digits.bytes().all(|b| b.is_ascii_digit()) {
         return None;
@@ -118,13 +134,12 @@ fn leading_status(line: &str) -> Option<u16> {
         .then_some(status)
 }
 
-/// Each diagnostic separately, with its Pi failed-message flag. Strip pages
-/// before both status and word matching; agy already did so in its transport
-/// (realm @nick/craft, node #995).
+/// Each diagnostic channel separately. Strip pages before both status and word
+/// matching; agy already did so in its transport (realm @nick/craft, node #995).
 pub(super) fn channels(
     kind: HostKind,
     e: &AgentError,
-) -> Option<impl Iterator<Item = (Cow<'_, str>, bool)>> {
+) -> Option<impl Iterator<Item = Cow<'_, str>>> {
     let (errors, stderr) = match (kind, e) {
         (HostKind::Agy | HostKind::Pi, AgentError::Quit { errors, stderr, .. }) => {
             (errors.as_slice(), stderr)
@@ -133,18 +148,18 @@ pub(super) fn channels(
         _ => return None,
     };
     let pi = kind == HostKind::Pi;
-    let channels = errors
-        .iter()
-        .map(move |s| (s, pi))
-        .chain(std::iter::once((stderr, false)));
-    Some(channels.map(move |(text, message)| {
-        let words = if pi && text.contains('<') {
-            Cow::Owned(craft_agent::agy::pi_diagnostics(text))
-        } else {
-            Cow::Borrowed(text.as_str())
-        };
-        (words, message)
-    }))
+    Some(
+        errors
+            .iter()
+            .chain(std::iter::once(stderr))
+            .map(move |text| {
+                if pi && text.contains('<') {
+                    Cow::Owned(craft_agent::agy::pi_diagnostics(text))
+                } else {
+                    Cow::Borrowed(text.as_str())
+                }
+            }),
+    )
 }
 
 /// A standalone status can follow another diagnostic in either channel.
@@ -153,7 +168,7 @@ pub(super) fn status_line(
     e: &AgentError,
     wanted: impl Fn(u16) -> bool,
 ) -> Option<String> {
-    channels(host.kind, e)?.find_map(|(text, _)| {
+    channels(host.kind, e)?.find_map(|text| {
         plain::lines(&text).find_map(|line| {
             leading_status(&line)
                 .is_some_and(&wanted)

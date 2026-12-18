@@ -237,8 +237,15 @@ fn access_error(reason: &str) -> bool {
 }
 
 fn model_name(name: &str) -> bool {
-    name.split('/')
+    name.split(['/', ':'])
         .all(|part| !part.is_empty() && part.chars().all(name_char))
+}
+
+fn model_unavailable(reason: &str) -> bool {
+    reason
+        .strip_prefix("model <")
+        .and_then(|s| s.strip_suffix("> is unavailable"))
+        .is_some_and(model_name)
 }
 
 fn invalid_selection(line: &str) -> bool {
@@ -311,6 +318,9 @@ fn host_diagnostic(line: &str) -> bool {
     let lower = line.to_ascii_lowercase();
     let status = status_reason(&lower);
     let reason = status.unwrap_or(&lower);
+    if status.is_some() && (provider_refusal(reason) || model_unavailable(reason)) {
+        return true;
+    }
     let (head, detail) = reason.split_once(':').unwrap_or((reason, ""));
     let login = |s| {
         matches!(
@@ -332,7 +342,7 @@ fn host_diagnostic(line: &str) -> bool {
         reason if login(reason) => access_error(detail),
         reason if login(detail) => access_error(reason),
         reason if access_error(detail) => status.is_some() && access_error(reason),
-        reason => status.is_some() && detail.is_empty() && provider_refusal(reason),
+        _ => false,
     }
 }
 
