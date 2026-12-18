@@ -15,6 +15,7 @@ mod order;
 mod reopened;
 mod reuse;
 mod rules;
+mod test_strength;
 
 const DAY: &str = "2026-05-01T09:00:00+0000";
 

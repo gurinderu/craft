@@ -62,7 +62,7 @@ if (mode === 'hang') {
   } else {
     if (mode === 'unjudged') process.exit(1);
     value = {verdicts: kind.findings.map((_, index) => ({index, refuted: false, citedLineMatches: true,
-      reachable: true, premiseSupported: true, behaviourIntended: false, harmSupported: true,
+      reachable: true, premiseSupported: true, behaviourIntended: false, testStrengthOnly: false, harmSupported: true,
       confirmedHarmLevel: 'outage', reason: 'observed'}))};
   }
   if (task.rubricFiles) value.rubricRead = task.rubricFiles.map(path => { fs.readFileSync(path, 'utf8'); return path; });
