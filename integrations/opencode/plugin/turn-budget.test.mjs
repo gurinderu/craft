@@ -161,7 +161,7 @@ function assertTitleCap(title, cap) {
 
   const soft = makeRequest(TASK_AGENT, cap - 2, 'ses_cap')
   lighten(soft, directory)
-  assert.match(lastSystemText(soft), new RegExp(`2 turns remain \\(${cap - 2}/${cap} used\\)`), `${title} soft`)
+  assert.ok(lastSystemText(soft).includes(`2 turns remain (${cap - 2}/${cap} used)`), `${title} soft`)
 
   const hard = makeRequest(TASK_AGENT, cap, 'ses_cap')
   lighten(hard, directory)
