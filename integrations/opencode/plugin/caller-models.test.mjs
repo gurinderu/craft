@@ -2,6 +2,7 @@
 // tiers onto an opus caller and strips inflated high-thinking variants while never inventing unlisted model IDs.
 import { test } from 'vitest'
 import assert from 'node:assert/strict'
+import { performance } from 'node:perf_hooks'
 import { stripInflatedVariant, tierSpec } from './caller-models.ts'
 
 /** @param {string} providerID @param {string[]} ids */
@@ -192,4 +193,14 @@ test('non-Claude tier-named callers, tier names in slash prefixes, and @-delimit
     ),
     'opus=vertex/claude-opus@20250514,sonnet=vertex/claude-sonnet@20250514,haiku=vertex/claude-haiku@20250514',
   )
+})
+
+test('canonical tail matching stays linear on adversarial catalog entries without backtracking', () => {
+  const adversarial = 'claude-sonnet-4-5' + '-0'.repeat(45) + '-x'
+  const start = performance.now()
+  assert.equal(
+    tierSpec({ providerID: 'anthropic', modelID: 'claude-opus-4-6' }, models('anthropic', ['claude-opus-4-6', adversarial, 'claude-sonnet-4-5'])),
+    'opus=anthropic/claude-opus-4-6,sonnet=anthropic/claude-sonnet-4-5,haiku=anthropic/claude-sonnet-4-5',
+  )
+  assert.ok(performance.now() - start < 500)
 })

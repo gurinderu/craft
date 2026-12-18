@@ -11,7 +11,7 @@ const INFLATED_VARIANTS = new Set(['high', 'xhigh', 'max'])
 const OPENCODE_MODEL = /^[\w.@-]{1,60}\/[\w.:/@#-]{1,120}$/
 const TIER_TOKEN = /(^|[-/_.:@])(opus|sonnet|haiku)(?=$|[-/_.:@])/i
 const DOT_PREFIX = /^(?:(?![^.]*(?:claude|opus|sonnet|haiku))[a-z][a-z0-9_-]*\.)+(?=[a-z])/i
-const CANONICAL_TAIL = /^(?:claude[-_.]?)?(?:\d+(?:[-_.]\d+)*[-_.])?(?:opus|sonnet|haiku)(?:[-_.@](?:v\d+(?::\d+)?|\d+(?:[-_.]\d+)*))*$/i
+const CANONICAL_TAIL = /^(?:claude[-_.]?)?(?:\d+(?:[-_.]\d+)*[-_.])?(?:opus|sonnet|haiku)(?:[-_.@](?:v\d+(?::\d+)?|\d+))*$/i
 const VERSION_PART = /(?:^|[-_.@])(\d+)(?=$|[-_.@:])/g
 const DATE_STAMP = /(?:^|[-_.@])(\d{8})(?=$|[-_.@:])/g
 
