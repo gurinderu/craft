@@ -424,20 +424,22 @@ beside its state model. Ordinary tables share comfy-table through
 
 In the agent crate, `src/pi.rs` filters proxy pages from zero-exit stdout before reading
 events and from the final assistant text before extracting an answer. `src/proxy.rs`
-locates standalone pages, `src/proxy/scan.rs` walks the message to what precedes a page and
-the comments where one may begin, `src/proxy/headers.rs` identifies their headers,
-`src/proxy/headers/lines.rs` telling a header field from a diagnostic line, and
-`src/proxy/markup.rs` finds where the page ends, `src/proxy/markup/scope.rs` following SVG
-and MathML content within it, `src/proxy/markup/raw.rs` where raw text and a script's
-escaped states end and `src/proxy/markup/tag.rs` where a tag ends, a quote opening only an attribute value;
-`src/proxy/excerpt.rs` keeps the model's own HTML excerpts — in its code block, or in its
-words before its answer — from reading as a page, in the decoded text only.
+locates standalone pages (`reply`) and applies a single page-or-answer rule to decoded
+assistant text (`reply_text`: text opening as a page or a status line is read as raw output;
+otherwise an answer block on its own line leaves the model's words unfiltered),
+`src/proxy/scan.rs` walks the message to what precedes a page and the comments where one may
+begin, `src/proxy/headers.rs` identifies their headers, `src/proxy/headers/lines.rs` telling
+a header field from a diagnostic line, and `src/proxy/markup.rs` finds where the page ends,
+`src/proxy/markup/scope.rs` following SVG and MathML content within it,
+`src/proxy/markup/raw.rs` where raw text and a script's escaped states end and
+`src/proxy/markup/tag.rs` where a tag ends, a quote opening only an attribute value.
 `src/proxy/tests.rs` and its modules in `src/proxy/tests/` — `suffix.rs`, `boundary.rs`,
 `foreign.rs`, `framing.rs`, `script.rs`, `comment.rs` for every comment ending HTML knows and
-`excerpt.rs` for the model's excerpts — check those boundaries;
+`assistant.rs` for `reply_text`'s page-or-answer rule — check those boundaries;
 `tests/host_cli_spawn/pi_documents.rs` and its `pi_bodies.rs` check replies, errors and spend
-through a stand-in pi process, its `pi_excerpts.rs` an answer after an HTML excerpt, and
-`tests/host_cli_spawn/pi_lifecycle.rs` pi's own lifecycle events beside a page.
+through a stand-in pi process, its `pi_excerpts.rs` an answer after an HTML excerpt and a
+response opening as a page or status, and `tests/host_cli_spawn/pi_lifecycle.rs` pi's own
+lifecycle events beside a page.
 
 `cli/` is a Cargo workspace for `craft review`, designed so the binary decides a review's work and
 a host (the `review` engine above) runs its agents. The step protocol was observed end to end

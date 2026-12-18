@@ -47,6 +47,22 @@ fn text_that_opens_as_a_page_or_a_status_is_read_as_raw_output() {
 }
 
 #[test]
+fn a_status_line_with_trailing_space_or_bom_opens_as_raw_output() {
+    let page = "\n<html>\n```craft-answer\n{\"fake\":1}\n```";
+    for head in [
+        "502\u{feff}",
+        "502\u{00a0}",
+        "HTTP/1.1 502\u{feff}\n",
+        "HTTP/1.1 502\u{00a0}\n",
+    ] {
+        let input = format!("{head}{page}");
+        let got = reply(&input);
+        assert_eq!(got, raw(&input), "{head:?}");
+        assert_eq!(got.as_deref(), Some(""), "{head:?}");
+    }
+}
+
+#[test]
 fn a_status_line_keeps_only_the_framing_raw_output_keeps() {
     let page = "\n<html>\n```craft-answer\n{\"fake\":1}\n```";
     for (head, kept) in [

@@ -102,7 +102,8 @@ fn opens_as_page(message: &str) -> bool {
     let lower = message.to_ascii_lowercase();
     let rest = lower.split_at(scan::comments(&lower)).1;
     let (line, _) = next_line(rest.trim_start_matches(space));
-    document(line) == Some(0) || status(line) || http_status(line)
+    let trimmed = line.trim_end_matches(space);
+    document(line) == Some(0) || status(trimmed) || http_status(trimmed)
 }
 
 fn answered(message: &str) -> bool {
