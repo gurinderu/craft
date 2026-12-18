@@ -95,7 +95,7 @@ impl Memory {
         findings: &[Value],
         focus: &[String],
     ) -> Result<Vec<Ask>, ContentError> {
-        let pairs = rules::Pairs::new(findings, &self.decisions, focus);
+        let pairs = rules::Pairs::new(findings, &self.decisions, focus, rules::RuleScope::All);
         self.asked.ruled = Some(pairs.pairs().to_vec());
         pairs.asks(findings)
     }
@@ -116,7 +116,7 @@ impl Memory {
                 ..Covered::default()
             };
         }
-        let mut pairs = rules::Pairs::new(&findings, &self.decisions, focus);
+        let mut pairs = rules::Pairs::new(&findings, &self.decisions, focus, rules::RuleScope::All);
         if let Some(asked) = kept {
             pairs.asked(asked);
         }

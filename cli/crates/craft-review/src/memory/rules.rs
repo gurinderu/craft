@@ -46,8 +46,18 @@ pub(super) fn is_critical(f: &Value) -> bool {
         .eq_ignore_ascii_case("critical")
 }
 
-/// Whether a finding is Low or Info, which the rule judge skips because neither holds a verdict or
-/// merge.
+/// Which severities the rule judge pairs with active project rules.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum RuleScope {
+    /// Every severity (used by `craft-triage` and `craft-audit`, where un-sifted Low/Info
+    /// findings still incur downstream validation or reporting).
+    All,
+    /// Critical, High, and Medium only (used by `craft-review`'s post-verification rule pass,
+    /// where Low/Info findings do not hold a verdict or merge).
+    MediumPlus,
+}
+
+/// Whether a finding is Low or Info, skipped under [`RuleScope::MediumPlus`].
 fn is_low_or_info(f: &Value) -> bool {
     let s = crate::js::text(f.get("severity"));
     let s = s.js_trim();
@@ -74,6 +84,8 @@ pub(super) struct Pairs {
     /// Every candidate pair as (finding, rule) indices, ranked: those past [`SENT_MAX`] are cut,
     /// the pairs of a rule whose title no judge takes whole ([`judge::judgeable`]) last.
     pairs: Vec<(usize, usize)>,
+    /// In-scope Low/Info findings skipped under [`RuleScope::MediumPlus`].
+    skipped_low_or_info: usize,
     /// No reviewed paths were given to rank by.
     pathless: bool,
 }
@@ -121,12 +133,19 @@ impl Pairs {
     /// among them, before Critical ones (`rulePairs`).
     /// Past the bound the pairs of findings on the reviewed `focus` paths go first, then each
     /// finding's first rule before any finding's second ([`bounds::spread`]).
-    pub(super) fn new(findings: &[Value], records: &[PriorDecision], focus: &[String]) -> Self {
+    pub(super) fn new(
+        findings: &[Value],
+        records: &[PriorDecision],
+        focus: &[String],
+        scope: RuleScope,
+    ) -> Self {
         let (rules, gone) = active(records);
         let rules: Vec<PriorDecision> = rules.into_iter().cloned().collect();
         let mut pairs: Vec<(usize, usize)> = Vec::new();
+        let mut skipped_low_or_info = 0;
         for (fi, f) in findings.iter().enumerate() {
-            if is_low_or_info(f) {
+            if scope == RuleScope::MediumPlus && is_low_or_info(f) {
+                skipped_low_or_info += usize::from(rules.iter().any(|r| candidate(f, r)));
                 continue;
             }
             for (ri, r) in rules.iter().enumerate() {
@@ -150,6 +169,7 @@ impl Pairs {
             rules,
             superseded: gone.iter().map(|d| d.id.clone()).collect(),
             pairs,
+            skipped_low_or_info,
             pathless: focus.is_empty(),
         }
     }
@@ -234,10 +254,19 @@ pub(super) fn apply(
     }
     if p.pairs.is_empty() {
         if !p.rules.is_empty() {
-            out.notes.push(format!(
-                "{} project rule(s) given, no finding in their scope",
-                p.rules.len()
-            ));
+            let note = if p.skipped_low_or_info > 0 {
+                format!(
+                    "{} project rule(s) given, no Medium+ finding in their scope ({} Low/Info finding(s) skipped)",
+                    p.rules.len(),
+                    p.skipped_low_or_info
+                )
+            } else {
+                format!(
+                    "{} project rule(s) given, no finding in their scope",
+                    p.rules.len()
+                )
+            };
+            out.notes.push(note);
         }
         out.kept = findings;
         return out;

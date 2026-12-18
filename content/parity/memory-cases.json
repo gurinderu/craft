@@ -964,7 +964,7 @@
           "tier": "confirmed"
         },
         {
-          "severity": "Medium",
+          "severity": "Low",
           "title": "every handler must validate",
           "file": "src/lib.rs",
           "line": 9,
@@ -1060,7 +1060,7 @@
           "backend": "repo",
           "rules": 3
         },
-        "report": "\n\n## Covered by project rules (not in the verdict)\n- Medium · `src/lib.rs:5` · no rollback path · rule rule-b1b1b1b1b1 \"we do not support rollback\" · covered by judge: rollback is declared unsupported\n- ⚠️ Critical \"rollback loses data\" @ src/lib.rs:7 RAISED — a Critical finding is raised even under rule rule-b1b1b1b1b1 \"we do not support rollback\" (judge: a rollback concern)\n- ⚠️ 1 finding(s) in a project rule's scope NOT covered — the rule judge returned no verdict for it, so they stay in the verdict: \"the migration is one-way\" @ src/lib.rs:11\n\n## Contradicts project memory — a defect when confirmed, whatever the other doubt signs say\n- Medium · `src/lib.rs:9` · every handler must validate · goes against rule rule-b1b1b1b1b1: the rule requires validation\n\n\n## Memory\n- memory: recalled 0 decision(s) and 3 project rule(s) from repo (the .craft/memory directory)\n"
+        "report": "\n\n## Covered by project rules (not in the verdict)\n- Medium · `src/lib.rs:5` · no rollback path · rule rule-b1b1b1b1b1 \"we do not support rollback\" · covered by judge: rollback is declared unsupported\n- ⚠️ Critical \"rollback loses data\" @ src/lib.rs:7 RAISED — a Critical finding is raised even under rule rule-b1b1b1b1b1 \"we do not support rollback\" (judge: a rollback concern)\n- ⚠️ 1 finding(s) in a project rule's scope NOT covered — the rule judge returned no verdict for it, so they stay in the verdict: \"the migration is one-way\" @ src/lib.rs:11\n\n## Contradicts project memory — a defect when confirmed, whatever the other doubt signs say\n- Low · `src/lib.rs:9` · every handler must validate · goes against rule rule-b1b1b1b1b1: the rule requires validation\n\n\n## Memory\n- memory: recalled 0 decision(s) and 3 project rule(s) from repo (the .craft/memory directory)\n"
       }
     },
     {
@@ -1081,7 +1081,7 @@
       },
       "findings": [
         {
-          "severity": "Medium",
+          "severity": "Low",
           "title": "unwrap in a test helper",
           "file": "src/lib.rs",
           "line": 3,
