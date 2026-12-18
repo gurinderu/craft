@@ -5,7 +5,7 @@ use crate::step::tests::RESUME;
 
 fn vote() -> serde_json::Value {
     json!({"verdicts": [{"index": 0, "refuted": false, "citedLineMatches": true,
-        "reachable": true, "premiseSupported": true, "behaviourIntended": false,
+        "reachable": true, "premiseSupported": true, "behaviourIntended": false, "testStrengthOnly": false,
         "harmSupported": true, "confirmedHarmLevel": "outage", "reason": "reproduced"}]})
 }
 
