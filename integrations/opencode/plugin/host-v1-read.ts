@@ -79,3 +79,21 @@ export function agentNames(res: unknown): string[] {
     .map(a => field(a, 'name'))
     .filter((name): name is string => typeof name === 'string' && name !== '')
 }
+
+function modelsOfProvider(provider: unknown): ModelRef[] {
+  const providerID = field(provider, 'id')
+  const models = field(provider, 'models')
+  if (typeof providerID !== 'string' || !providerID || typeof models !== 'object' || models === null) return []
+  return Object.entries(models).flatMap(([key, entry]) => {
+    const id = field(entry, 'id')
+    const modelID = typeof id === 'string' && id ? id : key
+    return modelID ? [{ providerID, modelID }] : []
+  })
+}
+
+// The models `config.providers()` lists on 1.x (`{ data?: { providers: { id, models }[] } }`), as `ModelRef`s;
+// an unexpected shape yields none so sibling tier lookup degrades safely.
+export function providerModels(res: unknown): ModelRef[] {
+  const providers = field(field(res, 'data') ?? res, 'providers')
+  return Array.isArray(providers) ? providers.flatMap(modelsOfProvider) : []
+}

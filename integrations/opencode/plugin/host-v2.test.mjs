@@ -1022,3 +1022,22 @@ test("a child's own context requests reach onIdentity while it runs, and the hoo
   assert.deepEqual(heard, [{ actual_agent: 'reader', actual_models: ['host/actual'], identity_source: 'opencode context request' }])
   assert.equal(f.disposed(), 1, 'the per-child context hook is disposed once the child ends')
 })
+
+test('v2Host.models() reads ctx.model.list() as ModelRefs and degrades to [] when ctx.model is absent', async () => {
+  const withoutModel = fakeCtx()
+  assert.deepEqual(await v2Host(withoutModel.ctx, 0).models?.(), [])
+  const withModel = fakeCtx()
+  withModel.ctx.model = {
+    list: () =>
+      Promise.resolve({
+        data: [
+          { providerID: 'meridian', id: 'claude-opus-5-5' },
+          { providerID: 'meridian', id: 'claude-sonnet-5-5' },
+        ],
+      }),
+  }
+  assert.deepEqual(await v2Host(withModel.ctx, 0).models?.(), [
+    { providerID: 'meridian', modelID: 'claude-opus-5-5' },
+    { providerID: 'meridian', modelID: 'claude-sonnet-5-5' },
+  ])
+})

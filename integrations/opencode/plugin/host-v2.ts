@@ -177,6 +177,10 @@ export function v2Host(ctx: V2Context, pollMs = POLL_MS, polling: Partial<Omit<P
     async agents() {
       return (await ctx.agent.list()).data.map(a => a.id)
     },
+    async models() {
+      if (!ctx.model) return []
+      return (await ctx.model.list()).data.map(m => ({ providerID: m.providerID, modelID: m.id }))
+    },
     // The session's own model, set at creation or by a switch (observed on opencode 2.2.7); none when it has none.
     async callerModel(sessionID) {
       const model = (await ctx.session.get({ sessionID })).model
