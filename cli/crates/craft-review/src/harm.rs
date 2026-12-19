@@ -38,7 +38,7 @@ const RANK: [&str; 5] = ["Critical", "High", "Medium", "Low", "Info"];
 const LINT_SEED_SOURCES: [&str; 4] = ["clippy-pedantic", "statix", "deadnix", "fmt"];
 
 const REPO_RULE: &str = "repo-rule";
-pub(super) const INTENT_UNMET: &str = "intent-unmet";
+const INTENT_UNMET: &str = "intent-unmet";
 
 fn ceiling(level: &str) -> Option<&'static str> {
     LEVELS.iter().find(|(l, _)| *l == level).map(|(_, c)| *c)

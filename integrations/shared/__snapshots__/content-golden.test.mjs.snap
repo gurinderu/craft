@@ -21,6 +21,7 @@ exports[`the schemas the engine builds inside its phases are as before > BATCH_V
      "reachable",
      "premiseSupported",
      "behaviourIntended",
+     "narrowEdgeCase",
      "harmSupported",
      "confirmedHarmLevel",
      "testStrengthOnly",

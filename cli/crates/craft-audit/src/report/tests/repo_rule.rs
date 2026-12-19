@@ -61,7 +61,7 @@ fn a_confirmed_broken_form_rule_a_lens_rated_high_settles_the_audit_at_warning()
     verify.state = TaskState::Answered;
     verify.answer = Some(json!({"verdicts": [{"index": 0, "refuted": false,
         "citedLineMatches": true, "reachable": true, "premiseSupported": true,
-        "behaviourIntended": false, "testStrengthOnly": false, "harmSupported": true,
+        "behaviourIntended": false, "narrowEdgeCase": false, "testStrengthOnly": false, "harmSupported": true,
         "confirmedHarmLevel": "repo-rule", "reason": "r"}]}));
     s.tasks.push(verify);
     let sum = crate::report::summary(&s, &profiles().unwrap());

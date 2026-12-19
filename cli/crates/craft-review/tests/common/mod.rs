@@ -144,7 +144,7 @@ pub fn titled(severity: &str, line: u32, title: &str) -> Value {
 }
 
 pub fn verdict(refuted: bool) -> Value {
-    json!({"refuted": refuted, "citedLineMatches": true, "reachable": true, "premiseSupported": true, "behaviourIntended": false, "testStrengthOnly": false, "harmSupported": false, "confirmedHarmLevel": "none", "reason": "seen"})
+    json!({"refuted": refuted, "citedLineMatches": true, "reachable": true, "premiseSupported": true, "behaviourIntended": false, "narrowEdgeCase": false, "testStrengthOnly": false, "harmSupported": false, "confirmedHarmLevel": "none", "reason": "seen"})
 }
 
 pub fn ids(step: &Value) -> Vec<String> {

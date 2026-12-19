@@ -104,3 +104,26 @@ fn the_lines_a_lens_must_mark_are_those_its_prompt_lists() {
     assert_eq!(listed(&part, &c), ["src/a.rs:12", "src/b.rs:4"]);
     assert!(listed("a prompt with no CONSUMERS block", &c).is_empty());
 }
+
+#[test]
+fn omitting_narrow_edge_case_fails_verdict_and_batch_verdict_validation() {
+    let mut single = json!({
+        "refuted": false, "citedLineMatches": true, "reachable": true, "premiseSupported": true,
+        "behaviourIntended": false, "harmSupported": true, "confirmedHarmLevel": "intent-unmet",
+        "testStrengthOnly": false, "reason": "r"
+    });
+    let verdict = content::schema("verdict").unwrap();
+    let err = craft_step::validate::check(&verdict, Some(&single)).unwrap_err();
+    assert!(err.contains("narrowEdgeCase"), "{err}");
+    single["narrowEdgeCase"] = json!(false);
+    craft_step::validate::check(&verdict, Some(&single)).unwrap();
+
+    let batch = content::schema("batch-verdict").unwrap();
+    let mut item = single.clone();
+    item["index"] = json!(0);
+    item.as_object_mut().unwrap().remove("narrowEdgeCase");
+    let err = craft_step::validate::check(&batch, Some(&json!({"verdicts": [item]}))).unwrap_err();
+    assert!(err.contains("narrowEdgeCase"), "{err}");
+    item["narrowEdgeCase"] = json!(false);
+    craft_step::validate::check(&batch, Some(&json!({"verdicts": [item]}))).unwrap();
+}

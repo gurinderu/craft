@@ -59,11 +59,6 @@ pub(super) fn is_missing(f: &Value) -> bool {
     gap(f) == Some(MISSING)
 }
 
-/// Whether `f` is a tests-only test-gap finding (`missing` or `weak-assertion`).
-pub(super) fn has_gap(f: &Value) -> bool {
-    matches!(gap(f), Some(MISSING | WEAK))
-}
-
 /// Whether `f` is the tests lens's test gap naming its regression, so its `reachable` is that
 /// regression's.
 pub(crate) fn reach_is_regression(f: &Value) -> bool {

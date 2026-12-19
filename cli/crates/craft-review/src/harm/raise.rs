@@ -167,7 +167,7 @@ pub(crate) fn raise(f: &Value, level: &str) -> Value {
     }
     let severity = text(f, "severity").unwrap_or("").to_owned();
     let held_weak = super::test_gap::is_weak(f);
-    let held_gap_intent = !held_weak && super::test_gap::has_gap(f) && claim.level == INTENT_UNMET;
+    let held_gap_intent = super::test_gap::is_missing(f) && claim.level == INTENT_UNMET;
     let held = held_weak || held_gap_intent;
     let to = match severity.as_str() {
         _ if !must_fix(&claim) => None,

@@ -128,7 +128,7 @@ fn an_unread_rubric_never_lowers_an_independently_verified_block() {
         let verify = next(&s.run, &w, &Said::default());
         let mut vote = json!({"verdicts": [{"index": 0, "refuted": false,
             "citedLineMatches": true, "reachable": true, "premiseSupported": true,
-            "behaviourIntended": false, "testStrengthOnly": false, "harmSupported": true,
+            "behaviourIntended": false, "narrowEdgeCase": false, "testStrengthOnly": false, "harmSupported": true,
             "confirmedHarmLevel": "outage", "reason": "observed"}]});
         if !verifier_read {
             vote["rubricRead"] = json!([]);

@@ -1119,6 +1119,140 @@
         "route": "individual",
         "why": "w (lowered to Medium from High: harm cap — missing test, harm level intent-unmet: a test gap on intent-unmet is at most Medium)"
       }
+    },
+    {
+      "name": "explicit narrowEdgeCase false allows intent-unmet to confirm and raise to High",
+      "finding": {
+        "severity": "Medium",
+        "title": "t",
+        "file": "src/a.rs",
+        "line": 3,
+        "why": "w",
+        "ruleId": "",
+        "source": "correctness",
+        "harmLevel": "intent-unmet",
+        "harm": "callers see it"
+      },
+      "vote": {
+        "refuted": false,
+        "citedLineMatches": true,
+        "reachable": true,
+        "premiseSupported": true,
+        "reason": "r",
+        "harmSupported": true,
+        "confirmedHarmLevel": "intent-unmet",
+        "narrowEdgeCase": false
+      },
+      "expected": {
+        "tier": "confirmed",
+        "severity": "High",
+        "route": "batch",
+        "harmVerified": "intent-unmet"
+      }
+    },
+    {
+      "name": "narrowEdgeCase true does not block a cited repo-rule raise",
+      "finding": {
+        "severity": "Medium",
+        "title": "t",
+        "file": "src/a.rs",
+        "line": 3,
+        "why": "w",
+        "ruleId": "",
+        "source": "correctness",
+        "harmLevel": "repo-rule",
+        "harm": "panics on input",
+        "repoRule": {
+          "file": "AGENTS.md",
+          "text": "no panics"
+        }
+      },
+      "vote": {
+        "refuted": false,
+        "citedLineMatches": true,
+        "reachable": true,
+        "premiseSupported": true,
+        "reason": "r",
+        "harmSupported": true,
+        "confirmedHarmLevel": "repo-rule",
+        "narrowEdgeCase": true
+      },
+      "expected": {
+        "tier": "confirmed",
+        "severity": "High",
+        "route": "batch",
+        "harmVerified": "repo-rule"
+      }
+    },
+    {
+      "name": "narrowEdgeCase true still confirms operator-recovery",
+      "finding": {
+        "severity": "High",
+        "title": "t",
+        "file": "src/a.rs",
+        "line": 3,
+        "why": "w",
+        "ruleId": "",
+        "source": "correctness",
+        "harmLevel": "operator-recovery",
+        "harm": "operator retries"
+      },
+      "vote": {
+        "refuted": false,
+        "citedLineMatches": true,
+        "reachable": true,
+        "premiseSupported": true,
+        "reason": "r",
+        "harmSupported": true,
+        "confirmedHarmLevel": "operator-recovery",
+        "narrowEdgeCase": true
+      },
+      "expected": {
+        "tier": "confirmed",
+        "severity": "Medium",
+        "route": "individual",
+        "harmVerified": "operator-recovery"
+      }
+    },
+    {
+      "name": "multi-claim finding with narrowEdgeCase true skips intent-unmet and confirms operator-recovery",
+      "finding": {
+        "severity": "High",
+        "title": "t",
+        "file": "src/a.rs",
+        "line": 3,
+        "why": "w",
+        "ruleId": "",
+        "source": "correctness",
+        "harmLevel": "intent-unmet",
+        "harm": "callers see it",
+        "harmClaims": [
+          {
+            "harmLevel": "intent-unmet",
+            "harm": "callers see it"
+          },
+          {
+            "harmLevel": "operator-recovery",
+            "harm": "operator retries"
+          }
+        ]
+      },
+      "vote": {
+        "refuted": false,
+        "citedLineMatches": true,
+        "reachable": true,
+        "premiseSupported": true,
+        "reason": "r",
+        "harmSupported": true,
+        "confirmedHarmLevel": "intent-unmet",
+        "narrowEdgeCase": true
+      },
+      "expected": {
+        "tier": "confirmed",
+        "severity": "Medium",
+        "route": "individual",
+        "harmVerified": "operator-recovery"
+      }
     }
   ],
   "panelCases": [
@@ -1896,6 +2030,109 @@
         "severity": "High",
         "why": "w (raised to High from Medium: verified harm — a verifier confirmed the outage harm, which is must-fix)",
         "harmVerified": "outage"
+      }
+    },
+    {
+      "name": "mixed narrowEdgeCase panel (2 false + 1 true) confirms intent-unmet and raises to High",
+      "finding": {
+        "severity": "Medium",
+        "title": "t",
+        "file": "src/a.rs",
+        "line": 3,
+        "why": "w",
+        "ruleId": "",
+        "source": "correctness",
+        "harmLevel": "intent-unmet",
+        "harm": "callers see it"
+      },
+      "votes": [
+        {
+          "refuted": false,
+          "citedLineMatches": true,
+          "reachable": true,
+          "premiseSupported": true,
+          "reason": "r",
+          "harmSupported": true,
+          "confirmedHarmLevel": "intent-unmet",
+          "narrowEdgeCase": false
+        },
+        {
+          "refuted": false,
+          "citedLineMatches": true,
+          "reachable": true,
+          "premiseSupported": true,
+          "reason": "r",
+          "harmSupported": true,
+          "confirmedHarmLevel": "intent-unmet",
+          "narrowEdgeCase": false
+        },
+        {
+          "refuted": false,
+          "citedLineMatches": true,
+          "reachable": true,
+          "premiseSupported": true,
+          "reason": "r",
+          "harmSupported": true,
+          "confirmedHarmLevel": "intent-unmet",
+          "narrowEdgeCase": true
+        }
+      ],
+      "expected": {
+        "tier": "confirmed",
+        "severity": "High",
+        "why": "w (raised to High from Medium: verified harm — a verifier confirmed the intent-unmet harm, which is must-fix)",
+        "harmVerified": "intent-unmet"
+      }
+    },
+    {
+      "name": "mixed narrowEdgeCase panel (1 false + 2 true) blocks intent-unmet and keeps Medium",
+      "finding": {
+        "severity": "Medium",
+        "title": "t",
+        "file": "src/a.rs",
+        "line": 3,
+        "why": "w",
+        "ruleId": "",
+        "source": "correctness",
+        "harmLevel": "intent-unmet",
+        "harm": "callers see it"
+      },
+      "votes": [
+        {
+          "refuted": false,
+          "citedLineMatches": true,
+          "reachable": true,
+          "premiseSupported": true,
+          "reason": "r",
+          "harmSupported": true,
+          "confirmedHarmLevel": "intent-unmet",
+          "narrowEdgeCase": false
+        },
+        {
+          "refuted": false,
+          "citedLineMatches": true,
+          "reachable": true,
+          "premiseSupported": true,
+          "reason": "r",
+          "harmSupported": true,
+          "confirmedHarmLevel": "intent-unmet",
+          "narrowEdgeCase": true
+        },
+        {
+          "refuted": false,
+          "citedLineMatches": true,
+          "reachable": true,
+          "premiseSupported": true,
+          "reason": "r",
+          "harmSupported": true,
+          "confirmedHarmLevel": "intent-unmet",
+          "narrowEdgeCase": true
+        }
+      ],
+      "expected": {
+        "tier": "confirmed",
+        "severity": "Medium",
+        "why": "w"
       }
     }
   ],

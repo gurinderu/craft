@@ -26,7 +26,7 @@ fn finding(extra: &Value) -> Value {
 /// when `strength`.
 fn vote(strength: bool, level: &str) -> Value {
     json!({"refuted": false, "citedLineMatches": true, "reachable": true,
-           "premiseSupported": true, "behaviourIntended": false, "harmSupported": true,
+           "premiseSupported": true, "behaviourIntended": false, "narrowEdgeCase": false, "harmSupported": true,
            "confirmedHarmLevel": level, "testStrengthOnly": strength, "reason": "r"})
 }
 

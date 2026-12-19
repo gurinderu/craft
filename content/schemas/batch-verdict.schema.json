@@ -18,6 +18,7 @@
           "reachable",
           "premiseSupported",
           "behaviourIntended",
+          "narrowEdgeCase",
           "harmSupported",
           "confirmedHarmLevel",
           "testStrengthOnly",
