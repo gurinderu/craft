@@ -172,10 +172,23 @@ pub fn begin(
     Ok((chain, resolved.note.take()))
 }
 
+/// Folds `other` into `acc` via `git::merge_base`, so a fallback base never advances past an
+/// earlier commit.
+fn fold_base(cwd: &Path, acc: &str, other: &str) -> String {
+    if other.is_empty() || other == acc {
+        return acc.to_owned();
+    }
+    if acc.is_empty() {
+        return other.to_owned();
+    }
+    git::merge_base(cwd, acc, other).unwrap_or_else(|_| acc.to_owned())
+}
+
 /// Reads the whole-branch diff for a re-scan: when the caller passed `--base <commit> --delta`,
 /// `branch` only holds that delta range, so the true branch diff is read against origin's default
-/// branch; if trunk cannot be resolved, falls back to `branch` as `ReScope::Fixes` with a note
-/// rather than falsely claiming the whole branch was read.
+/// branch; if trunk cannot be resolved, falls back to `ReScope::Fixes` from the earliest of
+/// `branch.merge_base`, `prior.read_from()`, and `prior.carry_from()` with a note rather than
+/// falsely claiming the whole branch was read or dropping earlier unfinished commits.
 fn rescan_diff(
     cwd: &Path,
     chain: &mut Chain,
@@ -193,14 +206,31 @@ fn rescan_diff(
         return Ok((whole, ReScope::Rescan, None));
     }
     let why = chain.rescan.take().unwrap_or_default();
+    let mut fallback = branch.merge_base.clone();
+    let mut prev_carry = String::new();
+    if let Some(prior) = chain.prior.as_ref() {
+        let read_from = prior.read_from();
+        let carry_from = prior.carry_from();
+        carry_from.clone_into(&mut prev_carry);
+        fallback = fold_base(cwd, &fallback, read_from);
+        fallback = fold_base(cwd, &fallback, carry_from);
+    }
+    let diff = if !fallback.is_empty() && fallback != branch.merge_base {
+        git::warm::read_diff(cwd, Some(&fallback), scope, cancel)?
+    } else {
+        branch
+    };
     if let Some(prior) = chain.prior.as_mut() {
-        prior.since.clone_from(&branch.merge_base);
+        if prior.carry_from.is_empty() && !prev_carry.is_empty() && prev_carry != diff.merge_base {
+            prior.carry_from = prev_carry;
+        }
+        prior.since.clone_from(&diff.merge_base);
     }
     let note = format!(
         "a whole-branch re-scan was called for ({why}), but origin has no default branch, so the lenses read from `{}` instead",
-        branch.base
+        diff.base
     );
-    Ok((branch, ReScope::Fixes, Some(note)))
+    Ok((diff, ReScope::Fixes, Some(note)))
 }
 
 /// What the run's lenses review: the branch's diff on a first review or a re-scan, else the fix

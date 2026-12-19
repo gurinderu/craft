@@ -84,9 +84,10 @@ export function cliRecorder(sb, { craftVersion, repo, run = '', via = '', serve 
   function heard(step) {
     if (step.run) known = step.run
     heardLosses(step, lost, sb.log)
+    if (step.done && step.unlinked) noteUnlinked(step.unlinked)
   }
   /** @param {Step & { done: true }} finished @returns {string} */
-  const settled = finished => settledNotes(finished, lost, noteLoss)
+  const settled = finished => [...said, settledNotes(finished, lost, noteLoss)].filter(Boolean).join('\n\n')
   /** The notes of a run whose record no one can file, saying why. @param {string} why @returns {string} */
   function missing(why) {
     noteLoss('the run record', why, false)

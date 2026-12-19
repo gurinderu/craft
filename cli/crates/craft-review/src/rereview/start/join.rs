@@ -42,6 +42,30 @@ pub(super) fn since(
     }
 }
 
+/// The base commit `covered::quiet` diffs against: the prior's head on a finished round, or the
+/// earliest of `since` and `carry_from` on an incomplete round (empty if `carry_from` was recorded
+/// but is no longer an ancestor, or if git finds no merge-base).
+fn covered_base(
+    cwd: &Path,
+    record: &RoundRecord,
+    since: &str,
+    carry_from: &str,
+    carry_missing: bool,
+) -> String {
+    if !record.incomplete {
+        return record.head.clone();
+    }
+    if carry_missing {
+        return String::new();
+    }
+    match (since.is_empty(), carry_from.is_empty()) {
+        (true, true) => String::new(),
+        (false, true) => since.to_owned(),
+        (true, false) => carry_from.to_owned(),
+        (false, false) => git::merge_base(cwd, since, carry_from).unwrap_or_default(),
+    }
+}
+
 /// Builds `chain` on `prior`.
 pub(super) fn join(cwd: &Path, chain: &mut Chain, prior: Prior, full_every: u32) {
     let Prior {
@@ -60,26 +84,16 @@ pub(super) fn join(cwd: &Path, chain: &mut Chain, prior: Prior, full_every: u32)
         chain.rescan.get_or_insert_with(|| why.into());
         String::new()
     });
+    let had_carry = !record.carry_from.is_empty();
     let carry_from = if record.incomplete && git::is_ancestor(cwd, &record.carry_from) {
-        record.carry_from
+        record.carry_from.clone()
     } else {
         String::new()
     };
-    let covered_base = if record.incomplete {
-        if since.is_empty() {
-            carry_from.as_str()
-        } else {
-            since.as_str()
-        }
-    } else {
-        record.head.as_str()
-    };
+    let carry_missing = record.incomplete && had_carry && carry_from.is_empty();
+    let base = covered_base(cwd, &record, &since, &carry_from, carry_missing);
     let mut quiet = quiet_deferrals(cwd, &record.ledger);
-    quiet.extend(super::super::covered::quiet(
-        cwd,
-        covered_base,
-        &record.ledger,
-    ));
+    quiet.extend(super::super::covered::quiet(cwd, &base, &record.ledger));
     chain.prior_read = record.read;
     chain.prior = Some(PriorRun {
         dir: dir.display().to_string(),

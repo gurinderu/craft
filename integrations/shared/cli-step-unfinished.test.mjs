@@ -1,6 +1,8 @@
 import { test } from 'vitest'
 import assert from 'node:assert/strict'
 import { fileUnfinished, filedBy, unfinishedCommand } from './cli-step-unfinished.mjs'
+import { cliRecorder } from './cli-review-record.mjs'
+import { finishedStep } from './cli-review-step.mjs'
 import { RECORD_WAITS } from './review-coverage.mjs'
 
 /** @type {import('./cli-step-unfinished.mjs').Unfinished} */
@@ -163,4 +165,58 @@ test('a round-link failure in unlinked is noted apart and never reported as lost
   )
   assert.deepEqual(recoveredLosses, [])
   assert.deepEqual(recoveredUnlinked, ['the round link of this run was not left: disk full'])
+})
+
+test('cliRecorder surfaces unlinked apart from Telemetry lost through fileUnfinished, filedBy, and step.unlinked', async () => {
+  const unlinked = 'the round link of this run was not left: disk full'
+  const expected = `⚠️ ${unlinked}: the branch's next round builds on an older round.`
+
+  // 1. fileUnfinished via recorder.file({ cause })
+  /** @type {string[]} */
+  const logs1 = []
+  const rec1 = cliRecorder(
+    { log: line => logs1.push(line) },
+    {
+      craftVersion: '1.0.0',
+      repo: '/repo',
+      run: '/run',
+      serve: async () => ({ stdout: JSON.stringify({ filed: true, lost: [], unlinked }), exitCode: 0 }),
+    },
+  )
+  rec1.at('/plugin', "'/craft'")
+  await rec1.file({ cause: 'limit' })
+  assert.deepEqual(logs1, [expected])
+  assert.equal(rec1.notes(), expected)
+  assert.ok(!rec1.notes().includes('Telemetry lost'))
+
+  // 2. filedBy via recorder.file({ filed })
+  /** @type {string[]} */
+  const logs2 = []
+  const rec2 = cliRecorder({ log: line => logs2.push(line) }, { craftVersion: '1.0.0', repo: '/repo', run: '/run', serve: null })
+  await rec2.file({ filed: { filed: true, lost: [], unlinked } })
+  assert.deepEqual(logs2, [expected])
+  assert.equal(rec2.notes(), expected)
+  assert.ok(!rec2.notes().includes('Telemetry lost'))
+
+  // 3. step.unlinked via finishedStep -> recorder.heard -> recorder.settled
+  /** @type {string[]} */
+  const logs3 = []
+  const rec3 = cliRecorder({ log: line => logs3.push(line) }, { craftVersion: '1.0.0', repo: '/repo', run: '/run', serve: null })
+  const parsed = finishedStep({
+    run: '/run',
+    done: true,
+    report: '/run/report.md',
+    verdict: 'INCOMPLETE',
+    line: 'INCOMPLETE — stopped: usage limit reached (cap)',
+    stopped: { cause: 'limit', text: 'cap' },
+    unlinked,
+    filing: { runDir: '', rejoin: false, lost: [], record: 'filed' },
+  })
+  assert.ok('step' in parsed)
+  assert.equal(parsed.step.unlinked, unlinked)
+  rec3.heard(parsed.step)
+  const settled = rec3.settled(parsed.step)
+  assert.deepEqual(logs3, [expected])
+  assert.equal(settled, expected)
+  assert.ok(!settled.includes('Telemetry lost'))
 })

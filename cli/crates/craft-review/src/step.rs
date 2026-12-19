@@ -151,7 +151,7 @@ pub fn start(opts: &StartOptions) -> Result<Value, Error> {
         tracks,
         uncovered,
         light: opts.light,
-        delta: opts.delta,
+        delta: opts.delta && re_review != ReScope::Rescan,
         optional,
         phase: Phase::Scout,
         rounds: Rounds::with_budget(opts.lens_agents),
@@ -238,7 +238,8 @@ struct ResolvedScope {
 }
 
 /// Resolves the review diff scope (`First`, `Fixes`, or `Rescan`), keeping `spec` and memory
-/// recall paths aligned with the whole branch on a re-scan.
+/// recall paths aligned with the wider diff whenever a re-scan or an earlier prior base widens
+/// past `branch_diff`.
 fn resolve_scope(
     cwd: &Path,
     chain: &mut rereview::Chain,
@@ -247,6 +248,7 @@ fn resolve_scope(
 ) -> Result<ResolvedScope, Error> {
     let mut spec: String = branch_diff.log.chars().take(SPEC_MAX).collect();
     let (mut recall_paths, mut recall_base) = (branch_diff.files.clone(), branch_diff.base.clone());
+    let branch_base = branch_diff.merge_base.clone();
     let (diff, re_review, note) = rereview::scope(
         cwd,
         chain,
@@ -254,7 +256,10 @@ fn resolve_scope(
         opts.delta && opts.base.is_some(),
         &opts.cancel,
     )?;
-    if re_review == ReScope::Rescan {
+    let widened = re_review == ReScope::Fixes
+        && diff.merge_base != branch_base
+        && !crate::git::holds(cwd, &diff.merge_base, &branch_base);
+    if re_review == ReScope::Rescan || widened {
         spec = diff.log.chars().take(SPEC_MAX).collect();
         recall_paths.clone_from(&diff.files);
         recall_base.clone_from(&diff.base);

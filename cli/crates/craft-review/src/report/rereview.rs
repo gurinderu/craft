@@ -10,7 +10,7 @@ use crate::state::RunState;
 pub(crate) fn rereview_line(state: &RunState) -> String {
     let line = round_line(state);
     match &state.chain.branch_from {
-        Some(from) => format!("{line}; {from}"),
+        Some(from) => format!("{line}; {}", crate::plain::line(from)),
         None => line,
     }
 }
@@ -19,7 +19,7 @@ pub(crate) fn rereview_line(state: &RunState) -> String {
 fn round_line(state: &RunState) -> String {
     let c = &state.chain;
     let Some(prior) = &c.prior else {
-        let why = c.unchained.as_deref().unwrap_or("no chain was read");
+        let why = crate::plain::line(c.unchained.as_deref().unwrap_or("no chain was read"));
         return format!("round {}, a first review ({why})", c.round.max(1));
     };
     let short = |sha: &str| crate::plain::line(sha).chars().take(12).collect::<String>();
@@ -186,5 +186,26 @@ mod tests {
         let e = entry(&p);
         assert!(e.contains("**High ## Fake**"), "{e:?}");
         assert!(!e.contains('\u{1b}'), "{e:?}");
+    }
+
+    #[test]
+    fn rereview_line_sanitizes_unchained_and_branch_from() {
+        let mut s: RunState = serde_json::from_value(serde_json::json!({
+            "version": crate::state::STATE_VERSION,
+            "context": {"repo": "/r", "base": "origin/main", "spec": "", "craftRoot": null, "craftVersion": null, "reReview": "first"},
+            "diff": {"base": "origin/main", "mergeBase": "abc", "head": "def", "dirty": false, "files": [], "stat": "", "log": ""},
+            "tracks": [], "light": false, "phase": "done", "tasks": [],
+            "rounds": {"round": 1, "pool": [], "yields": [], "expected": [], "returned": [], "failures": {}},
+            "findings": [], "settled": [], "notes": [], "notRun": []
+        }))
+        .unwrap();
+        s.chain.unchained = Some("fresh\n## Forged\u{1b}[31m".into());
+        s.chain.branch_from = Some("PR #9\n## Branch\u{1b}[31m".into());
+        let line = rereview_line(&s);
+        assert!(!line.contains('\n') && !line.contains('\u{1b}'), "{line:?}");
+        assert_eq!(
+            line,
+            "round 1, a first review (fresh ## Forged); PR #9 ## Branch"
+        );
     }
 }

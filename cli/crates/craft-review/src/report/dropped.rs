@@ -31,13 +31,16 @@ pub(super) fn unread_line(u: &Unread) -> String {
     )
 }
 
-/// Whether a `Fate::Reverify` prior was refuted during this round's verification without a live
-/// settled finding taking its place.
-fn refuted_reverify(state: &crate::state::RunState, p: &crate::rereview::PriorFinding) -> bool {
+/// Whether a `Fate::Reverify` prior was closed during this round — either set aside by project
+/// memory or refuted by verification without a live settled finding taking its place.
+fn closed_reverify(state: &crate::state::RunState, p: &crate::rereview::PriorFinding) -> bool {
     let host = p.row.finding();
     let matches_host = |f: &serde_json::Value| {
         !crate::tool::distinct(f, &host) && crate::ledger::matches_prior(f, &host)
     };
+    if state.memory.set_aside.iter().any(matches_host) {
+        return true;
+    }
     let refuted = state
         .settled
         .iter()
@@ -55,7 +58,7 @@ fn refuted_reverify(state: &crate::state::RunState, p: &crate::rereview::PriorFi
 fn standing_outside(state: &crate::state::RunState, p: &crate::rereview::PriorFinding) -> bool {
     match p.fate {
         Fate::Pending | Fate::StillOpen | Fate::Regressed | Fate::Unverified => true,
-        Fate::Reverify => !refuted_reverify(state, p),
+        Fate::Reverify => !closed_reverify(state, p),
         Fate::Resolved
         | Fate::Retired
         | Fate::SetAside
@@ -155,16 +158,25 @@ mod tests {
             make("covered", Fate::Covered),
             make("carried", Fate::Carried),
             make("refuted-reverify", Fate::Reverify),
+            make("memory-set-aside-reverify", Fate::Reverify),
             make("confirmed-reverify", Fate::Reverify),
         ];
         s.settled = vec![
             json!({"file": "src/lib.rs", "line": 1, "title": "refuted-reverify", "tier": "refuted"}),
             json!({"file": "src/lib.rs", "line": 1, "title": "confirmed-reverify", "tier": "confirmed"}),
         ];
+        s.memory.set_aside =
+            vec![json!({"file": "src/lib.rs", "line": 1, "title": "memory-set-aside-reverify"})];
         let out = outside(&s);
         assert!(out.contains("still-open"), "{out}");
         assert!(out.contains("confirmed-reverify"), "{out}");
-        for excluded in ["deferred", "covered", "carried", "refuted-reverify"] {
+        for excluded in [
+            "deferred",
+            "covered",
+            "carried",
+            "refuted-reverify",
+            "memory-set-aside-reverify",
+        ] {
             assert!(!out.contains(excluded), "must exclude {excluded}: {out}");
         }
     }

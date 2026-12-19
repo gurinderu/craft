@@ -166,3 +166,97 @@ fn since_for_a_finished_prior_never_skips_commits_when_asked_from_is_ahead_or_di
         "diverged finished prior head and asked_from must meet at their merge-base"
     );
 }
+
+#[test]
+fn covered_base_invalidates_covered_priors_across_incomplete_rounds_including_carry_from_to_since()
+{
+    let t = tempfile::tempdir().unwrap();
+    let d = t.path();
+    let ts = "2026-05-01T12:00:00+0000";
+    git(d, ts, &["init", "-q", "-b", "main"]);
+    std::fs::create_dir_all(d.join("src")).unwrap();
+    std::fs::write(d.join("src/lib.rs"), "1\n").unwrap();
+    std::fs::write(d.join("src/keep.rs"), "1\n").unwrap();
+    std::fs::write(d.join("src/other.rs"), "1\n").unwrap();
+    git(d, ts, &["add", "."]);
+    git(d, ts, &["commit", "-qm", "c1"]);
+    let c1 = git(d, ts, &["rev-parse", "HEAD"]);
+
+    // Change src/lib.rs in c1..c2 (carry_from..since).
+    std::fs::write(d.join("src/lib.rs"), "2\n").unwrap();
+    git(d, ts, &["commit", "-qam", "c2"]);
+    let c2 = git(d, ts, &["rev-parse", "HEAD"]);
+
+    // Change only src/other.rs in c2..c3; src/lib.rs and src/keep.rs untouched in c2..c3.
+    std::fs::write(d.join("src/other.rs"), "2\n").unwrap();
+    git(d, ts, &["commit", "-qam", "c3"]);
+    let c3 = git(d, ts, &["rev-parse", "HEAD"]);
+
+    let covered_row = |file: &str| LedgerRow {
+        file: file.into(),
+        line: 1,
+        severity: "Medium".into(),
+        tier: "confirmed".into(),
+        disposition: "covered".into(),
+        title: format!("rule hit in {file}"),
+        covered_by: "rule-0000000001".into(),
+        rule_basis: "basis-hash".into(),
+        ..LedgerRow::default()
+    };
+
+    // Case 1: incomplete prior with BOTH since (from=c2) and carry_from (c1) non-empty.
+    // src/lib.rs changed in carry_from..since (c1..c2) -> must be invalidated (Fate::Pending).
+    // src/keep.rs was untouched since c1 -> stays Fate::Covered.
+    let mut rec = crate::chain::record(
+        "/r",
+        "main",
+        &c3,
+        2,
+        vec![covered_row("src/lib.rs"), covered_row("src/keep.rs")],
+    );
+    rec.incomplete = true;
+    rec.from = c2;
+    rec.carry_from = c1.clone();
+    let prior = crate::chain::Prior {
+        dir: d.join("r2"),
+        record: rec,
+        joined: false,
+        asked_from: None,
+    };
+    let mut chain = Chain::default();
+    super::join::join(d, &mut chain, prior, 0);
+    assert_eq!(
+        chain.priors.iter().map(|p| p.fate).collect::<Vec<_>>(),
+        [Fate::Pending, Fate::Covered],
+        "covered_base must use merge_base(since, carry_from) so c1..c2 invalidates src/lib.rs"
+    );
+
+    // Case 2: incomplete rescan prior with empty from ("") and carry_from = c1.
+    let mut rec_rescan = crate::chain::record(
+        "/r",
+        "main",
+        &c3,
+        2,
+        vec![covered_row("src/lib.rs"), covered_row("src/keep.rs")],
+    );
+    rec_rescan.incomplete = true;
+    rec_rescan.from = String::new();
+    rec_rescan.carry_from = c1;
+    let prior_rescan = crate::chain::Prior {
+        dir: d.join("r2b"),
+        record: rec_rescan,
+        joined: false,
+        asked_from: None,
+    };
+    let mut chain_rescan = Chain::default();
+    super::join::join(d, &mut chain_rescan, prior_rescan, 0);
+    assert_eq!(
+        chain_rescan
+            .priors
+            .iter()
+            .map(|p| p.fate)
+            .collect::<Vec<_>>(),
+        [Fate::Pending, Fate::Covered],
+        "covered_base must use carry_from when since is empty on an incomplete rescan"
+    );
+}

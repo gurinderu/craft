@@ -202,3 +202,312 @@ fn a_limit_stop_whose_round_link_cannot_be_written_still_commits_the_stop() {
         &[craft_review::rereview::interrupted::NOT_LEFT],
     );
 }
+
+/// Commits a change to `file` with message `msg` and returns the new HEAD commit SHA.
+#[expect(clippy::unwrap_used, reason = "test helper fails loudly")]
+fn commit_msg(repo: &std::path::Path, file: &str, text: &str, msg: &str) -> String {
+    std::fs::write(repo.join(file), text).unwrap();
+    common::git(repo, &["commit", "-qam", msg]);
+    craft_review::git::commit_of(repo, "HEAD").unwrap()
+}
+
+/// Drives a run with `memory-recall` answered empty and lenses reporting no findings.
+#[expect(
+    clippy::unwrap_used,
+    clippy::indexing_slicing,
+    reason = "test helper fails loudly"
+)]
+fn drive_clean_with_recall(run: &std::path::Path, mut s: Value) -> Value {
+    while s["done"] == json!(false) {
+        let mut answers = serde_json::Map::new();
+        for id in ids(&s) {
+            let a = if id == "memory-recall" {
+                json!({"backend": "repo", "why": "none", "decisions": [], "rules": []})
+            } else if id.starts_with("scout-") {
+                scout("small", &["errors"])
+            } else if let Some(rest) = id.strip_prefix("lens-rust-") {
+                common::lens(rest.split('-').next().unwrap(), &[])
+            } else {
+                assert!(id.starts_with("dedup-"), "unexpected task {id}");
+                json!({"groups": []})
+            };
+            answers.insert(id, a);
+        }
+        s = submit(run, Value::Object(answers));
+    }
+    s
+}
+
+/// A `--delta` run upgraded to `ReScope::Rescan` clears `run.delta`, refreshes whole-branch `spec`
+/// and `memory-recall` scope, reports `lensScope: "full"`, and approves cleanly at full depth.
+#[test]
+fn a_delta_rescan_refreshes_spec_recall_and_approves_at_full_depth() {
+    let repo = repo();
+    let runs = tempfile::tempdir().unwrap();
+    let r1 = runs.path().join("r1");
+    step::start(&at(repo.path(), runs.path(), "r1")).unwrap();
+    let r1_head = craft_review::git::commit_of(repo.path(), "HEAD").unwrap();
+    let w = craft_review::filing::StoreWriter::default();
+    craft_review::filing::unfinished(&r1, &["stopped"], &w);
+
+    commit_msg(
+        repo.path(),
+        "src/other.rs",
+        "pub fn g() -> u8 { 7 }\n",
+        "fix: add g implementation",
+    );
+    let r2 = runs.path().join("r2");
+    let s = step::start(&StartOptions {
+        base: Some(r1_head),
+        delta: true,
+        recall: true,
+        ..at(repo.path(), runs.path(), "r2")
+    })
+    .unwrap();
+
+    let state = craft_review::state::load(&r2).unwrap();
+    assert!(
+        !state.delta,
+        "ReScope::Rescan must clear run.delta so the round is not treated as delta"
+    );
+    assert_eq!(s["lensScope"], json!("full"), "{s}");
+    assert_contains_all(
+        &state.context.spec,
+        &[
+            "feat: add f, which never fails",
+            "fix: add g implementation",
+        ],
+    );
+    let recall = s["tasks"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|t| t["id"] == json!("memory-recall"))
+        .expect("memory-recall task");
+    assert_contains_all(&prompt_of(recall), &["- src/lib.rs", "- src/other.rs"]);
+    assert_eq!(state.diff.base, "origin/main");
+
+    let done = drive_clean_with_recall(&r2, s);
+    assert_eq!(done["reReview"]["scope"], json!("rescan"), "{done}");
+    assert_eq!(done["lensScope"], json!("full"), "{done}");
+    assert_eq!(
+        done["verdict"],
+        json!("Approve"),
+        "full-depth rescan must approve cleanly, not be capped at Warning: {done}"
+    );
+}
+
+/// On `ReScope::Fixes` when `prior.read_from()` precedes `--base` (including `--base == HEAD`),
+/// `resolve_scope` refreshes `spec` and `memory-recall` from the wider `prior.read_from()..HEAD`
+/// diff instead of leaving them narrowed to `--base..HEAD`.
+#[test]
+fn resolve_scope_refreshes_spec_and_memory_recall_when_fixes_prior_precedes_delta_base() {
+    let repo = repo();
+    let runs = tempfile::tempdir().unwrap();
+    // Round 1 finishes cleanly at C1.
+    let r1 = runs.path().join("r1");
+    let s1 = step::start(&at(repo.path(), runs.path(), "r1")).unwrap();
+    let d1 = drive(&r1, s1, &[]);
+    let c1 = d1["head"].as_str().unwrap().to_owned();
+
+    // Commit C2 changes src/other.rs; round 2 starts delta from C1 and stops incomplete at C2.
+    let c2 = commit_msg(
+        repo.path(),
+        "src/other.rs",
+        "pub fn g() -> u8 { 2 }\n",
+        "feat: change other in c2",
+    );
+    let r2 = runs.path().join("r2");
+    step::start(&StartOptions {
+        base: Some(c1.clone()),
+        delta: true,
+        ..at(repo.path(), runs.path(), "r2")
+    })
+    .unwrap();
+    let w = craft_review::filing::StoreWriter::default();
+    craft_review::filing::unfinished(&r2, &["stopped"], &w);
+
+    // Case 1: --base C2 --delta at HEAD == C2 (branch_diff is empty, prior.read_from() == C1).
+    let r3 = runs.path().join("r3");
+    let s3 = step::start(&StartOptions {
+        base: Some(c2.clone()),
+        delta: true,
+        recall: true,
+        ..at(repo.path(), runs.path(), "r3")
+    })
+    .unwrap();
+    let state3 = craft_review::state::load(&r3).unwrap();
+    assert_eq!(
+        state3.context.re_review,
+        craft_review::prompts::ReScope::Fixes
+    );
+    assert_eq!(state3.diff.files, ["src/other.rs"]);
+    assert_contains_all(&state3.context.spec, &["feat: change other in c2"]);
+    let recall3 = s3["tasks"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|t| t["id"] == json!("memory-recall"))
+        .expect("memory-recall task must run for C1..C2 even when --base == HEAD");
+    assert_contains_all(&prompt_of(recall3), &["- src/other.rs"]);
+    assert_eq!(state3.diff.base, c1);
+
+    // Case 2: commit C3 on src/lib.rs, then --base C2 --delta at HEAD == C3.
+    commit_msg(
+        repo.path(),
+        "src/lib.rs",
+        "pub fn f() -> u8 { 3 }\n",
+        "feat: change lib in c3",
+    );
+    let r4 = runs.path().join("r4");
+    let s4 = step::start(&StartOptions {
+        base: Some(c2),
+        delta: true,
+        recall: true,
+        ..at(repo.path(), runs.path(), "r4")
+    })
+    .unwrap();
+    let state4 = craft_review::state::load(&r4).unwrap();
+    assert_eq!(
+        state4.context.re_review,
+        craft_review::prompts::ReScope::Fixes
+    );
+    assert_eq!(state4.diff.files, ["src/lib.rs", "src/other.rs"]);
+    assert_contains_all(
+        &state4.context.spec,
+        &["feat: change other in c2", "feat: change lib in c3"],
+    );
+    let recall4 = s4["tasks"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|t| t["id"] == json!("memory-recall"))
+        .expect("memory-recall task");
+    assert_contains_all(&prompt_of(recall4), &["- src/lib.rs", "- src/other.rs"]);
+    assert_eq!(state4.diff.base, c1);
+}
+
+/// When `rescan_diff` cannot resolve `origin` default branch on `--base H2 --delta`, it folds
+/// earlier `prior.since` so unfinished commits `H1..H3` are re-read and the fallback stays capped.
+#[test]
+fn rescan_without_trunk_preserves_prior_since_over_unfinished_commits() {
+    let repo = repo();
+    let runs = tempfile::tempdir().unwrap();
+    let r1 = runs.path().join("r1");
+    let s1 = step::start(&at(repo.path(), runs.path(), "r1")).unwrap();
+    let h1 = drive(&r1, s1, &[])["head"].as_str().unwrap().to_owned();
+
+    let h2 = commit_msg(
+        repo.path(),
+        "src/other.rs",
+        "pub fn g() -> u8 { 2 }\n",
+        "h2 change",
+    );
+    let r2 = runs.path().join("r2");
+    step::start(&StartOptions {
+        base: Some(h1.clone()),
+        delta: true,
+        ..at(repo.path(), runs.path(), "r2")
+    })
+    .unwrap();
+    let w = craft_review::filing::StoreWriter::default();
+    craft_review::filing::unfinished(&r2, &["stopped"], &w);
+
+    common::git(
+        repo.path(),
+        &["update-ref", "-d", "refs/remotes/origin/main"],
+    );
+    commit_msg(
+        repo.path(),
+        "src/lib.rs",
+        "pub fn f() -> u8 { 3 }\n",
+        "h3 change",
+    );
+    let r3 = runs.path().join("r3");
+    let step3 = step::start(&StartOptions {
+        base: Some(h2),
+        delta: true,
+        full_every: 3,
+        ..at(repo.path(), runs.path(), "r3")
+    })
+    .unwrap();
+    let state3 = craft_review::state::load(&r3).unwrap();
+    assert_eq!(
+        state3.context.re_review,
+        craft_review::prompts::ReScope::Fixes
+    );
+    assert!(state3.delta, "no-trunk fallback must remain a delta run");
+    assert_eq!(state3.diff.merge_base, h1);
+    assert_eq!(state3.diff.files, ["src/lib.rs", "src/other.rs"]);
+    assert_eq!(state3.chain.prior.as_ref().unwrap().read_from(), h1);
+    let degraded = state3.degraded.join("\n");
+    assert_contains_all(&degraded, &["origin has no default branch", &h1]);
+    let done3 = drive(&r3, step3, &[]);
+    assert_eq!(done3["lensScope"], json!("delta"), "{done3}");
+    assert_eq!(done3["verdict"], json!("Warning"), "{done3}");
+}
+
+/// When `rescan_diff` cannot resolve `origin` default branch after an incomplete rescan that
+/// preserved `carry_from`, it folds `carry_from` so unfinished commits `H1..H3` and carry-checks
+/// start at `H1` rather than advancing to `H2`.
+#[test]
+fn rescan_without_trunk_preserves_prior_carry_from_over_unfinished_commits() {
+    let repo = repo();
+    let runs = tempfile::tempdir().unwrap();
+    let c1 = round_one(repo.path(), runs.path());
+    let r1_link_path = runs.path().join("r1/round.json");
+    let mut r1_link: Value =
+        serde_json::from_str(&std::fs::read_to_string(&r1_link_path).unwrap()).unwrap();
+    r1_link["ledger"][0]["disposition"] = json!("rejected");
+    std::fs::write(&r1_link_path, r1_link.to_string()).unwrap();
+
+    let c2 = commit_msg(
+        repo.path(),
+        "src/other.rs",
+        "pub fn g() -> u8 { 2 }\n",
+        "c2 change",
+    );
+    let r2 = runs.path().join("r2");
+    step::start(&StartOptions {
+        full_every: 2,
+        ..at(repo.path(), runs.path(), "r2")
+    })
+    .unwrap();
+    let w = craft_review::filing::StoreWriter::default();
+    craft_review::filing::unfinished(&r2, &["stopped"], &w);
+
+    common::git(
+        repo.path(),
+        &["update-ref", "-d", "refs/remotes/origin/main"],
+    );
+    commit_msg(
+        repo.path(),
+        "src/lib.rs",
+        "pub fn f() -> u8 { 3 }\n",
+        "c3 change",
+    );
+    let r3 = runs.path().join("r3");
+    let step3 = step::start(&StartOptions {
+        base: Some(c2.clone()),
+        delta: true,
+        ..at(repo.path(), runs.path(), "r3")
+    })
+    .unwrap();
+    let state3 = craft_review::state::load(&r3).unwrap();
+    assert_eq!(
+        state3.context.re_review,
+        craft_review::prompts::ReScope::Fixes
+    );
+    assert_eq!(state3.diff.merge_base, c1);
+    assert_eq!(state3.diff.files, ["src/lib.rs", "src/other.rs"]);
+    assert_eq!(state3.chain.prior.as_ref().unwrap().carry_from(), c1);
+    let carry = step3["tasks"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|t| t["id"].as_str().unwrap().starts_with("carry-"))
+        .expect("carry-check task");
+    let carry_prompt = prompt_of(carry);
+    assert_contains_all(&carry_prompt, &[&c1]);
+    assert!(!carry_prompt.contains(&c2), "{carry_prompt}");
+}

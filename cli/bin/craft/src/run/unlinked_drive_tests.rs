@@ -129,3 +129,53 @@ async fn a_signalled_review_says_its_link_was_not_left_apart_from_telemetry() {
     );
     assert!(!text.contains("Telemetry lost"), "{text}");
 }
+
+/// A finished-stopped step carrying `unlinked` (as `stop::step` returns when writing `round.json`
+/// failed) surfaces the warning apart from Telemetry lost.
+#[tokio::test]
+async fn a_finished_stopped_step_says_its_link_was_not_left_apart_from_telemetry() {
+    struct FinishedUnlinked(Fake);
+    impl Protocol for FinishedUnlinked {
+        type Life = super::super::protocol::Review;
+        fn start(&self, _: &Cancel) -> Result<Value> {
+            let report = self.0.run.join("report.md");
+            std::fs::create_dir_all(&self.0.run)?;
+            std::fs::write(&report, "# report\n")?;
+            Ok(json!({
+                "run": self.0.run.display().to_string(),
+                "done": true,
+                "report": report.display().to_string(),
+                "verdict": "INCOMPLETE",
+                "line": "INCOMPLETE — stopped: usage limit reached (cap)",
+                "stopped": {"cause": "limit", "text": "cap"},
+                "unlinked": format!("{NOT_LEFT}: disk full"),
+                "findings": [],
+                "filing": {"runDir": "", "rejoin": false, "lost": [], "record": "filed"}
+            }))
+        }
+        fn submit(&self, _: &Path, _: &Said) -> Stepped<Value> {
+            Err(anyhow::anyhow!("not asked").into())
+        }
+        fn recover(&self, _: &Path, _: &Seen<'_>, _: Option<Held>) -> Result<Value> {
+            bail!("not asked")
+        }
+        fn comment(&self, _: &Path) -> Result<Value> {
+            bail!("not asked")
+        }
+        fn unfinished(&self, _: &Path, _: &[&str]) -> Option<Vec<String>> {
+            None
+        }
+    }
+    let bench = Bench::new(HostKind::Codex);
+    let fake = FinishedUnlinked(bench.fake(vec![Spec("a", "do a", None)]));
+    let answer = bench.drive(&fake).await;
+    let text = &answer.text;
+    assert!(!answer.finished, "{text}");
+    assert!(
+        text.contains(&format!(
+            "⚠️ {NOT_LEFT}: disk full: the branch's next round builds on an older round."
+        )),
+        "{text}"
+    );
+    assert!(!text.contains("Telemetry lost"), "{text}");
+}
