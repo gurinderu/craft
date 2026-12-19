@@ -262,9 +262,30 @@ struct ResolvedScope {
     recall: RecallInputs,
 }
 
-/// Whether `rev` names a branch ref other than `HEAD` (e.g. `origin/main`, `origin/release`,
-/// `main`), meaning `--base <rev>` targets a whole branch rather than a narrow delta commit.
-fn is_other_branch_ref(cwd: &Path, rev: &str) -> bool {
+/// Whether `full` (a `refs/heads/*` or `refs/remotes/*` ref name) names the current branch itself
+/// — either `HEAD`'s symbolic target, `refs/heads/<branch>`, `refs/remotes/<remote>/<branch>`, or
+/// `HEAD`'s configured `@{upstream}`.
+fn is_current_branch(cwd: &Path, full: &str, branch: Option<&str>) -> bool {
+    if crate::git::symbolic_full_name(cwd, "HEAD").as_deref() == Some(full)
+        || crate::git::symbolic_full_name(cwd, "@{upstream}").as_deref() == Some(full)
+    {
+        return true;
+    }
+    let Some(name) = branch else {
+        return false;
+    };
+    if full.strip_prefix("refs/heads/") == Some(name) {
+        return true;
+    }
+    full.strip_prefix("refs/remotes/")
+        .and_then(|rest| rest.split_once('/'))
+        .is_some_and(|(_, remote_branch)| remote_branch == name)
+}
+
+/// Whether `rev` names a branch ref other than the current branch (e.g. `origin/main`,
+/// `origin/release`, `main`), meaning `--base <rev>` targets a whole branch rather than a narrow
+/// delta commit.
+fn is_other_branch_ref(cwd: &Path, rev: &str, branch: Option<&str>) -> bool {
     if rev == "HEAD" {
         return false;
     }
@@ -272,7 +293,7 @@ fn is_other_branch_ref(cwd: &Path, rev: &str) -> bool {
         return false;
     };
     let is_branch = full.starts_with("refs/heads/") || full.starts_with("refs/remotes/");
-    is_branch && crate::git::symbolic_full_name(cwd, "HEAD").as_deref() != Some(full.as_str())
+    is_branch && !is_current_branch(cwd, &full, branch)
 }
 
 /// Whether `merge_base` sits at or before where `HEAD` leaves origin's default branch.
@@ -286,7 +307,8 @@ fn at_or_before_trunk(cwd: &Path, merge_base: &str) -> bool {
 /// and memory recall paths aligned with the post-`open::across` reviewed diff on `First`,
 /// `Rescan`, and narrow `--delta --base <commit>` `Fixes` rounds. Whole-branch `Fixes` rounds
 /// (default base, non-`--delta`, or `--delta --base` pointing at a target branch / trunk) keep
-/// their branch-wide `chain.base`, `spec`, and memory recall.
+/// their branch-wide `chain.base`, `spec`, and memory recall (except when `diff.merge_base` equals
+/// a non-trunk `branch_base`, where taking `RecallInputs::FromDiff` strips merged trunk commits).
 fn resolve_scope(
     cwd: &Path,
     chain: &mut rereview::Chain,
@@ -294,19 +316,25 @@ fn resolve_scope(
     opts: &StartOptions,
 ) -> Result<ResolvedScope, Error> {
     let delta_base = opts.delta && opts.base.is_some();
+    let on_trunk = at_or_before_trunk(cwd, &branch_diff.merge_base);
     let narrow_delta = delta_base
-        && !is_other_branch_ref(cwd, &branch_diff.base)
-        && !at_or_before_trunk(cwd, &branch_diff.merge_base);
+        && !on_trunk
+        && !is_other_branch_ref(cwd, &branch_diff.base, chain.branch.as_deref());
+    let branch_base = branch_diff.merge_base.clone();
     let kept = RecallInputs::Kept {
         spec: branch_diff.log.chars().take(SPEC_MAX).collect(),
         paths: branch_diff.files.clone(),
         base: branch_diff.base.clone(),
     };
     let (diff, re_review, note) =
-        rereview::scope(cwd, chain, branch_diff, delta_base, &opts.cancel)?;
+        rereview::scope(cwd, chain, branch_diff, narrow_delta, &opts.cancel)?;
+    let same_non_trunk_base = re_review == ReScope::Fixes
+        && !on_trunk
+        && !branch_base.is_empty()
+        && diff.merge_base == branch_base;
     let from_diff = match re_review {
         ReScope::First | ReScope::Rescan => true,
-        ReScope::Fixes => narrow_delta,
+        ReScope::Fixes => narrow_delta || same_non_trunk_base,
     };
     if re_review == ReScope::Fixes && narrow_delta {
         chain.base.clone_from(&diff.base);

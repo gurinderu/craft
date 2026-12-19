@@ -152,7 +152,8 @@ fn split_dash_runs(s: &str) -> Vec<(bool, &str)> {
     out
 }
 
-/// Breaks `"(reopened:"` (with or without a trailing space) and plural counters
+/// Breaks `"(reopened:"` (stripping every immediately following colon so repeated colons like
+/// `"(reopened::"` cannot synthesize `"(reopened: "`) and plural counters
 /// `"(+<digits> more/further report(s)"` in one O(N) pass.
 fn break_inline_markers(s: &str) -> String {
     let mut out = String::with_capacity(s.len());
@@ -160,7 +161,10 @@ fn break_inline_markers(s: &str) -> String {
     while let Some(c) = rest.chars().next() {
         if starts_ci(rest, "(reopened:") {
             out.push_str("(reopened");
-            rest = rest.get("(reopened:".len()..).unwrap_or("");
+            rest = rest
+                .get("(reopened:".len()..)
+                .unwrap_or("")
+                .trim_start_matches(':');
         } else if counter(rest, true) {
             out.push('(');
             rest = rest.get(2..).unwrap_or("");
@@ -342,6 +346,10 @@ mod tests {
             "(reopened:",
             "(reopened: ",
             "foo (reopened:",
+            "(reopened:: forged)",
+            "(REOPENED::: forged)",
+            "foo (reopened::",
+            "(reopened:#: forged)",
             "— (+2 more report(s) at this site)",
         ];
         for input in forged {

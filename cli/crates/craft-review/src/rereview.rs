@@ -104,8 +104,9 @@ pub enum CarryFrom {
     FollowRead,
     /// Use a specific commit preserved across an incomplete re-scan.
     Commit(String),
-    /// An incomplete prior recorded an earlier base that is no longer an ancestor of `HEAD`, so
-    /// dismissed and covered findings cannot be proven untouched (fail closed).
+    /// An incomplete prior lacks a single checkable commit covering the unreviewed range (e.g.
+    /// lost base, empty `from` and `carry_from`, `NO_MEETING`, or unmergeable `(since, carry_from)`),
+    /// so dismissed and covered findings cannot be proven untouched (fail closed).
     Uncheckable,
 }
 
@@ -116,7 +117,7 @@ impl CarryFrom {
         matches!(self, Self::FollowRead)
     }
 
-    /// Whether the carry-check base was lost and must fail closed.
+    /// Whether the carry-check base is uncheckable and must fail closed.
     #[must_use]
     pub const fn is_uncheckable(&self) -> bool {
         matches!(self, Self::Uncheckable)
@@ -141,7 +142,8 @@ pub struct PriorRun {
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub since: String,
     /// Where carry-checks compare against: [`CarryFrom::FollowRead`] by default, a preserved commit
-    /// across an incomplete re-scan, or [`CarryFrom::Uncheckable`] when a recorded base was lost.
+    /// across an incomplete re-scan, or [`CarryFrom::Uncheckable`] when no checkable base covers
+    /// the unreviewed range.
     #[serde(default, skip_serializing_if = "CarryFrom::is_default")]
     pub carry_from: CarryFrom,
 }
@@ -158,8 +160,8 @@ impl PriorRun {
     }
 
     /// The commit carry-checks compare against: the preserved commit when one was carried across
-    /// an incomplete re-scan, [`Self::read_from`] otherwise, or `None` when the prior recorded an
-    /// earlier base that is no longer an ancestor of `HEAD`.
+    /// an incomplete re-scan, [`Self::read_from`] otherwise, or `None` when no checkable base
+    /// covers the unreviewed range ([`CarryFrom::Uncheckable`]).
     #[must_use]
     pub fn carry_from(&self) -> Option<&str> {
         match &self.carry_from {

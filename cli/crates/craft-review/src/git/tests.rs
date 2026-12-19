@@ -1,7 +1,7 @@
 use std::path::Path;
 use std::process::Command;
 
-use super::{commit_of, unchanged_since};
+use super::{commit_of, symbolic_full_name, unchanged_since};
 
 pub(crate) fn git(dir: &Path, args: &[&str]) -> String {
     let out = Command::new("git")
@@ -177,4 +177,37 @@ fn a_revision_is_its_commit_and_an_option_none() {
     assert_eq!(commit_of(d, ""), None);
     assert_eq!(commit_of(d, "nothing-here"), None);
     assert_eq!(commit_of(d, "--all"), None);
+}
+
+#[test]
+fn symbolic_full_name_resolves_refs_and_returns_none_for_commits_expressions_and_options() {
+    let t = tempfile::tempdir().unwrap();
+    let d = t.path();
+    git(d, &["init", "-q", "-b", "main"]);
+    std::fs::write(d.join("a"), "1\n").unwrap();
+    git(d, &["add", "."]);
+    git(d, &["commit", "-qm", "one"]);
+    std::fs::write(d.join("a"), "2\n").unwrap();
+    git(d, &["commit", "-qam", "two"]);
+    git(d, &["update-ref", "refs/remotes/origin/main", "HEAD"]);
+    let head = git(d, &["rev-parse", "HEAD"]);
+
+    assert_eq!(
+        symbolic_full_name(d, "main").as_deref(),
+        Some("refs/heads/main")
+    );
+    assert_eq!(
+        symbolic_full_name(d, "origin/main").as_deref(),
+        Some("refs/remotes/origin/main")
+    );
+    assert_eq!(
+        symbolic_full_name(d, "HEAD").as_deref(),
+        Some("refs/heads/main")
+    );
+    assert_eq!(symbolic_full_name(d, &head), None);
+    assert_eq!(symbolic_full_name(d, head.get(..8).unwrap()), None);
+    assert_eq!(symbolic_full_name(d, "HEAD~1"), None);
+    assert_eq!(symbolic_full_name(d, ""), None);
+    assert_eq!(symbolic_full_name(d, "nothing-here"), None);
+    assert_eq!(symbolic_full_name(d, "--all"), None);
 }
