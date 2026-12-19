@@ -68,9 +68,9 @@ pub struct Rounds {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub consumers_unanswered: Vec<String>,
     /// The dispatches of the last round, each as `profile:lens` with its slice's key, whose answer
-    /// held a finding the pool lacked when the round began: the next round sends them again
-    /// ([`rerun`]; realm @nick/craft, node #625); `None` before the first round's answers, and in a
-    /// state written before it was kept, which reruns every lens.
+    /// held a Medium or higher finding the pool lacked when the round began: the next round sends
+    /// them again ([`rerun`]; realm @nick/craft, node #625); `None` before the first round's
+    /// answers, and in a state written before it was kept, which reruns every lens.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub rerun: Option<Vec<String>>,
     /// The lens tasks the rounds dispatched so far, and the first round's a later round may send
@@ -451,7 +451,7 @@ impl Rounds {
                 else {
                     continue;
                 };
-                if !before.contains(&key(f)) && !again.contains(k) {
+                if !before.contains(&key(f)) && rerun::warrants_rerun(f) && !again.contains(k) {
                     again.push(k.clone());
                 }
                 let f = pooled(f, profile, lens, *round);
