@@ -1,6 +1,6 @@
 //! Linear-time standalone and leading-comment prefix tracker for [`super::Scan`].
 
-use super::super::{space, status};
+use super::super::{headers, space, status};
 
 fn earlier(a: Option<usize>, b: Option<usize>) -> Option<usize> {
     a.into_iter().chain(b).min()
@@ -48,10 +48,6 @@ impl Line {
     }
 
     fn push_char(&mut self, at: usize, ch: char) {
-        if matches!(ch, '\r' | '\n') {
-            *self = EMPTY_LINE;
-            return;
-        }
         if space(ch) {
             if ch.is_whitespace() && self.first.is_some() {
                 self.first_ws.get_or_insert(at);
@@ -85,33 +81,53 @@ impl Line {
 
 pub(in crate::proxy) struct Prefix {
     cursor: usize,
+    line_start: usize,
     open: Option<usize>,
     chain: Option<usize>,
     line: Line,
+    body: headers::Body,
 }
 
 impl Prefix {
     pub(in crate::proxy) const fn new(from: usize) -> Self {
         Self {
             cursor: from,
+            line_start: from,
             open: None,
             chain: None,
             line: EMPTY_LINE,
+            body: headers::Body::new(),
         }
     }
 
-    /// The earliest standalone prefix in `from..to` whose remainder up to `to`
-    /// is complete HTML comments, or `to` itself if `from..to` is standalone.
-    ///
-    /// Callers must pass monotonically non-decreasing byte offsets `to` that do
-    /// not split a comment delimiter (such as `<` positions or end-of-buffer).
-    pub(in crate::proxy) fn boundary(&mut self, lower: &str, to: usize) -> Option<usize> {
-        self.advance(lower, to);
-        self.chain
-            .or_else(|| self.line.standalone(lower).then_some(to))
+    pub(super) const fn is_open(&self) -> bool {
+        self.open.is_some()
     }
 
-    fn advance(&mut self, lower: &str, to: usize) {
+    /// The earliest valid prefix in `from..to` whose remainder up to `to` is
+    /// complete HTML comments, or `to` itself if `from..to` is standalone or
+    /// opens a confirmed response body. Returns `None` when `to` sits inside
+    /// an open comment that closes at or after `to`.
+    ///
+    /// Callers must pass monotonically non-decreasing byte offsets `to` that do
+    /// not split a comment delimiter or `\r\n` (such as `<` or end-of-buffer).
+    pub(in crate::proxy) fn boundary(
+        &mut self,
+        lower: &str,
+        to: usize,
+        last_closer: Option<usize>,
+    ) -> Option<usize> {
+        self.advance(lower, to);
+        if let Some(chain) = self.chain {
+            return Some(chain);
+        }
+        if self.open.is_some() && last_closer.is_some_and(|c| c >= to) {
+            return None;
+        }
+        self.valid_start(lower).then_some(to)
+    }
+
+    pub(super) fn advance(&mut self, lower: &str, to: usize) {
         while let Some(rest) = lower.get(self.cursor..to)
             && let Some(ch) = rest.chars().next()
         {
@@ -121,6 +137,13 @@ impl Prefix {
                 self.close_comment(3);
             } else if rest.starts_with("--!>") {
                 self.close_comment(4);
+            } else if matches!(ch, '\r' | '\n') {
+                let len = if rest.starts_with("\r\n") { 2 } else { 1 };
+                let finished = lower.get(self.line_start..self.cursor).unwrap_or_default();
+                self.body = self.body.push(finished);
+                self.line = EMPTY_LINE;
+                self.cursor += len;
+                self.line_start = self.cursor;
             } else {
                 if !space(ch) {
                     self.chain = None;
@@ -131,11 +154,15 @@ impl Prefix {
         }
     }
 
+    fn valid_start(&self, lower: &str) -> bool {
+        self.line.standalone(lower) || self.body.open()
+    }
+
     fn open_comment(&mut self, lower: &str, body: &str) {
         let start = self.cursor;
         let eff = self
             .chain
-            .or_else(|| self.line.standalone(lower).then_some(start));
+            .or_else(|| self.valid_start(lower).then_some(start));
         let len = if let Some(len) = abrupt_end(body) {
             self.chain = earlier(self.open, eff);
             self.open = None;

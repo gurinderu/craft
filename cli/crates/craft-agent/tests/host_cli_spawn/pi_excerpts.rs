@@ -87,15 +87,22 @@ async fn a_status_or_a_page_first_supplies_no_answer() {
         let result = pi_printing(&pi_message(&format!("{head}{inline}"))).await;
         assert!(a_page(&result, Some(11)), "{head:?}: {result:?}");
     }
-    for head in [
-        "403<!-- a\n403<!--!> b --><html>",
-        "403<!-- a\n403<!---!> b --><html>",
-        "403<!-- a\n403<!--!> b <html> --><html>",
-        "403<!-- a\n403<!---!> b <html> --><html>",
+    for (head, expected) in [
+        ("403<!-- a\n403<!--!> b --><html>", "403<!-- a"),
+        ("403<!-- a\n403<!---!> b --><html>", "403<!-- a"),
+        ("403<!-- a\n403<!--!> b <html> --><html>", "403<!-- a"),
+        ("403<!-- a\n403<!---!> b <html> --><html>", "403<!-- a"),
+        (
+            "403<!-- a\n403<!--!> b\n<html>x</html>\n--><html>",
+            "403<!-- a",
+        ),
+        ("<!-- a\n403<!--!> b --><html>", "<!-- a"),
+        ("<!-- a\n<!--!> b --><html>", "<!-- a"),
+        ("<!-- a\n403<!---!> b <html> --><html>", "<!-- a"),
     ] {
         let result = pi_printing(&pi_message(&format!("{head}{inline}"))).await;
         assert!(
-            matches!(&result, Err(AgentError::NoAnswer { stdout, .. }) if stdout == "403<!-- a"),
+            matches!(&result, Err(AgentError::NoAnswer { stdout, .. }) if stdout == expected),
             "{head:?}: {result:?}"
         );
     }

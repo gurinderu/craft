@@ -17,6 +17,7 @@ fn the_models_words_with_an_answer_block_are_kept_whole() {
         "```md\n    ```\n    <html>\n    ```\n```",
         "<!-- unclosed\n<html>",
         "<!-- note -->\nLine 3 of the template:\n<html>",
+        "<!-- note -->\nLine 3: <!-- example -->\n<html>",
         "<html-parser> failed:\n<html>",
         "Example: <html>",
         "Example: <!-- gw --><html>",
@@ -95,6 +96,20 @@ fn same_line_status_and_html_openings_are_read_as_raw_output() {
         ("403<!-- a\n403<!---!> b --><html>", "403<!-- a\n"),
         ("403<!-- a\n403<!--!> b <html> --><html>", "403<!-- a\n"),
         ("403<!-- a\n403<!---!> b <html> --><html>", "403<!-- a\n"),
+        (
+            "403<!-- a\n403<!--!> b\n<html>x</html>\n--><html>",
+            "403<!-- a\n",
+        ),
+        ("<!-- a\n403<!--!> b --><html>", "<!-- a\n"),
+        ("<!-- a\n<!--!> b --><html>", "<!-- a\n"),
+        ("<!-- a\n403<!---!> b <html> --><html>", "<!-- a\n"),
+        ("<!-- a\n<!--!> b\n<html> --><html>", "<!-- a\n"),
+        (
+            "<!-- a\n403<!--!> b\n<!--!> c --!><html>",
+            "<!-- a\n403<!--!> b\n",
+        ),
+        ("<!-- a\n403<!--!> > --><html>", "<!-- a\n"),
+        ("<!-- a\n403<!--!> b --> <!-- c --><html>", "<!-- a\n"),
         ("<!-- a --> <html>", ""),
         ("<!-- a -->\n403<html>", "<!-- a -->\n"),
         ("<!-- a -->   \n403<html>", "<!-- a -->   \n"),
@@ -115,6 +130,9 @@ fn same_line_status_and_html_openings_are_read_as_raw_output() {
         "<!-- a -->\t403\n<html>",
         "<!-- a -->\u{feff}403\n<html>",
         "<!-- a --> HTTP/1.1 502\n<html>",
+        "<!-- a\n403<!--!> b -->\nLine 3:\n<html>",
+        "<!-- a\n<!--!> b\n<html>",
+        "<!-- a\nx<!--!> b --><html>",
     ] {
         let input = format!("{head}{body}");
         assert_eq!(reply(&input), None, "{head:?}");

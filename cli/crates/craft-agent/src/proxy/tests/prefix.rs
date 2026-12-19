@@ -53,13 +53,13 @@ fn prefix_automaton_matches_reference_oracle_across_comment_and_status_combinati
                 let mut prefix = scan::Prefix::new(0);
                 for (at, _) in buf.match_indices('<') {
                     assert_eq!(
-                        prefix.boundary(&buf, at),
+                        prefix.boundary(&buf, at, None),
                         reference_boundary(buf.split_at(at).0),
                         "{buf:?} @ {at}"
                     );
                 }
                 assert_eq!(
-                    prefix.boundary(&buf, buf.len()),
+                    prefix.boundary(&buf, buf.len(), None),
                     reference_boundary(&buf),
                     "{buf:?}"
                 );
@@ -82,13 +82,13 @@ fn prefix_automaton_matches_reference_oracle_across_comment_and_status_combinati
                     let mut prefix = scan::Prefix::new(0);
                     for (at, _) in buf.match_indices('<') {
                         assert_eq!(
-                            prefix.boundary(&buf, at),
+                            prefix.boundary(&buf, at, None),
                             reference_boundary(buf.split_at(at).0),
                             "{buf:?} @ {at}"
                         );
                     }
                     assert_eq!(
-                        prefix.boundary(&buf, buf.len()),
+                        prefix.boundary(&buf, buf.len(), None),
                         reference_boundary(&buf),
                         "{buf:?}"
                     );
@@ -124,6 +124,26 @@ fn bang_prefixed_inner_comments_and_chains_keep_the_earliest_standalone_prefix()
         (
             "403<!-- a\n403<!--!> b <!-- <html> --><html>inside</html>",
             "403<!-- a\n",
+        ),
+        (
+            "403<!-- a\n403<!--!> b\n<html> --><html>inside</html>\n429",
+            "403<!-- a\n429",
+        ),
+        (
+            "403<!-- a\n403<!---!> b\n<html> --><html>inside</html>\n429",
+            "403<!-- a\n429",
+        ),
+        (
+            "HTTP/1.1 502\n\n<!-- a\n<!--!> b <html> --><html>inside</html>\n429",
+            "429",
+        ),
+        (
+            "HTTP/1.1 502\n\n<!-- a <!--!> b <html> --><html>inside</html>\n429",
+            "429",
+        ),
+        (
+            "HTTP/1.1 502\r\nContent-Type: text/html\r\n\r\n{blocked} <!-- <html> --><html>inside</html>\r\n429",
+            "429",
         ),
         (
             "<html><script>\n<!--\n</script></html>\n<!-- gw --><html>second</html>\n429",
