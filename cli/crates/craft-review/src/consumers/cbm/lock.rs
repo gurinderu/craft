@@ -63,6 +63,9 @@ pub(super) fn take(
     let dir = lock_dir(locks, project);
     let mut waited = false;
     loop {
+        if cancel.is_cancelled() {
+            return Err(CbmError::Stopped);
+        }
         if let Some(lock) = made(locks, &dir).map_err(failed)? {
             return Ok(Lock { waited, ..lock });
         }
@@ -70,9 +73,6 @@ pub(super) fn take(
         let found = std::fs::read_to_string(dir.join("owner")).unwrap_or_default();
         if stale(&dir, stale_after) && set_aside(&dir, &found) {
             continue;
-        }
-        if cancel.is_cancelled() {
-            return Err(CbmError::Stopped);
         }
         if Instant::now() >= deadline {
             return Err(CbmError::Locked {

@@ -82,3 +82,48 @@ fn a_first_question_cut_by_time_is_kept_only_when_its_index_is_read_again_as_it_
         assert_eq!(numbers, kept, "numbers, index: {index}");
     }
 }
+
+#[test]
+fn a_later_question_cut_by_time_is_kept_only_when_the_index_was_settled() {
+    let two_symbols = [
+        Symbol {
+            name: "one".into(),
+            file: "src/a.rs".into(),
+            line: 1,
+        },
+        Symbol {
+            name: "two".into(),
+            file: "src/a.rs".into(),
+            line: 2,
+        },
+    ];
+    let two_files = Lines::parse(
+        "diff --git a/src/a.rs b/src/a.rs\n--- a/src/a.rs\n+++ b/src/a.rs\n@@ -0,0 +1 @@\n+a\n\
+         diff --git a/src/b.rs b/src/b.rs\n--- a/src/b.rs\n+++ b/src/b.rs\n@@ -0,0 +1 @@\n+b\n",
+    );
+    for (unsettled, kept) in [(false, true), (true, false)] {
+        // Callers: first symbol answers (2 queries), second hits the time limit (`Asked.failed`).
+        let t = tempfile::tempdir().unwrap();
+        let mut r = ready_after(t.path(), 2, ("sleep 3", SAME), Duration::from_secs(1));
+        r.unsettled = unsettled;
+        let (answer, lasts) = Answer::of(Ok(r), &two_symbols, &Lines::parse(""), false);
+        assert!(answer.skipped.is_empty(), "{answer:?}");
+        assert!(
+            !answer.callers.as_ref().unwrap().unasked.is_empty(),
+            "{answer:?}"
+        );
+        assert_eq!(lasts, kept, "callers, unsettled: {unsettled}");
+
+        // Metrics: first file answers (1 query), second hits the time limit (`Read.failed`).
+        let t = tempfile::tempdir().unwrap();
+        let mut r = ready_after(t.path(), 1, ("sleep 3", SAME), Duration::from_secs(1));
+        r.unsettled = unsettled;
+        let (answer, lasts) = Answer::of(Ok(r), &[], &two_files, true);
+        assert!(answer.metrics_failed.is_empty(), "{answer:?}");
+        assert!(
+            !answer.read.as_ref().unwrap().unread.is_empty(),
+            "{answer:?}"
+        );
+        assert_eq!(lasts, kept, "metrics, unsettled: {unsettled}");
+    }
+}

@@ -76,7 +76,11 @@ pub(super) fn ready(
     // What the graph held before this run indexed: an incremental index that finds nothing
     // changed keeps its time (`indexed_at`), so the same time and root after it say the index
     // was ready as it stood.
-    let before = cbm.index(&project, indexed_by).ok();
+    let before = match cbm.index(&project, indexed_by) {
+        Ok(index) => Some(index),
+        Err(CbmError::Stopped) => return Err(CbmError::Stopped.into()),
+        Err(_) => None,
+    };
     let waited = cbm
         .reindex(&checkout, &project, indexed_by)
         .map_err(|why| GraphError::Reindex {

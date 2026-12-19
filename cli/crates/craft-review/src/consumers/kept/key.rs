@@ -91,12 +91,24 @@ fn identity(tool: &str) -> Option<String> {
     Some(format!("{} {} {at}", real.display(), m.len()))
 }
 
+/// `tool` with `suffix` appended unless it already ends with it (case-insensitively).
+pub(super) fn exe_name(tool: &str, suffix: &str) -> String {
+    if tool
+        .get(tool.len().saturating_sub(suffix.len())..)
+        .is_some_and(|tail| tail.eq_ignore_ascii_case(suffix))
+    {
+        tool.to_owned()
+    } else {
+        format!("{tool}{suffix}")
+    }
+}
+
 /// Where `tool` is: itself when it is a path of more than one component, else the first file of its name on `path`.
 pub(super) fn located(tool: &str, path: Option<std::ffi::OsString>) -> Option<PathBuf> {
     if Path::new(tool).components().count() > 1 {
         return Some(PathBuf::from(tool));
     }
-    let named = format!("{tool}{}", std::env::consts::EXE_SUFFIX);
+    let named = exe_name(tool, std::env::consts::EXE_SUFFIX);
     std::env::split_paths(&path?)
         .map(|d| d.join(&named))
         .find(|p| p.is_file())

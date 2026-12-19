@@ -76,6 +76,9 @@ pub(super) fn answered_within(
     let held = lock::locked(&dir.join(LOCKS), &digest(key), wait, cancel);
     let kept = taken(dir, key);
     let (answer, word) = kept.unwrap_or_else(|| {
+        if cancel.is_cancelled() {
+            return (Answer::stopped(), String::new());
+        }
         let (answer, lasts) = ask();
         // A stopped run's answer is cut by the stop, not by the graph.
         if held.is_some() && lasts && !cancel.is_cancelled() && key.still_at(&answer.head) {

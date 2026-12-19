@@ -34,14 +34,23 @@ fn lasting(why: &GraphError) -> bool {
         || matches!(why, GraphError::Cbm(e) if e.of_time())
 }
 
-/// Whether an answer a question failed `why` in may be kept: the failure [`lasting`], in a run
-/// whose index was ready as it stood when it came (not `unsettled`): one that had to index, or
-/// wait for another review indexing, had its time cut by the machine, not by this head.
+/// Whether an answer a question failed `why` in may be kept: a graph holding no numbers stands
+/// regardless; a time cut stands only in a run whose index was ready as it stood when it came
+/// (not `unsettled`), since one that had to index, or wait for another review indexing, had its
+/// time cut by the machine, not by this head.
 fn keeps(why: &GraphError, unsettled: bool) -> bool {
-    lasting(why) && !unsettled
+    matches!(why, GraphError::NoNumbers) || (lasting(why) && !unsettled)
 }
 
 impl Answer {
+    /// What a stopped run leaves as the graph's answer: never kept.
+    pub(super) fn stopped() -> Self {
+        Self {
+            skipped: crate::cancel::STOPPED.to_owned(),
+            ..Self::default()
+        }
+    }
+
     /// What asking `ready` of `found` (and, when `metrics`, of the numbers `changed` touches) came
     /// to, and whether it may be kept for a later run of the same head: only an index that was
     /// ready, whose every question answered, or failed in a way [`keeps`] keeps. The answer

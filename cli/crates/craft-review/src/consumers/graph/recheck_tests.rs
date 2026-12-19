@@ -107,14 +107,19 @@ fn whole_callers_whose_index_is_not_read_again_in_time_are_not_kept() {
     assert!(!lasts, "kept unchecked callers");
 }
 
+fn files(names: &[&str]) -> Lines {
+    let diff: String = names
+        .iter()
+        .map(|f| format!("diff --git a/{f} b/{f}\n--- a/{f}\n+++ b/{f}\n@@ -0,0 +1 @@\n+a\n"))
+        .collect();
+    Lines::parse(&diff)
+}
+
 #[test]
 fn whole_numbers_whose_index_is_not_read_again_in_time_are_not_kept() {
     let t = tempfile::tempdir().unwrap();
     let r = ready(t.path(), ANSWERED, LIMIT);
-    let file =
-        |f: &str| format!("diff --git a/{f} b/{f}\n--- a/{f}\n+++ b/{f}\n@@ -0,0 +1 @@\n+a\n");
-    let changed = Lines::parse(&file("src/a.rs"));
-    let (answer, lasts) = Answer::of(Ok(r), &[], &changed, true);
+    let (answer, lasts) = Answer::of(Ok(r), &[], &files(&["src/a.rs"]), true);
     assert!(
         answer.metrics_failed.contains("could not be read again"),
         "{answer:?}"
@@ -125,14 +130,7 @@ fn whole_numbers_whose_index_is_not_read_again_in_time_are_not_kept() {
 #[test]
 fn a_later_file_s_failure_stands_over_an_index_not_read_again_in_time() {
     let t = tempfile::tempdir().unwrap();
-    let file =
-        |f: &str| format!("diff --git a/{f} b/{f}\n--- a/{f}\n+++ b/{f}\n@@ -0,0 +1 @@\n+a\n");
-    let changed = Lines::parse(&format!(
-        "{}{}{}",
-        file("src/a.rs"),
-        file("src/b.rs"),
-        file("src/c.rs")
-    ));
+    let changed = files(&["src/a.rs", "src/b.rs", "src/c.rs"]);
     let why = graph_metrics(&ready(t.path(), FAILS, LIMIT), &changed).unwrap_err();
     the_question_s(&why);
 }
@@ -141,9 +139,24 @@ fn a_later_file_s_failure_stands_over_an_index_not_read_again_in_time() {
 fn a_failed_probe_for_numbers_stands_over_an_index_not_read_again_in_time() {
     let t = tempfile::tempdir().unwrap();
     // Two files answer no function; the probe, the third question, fails.
-    let file =
-        |f: &str| format!("diff --git a/{f} b/{f}\n--- a/{f}\n+++ b/{f}\n@@ -0,0 +1 @@\n+a\n");
-    let changed = Lines::parse(&format!("{}{}", file("src/a.rs"), file("src/b.rs")));
+    let changed = files(&["src/a.rs", "src/b.rs"]);
     let why = graph_metrics(&ready(t.path(), FAILS, LIMIT), &changed).unwrap_err();
     the_question_s(&why);
+}
+
+#[test]
+fn an_index_that_failed_to_be_read_again_stands_over_a_later_file_s_time() {
+    let t = tempfile::tempdir().unwrap();
+    let changed = files(&["src/a.rs", "src/b.rs", "src/c.rs"]);
+    let why = graph_metrics(&ready(t.path(), SLOW, Duration::from_secs(1)), &changed).unwrap_err();
+    unchecked(&why);
+}
+
+#[test]
+fn an_index_that_failed_to_be_read_again_stands_over_a_probe_s_time() {
+    let t = tempfile::tempdir().unwrap();
+    // Two files answer no function; the probe, the third question, times out.
+    let changed = files(&["src/a.rs", "src/b.rs"]);
+    let why = graph_metrics(&ready(t.path(), SLOW, Duration::from_secs(1)), &changed).unwrap_err();
+    unchecked(&why);
 }

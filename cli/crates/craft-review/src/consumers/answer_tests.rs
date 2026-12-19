@@ -29,6 +29,10 @@ fn a_lasting_failure_is_not_kept_when_the_index_waited_for_another_review() {
     let spent = GraphError::Cbm(CbmError::TimeBound);
     assert!(keeps(&spent, false));
     assert!(!keeps(&spent, true));
+    assert!(keeps(&GraphError::Spent { what: "x" }, false));
+    assert!(!keeps(&GraphError::Spent { what: "x" }, true));
+    assert!(keeps(&GraphError::NoNumbers, false));
+    assert!(keeps(&GraphError::NoNumbers, true));
     assert!(!keeps(&GraphError::Cbm(CbmError::Graph("x".into())), false));
 }
 

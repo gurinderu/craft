@@ -1,7 +1,22 @@
 use std::time::{Duration, Instant};
 
+use super::super::CbmError;
 use super::take;
 use crate::cancel::Cancel;
+
+#[test]
+fn a_stopped_taker_never_makes_an_uncontended_lock() {
+    let t = tempfile::tempdir().unwrap();
+    let cancel = Cancel::default();
+    cancel.cancel();
+    let until = Instant::now() + Duration::from_secs(30);
+    let why = take((t.path(), Duration::from_secs(600)), "p", until, &cancel).unwrap_err();
+    assert_eq!(why, CbmError::Stopped);
+    assert!(
+        !t.path().join("p.lock").exists(),
+        "a stopped run created the project lock"
+    );
+}
 
 #[test]
 fn of_two_takers_of_a_dead_holder_s_lock_exactly_one_holds_it() {
