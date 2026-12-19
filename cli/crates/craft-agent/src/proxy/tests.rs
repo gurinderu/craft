@@ -5,6 +5,7 @@ mod boundary;
 mod comment;
 mod foreign;
 mod framing;
+mod prefix;
 mod script;
 mod suffix;
 

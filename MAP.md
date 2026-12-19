@@ -428,7 +428,8 @@ locates standalone pages (`reply`) and applies a single page-or-answer rule to d
 assistant text (`reply_text`: text opening as a page or a status line is read as raw output;
 otherwise a valid `craft-answer` block leaves the model's words unfiltered),
 `src/proxy/scan.rs` walks the message to what precedes a page and the comments where one may
-begin, `src/proxy/headers.rs` identifies their headers, `src/proxy/headers/lines.rs` telling
+begin (`src/proxy/scan/prefix.rs` tracking standalone lines and leading comment chains in one
+forward pass), `src/proxy/headers.rs` identifies their headers, `src/proxy/headers/lines.rs` telling
 a header field from a diagnostic line, and `src/proxy/markup.rs` finds where the page ends,
 `src/proxy/markup/scope.rs` following SVG and MathML content within it,
 `src/proxy/markup/raw.rs` where raw text and a script's escaped states end and

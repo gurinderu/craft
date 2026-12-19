@@ -1,7 +1,13 @@
 //! The cursor over a message: what precedes a document and the comments
 //! where one may begin.
 
-use super::{headers, markup::comment_end, next_line, space};
+mod prefix;
+
+use super::{document, headers, markup::comment_end, next_line, space};
+#[cfg(test)]
+pub(super) use prefix::Prefix;
+#[cfg(not(test))]
+use prefix::Prefix;
 
 /// The length of the complete comments that open `text`.
 pub(super) fn comments(text: &str) -> usize {
@@ -17,7 +23,6 @@ pub(super) fn comments(text: &str) -> usize {
 // Positions are offsets into the lowercased message.
 pub(super) struct Scan<'a> {
     lower: &'a str,
-    start: fn(&str) -> Option<&str>,
     // Where the text not yet kept or removed begins.
     pub(super) from: usize,
     // Where the line under the cursor begins; leading comments belong to
@@ -26,19 +31,20 @@ pub(super) struct Scan<'a> {
     // The framing of the whole lines from `from` to `fed`.
     body: headers::Body,
     fed: usize,
+    prefix: Prefix,
     // No comment closes past the cursor.
     unclosed: bool,
 }
 
 impl<'a> Scan<'a> {
-    pub(super) const fn new(lower: &'a str, start: fn(&str) -> Option<&str>) -> Self {
+    pub(super) const fn new(lower: &'a str) -> Self {
         Self {
             lower,
-            start,
             from: 0,
             line: 0,
             body: headers::Body::new(),
             fed: 0,
+            prefix: Prefix::new(0),
             unclosed: false,
         }
     }
@@ -48,12 +54,16 @@ impl<'a> Scan<'a> {
         self.line = from;
         self.body = headers::Body::new();
         self.fed = from;
+        self.prefix = Prefix::new(from);
     }
 
     /// What precedes a document that may begin at `at`.
     pub(super) fn prefix(&mut self, at: usize) -> Option<&'a str> {
-        let before = self.lower.split_at(at).0.split_at(self.from).1;
-        (self.start)(before).or_else(|| self.in_body().then_some(before))
+        let start = self
+            .prefix
+            .boundary(self.lower, at)
+            .or_else(|| self.in_body().then_some(at))?;
+        self.lower.get(self.from..start)
     }
 
     // Text before markup on the first body line belongs to the page, quotes
@@ -71,16 +81,11 @@ impl<'a> Scan<'a> {
 
     /// Past the comments where a document may begin: a tag inside one opens
     /// nothing, the opener after them does (realm `@nick/craft`, node #1012).
-    pub(super) fn comments(
-        &mut self,
-        at: usize,
-        line: &str,
-        opening: fn(&str, &str) -> Option<usize>,
-    ) -> Option<usize> {
+    pub(super) fn comments(&mut self, at: usize, line: &str) -> Option<usize> {
         let found = line.find("<!--")?;
         let text = self.lower.split_at(at + found).1;
         if self.unclosed
-            || opening(line.split_at(found + 1).0, text).is_some()
+            || document(line.split_at(found + 1).0).is_some()
             || self.prefix(at + found).is_none()
         {
             return None;

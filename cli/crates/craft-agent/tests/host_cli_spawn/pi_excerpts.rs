@@ -87,6 +87,16 @@ async fn a_status_or_a_page_first_supplies_no_answer() {
         let result = pi_printing(&pi_message(&format!("{head}{inline}"))).await;
         assert!(a_page(&result, Some(11)), "{head:?}: {result:?}");
     }
+    for head in [
+        "403<!-- a\n403<!--!> b --><html>",
+        "403<!-- a\n403<!---!> b --><html>",
+    ] {
+        let result = pi_printing(&pi_message(&format!("{head}{inline}"))).await;
+        assert!(
+            matches!(&result, Err(AgentError::NoAnswer { stdout, .. }) if stdout == "403<!-- a"),
+            "{head:?}: {result:?}"
+        );
+    }
 }
 
 #[tokio::test]

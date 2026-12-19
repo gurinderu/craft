@@ -90,6 +90,27 @@ fn same_line_status_and_html_openings_are_read_as_raw_output() {
         assert_eq!(got.as_deref(), Some(""), "{head:?}");
         assert_eq!(answer_of(got.as_deref().unwrap()), None, "{head:?}");
     }
+    for (head, kept) in [
+        ("403<!-- a\n403<!--!> b --><html>", "403<!-- a\n"),
+        ("403<!-- a\n403<!---!> b --><html>", "403<!-- a\n"),
+        ("<!-- a --> <html>", ""),
+        ("<!-- a -->\n403<html>", "<!-- a -->\n"),
+        ("<!-- a -->   \n403<html>", "<!-- a -->   \n"),
+        ("<!-- a -->\r403<html>", "<!-- a -->\r"),
+    ] {
+        let input = format!("{head}{body}");
+        let got = reply(&input);
+        assert_eq!(got, raw(&input), "{head:?}");
+        assert_eq!(got.as_deref(), Some(kept), "{head:?}");
+        assert_eq!(answer_of(got.as_deref().unwrap()), None, "{head:?}");
+    }
+    // Mid-line status after a leading comment is not standalone, so opens_as_page
+    // agrees with raw reply and leaves a valid answer block unfiltered.
+    for head in ["<!-- a -->403<html>", "<!-- a -->403\n<html>"] {
+        let input = format!("{head}{body}");
+        assert_eq!(reply(&input), None, "{head:?}");
+        assert!(answer_of(&input).is_some(), "{head:?}");
+    }
 }
 
 #[test]
