@@ -58,6 +58,30 @@ fn kept(kind: Kind, dir: &Path) -> Result<Kept> {
     })
 }
 
+/// What filing the stopped review in `dir` did: its record — filed, or why none was — and, in its
+/// own `unlinked` field apart from telemetry `lost`, a round link that could not be left, so no
+/// driver reports a round-link failure as lost telemetry (realm @nick/craft, node #982).
+fn review_filed(dir: &Path, not_run: &[String], w: &dyn Writer) -> Value {
+    let lines: Vec<&str> = not_run.iter().map(String::as_str).collect();
+    let apart = craft_review::filing::unfinished_apart(dir, &lines, w);
+    let mut answer = match apart.record {
+        Some(record) => said(record.is_empty(), "", &record, ""),
+        None if craft_review::filing::stands_aside(dir) => {
+            said(false, "", &[], craft_review::filing::SET_ASIDE)
+        }
+        None => said(
+            false,
+            "",
+            &[],
+            "the run files no record, or its record was filed already",
+        ),
+    };
+    if let (Some(unlinked), Some(o)) = (apart.unlinked, answer.as_object_mut()) {
+        o.insert("unlinked".into(), serde_json::json!(unlinked));
+    }
+    answer
+}
+
 /// Files the record of the run in `dir`, `not_run` saying why it stopped.
 ///
 /// # Errors
@@ -73,19 +97,7 @@ pub(crate) fn filed(
     let bytes = std::fs::read(&state)
         .with_context(|| format!("{} holds no run (no state.json)", dir.display()))?;
     if kind == Kind::Review {
-        let lines: Vec<&str> = not_run.iter().map(String::as_str).collect();
-        return Ok(match craft_review::filing::unfinished(dir, &lines, w) {
-            Some(lost) => said(lost.is_empty(), "", &lost, ""),
-            None if craft_review::filing::stands_aside(dir) => {
-                said(false, "", &[], craft_review::filing::SET_ASIDE)
-            }
-            None => said(
-                false,
-                "",
-                &[],
-                "the run files no record, or its record was filed already",
-            ),
-        });
+        return Ok(review_filed(dir, not_run, w));
     }
     let k = kept(kind, dir)?;
     let Some((root, session, id)) = k.record.filter(|_| !k.done && !k.landed) else {

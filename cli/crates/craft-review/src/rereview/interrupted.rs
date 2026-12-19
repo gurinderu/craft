@@ -1,0 +1,229 @@
+//! The round link a run leaves when it ends INCOMPLETE — stopped on a limit, or stopped by its
+//! driver before the binary finished it: the findings it has, marked incomplete, so the branch's
+//! next round builds on it rather than silently on an older round (realm @nick/craft, node #982).
+//!
+//! What it has is held conservatively: no prior is closed by a round that did not finish — one its
+//! adjudicator judged resolved stays open, as its red team may never have attacked it — and the next
+//! round reads again from where this one's lenses started ([`crate::chain::RoundRecord::from`]), so
+//! what it never read, and what its lenses found but no verifier judged, is read again.
+
+use std::path::Path;
+
+use serde_json::Value;
+
+use super::absorb::LEDGER_DUP;
+use super::{Chain, Fate};
+use crate::absorbed::without_resolved;
+use crate::chain;
+use crate::critic::Stage;
+use crate::git;
+use crate::ledger::{LedgerRow, matches_prior};
+use crate::prompts::ReScope;
+use crate::report::Tier;
+use crate::state::{Phase, RunState, StateError};
+
+/// How a round link that could not be left is said, before why.
+pub const NOT_LEFT: &str = "the round link of this run was not left";
+
+/// Whether `among` holds the finding `f`: the same file, line and title.
+fn holds(among: &[Value], f: &Value) -> bool {
+    let site = |f: &Value| {
+        let text = |k: &str| f.get(k).and_then(Value::as_str).unwrap_or("").to_owned();
+        (
+            text("file"),
+            f.get("line").and_then(Value::as_i64),
+            text("title"),
+        )
+    };
+    among.iter().any(|g| site(g) == site(f))
+}
+
+/// Whether `f` is the dropped finding `host` found again: the same defect by its words, and not
+/// told apart by a gate tool — never by the same file and rule alone, which a different defect
+/// shares, nor by the dropped round's line, which the change since may have moved. A re-find in
+/// other words is carried twice, the lesser harm: a finding is never lost (realm @nick/craft, node
+/// #982).
+fn found_again(f: &Value, host: &Value) -> bool {
+    !crate::tool::distinct(f, host) && matches_prior(f, host)
+}
+
+/// Whether `f` is a verified finding actually written into the ledger (`Confirmed` or `Suspected`,
+/// not a duplicate already tracked on an unverified prior).
+fn verified_written(f: &Value) -> bool {
+    matches!(Tier::of(f), Tier::Confirmed | Tier::Suspected)
+        && f.get(LEDGER_DUP) != Some(&Value::Bool(true))
+}
+
+/// Whether `host` is already represented by a verified finding in `settled` or a record in `aside`.
+fn superseded(settled: &[Value], aside: &[Value], host: &Value) -> bool {
+    settled
+        .iter()
+        .filter(|f| verified_written(f))
+        .chain(aside)
+        .any(|f| found_again(f, host))
+}
+
+/// The ledger an incomplete round leaves: each prior once, as it came in — open unless its
+/// author's word set it aside, a resolved one without the note of a round that did not finish —,
+/// the carried tombstones, the findings its verifiers settled, and the open findings of the round a
+/// new chain dropped that it did not verify again ([`found_again`]); [`file`] adds what its memory
+/// set aside. When `verifying` is true (stopped before the first verification pass finished),
+/// reopened `Fate::Reverify` priors keep their `tier: "skipped"` rows unless already verified or
+/// set aside, rather than turning into permanent `unverified` rows.
+fn ledger(chain: &Chain, settled: &[Value], aside: &[Value], verifying: bool) -> Vec<LedgerRow> {
+    let preserved: Vec<usize> = if verifying {
+        chain
+            .priors
+            .iter()
+            .enumerate()
+            .filter(|(_, p)| {
+                p.fate == Fate::Reverify && !superseded(settled, aside, &p.row.finding())
+            })
+            .map(|(i, _)| i)
+            .collect()
+    } else {
+        Vec::new()
+    };
+    let kept_dropped: Vec<&LedgerRow> = chain
+        .dropped
+        .iter()
+        .filter(|d| !superseded(settled, aside, &d.finding()))
+        .collect();
+    let mut rows: Vec<LedgerRow> = settled
+        .iter()
+        .filter(|f| Tier::of(f) != Tier::Refuted)
+        .filter(|f| f.get(LEDGER_DUP) != Some(&Value::Bool(true)))
+        .filter(|f| {
+            Tier::of(f) != Tier::Unverified
+                || (!preserved
+                    .iter()
+                    .filter_map(|&i| chain.priors.get(i))
+                    .any(|p| found_again(f, &p.row.finding()))
+                    && !kept_dropped.iter().any(|d| found_again(f, &d.finding())))
+        })
+        .map(LedgerRow::open)
+        .collect();
+    for (i, p) in chain.priors.iter().enumerate() {
+        match p.fate {
+            Fate::Carried | Fate::Retired | Fate::Deferred | Fate::Covered => {
+                rows.push(p.row.clone());
+            }
+            Fate::Reverify if preserved.contains(&i) => rows.push(LedgerRow {
+                disposition: "open".into(),
+                why: without_resolved(&p.row.why).to_owned(),
+                ..p.row.clone()
+            }),
+            Fate::SetAside | Fate::Reverify => {}
+            Fate::Pending
+            | Fate::Resolved
+            | Fate::StillOpen
+            | Fate::Regressed
+            | Fate::Unverified => rows.push(LedgerRow {
+                disposition: "open".into(),
+                why: without_resolved(&p.row.why).to_owned(),
+                ..p.row.clone()
+            }),
+        }
+    }
+    // A dropped finding this round verified again, or its memory set aside, is this round's.
+    rows.extend(kept_dropped.into_iter().cloned());
+    rows.extend(chain.tombstones.iter().cloned());
+    rows
+}
+
+/// The commit the run's lenses read from, as the run recorded it when it started: the fix commits'
+/// start of a re-review, the merge-base of a first `delta` round; empty when they read the whole
+/// branch. Never a ref resolved again now, which may have moved since. If `run.context.repo` is
+/// unavailable (e.g. a deleted PR worktree), keeps the recorded commit verbatim rather than
+/// erasing it so the next round can still resolve it or fail closed.
+fn read_from(run: &RunState) -> String {
+    let from = match run.context.re_review {
+        ReScope::Fixes => run.chain.prior.as_ref().map(|p| p.read_from().to_owned()),
+        ReScope::First if run.delta => Some(run.diff.merge_base.clone()),
+        ReScope::First | ReScope::Rescan => None,
+    };
+    let Some(f) = from.filter(|f| !f.is_empty()) else {
+        return String::new();
+    };
+    git::commit_of(Path::new(&run.context.repo), &f).unwrap_or(f)
+}
+
+/// Preserves the prior carry-check base when `from` is empty (a re-scan) or differs from it, so
+/// the next round's carry-checks never skip changes before an incomplete re-scan stopped. If
+/// `run.context.repo` is unavailable (e.g. a deleted PR worktree), keeps `base` verbatim rather
+/// than dropping it so the next round can still resolve it or fail closed if it was pruned.
+fn carry_from(run: &RunState, from: &str) -> String {
+    let Some(base) = run
+        .chain
+        .prior
+        .as_ref()
+        .and_then(super::PriorRun::carry_from)
+        .filter(|b| !b.is_empty())
+    else {
+        return String::new();
+    };
+    let commit =
+        git::commit_of(Path::new(&run.context.repo), base).unwrap_or_else(|| base.to_owned());
+    if from == commit {
+        String::new()
+    } else {
+        commit
+    }
+}
+
+/// Files the incomplete round link of the run `run` in `dir`; nothing for a run on no branch, a
+/// nested one, a red-gated one (no lens read its head), or a finished one — whose own link, if it
+/// files one, stands. Every caller holds the run's lock, so a finish cannot land between.
+///
+/// # Errors
+/// When the link cannot be written.
+pub fn file(dir: &Path, run: &RunState) -> std::io::Result<()> {
+    let c = &run.chain;
+    let Some(branch) = c.branch.as_ref().filter(|_| !c.nested) else {
+        return Ok(());
+    };
+    if run.phase == Phase::Done || run.gate.exit().is_some() {
+        return Ok(());
+    }
+    // The findings as the INCOMPLETE report shows them: what its verifiers judged and what its
+    // lenses found that none judged yet, as a stopped run's report settles them.
+    let mut shown = run.clone();
+    crate::verify::stood(&mut shown);
+    // And what its memory set aside — a finding it settled and a record then took out of
+    // `settled` —, as a finished round's ledger carries it: the memory's row alone.
+    let aside = shown.memory.set_aside.clone();
+    shown.settled.retain(|f| !holds(&aside, f));
+    let verifying = matches!(
+        run.phase,
+        Phase::Lenses | Phase::Seam | Phase::Dedup | Phase::Verify
+    ) && run.critic.stage == Stage::Before;
+    let mut rows = ledger(c, &shown.settled, &aside, verifying);
+    rows.extend(shown.memory.ledger_rows());
+    let mut record = chain::record(&c.repo, branch, &run.diff.head, c.round, rows);
+    record.scope.clone_from(&c.scope);
+    record.started_at_ms = c.started_at_ms;
+    record.incomplete = true;
+    record.from = read_from(run);
+    record.carry_from = carry_from(run, &record.from);
+    chain::file_record(dir, &record)
+}
+
+/// Files the incomplete round link of the run in `dir` from its saved state: why not, when the
+/// link could not be written or an existing state could not be loaded. Only a missing state file
+/// (`NotFound`) means there is no run to link.
+#[must_use]
+pub fn file_saved(dir: &Path) -> Option<String> {
+    let run = match crate::state::load(dir) {
+        Ok(run) => run,
+        Err(StateError::Unreadable { source, .. })
+            if source.kind() == std::io::ErrorKind::NotFound =>
+        {
+            return None;
+        }
+        Err(e) => return Some(format!("{NOT_LEFT}: {e}")),
+    };
+    file(dir, &run).err().map(|e| format!("{NOT_LEFT}: {e}"))
+}
+
+#[cfg(test)]
+mod tests;

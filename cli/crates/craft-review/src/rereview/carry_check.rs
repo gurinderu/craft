@@ -20,7 +20,7 @@ use crate::state::{Task, TaskKind, TaskState};
 /// # Errors
 /// When a prompt cannot be rendered or the schema read.
 pub(super) fn tasks(ctx: &PromptContext, chain: &Chain) -> Result<Vec<Task>, ContentError> {
-    let Some(prior) = &chain.prior else {
+    let Some(from) = chain.prior.as_ref().and_then(super::PriorRun::carry_from) else {
         return Ok(Vec::new());
     };
     let mut out = Vec::new();
@@ -35,7 +35,7 @@ pub(super) fn tasks(ctx: &PromptContext, chain: &Chain) -> Result<Vec<Task>, Con
                 crate::plain::visible(&p.row.file),
                 p.row.line
             ),
-            prompts::carry_prompt(ctx, &p.row, &prior.head)?,
+            prompts::carry_prompt(ctx, &p.row, from)?,
             Model::Sonnet,
             content::schema("changed")?,
             TaskKind::CarryCheck { prior: i },

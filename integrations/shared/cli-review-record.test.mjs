@@ -441,3 +441,20 @@ test("a run read only briefly relays what its telemetry's writes lost and the st
   assert.match(run.report, /the run directory — disk full/)
   assert.match(run.report, /2 stopped part\(s\) of the run/)
 })
+
+test('a finished-stopped step with unlinked surfaces the warning apart from Telemetry lost', async () => {
+  const unlinked = 'the round link of this run was not left: read-only filesystem'
+  const expected = `⚠️ ${unlinked}: the branch's next round builds on an older round.`
+  const { engine } = await cliRun({
+    over: {
+      verdict: 'INCOMPLETE',
+      line: 'INCOMPLETE — stopped: usage limit reached (session limit)',
+      stopped: { cause: 'limit', text: 'session limit' },
+      unlinked,
+      findings: [],
+    },
+  })
+  assert.ok(engine.logs.includes(expected), engine.logs.join('\n'))
+  assert.ok(engine.report.includes(expected), engine.report)
+  assert.doesNotMatch(engine.report, /Telemetry lost/)
+})

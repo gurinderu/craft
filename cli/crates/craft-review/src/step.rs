@@ -112,7 +112,7 @@ pub fn start(opts: &StartOptions) -> Result<Value, Error> {
     let (mut chain, pr_note) = rereview::begin(
         &cwd,
         runs.as_deref().unwrap_or(dir),
-        (opts.fresh, opts.nested),
+        opts.asked(),
         opts.full_every,
         &branch_diff.base,
         scope.as_deref(),
@@ -120,35 +120,30 @@ pub fn start(opts: &StartOptions) -> Result<Value, Error> {
     )?;
     chain.worktree = laid.map(|l| l.line);
     let pr_note = chain.worktree.clone().into_iter().chain(pr_note);
-    let spec = branch_diff.log.chars().take(SPEC_MAX).collect();
-    // The memory is recalled for the branch's paths, not only those a re-review's fix commits touch.
-    let (recall_paths, recall_base) = (branch_diff.files.clone(), branch_diff.base.clone());
-    let (diff, re_review) = rereview::scope(&cwd, &mut chain, branch_diff)?;
+    let resolved = resolve_scope(&cwd, &mut chain, branch_diff, opts)?;
+    let (diff, re_review) = (resolved.diff, resolved.re_review);
     let shadow = crate::read::shadow::of_chain(&mut chain, opts.full_every, &diff, re_review);
     refuse_delta_over_branch(&cwd, opts.delta, re_review, &diff)?;
     let diff = open::across(&cwd, (opts.delta, re_review), diff, scope.as_deref())?;
-    let repo = cwd.display().to_string();
+    let (spec, recall_paths, recall_base) = resolved.recall.finalize(&diff);
     let (tracks, uncovered, runbooks) = tracks_of(&cwd, &diff, &profiles);
-    let context = PromptContext {
-        prose: prose_of(&tracks, &profiles),
-        top: top_below(&cwd, &repo),
-        repo,
-        base: diff.base.clone(),
-        spec,
-        craft_root: opts.craft_root.clone(),
-        craft_version: opts.craft_version.clone(),
-        re_review,
-        strict: opts.strict,
-        graph_project: crate::complexity::project(&cwd.display().to_string()).unwrap_or_default(),
-        scope,
-        across: diff.across.clone(),
-        ..PromptContext::default()
-    };
+    let context = build_context(
+        &cwd,
+        (&diff, &tracks, &profiles),
+        (spec, re_review, scope),
+        opts,
+    );
     let capped = capped_of(&diff, &tracks, runbooks.unread);
     let fell_back = open::across_note(&diff);
     let (optional, unknown) = crate::optional::request(opts.optional.as_deref(), &profiles);
     let notes =
         crate::optional::unknown_note(opts.optional.as_deref().unwrap_or(""), &unknown, &profiles);
+    let degraded = runbooks
+        .notes
+        .into_iter()
+        .chain(fell_back)
+        .chain(resolved.note)
+        .collect();
     let mut run = RunState {
         version: STATE_VERSION,
         tasks: Vec::new(),
@@ -157,7 +152,7 @@ pub fn start(opts: &StartOptions) -> Result<Value, Error> {
         tracks,
         uncovered,
         light: opts.light,
-        delta: opts.delta,
+        delta: opts.delta && re_review != ReScope::Rescan,
         optional,
         phase: Phase::Scout,
         rounds: Rounds::with_budget(opts.lens_agents),
@@ -167,7 +162,7 @@ pub fn start(opts: &StartOptions) -> Result<Value, Error> {
         notes: notes.into_iter().chain(pr_note).collect(),
         not_run: Vec::new(),
         capped,
-        degraded: runbooks.notes.into_iter().chain(fell_back).collect(),
+        degraded,
         skills_unresolved: Vec::new(),
         verdict: None,
         exit: None,
@@ -206,6 +201,152 @@ pub fn start(opts: &StartOptions) -> Result<Value, Error> {
     )?;
     run.tasks.extend(adjudicators);
     first_step(dir, &mut run)
+}
+
+/// Builds the [`PromptContext`] for a new run.
+fn build_context(
+    cwd: &Path,
+    (diff, tracks, profiles): (&crate::git::Diff, &[Track], &[Profile]),
+    (spec, re_review, scope): (String, ReScope, Option<String>),
+    opts: &StartOptions,
+) -> PromptContext {
+    let repo = cwd.display().to_string();
+    PromptContext {
+        prose: prose_of(tracks, profiles),
+        top: top_below(cwd, &repo),
+        repo,
+        base: diff.base.clone(),
+        spec,
+        craft_root: opts.craft_root.clone(),
+        craft_version: opts.craft_version.clone(),
+        re_review,
+        strict: opts.strict,
+        graph_project: crate::complexity::project(&cwd.display().to_string()).unwrap_or_default(),
+        scope,
+        across: diff.across.clone(),
+        ..PromptContext::default()
+    }
+}
+
+/// How `spec` and memory recall inputs are derived once `open::across` has run: either kept from
+/// the pre-scope whole-branch `branch_diff`, or derived from the final post-`open::across` `diff`.
+enum RecallInputs {
+    Kept {
+        spec: String,
+        paths: Vec<String>,
+        base: String,
+    },
+    FromDiff,
+}
+
+impl RecallInputs {
+    /// Returns `(spec, recall_paths, recall_base)`, deriving from `diff` after `open::across` has
+    /// stripped any merged trunk commits whenever the review scope takes its inputs from `diff`.
+    fn finalize(self, diff: &crate::git::Diff) -> (String, Vec<String>, String) {
+        match self {
+            Self::Kept { spec, paths, base } => (spec, paths, base),
+            Self::FromDiff => (
+                diff.log.chars().take(SPEC_MAX).collect(),
+                diff.files.clone(),
+                diff.base.clone(),
+            ),
+        }
+    }
+}
+
+/// The resolved review scope, spec text / memory recall inputs, and any re-scan fallback note.
+struct ResolvedScope {
+    diff: crate::git::Diff,
+    re_review: ReScope,
+    note: Option<String>,
+    recall: RecallInputs,
+}
+
+/// Whether `full` (a `refs/heads/*` or `refs/remotes/*` ref name) names the current branch itself
+/// — either `HEAD`'s symbolic target, `refs/heads/<branch>`, or `refs/remotes/<remote>/<branch>`.
+fn is_current_branch(cwd: &Path, full: &str, branch: Option<&str>) -> bool {
+    if crate::git::symbolic_full_name(cwd, "HEAD").as_deref() == Some(full) {
+        return true;
+    }
+    let Some(name) = branch else {
+        return false;
+    };
+    if full.strip_prefix("refs/heads/") == Some(name) {
+        return true;
+    }
+    full.strip_prefix("refs/remotes/")
+        .and_then(|rest| rest.split_once('/'))
+        .is_some_and(|(_, remote_branch)| remote_branch == name)
+}
+
+/// Whether `rev` names a branch ref other than the current branch (e.g. `origin/main`,
+/// `origin/release`, `main`), meaning `--base <rev>` targets a whole branch rather than a narrow
+/// delta commit.
+fn is_other_branch_ref(cwd: &Path, rev: &str, branch: Option<&str>) -> bool {
+    if rev == "HEAD" {
+        return false;
+    }
+    let Some(full) = crate::git::symbolic_full_name(cwd, rev) else {
+        return false;
+    };
+    let is_branch = full.starts_with("refs/heads/") || full.starts_with("refs/remotes/");
+    is_branch && !is_current_branch(cwd, &full, branch)
+}
+
+/// Whether `merge_base` sits at or before where `HEAD` leaves origin's default branch.
+fn at_or_before_trunk(cwd: &Path, merge_base: &str) -> bool {
+    !merge_base.is_empty()
+        && crate::git::trunk_point(cwd)
+            .is_some_and(|(_, point)| crate::git::holds(cwd, &point, merge_base))
+}
+
+/// Resolves the review diff scope (`First`, `Fixes`, or `Rescan`), keeping `chain.base`, `spec`,
+/// and memory recall paths aligned with the post-`open::across` reviewed diff on `First`,
+/// `Rescan`, and narrow `--delta --base <commit>` `Fixes` rounds. Whole-branch `Fixes` rounds
+/// (default base, non-`--delta`, or `--delta --base` pointing at a target branch / trunk) keep
+/// their branch-wide `chain.base`, `spec`, and memory recall (except when `diff.merge_base` equals
+/// a non-trunk `branch_base`, where taking `RecallInputs::FromDiff` strips merged trunk commits).
+fn resolve_scope(
+    cwd: &Path,
+    chain: &mut rereview::Chain,
+    branch_diff: crate::git::Diff,
+    opts: &StartOptions,
+) -> Result<ResolvedScope, Error> {
+    let delta_base = opts.delta && opts.base.is_some();
+    let on_trunk = at_or_before_trunk(cwd, &branch_diff.merge_base);
+    let narrow_delta = delta_base
+        && !on_trunk
+        && !is_other_branch_ref(cwd, &branch_diff.base, chain.branch.as_deref());
+    let branch_base = branch_diff.merge_base.clone();
+    let kept = RecallInputs::Kept {
+        spec: branch_diff.log.chars().take(SPEC_MAX).collect(),
+        paths: branch_diff.files.clone(),
+        base: branch_diff.base.clone(),
+    };
+    let (diff, re_review, note) =
+        rereview::scope(cwd, chain, branch_diff, narrow_delta, &opts.cancel)?;
+    let same_non_trunk_base = re_review == ReScope::Fixes
+        && !on_trunk
+        && !branch_base.is_empty()
+        && diff.merge_base == branch_base;
+    let from_diff = match re_review {
+        ReScope::First | ReScope::Rescan => true,
+        ReScope::Fixes => narrow_delta || same_non_trunk_base,
+    };
+    if re_review == ReScope::Fixes && narrow_delta {
+        chain.base.clone_from(&diff.base);
+    }
+    let recall = if from_diff {
+        RecallInputs::FromDiff
+    } else {
+        kept
+    };
+    Ok(ResolvedScope {
+        diff,
+        re_review,
+        note,
+        recall,
+    })
 }
 
 /// The scouts of a run going on to its lenses — none for one that ends at once —, and the recall

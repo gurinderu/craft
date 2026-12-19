@@ -19,18 +19,21 @@ pub mod branch;
 mod carry;
 mod carry_check;
 mod covered;
+mod dropped;
+pub mod interrupted;
 mod judge;
 mod red_team;
 mod reverify;
 mod start;
 
 pub use absorb::absorb;
-pub use carry::ledger;
+pub use carry::{ledger, resolved_note};
 pub(crate) use covered::live_repeat;
+pub use dropped::{NotCarried, Unread};
 pub use judge::{hold_deferrals, judge, tasks};
 pub use red_team::{take as take_attacks, tasks as attack_tasks};
 pub(crate) use reverify::take as reverify;
-pub use start::{begin, scope};
+pub use start::{Asked, begin, scope};
 #[cfg(test)]
 use {carry::TOMBSTONES_MAX, start::take_ledger};
 
@@ -92,13 +95,81 @@ impl PriorFinding {
     }
 }
 
+/// Where carry-checks compare against when building on a prior round.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum CarryFrom {
+    /// Use the prior round's normal start ([`PriorRun::read_from`]).
+    #[default]
+    FollowRead,
+    /// Use a specific commit preserved across an incomplete re-scan.
+    Commit(String),
+    /// An incomplete prior lacks a single checkable commit covering the unreviewed range (e.g.
+    /// lost base, empty `from` and `carry_from`, `NO_MEETING`, or unmergeable `(since, carry_from)`),
+    /// so dismissed and covered findings cannot be proven untouched (fail closed).
+    Uncheckable,
+}
+
+impl CarryFrom {
+    /// Whether this is the default [`Self::FollowRead`] variant (omitted in serialized state).
+    #[must_use]
+    pub const fn is_default(&self) -> bool {
+        matches!(self, Self::FollowRead)
+    }
+
+    /// Whether the carry-check base is uncheckable and must fail closed.
+    #[must_use]
+    pub const fn is_uncheckable(&self) -> bool {
+        matches!(self, Self::Uncheckable)
+    }
+}
+
 /// The prior run a re-review builds on.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PriorRun {
     pub dir: String,
     pub round: u32,
     pub head: String,
+    /// A `fresh` delta whose base is this round's head continues its chain ([`crate::chain::locate`]).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub joined: bool,
+    /// That round ended INCOMPLETE and left its link with what it had (realm @nick/craft, node #982).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub incomplete: bool,
+    /// Where this run's fix commits are read from when not that round's head: the commit an
+    /// incomplete round's lenses read from, so what it never finished is read again.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub since: String,
+    /// Where carry-checks compare against: [`CarryFrom::FollowRead`] by default, a preserved commit
+    /// across an incomplete re-scan, or [`CarryFrom::Uncheckable`] when no checkable base covers
+    /// the unreviewed range.
+    #[serde(default, skip_serializing_if = "CarryFrom::is_default")]
+    pub carry_from: CarryFrom,
+}
+
+impl PriorRun {
+    /// The commit this run's fix commits start at.
+    #[must_use]
+    pub fn read_from(&self) -> &str {
+        if self.since.is_empty() {
+            &self.head
+        } else {
+            &self.since
+        }
+    }
+
+    /// The commit carry-checks compare against: the preserved commit when one was carried across
+    /// an incomplete re-scan, [`Self::read_from`] otherwise, or `None` when no checkable base
+    /// covers the unreviewed range ([`CarryFrom::Uncheckable`]).
+    #[must_use]
+    pub fn carry_from(&self) -> Option<&str> {
+        match &self.carry_from {
+            CarryFrom::Commit(c) if !c.is_empty() => Some(c.as_str()),
+            CarryFrom::FollowRead | CarryFrom::Commit(_) => Some(self.read_from()),
+            CarryFrom::Uncheckable => None,
+        }
+    }
 }
 
 /// Where a run stands in its branch's chain of rounds, and what it made of the prior round.
@@ -154,6 +225,15 @@ pub struct Chain {
     /// When the run started, in milliseconds since the epoch: the round record's place in its
     /// chain ([`crate::chain::RoundRecord::started_at_ms`]). 0 in a state written before it.
     pub started_at_ms: u64,
+    /// The open findings of the branch's newest round a `fresh` run did not carry, named so the
+    /// report does not read as though they were judged (realm @nick/craft, node #982).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub not_carried: Option<NotCarried>,
+    /// Those findings' rows, which only a round that stops INCOMPLETE leaves in its link: its next
+    /// round judges them, rather than lose them to a new chain no round finished (realm
+    /// @nick/craft, node #982).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub dropped: Vec<LedgerRow>,
     /// The priors, by their place in `priors`, reopened this round: by their carry-check, the code
     /// around a dismissed one changed, or by a red team that defeated a resolved one's fix. Optional,
     /// so a state written before it reads as a run that reopened none.

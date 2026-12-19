@@ -75,6 +75,22 @@ pub(crate) struct Running {
     /// A line the record of a stopped run carries beside its cause: the model the preflight saw
     /// refused, and why (`preflight.rs`).
     pub(crate) stop_line: Option<String>,
+    /// Why the review's round link could not be left when the loop stopped it (realm
+    /// @nick/craft, node #982).
+    pub(crate) unlinked: Option<String>,
+}
+
+impl Running {
+    /// A line of what filing a stopped run did not land, noted: its telemetry, but a round link
+    /// that could not be left apart, as no record of the store (realm @nick/craft, node #982).
+    pub(crate) fn note_filed(&mut self, line: String, log: &dyn Fn(&str)) {
+        if line.starts_with(craft_review::rereview::interrupted::NOT_LEFT) {
+            log(&format!("⚠️ {line}"));
+            self.unlinked = Some(line);
+        } else {
+            self.lost.note_line(line, log);
+        }
+    }
 }
 
 pub(crate) fn is_done(step: &Value) -> bool {
@@ -396,7 +412,10 @@ async fn rounds<P: Protocol>(
                     // The recovery that marked the run may not have filed its stop: the refusing
                     // submit filed it again, once, under the same hold.
                     for line in &refusal.filed.lost {
-                        r.lost.note_line(line.clone(), &|l| d.log(l));
+                        r.note_filed(line.clone(), &|l| d.log(l));
+                    }
+                    if let Some(line) = &refusal.filed.unlinked {
+                        r.note_filed(line.clone(), &|l| d.log(l));
                     }
                     return Ending::Refused(refusal.to_string(), refusal.filed.line.clone());
                 }

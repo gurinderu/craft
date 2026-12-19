@@ -1,0 +1,189 @@
+//! What a report names without having judged it: the open findings a `fresh` run did not carry,
+//! and the earlier findings outside a delta's diff (realm @nick/craft, node #982).
+
+use crate::rereview::{Fate, NotCarried, Unread};
+
+/// The paragraph naming the open findings of the branch's newest round a `fresh` run did not
+/// carry: none of them was judged here (realm @nick/craft, node #982).
+pub(super) fn not_carried(n: &NotCarried) -> String {
+    let head: String = crate::plain::line(&n.head).chars().take(12).collect();
+    let run = crate::plain::line(&n.run);
+    let mut out = format!(
+        "\nNot carried: {} open finding(s) ({} Medium+) of round {} at `{head}` (run {run}); this run started a new chain, so none of them was judged here.\n",
+        n.open,
+        n.severe.len(),
+        n.round,
+    );
+    for u in &n.severe {
+        out.push_str(&unread_line(u));
+    }
+    out
+}
+
+/// One finding named without having been judged.
+pub(super) fn unread_line(u: &Unread) -> String {
+    format!(
+        "- **{}** `{}:{}` — {}\n",
+        crate::plain::line(&u.severity),
+        super::shown(&u.file),
+        u.line,
+        super::one_line(&u.title)
+    )
+}
+
+/// Whether a `Fate::Reverify` prior was closed during this round — either set aside by project
+/// memory or refuted by verification — without a live settled finding taking its place.
+fn closed_reverify(state: &crate::state::RunState, p: &crate::rereview::PriorFinding) -> bool {
+    let host = p.row.finding();
+    let matches_host = |f: &serde_json::Value| {
+        !crate::tool::distinct(f, &host) && crate::ledger::matches_prior(f, &host)
+    };
+    let closed = state.memory.set_aside.iter().any(matches_host)
+        || state
+            .settled
+            .iter()
+            .filter(|f| crate::report::Tier::of(f) == crate::report::Tier::Refuted)
+            .any(matches_host);
+    let live = state
+        .settled
+        .iter()
+        .filter(|f| crate::report::Tier::of(f) != crate::report::Tier::Refuted)
+        .any(matches_host);
+    closed && !live
+}
+
+/// Whether `p` is still an open standing prior to list under "Earlier findings outside this delta".
+fn standing_outside(state: &crate::state::RunState, p: &crate::rereview::PriorFinding) -> bool {
+    match p.fate {
+        Fate::Pending | Fate::StillOpen | Fate::Regressed | Fate::Unverified => true,
+        Fate::Reverify => !closed_reverify(state, p),
+        Fate::Resolved
+        | Fate::Retired
+        | Fate::SetAside
+        | Fate::Deferred
+        | Fate::Covered
+        | Fate::Carried => false,
+    }
+}
+
+/// The paragraph naming the prior findings still standing in files a round over the fix commits did
+/// not read: its lenses never looked at them again, only their adjudicators did, if any (realm
+/// @nick/craft, node #982). Empty for any other round, and when there are none.
+pub(super) fn outside(state: &crate::state::RunState) -> String {
+    if state.context.re_review != crate::prompts::ReScope::Fixes {
+        return String::new();
+    }
+    let files = &state.diff.files;
+    let lines: Vec<String> = state
+        .chain
+        .priors
+        .iter()
+        .filter(|p| standing_outside(state, p))
+        .filter(|p| !p.row.file.is_empty() && !files.contains(&p.row.file))
+        .map(|p| unread_line(&Unread::of(&p.row)))
+        .collect();
+    if lines.is_empty() {
+        return String::new();
+    }
+    format!(
+        "Earlier findings outside this delta, not re-read by its lenses ({}):\n{}\n",
+        lines.len(),
+        lines.concat()
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::*;
+    use crate::ledger::LedgerRow;
+    use crate::rereview::PriorFinding;
+    use crate::state::{RunState, STATE_VERSION};
+
+    #[test]
+    fn not_carried_and_unread_sanitize_run_head_and_severity() {
+        let n = NotCarried {
+            run: "/tmp/r\n## Fake\u{1b}[31m".into(),
+            round: 1,
+            head: "abc\n## H".into(),
+            open: 1,
+            severe: vec![Unread {
+                severity: "High\n## Sev\u{1b}[31m".into(),
+                file: "src/lib.rs".into(),
+                line: 2,
+                title: "bug".into(),
+            }],
+        };
+        let out = not_carried(&n);
+        assert!(!out.contains('\u{1b}'), "{out:?}");
+        assert!(
+            out.contains("at `abc ## H` (run /tmp/r ## Fake);"),
+            "{out:?}"
+        );
+        assert!(
+            out.contains("- **High ## Sev** `src/lib.rs:2` — bug\n"),
+            "{out:?}"
+        );
+    }
+
+    #[test]
+    fn outside_excludes_deferred_covered_carried_and_refuted_reverify_priors() {
+        let mut s: RunState = serde_json::from_value(json!({
+            "version": STATE_VERSION,
+            "context": {"repo": "/r", "base": "origin/main", "spec": "", "craftRoot": null, "craftVersion": null, "reReview": "fixes"},
+            "diff": {"base": "origin/main", "mergeBase": "abc", "head": "def", "dirty": false, "files": ["src/other.rs"], "stat": "", "log": ""},
+            "tracks": [], "light": false, "phase": "done", "tasks": [],
+            "rounds": {"round": 1, "pool": [], "yields": [], "expected": [], "returned": [], "failures": {}},
+            "findings": [], "settled": [], "notes": [], "notRun": []
+        }))
+        .unwrap();
+        let make = |title: &str, fate: Fate| PriorFinding {
+            row: LedgerRow {
+                file: "src/lib.rs".into(),
+                line: 1,
+                severity: "Medium".into(),
+                title: title.into(),
+                ..LedgerRow::default()
+            },
+            fate,
+            located: false,
+            contradicts: None,
+        };
+        s.chain.priors = vec![
+            make("still-open", Fate::StillOpen),
+            make("deferred", Fate::Deferred),
+            make("covered", Fate::Covered),
+            make("carried", Fate::Carried),
+            make("refuted-reverify", Fate::Reverify),
+            make("memory-set-aside-reverify", Fate::Reverify),
+            make("dual-live-conflict", Fate::Reverify),
+            make("confirmed-reverify", Fate::Reverify),
+        ];
+        s.settled = vec![
+            json!({"file": "src/lib.rs", "line": 1, "title": "refuted-reverify", "tier": "refuted"}),
+            json!({"file": "src/lib.rs", "line": 1, "title": "dual-live-conflict", "tier": "confirmed"}),
+            json!({"file": "src/lib.rs", "line": 1, "title": "confirmed-reverify", "tier": "confirmed"}),
+        ];
+        s.memory.set_aside = vec![
+            json!({"file": "src/lib.rs", "line": 1, "title": "memory-set-aside-reverify"}),
+            json!({"file": "src/lib.rs", "line": 1, "title": "dual-live-conflict"}),
+        ];
+        let out = outside(&s);
+        assert!(out.contains("still-open"), "{out}");
+        assert!(out.contains("confirmed-reverify"), "{out}");
+        assert!(
+            out.contains("dual-live-conflict"),
+            "a live settled finding must keep a reverify prior standing even if another copy was set aside: {out}"
+        );
+        for excluded in [
+            "deferred",
+            "covered",
+            "carried",
+            "refuted-reverify",
+            "memory-set-aside-reverify",
+        ] {
+            assert!(!out.contains(excluded), "must exclude {excluded}: {out}");
+        }
+    }
+}

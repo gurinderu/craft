@@ -180,6 +180,45 @@ fn a_filing_that_says_why_it_filed_nothing_is_not_said_lost_for_what_was_lost_be
     );
 }
 
+#[test]
+fn a_refused_review_retry_writes_its_incomplete_round_link_and_surfaces_unlinked_separately() {
+    let (dir, repo, store) = (
+        tempfile::tempdir().unwrap(),
+        tempfile::tempdir().unwrap(),
+        tempfile::tempdir().unwrap(),
+    );
+    let w = store_of(store.path());
+    marked(
+        Kind::Review,
+        (dir.path(), repo.path()),
+        &w,
+        StopCause::Limit,
+    );
+    let mut state = craft_review::state::load(dir.path()).unwrap();
+    state.chain.repo = "/r".into();
+    state.chain.branch = Some("feat".into());
+    state.chain.round = 1;
+    craft_review::state::save(dir.path(), &state).unwrap();
+    let got = refile(Kind::Review, dir.path(), &w);
+    assert!(got.lost.is_empty(), "{got:?}");
+    assert!(got.unlinked.is_none(), "{got:?}");
+    assert!(
+        craft_review::chain::record_path(dir.path()).exists(),
+        "recovery-refusal retry must leave the incomplete round.json"
+    );
+    // When round.json cannot be written, unlinked is reported apart from telemetry lost.
+    std::fs::remove_file(craft_review::chain::record_path(dir.path())).unwrap();
+    std::fs::create_dir(craft_review::chain::record_path(dir.path())).unwrap();
+    let got = refile(Kind::Review, dir.path(), &w);
+    assert!(got.lost.is_empty(), "not in telemetry lost: {got:?}");
+    assert!(
+        got.unlinked
+            .as_deref()
+            .is_some_and(|u| u.starts_with(craft_review::rereview::interrupted::NOT_LEFT)),
+        "{got:?}"
+    );
+}
+
 #[path = "refusal_tests.rs"]
 mod refusal;
 

@@ -117,6 +117,16 @@ pub fn absorb(chain: &mut Chain, settled: &mut Vec<Value>) -> Vec<String> {
     notes
 }
 
+/// Extracts the leading round number token from a tombstone rationale (digits before `:` or
+/// whitespace), returning `"?"` when absent.
+fn tombstone_round(why: &str) -> &str {
+    let Some(after) = why.split("round ").nth(1) else {
+        return "?";
+    };
+    let digits = after.bytes().take_while(u8::is_ascii_digit).count();
+    after.get(..digits).filter(|s| !s.is_empty()).unwrap_or("?")
+}
+
 /// Marks each reported finding that matches a tombstone, as `flagReturningDefects`: a `resolved` one
 /// came back (a regression), a `dismissed` one is the author's dismissal raised again. Returns how
 /// many were raised again.
@@ -131,7 +141,7 @@ fn mark_regressions(chain: &mut Chain, settled: &mut [Value]) -> usize {
         else {
             continue;
         };
-        let round = t.why.split("round ").nth(1).unwrap_or("?").to_owned();
+        let round = tombstone_round(&t.why);
         let dismissed = t.why.starts_with("dismissed ");
         let why = if dismissed {
             format!(

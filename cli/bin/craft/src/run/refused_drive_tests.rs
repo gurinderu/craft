@@ -29,6 +29,7 @@ impl<L: Lifecycle> Protocol for Refusing<L> {
             filed: Refiled {
                 line: "THE STOP'S RECORD, AS FILED AGAIN".into(),
                 lost: vec!["the run record — the store is down".into()],
+                unlinked: None,
             },
         })
         .into())
