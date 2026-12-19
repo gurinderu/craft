@@ -1,5 +1,5 @@
 {
-  "_comment": "Shared answers the JS engines (lib/verify-parity.test.mjs) and the Rust CLI (cli/crates/craft-review/src/parity.rs) must both give: verification constants, and for one finding and one verdict its tier, final severity (reach demotion, verified-harm raise, harm cap) and route; for a panel of votes (null for a voter that returned nothing, an object without the four booleans for an off-schema one) the tier, final severity, why, discarded votes and verified harm; and whether a deciding pair agrees, which spares the rest of a Critical or High panel. A finding routed to skip gets no verifier in a run; its vote here exercises the settling rules alone.",
+  "_comment": "Shared answers the JS engines (lib/verify-parity.test.mjs) and the Rust CLI (cli/crates/craft-review/src/parity.rs) must both give: verification constants, and for one finding and one verdict its tier, final severity (reach demotion, verified-harm raise, harm cap, test-strength hold) and route; for a panel of votes (null for a voter that returned nothing, an object without the four booleans for an off-schema one) the tier, final severity, why, discarded votes and verified harm; and whether a deciding pair agrees, which spares the rest of a Critical or High panel. A finding routed to skip gets no verifier in a run; its vote here exercises the settling rules alone.",
   "batchSize": 6,
   "criticalTierRules": [
     "SAF-001",
@@ -1501,6 +1501,88 @@
         "tier": "confirmed",
         "severity": "Medium",
         "why": "w"
+      }
+    },
+    {
+      "name": "test strength at correct code: raised by its verified harm, then held at Low",
+      "finding": {
+        "severity": "Medium",
+        "title": "t",
+        "file": "src/a_test.rs",
+        "line": 3,
+        "why": "w",
+        "ruleId": "",
+        "source": "tests",
+        "harmLevel": "intent-unmet",
+        "harm": "callers get the old value"
+      },
+      "votes": [
+        {
+          "refuted": false,
+          "citedLineMatches": true,
+          "reachable": true,
+          "premiseSupported": true,
+          "reason": "r",
+          "harmSupported": true,
+          "confirmedHarmLevel": "intent-unmet",
+          "testStrengthOnly": true
+        },
+        {
+          "refuted": false,
+          "citedLineMatches": true,
+          "reachable": true,
+          "premiseSupported": true,
+          "reason": "r",
+          "harmSupported": true,
+          "confirmedHarmLevel": "intent-unmet",
+          "testStrengthOnly": true
+        }
+      ],
+      "expected": {
+        "tier": "confirmed",
+        "severity": "Low",
+        "why": "w (raised to High from Medium: verified harm — a verifier confirmed the intent-unmet harm, which is must-fix) (held at Low from High: test strength at correct code — its verifiers judged the code it covers correct and the finding's whole content a test weaker than it could be, so it does not hold the verdict)"
+      }
+    },
+    {
+      "name": "a panel split on test strength marks nothing and keeps the raise",
+      "finding": {
+        "severity": "Medium",
+        "title": "t",
+        "file": "src/a_test.rs",
+        "line": 3,
+        "why": "w",
+        "ruleId": "",
+        "source": "tests",
+        "harmLevel": "intent-unmet",
+        "harm": "callers get the old value"
+      },
+      "votes": [
+        {
+          "refuted": false,
+          "citedLineMatches": true,
+          "reachable": true,
+          "premiseSupported": true,
+          "reason": "r",
+          "harmSupported": true,
+          "confirmedHarmLevel": "intent-unmet",
+          "testStrengthOnly": false
+        },
+        {
+          "refuted": false,
+          "citedLineMatches": true,
+          "reachable": true,
+          "premiseSupported": true,
+          "reason": "r",
+          "harmSupported": true,
+          "confirmedHarmLevel": "intent-unmet",
+          "testStrengthOnly": true
+        }
+      ],
+      "expected": {
+        "tier": "confirmed",
+        "severity": "High",
+        "why": "w (raised to High from Medium: verified harm — a verifier confirmed the intent-unmet harm, which is must-fix)"
       }
     }
   ],

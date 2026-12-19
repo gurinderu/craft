@@ -214,7 +214,7 @@
           "compat",
           "negative-space"
         ],
-        "maxRounds": 3,
+        "maxRounds": 2,
         "verifyVotes": 3,
         "lensModel": "opus",
         "isLibrary": false,
@@ -363,7 +363,7 @@
           "concurrency",
           "safety"
         ],
-        "maxRounds": 3,
+        "maxRounds": 2,
         "verifyVotes": 3,
         "lensModel": "opus",
         "isLibrary": false,
@@ -884,7 +884,7 @@
           "injection",
           "negative-space"
         ],
-        "maxRounds": 3,
+        "maxRounds": 2,
         "verifyVotes": 3,
         "lensModel": "opus",
         "isLibrary": false,
@@ -932,7 +932,7 @@
           "compat",
           "injection"
         ],
-        "maxRounds": 3,
+        "maxRounds": 2,
         "verifyVotes": 3,
         "lensModel": "opus",
         "isLibrary": false,
@@ -1170,7 +1170,7 @@
           "negative-space"
         ],
         "lightSkipped": [],
-        "maxRounds": 3,
+        "maxRounds": 2,
         "repoRules": [],
         "securitySensitive": false,
         "sizeBucket": "large",
@@ -1405,7 +1405,7 @@
           "negative-space"
         ],
         "lightSkipped": [],
-        "maxRounds": 3,
+        "maxRounds": 2,
         "repoRules": [],
         "securitySensitive": true,
         "signalSkipped": [

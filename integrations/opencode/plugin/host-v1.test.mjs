@@ -257,3 +257,26 @@ test('a child given up before or while it is created never runs its prompt, and 
     ['abort', { path: { id: 'ses_1' } }],
   ])
 })
+
+test('host.models() lists provider models from config.providers(), or empty when absent', async () => {
+  const withoutConfig = fakeClient(null)
+  assert.deepEqual(await v1Host({ client: withoutConfig, directory: '', worktree: '' }).models?.(), [])
+  const withConfig = {
+    ...fakeClient(null),
+    config: {
+      providers: () =>
+        Promise.resolve({
+          data: {
+            providers: [
+              { id: 'anthropic', models: { 'claude-opus-4-6': { id: 'claude-opus-4-6' }, 'claude-sonnet-4-6': {} } },
+              { id: 'empty', models: null },
+            ],
+          },
+        }),
+    },
+  }
+  assert.deepEqual(await v1Host({ client: withConfig, directory: '', worktree: '' }).models?.(), [
+    { providerID: 'anthropic', modelID: 'claude-opus-4-6' },
+    { providerID: 'anthropic', modelID: 'claude-sonnet-4-6' },
+  ])
+})

@@ -21,6 +21,7 @@ use super::HostKind;
 use super::host::Host;
 use super::limit::usage_limit_text;
 use super::provider::{balance_of, usage_cap_of};
+use super::rate::quit_text;
 use super::task::Task;
 
 /// One task's outcome.
@@ -100,7 +101,7 @@ fn last_said(text: &str) -> Option<String> {
 fn last_words(host: &Host, stderr: &str, stdout: &str) -> Option<String> {
     match host.kind {
         HostKind::OpenCode => last_said(stdout).or_else(|| last_line(stderr)),
-        HostKind::Codex | HostKind::Pi => last_line(stderr),
+        HostKind::Codex | HostKind::Agy | HostKind::Pi => last_line(stderr),
     }
 }
 
@@ -201,8 +202,13 @@ pub(crate) fn stops(host: &Host, e: &AgentError) -> bool {
         return true;
     }
     match e {
-        AgentError::Quit { stderr, stdout, .. } => {
-            let said = format!("{stderr}\n{stdout}");
+        AgentError::Quit {
+            stderr,
+            stdout,
+            errors,
+            ..
+        } => {
+            let said = quit_text(host.kind, stderr, stdout, errors);
             usage_limit_text(&said).is_some() || host.not_logged_in(&said).is_some()
         }
         // A delegated task's failure, in the words the delegating process gave (delegate.rs).
@@ -229,7 +235,7 @@ fn quit(
     (stderr, stdout): (&str, &str),
     errors: &[String],
 ) -> Outcome {
-    let said = format!("{stderr}\n{stdout}");
+    let said = quit_text(host.kind, stderr, stdout, errors);
     if let Some(limit) = usage_limit_text(&said) {
         return Outcome::Limit(limit);
     }

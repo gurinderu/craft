@@ -178,6 +178,8 @@ fn merged_group(members: &[&Value]) -> Value {
             )),
         );
     }
+    // A missing test merged away still keeps the group out of the test-strength hold (node #986).
+    crate::harm::test_strength::carry_missing(&mut out, members);
     let claims = group_claims(members.iter().copied());
     if claims.len() > 1 {
         out.insert("harmClaims".into(), Value::Array(claims));

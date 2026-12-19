@@ -27,7 +27,7 @@ fn a_verifier_of_a_finding_naming_the_owning_skill_is_not_incomplete() {
         &s.run,
         &task.id,
         &json!({"verdicts": [{"index": 0, "refuted": false, "citedLineMatches": true,
-            "reachable": true, "premiseSupported": true, "behaviourIntended": false,
+            "reachable": true, "premiseSupported": true, "behaviourIntended": false, "testStrengthOnly": false,
             "harmSupported": true, "confirmedHarmLevel": "outage", "reason": "observed"}]}),
     );
     let done = next(&s.run, &w, &Said::default());

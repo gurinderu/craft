@@ -20,8 +20,8 @@ use super::super::HostKind;
 use super::super::host::Host;
 use super::super::limit::usage_limit_text;
 use super::super::outcome::{child_failure, one_line};
-use super::super::provider::{balance_of, reported, usage_cap_of};
-use super::super::rate::{codex_own, refusal_of, whole};
+use super::super::provider::{balance_of, page, reported, status_line, usage_cap_of};
+use super::super::rate::{AGY_SELECTION, codex_own, refusal_of, whole};
 
 /// What a probe came to.
 #[derive(Debug, PartialEq, Eq)]
@@ -71,9 +71,6 @@ static CODEX_STATUS: LazyLock<Option<Regex>> = LazyLock::new(|| {
 static MARKED_STATUS: LazyLock<Option<Regex>> =
     LazyLock::new(|| Regex::new(r"\bstatus (\d{3})\b").ok());
 
-/// pi's failed message, which leads with the provider's status (`402: {…}`, `500 The server…`).
-static LEADING_STATUS: LazyLock<Option<Regex>> = LazyLock::new(|| Regex::new(r"^(\d{3})\b").ok());
-
 /// The mark the opencode plugin writes into a failed child's kind when the provider's body was a
 /// page (`integrations/opencode/plugin/child-failure.ts`).
 const PAGE_MARK: &str = "page";
@@ -82,13 +79,13 @@ const PAGE_MARK: &str = "page";
 static REFUSAL_TYPE: LazyLock<Option<Regex>> =
     LazyLock::new(|| Regex::new(r"\bprovider\.(?:invalid-request|no-route)\b").ok());
 
-/// A page a proxy answered in the provider's place — Cloudflare's challenge among them —, never the
-/// provider's word on the model.
-static PAGE: LazyLock<Option<Regex>> = LazyLock::new(|| Regex::new(r"(?i)<html|<!doctype").ok());
-
 /// The 4xx statuses that refuse nothing for good: a timeout, a conflict, too early, the rate, a
 /// client's closed request.
 const PASSING_4XX: [u16; 5] = [408, 409, 425, 429, 499];
+
+fn lasting(status: u16) -> bool {
+    (400..500).contains(&status) && !PASSING_4XX.contains(&status)
+}
 
 /// What the probe's `outcome` came to on `host`, `marks` what an opencode probe's error events
 /// carried apart from their words (`craft_agent::opencode::stream::Marks`).
@@ -98,21 +95,25 @@ pub(crate) fn judged(
     marks: &[Marks],
 ) -> Judged {
     let e = match outcome {
+        // An unusable agy stream need not contain a model reply (realm @nick/craft, node #995).
+        Err(AgentError::NoAnswer { stderr, .. }) if host.kind == HostKind::Agy => {
+            return Judged::Noted(one_line(stderr).unwrap_or_else(|| "no reply".into()));
+        }
         // A reply with no answer block, or refused tool uses, still came from the model.
         Ok(_) | Err(AgentError::NoAnswer { .. } | AgentError::Denied { .. }) => {
             return Judged::Fine;
         }
         Err(e) => e,
     };
-    let all = whole(e);
-    if let Some(limit) = usage_cap_of(host, e)
-        .or_else(|| balance_of(host, e))
-        .or_else(|| usage_limit_text(&all))
-    {
+    let all = whole(host, e);
+    if let Some(limit) = usage_cap_of(host, e).or_else(|| usage_limit_text(&all)) {
         return Judged::Limit(limit);
     }
     if let Some(login) = host.not_logged_in(&all) {
         return Judged::Refused(login);
+    }
+    if let Some(balance) = balance_of(host, e) {
+        return Judged::Limit(balance);
     }
     if let AgentError::HostGone(_) = e {
         return Judged::Gone(e.to_string());
@@ -124,6 +125,9 @@ pub(crate) fn judged(
         ));
     }
     if let Some(line) = own_refusal(host.kind, e) {
+        return Judged::Refused(line);
+    }
+    if let Some(line) = status_line(host, e, lasting) {
         return Judged::Refused(line);
     }
     let refuses = marked(host, e, marks).is_some_and(|m| m.refuses());
@@ -142,7 +146,7 @@ struct Marked {
     /// opencode typed it a refusal of the request ([`REFUSAL_TYPE`]).
     typed: bool,
     /// The provider's answer is a proxy's page: its body (`stream::is_page` of `craft_agent`'s
-    /// opencode reader, the plugin's `page` mark) or its words ([`PAGE`]).
+    /// opencode reader, the plugin's `page` mark) or its words ([`page`]).
     page: bool,
 }
 
@@ -154,7 +158,7 @@ impl Marked {
             return false;
         }
         match self.status {
-            Some(s) => (400..500).contains(&s) && !PASSING_4XX.contains(&s),
+            Some(s) => lasting(s),
             None => self.typed,
         }
     }
@@ -162,7 +166,7 @@ impl Marked {
 
 /// What `host` marked of the provider's answer in the failure `e`, only where the host marks it,
 /// never from its words: an opencode error event's own status and type (`marks`, its last), a
-/// delegated child's kind as the plugin wrote it, Codex's own status line, pi's leading status.
+/// delegated child's kind as the plugin wrote it, Codex's own status line, agy's invalid selection.
 fn marked(host: &Host, e: &AgentError, marks: &[Marks]) -> Option<Marked> {
     let first = |re: &LazyLock<Option<Regex>>, text: &str| {
         re.as_ref()?
@@ -170,7 +174,6 @@ fn marked(host: &Host, e: &AgentError, marks: &[Marks]) -> Option<Marked> {
             .get(1)
             .and_then(|m| m.as_str().parse::<u16>().ok())
     };
-    let page = |words: &str| PAGE.as_ref().is_some_and(|re| re.is_match(words));
     let typed = |kind: &str| REFUSAL_TYPE.as_ref().is_some_and(|re| re.is_match(kind));
     Some(match (host.kind, e) {
         (_, AgentError::Failed { subtype }) => {
@@ -200,12 +203,12 @@ fn marked(host: &Host, e: &AgentError, marks: &[Marks]) -> Option<Marked> {
                 page: page(&line),
             }
         }
-        (HostKind::Pi, AgentError::Quit { errors, .. }) => {
+        (HostKind::Agy, AgentError::Quit { errors, .. }) => {
             let last = errors.last()?;
             Marked {
-                status: first(&LEADING_STATUS, last),
-                typed: false,
-                page: page(last),
+                status: None,
+                typed: last.starts_with(AGY_SELECTION),
+                page: false, // The agy transport already removed pages (realm @nick/craft, node #995).
             }
         }
         _ => return None,
@@ -221,7 +224,7 @@ fn own_refusal(kind: HostKind, e: &AgentError) -> Option<String> {
     };
     let re = match kind {
         HostKind::Codex => CODEX_REFUSAL.as_ref()?,
-        HostKind::Pi | HostKind::OpenCode => OWN_REFUSAL.as_ref()?,
+        HostKind::Pi | HostKind::Agy | HostKind::OpenCode => OWN_REFUSAL.as_ref()?,
     };
     plain::lines(stderr)
         .rfind(|l| re.is_match(l) && !codex_own(l))

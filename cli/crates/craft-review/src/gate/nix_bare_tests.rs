@@ -5,7 +5,7 @@
 
 use std::time::Duration;
 
-use super::tests::{nix_track, repo, setup, tool};
+use super::tests::{HANGS, nix_track, repo, setup, tool};
 use super::{Gate, Status, alone, run, unknown};
 
 /// The gate over the test repository with its `flake.nix` removed and `tools` on PATH.
@@ -79,7 +79,7 @@ fn no_flake_and_a_linter_timed_out_is_unknown() {
     );
     std::fs::remove_file(repo.path().join("flake.nix")).unwrap();
     tool(dir.path(), "statix", "exit 0");
-    tool(dir.path(), "deadnix", "while :; do :; done");
+    tool(dir.path(), "deadnix", HANGS);
     let (gate, _) = run(
         repo.path(),
         crate::git::Since::MergeBase("HEAD~1"),

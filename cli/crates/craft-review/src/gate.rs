@@ -57,6 +57,9 @@ mod devshell_tests;
 mod devshell_toolchain;
 #[cfg(test)]
 mod devshell_toolchain_tests;
+#[cfg(test)]
+#[cfg(unix)]
+mod hang_tests;
 pub(crate) mod lines;
 mod lock;
 #[cfg(test)]
