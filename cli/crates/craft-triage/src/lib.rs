@@ -67,6 +67,16 @@ pub enum TriageError {
     RunExists(std::path::PathBuf),
     #[error("the triage in {} is done", .0.display())]
     Done(std::path::PathBuf),
+    /// A finished run's plan cannot be built again from its answers: this binary builds its memory
+    /// judges' prompts otherwise than the release that finished it, and their verdicts are by
+    /// position (realm @nick/craft, node #987). No release is named: the run keeps only the one
+    /// that started it, which need not be the one that finished it.
+    #[error(
+        "the triage in {} cannot be ended again by this craft: it was finished by a release that built its memory judges' prompts otherwise, and their answers do not read over the pairs this one builds, so its record cannot be filed again from here — the record it finished with is {}",
+        .0.display(),
+        .0.join("record.json").display()
+    )]
+    OtherJudges(std::path::PathBuf),
     #[error("answer for {0}, which is no pending task of this triage")]
     UnknownTask(String),
     /// An argument the triage refuses before any agent.
@@ -137,3 +147,8 @@ mod refusal_tests {
         }
     }
 }
+
+/// A run directory reached through a symbolic link and `..`, laid for the tests.
+#[cfg(all(test, unix))]
+#[path = "../../../test-support/linked_run.rs"]
+mod linked_run;

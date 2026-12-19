@@ -65,11 +65,11 @@ Two refinements:
   the text mismatch and proposes the fix in the contract text. Name what happens in the running
   system, not what is written wrong.
 - **A missing test** is rated by the defect it would have caught. Name that defect and its harm,
-  and the finding takes that row; name none, and it is optional.
+  and the finding takes that row; name none, and it is optional. A side of the behaviour with no
+  test at all (ingress pinned and egress not, read and not write) is a missing test for that side.
 - **A weak assertion is not a missing test.** It is a test that exists and still passes under a
-  named regression of the changed behaviour: it asserts only a status or an annotation, a mock
-  ignores the request body or fabricates the response, or only one of two sides (ingress and
-  egress, say) is covered. It must name the regression it lets through. Its severity is the harm
+  named regression of the changed behaviour: it asserts only a status or an annotation, or a mock
+  ignores the request body or fabricates the response. It must name the regression it lets through. Its severity is the harm
   of that regression in production, capped at should-fix — the test is the missing guard, not the
   defect — so it is not optional by default and goes to a verifier. It names the production line
   the regression breaks, and its reachability is judged there, not at the test. A regression of text or style
@@ -82,7 +82,9 @@ Two refinements:
   out. Report it as a weak assertion whose regression is the broken promise and whose harm is
   `intent-unmet`, at Medium (should-fix) whatever lower severity the regression alone would take,
   so it is verified in a light pass too. A plain coverage gap — the change is pinned by a test,
-  only not from every side — stays Low.
+  only not from every side — stays Low. When its verifiers judge the code that test covers
+  correct as written, it is a test-strength finding at correct code and is held at Low (below),
+  unless it names a security or data-loss harm or is a missing test.
 
 ## Borderline findings stay in
 
@@ -128,6 +130,14 @@ Verification raises it when the verifier confirms a must-fix harm; synthesis nev
 - **A weak assertion's reachability is its regression's.** It cites a test, but names the
   production line the regression breaks; the verifier judges whether that regression reaches
   production, and the reachability demotion applies only when it does not.
+- **A test-strength finding at correct code is held at Low.** A finding whose whole content is
+  that a test is weaker than it could be — a mutant or regression the tests would not catch — while
+  the code it covers behaves correctly is held at Low once its verifiers judge it so
+  (`testStrengthOnly`), whatever floor or verified harm raised it, and it does not hold the
+  verdict. A finding that names wrong behaviour, a lost record, a security or data-loss path, or a
+  promised behaviour with no test at all is not this class and keeps its severity: one naming a
+  security or data-loss harm, or a missing test (itself or merged with another copy of the
+  defect), is never held, whatever its verifiers say.
 - A severity floor (for example, the deletion and recovery path floor of `distributed-races`)
   applies only when the finding names a harm of operator recovery or worse. A floor does not
   invent a harm the finding did not name.

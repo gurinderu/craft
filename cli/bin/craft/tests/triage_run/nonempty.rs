@@ -81,6 +81,7 @@ fn check_disposition(plan: &serde_json::Value, record: &serde_json::Value, sourc
 
 #[test]
 fn nonempty_report_and_pr_reach_recall_validate_plan_with_pinned_memory_unavailable() {
+    run_nonempty("agy", "report");
     for backend in ["codex", "pi", "opencode"] {
         for source in ["report", "pr"] {
             run_nonempty(backend, source);

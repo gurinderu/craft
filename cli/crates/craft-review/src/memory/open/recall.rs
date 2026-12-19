@@ -39,11 +39,9 @@ impl Memory {
     /// Reads the recall's `answer` (`None`: it gave none) as it was asked (`asked`) and merges the
     /// launcher's records into it, the cap keeping those closest to `paths`.
     pub fn take_recalled(&mut self, answer: Option<&Value>, asked: RecallCut, paths: &[String]) {
-        let m = merge::merge(
-            recall::read(answer, asked.cut, asked.grouped),
-            self.passed.as_ref(),
-            paths,
-        );
+        let recalled = recall::read(answer, asked.cut, asked.grouped);
+        self.out_of_force = recalled.out_of_force();
+        let m = merge::merge(recalled, self.passed.as_ref(), paths);
         self.decisions = m.decisions;
         self.set_refused(m.refused);
         self.source = m.source;

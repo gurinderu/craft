@@ -55,7 +55,7 @@ fn a_round_over_the_budget_is_not_bought_and_the_run_verifies_what_it_found() {
     let mut answers = serde_json::Map::new();
     for id in ids(&s) {
         let a = if id.starts_with("verify-batch") {
-            json!({"verdicts": [{"index": 0, "refuted": true, "citedLineMatches": true, "reachable": true, "premiseSupported": true, "behaviourIntended": false, "harmSupported": false, "confirmedHarmLevel": "none", "reason": "documented"}]})
+            json!({"verdicts": [{"index": 0, "refuted": true, "citedLineMatches": true, "reachable": true, "premiseSupported": true, "behaviourIntended": false, "testStrengthOnly": false, "harmSupported": false, "confirmedHarmLevel": "none", "reason": "documented"}]})
         } else {
             verdict(false)
         };

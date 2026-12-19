@@ -23,6 +23,14 @@ run says on stderr which root it uses. The line a run prints to continue it — 
 command that last ran it with its `--models`, `--thinking`, `--host-bin`, `--concurrency` and `--no-preflight`, so it
 works copied as is.
 
+For Google Antigravity CLI, `craft review|triage|audit run --backend agy` accepts `--models` (slugs from
+`agy models`), `--host-bin` and `--concurrency`, defaulting from `CRAFT_AGY_MODELS`, `CRAFT_AGY_BIN` and
+`CRAFT_AGY_CONCURRENCY`. Use the [installed wrapper](../integrations/agy/README.md) to select its rubrics
+or set `CRAFT_ROOT` to the installed plugin's `craft/` directory. Each attempt sends one user event via
+stdin, with a temporary schema file. A successful process must supply a successful result with an object
+in `structured_output`; a tool error (other than a recovered missing-path `TOOL_ERROR` on `read_file`,
+`view_file` or `list_dir`) or an approval or denial notice leaves the attempt unanswered.
+
 ## Rounds of one branch
 
 A review of a branch builds on the branch's newest earlier round whose head is on `HEAD`'s history: its lenses
@@ -82,7 +90,7 @@ lets go of such a ref once it is a week old.
 
 Before the first task of each model a `review|triage|audit run` uses — each model `--models` maps a task's tier to,
 or the host's own when it maps none — the run asks that model for one word, once, through the same host the tasks run
-in, with the model and thinking level its tasks are sent: `codex exec` and `pi -p` as the tasks run, `opencode run`
+in, with the model and thinking level its tasks are sent: `codex exec`, `agy` and `pi -p` as the tasks run, `opencode run`
 on craft's light `review-task` agent, and with `--delegate` a child session of the delegating OpenCode. A round's
 models are asked at once, each within two minutes, so a provider that hangs costs one wait, not one per model. A
 progress line says what came of each:
@@ -138,7 +146,7 @@ the mutants.
 
 ## Triage with the binary
 
-`craft triage run` turns a review report, PR review threads, or both into a fix plan using Codex, pi or OpenCode's
+`craft triage run` turns a review report, PR review threads, or both into a fix plan using Codex, pi, Antigravity CLI or OpenCode's
 agents:
 
 ```sh
@@ -153,7 +161,7 @@ calling session and pass `--no-recall --prior-decisions <file>`, plus `--recall-
 On OpenCode the recall of a pinned MCP store runs on craft's `memory-recall` agent (any other backend's on
 `review-task`), offered only the session's tools whose names read
 (a memory store's search, look, list, get, read and recall tools among them); pi's and
-Codex's tasks have none. When the repository pins an MCP store (`CRAFT_MEMORY`, or a `craft-memory: mcp …` line in
+Codex's tasks have none, and agy requests that MCP be denied. When the repository pins an MCP store (`CRAFT_MEMORY`, or a `craft-memory: mcp …` line in
 its `AGENTS.md` or `CLAUDE.md`) and the host's recall cannot reach it, `craft review|triage|audit run` refuses a new
 run given neither `--prior-decisions` nor `--no-recall` (exit 2, nothing run) and names the fix; a resume whose recall
 has not run yet is refused the same way on such a host, and told to resume where the recall reaches the store.
@@ -193,7 +201,7 @@ craft runs tree [--watch] [--history] [--json]
 `craft tui` is a live browser — project → run → execution → phase → agent attempt: ↑/↓ or `j`/`k` select, ←/→ fold,
 **Enter** shows details, **Tab** switches Active / History / All, `/` searches, `[`/`]` page history, `r` reads a
 run's report, `q` closes the viewer while the runs keep working. All views take `--store` (default `~/.craft/runs`),
-`--project`, `--active` or `--history`, and `--limit`/`--offset` (100 runs a page). Codex, pi and OpenCode runs show
+`--project`, `--active` or `--history`, and `--limit`/`--offset` (100 runs a page). Codex, pi, agy and OpenCode runs show
 live; Claude Code's appear once finished.
 
 ## What each task cost

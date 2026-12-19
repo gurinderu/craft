@@ -48,6 +48,7 @@ pub(super) fn tasks(ctx: &PromptContext, chain: &Chain) -> Result<Vec<Task>, Con
 /// checks that gave no answer.
 pub(super) fn judge(chain: &mut Chain, tasks: &[Task]) -> Vec<String> {
     let mut notes = Vec::new();
+    let mut reopened = Vec::new();
     for t in tasks {
         let TaskKind::CarryCheck { prior } = t.kind else {
             continue;
@@ -77,9 +78,11 @@ pub(super) fn judge(chain: &mut Chain, tasks: &[Task]) -> Vec<String> {
                 p.row.why = format!("{}{REOPENED}{why})", base_why(&p.row.why));
                 p.row.disposition = "open".into();
                 p.fate = Fate::StillOpen;
+                reopened.push(prior);
             }
             Some(false) => p.fate = Fate::Retired,
         }
     }
+    chain.reopened.extend(reopened);
     notes
 }

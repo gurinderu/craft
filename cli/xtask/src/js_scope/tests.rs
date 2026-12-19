@@ -264,7 +264,7 @@ fn tells(script: &str) -> String {
 fn every_engine_root_and_its_built_engine_are_named() {
     let roots: Vec<String> = super::policy::roots().collect();
     let exceptions: Vec<String> = super::policy::exceptions().collect();
-    for e in ["audit", "review", "rust-audit", "triage-findings"] {
+    for e in ["audit", "review", "triage-findings"] {
         assert!(
             roots.contains(&format!("integrations/claude-code/src/{e}.js")),
             "{e}"

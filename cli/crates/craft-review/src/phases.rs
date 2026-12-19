@@ -25,6 +25,7 @@ use crate::memory::Memory;
 use crate::plan::{self, PlanInput};
 use crate::profile::Profile;
 use crate::prompts;
+use crate::read::Read;
 use crate::report;
 use crate::rereview;
 use crate::rounds;
@@ -216,7 +217,7 @@ fn plan_tracks(run: &mut RunState, profiles: &[Profile]) {
         let unscouted = crate::composition::allow::names_none(run.context.allowed.as_ref(), p);
         if scout.is_none() && !unscouted {
             run.not_run.push(format!(
-                "{} scout classification — the plan is the conservative fallback (the security floor, 3-vote, 2 rounds — 3 when its counted lines make it large), not a scouted one ({})",
+                "{} scout classification — the plan is the conservative fallback (the security floor, 3-vote, 2 rounds), not a scouted one ({})",
                 p.id,
                 why_failed(task)
             ));
@@ -390,6 +391,9 @@ fn to_pool(dir: &Path, run: &mut RunState, profiles: &[Profile]) -> Result<(), E
         let note;
         (reopened, note) = rereview::reverify(&mut run.chain);
         run.notes.extend(note);
+        for f in &mut reopened {
+            state::own_profile_or_first(run, f);
+        }
     }
     // Nothing to verify: the critic is still asked whether a lens that did not run should have.
     // A lens's set-aside is judged before verification even when the pool is empty (node #874).
@@ -482,7 +486,7 @@ fn start_verify(dir: &Path, run: &mut RunState) -> Result<(), Error> {
 /// the next round builds on the last round that did review, its ledger as it stands — unless the
 /// red run was started `fresh`: it files a marker that restarts the chain with nothing to build
 /// on, so the next run does not quietly resume the chain `fresh` set aside.
-fn file_round(dir: &Path, run: &mut RunState) -> Result<(), Error> {
+fn file_round(dir: &Path, run: &mut RunState, read: Option<Read>) -> Result<(), Error> {
     let Some(branch) = run.chain.branch.as_ref().filter(|_| !run.chain.nested) else {
         return Ok(());
     };
@@ -490,6 +494,7 @@ fn file_round(dir: &Path, run: &mut RunState) -> Result<(), Error> {
     let mut record = chain::record(&c.repo, branch, &run.diff.head, c.round, c.ledger.clone());
     record.scope.clone_from(&c.scope);
     record.started_at_ms = c.started_at_ms;
+    record.read = read;
     if run.gate.exit().is_some() {
         let fresh = c.unchained.as_deref() == Some(chain::Unchained::Fresh.reason());
         if !fresh {
@@ -502,6 +507,7 @@ fn file_round(dir: &Path, run: &mut RunState) -> Result<(), Error> {
             "this round is filed only as the start of a new chain (it was started fresh): its gate was red and no lens read it, so the next round reviews the whole branch with nothing to build on".into(),
         );
         record.ledger = Vec::new();
+        record.read = None;
         record.restart = true;
     }
     chain::file_record(dir, &record).map_err(|source| {
@@ -520,7 +526,17 @@ pub(crate) fn finish(dir: &Path, run: &mut RunState) -> Result<(), Error> {
     run.notes.extend(abandoned);
     run.chain.ledger = rereview::ledger(&run.chain, &run.settled);
     run.chain.ledger.extend(run.memory.ledger_rows());
-    file_round(dir, run)?;
+    // What the lenses read, filed for the next round, and what a narrowing round would have
+    // skipped of it (realm @nick/craft, node #89); none for a run that ended before any lens.
+    let read = run.exit.is_none().then(|| {
+        let (read, note) = crate::read::filed(run);
+        craft_step::take::note(&mut run.degraded, &note.into_iter().collect::<Vec<_>>());
+        read
+    });
+    if let Some(r) = &read {
+        crate::read::shadow::judge(dir, run, r);
+    }
+    file_round(dir, run, read)?;
     crate::publish::settle(run);
     let verdict = report::verdict(run);
     report::write(dir, run, &verdict)?;

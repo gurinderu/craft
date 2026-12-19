@@ -19,6 +19,7 @@ use super::task::Task;
 fn backend(host: &Host) -> &'static str {
     match host.kind {
         HostKind::Codex => "codex",
+        HostKind::Agy => "agy",
         HostKind::Pi => "pi",
         HostKind::OpenCode if host.delegate.is_some() => "opencode-delegated",
         HostKind::OpenCode => "opencode",
@@ -70,11 +71,25 @@ impl From<Spent> for Said {
     }
 }
 
-/// The `attempt` line of `task`'s process, run on `model` (`None`, the host's default) by `host`,
-/// what it `said` of itself.
+/// How a request was placed on its host: the model it named (`None`, the host's), the host's agent
+/// it ran on (`None`, a host that names none) and where its prompt's body came from — `own`,
+/// craft's own agent on the host; `claude-code:<agent>`, that Claude Code agent's body in the
+/// message; `bare`, none.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub(crate) struct Placed {
+    pub(crate) model: Option<String>,
+    pub(crate) agent: Option<String>,
+    pub(crate) body: String,
+    /// How its process was run, where the host was asked what it is by the same way (OpenCode
+    /// run by craft); `None` for any other.
+    pub(crate) via: Option<super::identity::Via>,
+}
+
+/// The `attempt` line of `task`'s process, placed by `host` as `placed` says, what it `said` of
+/// itself.
 pub(crate) fn attempt(
     task: &Task,
-    host: (&Host, Option<&str>),
+    host: (&Host, &Placed),
     said: &Said,
     outcome: &Outcome,
 ) -> Option<Line> {
@@ -83,17 +98,25 @@ pub(crate) fn attempt(
 
 /// The `attempt` line of a process of `task` refused for its request rate and asked again, with
 /// what its host still said it `spent`.
-pub(crate) fn refused(task: &Task, host: (&Host, Option<&str>), spent: Spent) -> Line {
+pub(crate) fn refused(task: &Task, host: (&Host, &Placed), spent: Spent) -> Line {
     line(task, host, &Said::from(spent), "refused")
 }
 
-fn line(task: &Task, (host, model): (&Host, Option<&str>), said: &Said, got: &str) -> Line {
+fn line(task: &Task, (host, placed): (&Host, &Placed), said: &Said, got: &str) -> Line {
+    let (model, agent) = (placed.model.as_deref(), placed.agent.as_deref());
     Line::Attempt(Attempt {
         id: task.id.clone(),
         label: task.label.clone(),
         backend: backend(host).to_owned(),
         tier: task.model.clone(),
         model: model.map(str::to_owned),
+        host_version: host.identity.version.clone(),
+        default_model: model
+            .is_none()
+            .then(|| host.identity.default_for(agent, placed.via.as_ref()))
+            .flatten(),
+        agent: placed.agent.clone(),
+        body: Some(placed.body.clone()).filter(|b| !b.is_empty()),
         models: said.models.clone(),
         // A total past what a count holds is unknown, never a clamped number (#892).
         tokens: said.spent.usage.and_then(|u| {

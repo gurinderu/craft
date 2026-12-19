@@ -32,6 +32,10 @@ fn start_hands_out_one_lens_agent_per_lens_and_batch_with_its_files_written() {
         prompt.contains("- `src/a.rs` (6 bytes)") && !prompt.contains("src/b.rs"),
         "{prompt}"
     );
+    assert!(
+        prompt.ends_with(&craft_step::limit::line("lens")),
+        "{prompt}"
+    );
     assert!(std::path::Path::new(first["schemaFile"].as_str().unwrap()).is_file());
     let repo = s.repo.canonicalize().unwrap();
     assert_eq!(step["repo"], repo.display().to_string());
@@ -52,7 +56,7 @@ fn findings_at_medium_and_above_are_verified_and_the_audit_ends_with_its_verdict
     assert_eq!(verify["phase"], "verify");
     assert_eq!(ids(&verify), ["verify-1-0"]);
     let vote = json!({"index": 0, "refuted": false, "citedLineMatches": true, "reachable": true,
-        "premiseSupported": true, "behaviourIntended": false, "harmSupported": true,
+        "premiseSupported": true, "behaviourIntended": false, "testStrengthOnly": false, "harmSupported": true,
         "confirmedHarmLevel": "outage", "reason": "seen"});
     answer(&s.run, "verify-1-0", &json!({"verdicts": [vote]}));
     let done = next(&s.run, &w, &Said::default());

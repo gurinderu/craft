@@ -36,6 +36,11 @@ pub(crate) fn step(dir: &Path, run: &RunState, verdict: &str) -> Value {
             obj.insert("degraded".into(), json!(degraded));
         }
         obj.extend(telemetry::apart(run));
+        // What a narrowing round would have skipped, which the record keeps (realm @nick/craft,
+        // node #89).
+        if let Some(shadow) = crate::read::shadow::step_field(&run.read.shadow) {
+            obj.insert("narrowedShadow".into(), shadow);
+        }
         if let Some(apart) = report::unverified::step_field(dir, run) {
             obj.insert("unverifiedLow".into(), apart);
         }

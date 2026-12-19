@@ -58,7 +58,7 @@ Claude Code Workflow driver currently contributes finished records only.
 
 ## Record schema (`schemaVersion: 1`)
 
-Common: `ts`, `runtime` (`"claude-code"` | `"codex"` | `"pi"` | `"opencode"`), `kind` (`workflow`|`agent`; `develop` for a cycle of the retired craft:develop skill, which no release files any more but `craft runs retro` still reads from older stores, and `retro` for the mark `craft runs retro-done` files when a craft:retro ends — neither a run, the session-start hook's retro offer counting a repository's runs anew from the newest `retro`), `name`, `project`, `commit`, `dirty`, `verdict`,
+Common: `ts`, `runtime` (`"claude-code"` | `"codex"` | `"pi"` | `"agy"` | `"opencode"`), `kind` (`workflow`|`agent`; `develop` for a cycle of the retired craft:develop skill, which no release files any more but `craft runs retro` still reads from older stores, and `retro` for the mark `craft runs retro-done` files when a craft:retro ends — neither a run, the session-start hook's retro offer counting a repository's runs anew from the newest `retro`), `name`, `project`, `commit`, `dirty`, `verdict`,
 `findings: {total, bySeverity:{Critical,High,Medium,Low,Info}}`, `nested`, `via`.
 A review run on a pull request adds `pr` (its number, a whole number up to 2^53-1) — the one given
 (`pr=`/`--pr`), or the one whose head a detached `HEAD` is — and, when that PR is a release-please
@@ -160,11 +160,11 @@ again before validation; `issues` the findings deferred to an issue as not the P
 (where the sift's records came from, as `review` records it); `notRun[]` lists requested sources that
 failed to gather. It has no `scout`/`dimensions`/`verification`/`outputTokens`.
 Native `craft triage run` keeps this record shape and uses `runtime` to name the starting host:
-`codex`, `pi` or `opencode`. Continuing a run keeps its recorded runtime, even with a different
+`codex`, `pi`, `agy` or `opencode`. Continuing a run keeps its recorded runtime, even with a different
 backend; the step commands and older state without that field keep `claude-code`.
 `craft audit` (with `start --record`) files one record named `audit` per finished pass, `kind:
 "workflow"`, `runtime: "claude-code"` (native `craft audit run` names its starting host instead —
-`codex`, `pi` or `opencode` —, which a continuation keeps even on another backend; older state
+`codex`, `pi`, `agy` or `opencode` —, which a continuation keeps even on another backend; older state
 without the field keeps `claude-code`): its `verdict` (Approve / Warning / Block, `INCOMPLETE` when a
 file went unread or a finding at Medium or above went unjudged; Block when the mechanical gate was red,
 Warning at best when it stayed unknown or a dimension did not run though it could, `INCOMPLETE` beside it then), `findings` (total and severity mix of the settled findings,
@@ -187,7 +187,7 @@ Records of the retired rust-review also carry `gate {status, provenance}` (alway
 (gate-fail path only); these summary-only extras are NOT carried into the `index.jsonl` projection.
 
 Records carry a `runtime` field — `"claude-code"` for the Claude Code workflows (and the agent
-lines of old stores), and `"codex"`, `"pi"` or `"opencode"` for native runs on those hosts.
+lines of old stores), and `"codex"`, `"pi"`, `"agy"` or `"opencode"` for native runs on those hosts.
 The legacy opencode adapter's records are a deterministic subset: `findings`
 is `null` (no structured findings), and there is no `outputTokens` (no token meter) — so
 `findingsTotal` is `null` in their index projection.
@@ -391,12 +391,13 @@ rewritten, one JSON object per line with a `type`; a run from before it has no f
 having no task. Unknown is `null` (or absent), never `0`.
 
 - `attempt` — one process a native driver (`craft <kind> run --backend …`) ran for a task: `id`,
-  `label`, `backend` (`opencode`, `opencode-delegated`, `codex`, `pi`), `tier`, the `model` asked
+  `label`, `backend` (`opencode`, `opencode-delegated`, `codex`, `pi`, `agy`), `tier`, the `model` asked
   for, the `models` the host said answered, `tokens {input, output, cacheRead, cacheWrite, total}`
   and `costUsd` as the host reported them, `got` (`answered`, `blocked`, `unanswered`, `abandoned`,
   `limit`, `login`, `gone`, or `refused` — refused for its request rate and asked again, a line of
   its own before its task's next), `atMs`. opencode's `run --format json` step spends and pi's assistant
-  messages are summed; a task the OpenCode 2.x plugin ran as a child session (`--delegate`) carries
+  messages are summed; agy uses only the final result's usage, keeping uncached `input_tokens` separate from
+  `cache_read_tokens` and counting thinking within `output_tokens`, with no dollar price; a task the OpenCode 2.x plugin ran as a child session (`--delegate`) carries
   its child session's own totals in its reply line (`tokens {input, output, cache_read,
   cache_write}` and `cost_usd`, reasoning counted as output, every step and compaction counted; a
   task retried after a child that broke reports none). A process that gave no answer or failed after its
@@ -461,6 +462,69 @@ different slices of one run (`cost.slice`), which are disjoint sets of its trans
 To take the measurement: on a clean working tree, run a review on a branch; then, **without committing
 or editing anything**, run it again with `fullEvery=1` so the second round scans the full diff too;
 enrich both records with `enrich-cost --run-id <each run's wf_ id>`; and run `craft runs round-pairs`.
+
+Sibling runs: two rounds of one branch on the same `head` that chained from the same prior round
+(`reReview.priorRun`) — a full repeat beside a narrowed one — are listed apart (`siblingPair` in
+NDJSON), their findings compared by the ledger's identity of a finding (file and rule, the exact
+matcher without a rule), never by wording: how many both found and how many each found alone, beside
+each one's cost where it is usable (a partial cost, a lower bound only, is unknown). A row the shared prior round's record already held is carried by
+both whatever they read, so it is counted apart (`carried`), `null` when that record is not in the
+store and every row was compared.
+
+A round chained onto a prior round that filed its read carries `narrowedShadow`: what a round reading
+only what the prior round did not read completely would have skipped — `pairs` (lens tasks), `files`,
+`reasons` by count, `kept` (file reads it would still run, by why), `held` (why nothing narrows at
+all: a release, a scheduled full rescan, a dirty tree, a prior round with no read), and `savingUsd`,
+each task's price from its task ledger shared out over its files — `null` with `savingUnknown` when
+any task carries no price, never zero. The report says the same in "Would narrow (shadow)". Nothing
+is skipped: every lens still runs. A read repeats one only at the same head and range, by the same
+model tier, asked of the same host in the same way: no host says which model answered, so the
+attempt line whose answer was taken (the one answered since the task was last asked) names the
+host, its version, the host's agent the task ran on and where its prompt's body came from (`own`,
+craft's own agent; `claude-code:<agent>`, that Claude Code agent's body in the message on
+`review-task`; `bare`, none), the model the request named or, naming none, the model the host runs
+that agent on, and the models a host says answered where one does; any of them unknown or another
+keeps the read.
+Only OpenCode 2.x is asked, once per run, after the run's start: its version as its preflight
+reads it, and the models its tasks run on — each agent's own (`opencode debug agents`, an agent
+configured with a `model` of its own) and, for an agent without one, the configuration's
+(`opencode debug config`). Both are asked exactly as each task's `opencode run` is run: the same
+CLI, environment and directory, no flag of their own — so they reach the server a task reaches:
+a running one, or, with none running, the persistent OpenCode service they start themselves
+(`debug config` and `debug agents` resolve a server with autostart, as `session delete` after a
+task does; `opencode run` does not), which the run's tasks then attach to —, bounded in time and
+stopped with the run, a failure noted once. A task run any other way than the host was asked (another CLI, environment
+or directory) may have reached another server, so its model is unknown; so is the model of an
+agent the list does not name, or of every agent when the list could not be read. The version is
+the CLI's own (`--version` asks no server). A 1.x OpenCode and a delegated one are asked nothing; Codex and pi are asked nothing
+beyond their tasks; and the Claude Code workflow writes no attempt lines, so there every read is
+kept and the shadow measures nothing. The instructions must match too: craft's content and
+version, the run's options, the profile, the repository rules by each file's blob, each external
+system at its revision, and for a lens briefed by the consumers list (the Rust profile's) or its
+metrics table, the list itself — whether the code graph answered and why not, what it cut and its
+lines, all but the run directory's file it is kept in: the graph may answer one round and not the
+next, and a time bound cuts a list. A task over several profiles is one prompt: each member's
+read is briefed by all of it. A lens that left lines of its consumers list unmarked did not
+read completely. What follows from the head and range alone (design seed, prose, spec), this run's
+model text (the scout's intent, hot files and wording of the rules) and the re-review framing are
+not compared.
+
+Memory is compared by one rule over every record either round's memory held — each round's read
+keeps them all (`read.memory`), recalled or passed, and the records over each file —, a record
+known from round to round by the store's own ids, a derived id being only a label. A record out
+of force now (this round's recall names it stale or inactive, or a record it holds supersedes or
+answers it) keeps every read; so does one both rounds held whose kind, scope, lenses, deferral or
+text changed, or whose date moved to on or after the prior round's day (or to none); one the
+launcher passed (`priorDecisions`) in one round and not the other, a list no model wrote; and one
+only this round holds, dated on or after that day or naming none, which may be new. One both
+rounds held keeps the read of a file it reached in one round and not the other. A round whose
+recall did not read the store (it died, a query failed, the store was cut short or out of reach;
+`read.memoryUnread`) keeps every read: its memory is unknown, not empty. Only a record
+recalled in one round and simply absent from the other's recall, unchanged wherever it appears,
+or dated before that day in its copy, is recall noise. A text edit keeps the read though a lens
+judges by a record's scope: its title and reason are what the lens weighs a set-aside against, and
+the recall copies them verbatim. The security floor — security and each profile's safety lens — is
+never narrowed, and a round after fix commits keeps every read.
 
 Known gap: `enrich-cost` sums `agent-*.jsonl` transcripts in the workflow run directory. Claude Code
 2.1.286 on Linux was observed to write only `agent-*.meta.json` and `journal.jsonl` there, so no record

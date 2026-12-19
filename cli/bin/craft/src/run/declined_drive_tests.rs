@@ -201,4 +201,11 @@ async fn a_resume_that_took_something_or_an_audit_already_ended_is_recovered() {
     let done = |run: &Path| untaken(craft_triage::TriageError::Done(run.to_owned()));
     let (_, recovered, _) = resumed::<crate::run::triage::Triage>(&bench, done).await;
     assert!(recovered, "a done triage is answered by its status");
+    let bench = Bench::new(HostKind::Codex);
+    let other = |run: &Path| untaken(craft_triage::TriageError::OtherJudges(run.to_owned()));
+    let (_, recovered, _) = resumed::<crate::run::triage::Triage>(&bench, other).await;
+    assert!(
+        recovered,
+        "a triage another release's judges finished is answered by its status"
+    );
 }

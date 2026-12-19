@@ -188,6 +188,15 @@ pub struct Chain {
     /// @nick/craft, node #982).
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub dropped: Vec<LedgerRow>,
+    /// The priors, by their place in `priors`, reopened this round: by their carry-check, the code
+    /// around a dismissed one changed, or by a red team that defeated a resolved one's fix. Optional,
+    /// so a state written before it reads as a run that reopened none.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub reopened: Vec<usize>,
+    /// What the prior round read, as its record filed it, handed from [`begin`] to the run's
+    /// shadow ([`crate::read::shadow`]) and never kept in the state.
+    #[serde(skip)]
+    pub prior_read: Option<crate::read::Read>,
 }
 
 impl Chain {

@@ -4,7 +4,7 @@
 
 use craft_store::js::JsStr;
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
+use serde_json::{Map, Value};
 
 use crate::memory::Pull;
 use crate::report::Tier;
@@ -55,6 +55,76 @@ pub struct LedgerRow {
     /// #847); absent on any other row.
     #[serde(skip_serializing_if = "String::is_empty")]
     pub set_aside_note: String,
+    /// Every other field of the finding the row was filed from — its harm, its test gap, any mark
+    /// a later version adds — so a round reopening it reads the finding it was, the guards that
+    /// hold its severity among them; none of the round's own marks ([`ROUND_MARKS`]). Absent in a
+    /// row written before it, which reopens with the fields above alone; a reader that knows only
+    /// those passes over them (realm @nick/craft, node #1038).
+    #[serde(flatten, serialize_with = "own_free")]
+    pub kept: Map<String, Value>,
+}
+
+/// The keys a row files under fields of its own, which its kept fields never repeat.
+const OWN_KEYS: [&str; 17] = [
+    "file",
+    "line",
+    "symbol",
+    "severity",
+    "tier",
+    "disposition",
+    "source",
+    "ruleId",
+    "title",
+    "why",
+    "toolRule",
+    "sources",
+    "deferral",
+    "coveredBy",
+    "ruleBasis",
+    "verifySkipped",
+    "setAsideNote",
+];
+
+/// The marks a finding carries for the run that raised it, which its row does not keep: where in
+/// that run it came from (`dedup::stamped`, `dedup::with_rounds`) and the line it corrected
+/// (`lineFrom`, `anchor::reanchor_with`), what that run's verifiers said of it, how its memory set
+/// it aside (the row's disposition says that to the next round) or what its lens said of a
+/// record's ground then (`againstRecord`: how such a mark should outlive its round is a question
+/// of its own, realm @nick/craft, node #1040), its place among that run's priors, the judge's mark
+/// on it and a duplicate it dropped — and its `lens`, read by the matchers, so a row matches by
+/// its own fields alone. A round reopening it judges each of these afresh. Its `profile` is kept,
+/// so it is verified under its own (`state::own_profile_or_first`).
+const ROUND_MARKS: [&str; 19] = [
+    "foundBy",
+    "lensRound",
+    "foundInRound",
+    "foundInRounds",
+    "lineFrom",
+    "verifierReason",
+    "votesDiscarded",
+    "harmVerified",
+    "priorTier",
+    "priorDecision",
+    "priorKind",
+    "priorMatch",
+    "ruleTitle",
+    "lensAside",
+    "againstRecord",
+    "priorIndex",
+    "memoryContradicts",
+    "ledgerDupOfUnverifiedPrior",
+    "lens",
+];
+
+/// `kept` as a row files it, without a key the row writes under a field of its own: one written
+/// twice would make a reader refuse the whole round record.
+fn own_free<S: serde::Serializer>(kept: &Map<String, Value>, s: S) -> Result<S::Ok, S::Error> {
+    s.collect_map(kept.iter().filter(|(k, _)| !OWN_KEYS.contains(&k.as_str())))
+}
+
+/// Whether `key` of a finding rides its row as a kept field: neither the row's own nor the run's.
+fn kept_key(key: &str) -> bool {
+    !OWN_KEYS.contains(&key) && !ROUND_MARKS.contains(&key)
 }
 
 /// A question's deferral as a ledger row carries it (`Deferral` in `integrations/shared/ledger-deferral.mjs`).
@@ -148,6 +218,13 @@ impl LedgerRow {
             rule_basis: text("ruleBasis"),
             verify_skipped: text("verifySkipped"),
             set_aside_note: text("setAsideNote"),
+            kept: f
+                .as_object()
+                .into_iter()
+                .flatten()
+                .filter(|(k, _)| kept_key(k))
+                .map(|(k, v)| (k.clone(), v.clone()))
+                .collect(),
         }
     }
 
@@ -181,6 +258,9 @@ impl LedgerRow {
                 if !v.is_empty() {
                     obj.insert(k.into(), Value::String(v.clone()));
                 }
+            }
+            for (k, v) in self.kept.iter().filter(|(k, _)| kept_key(k)) {
+                obj.insert(k.clone(), v.clone());
             }
         }
         f
@@ -316,6 +396,10 @@ pub fn returns_as(f: &Value, t: &LedgerRow) -> bool {
         && text(f, "file") == t.file
         && fold_symbol(text(f, "symbol")) == fold_symbol(&t.symbol)
 }
+
+#[cfg(test)]
+#[path = "ledger_kept_tests.rs"]
+mod kept_tests;
 
 #[cfg(test)]
 mod tests {

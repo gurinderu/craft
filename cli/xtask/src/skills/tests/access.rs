@@ -66,6 +66,29 @@ fn a_skill_is_named_by_either_plugin_prefix_the_split_gives_it() {
 }
 
 #[test]
+fn a_plugin_prefix_counts_only_where_no_name_runs_into_it() {
+    let s = skills(&["review"]);
+    for text in [
+        "see minecraft:review",
+        "see xcraft-review:review",
+        "see my-craft:review",
+        "see 2craft-developer:review",
+        "see Xcraft:review",
+        "see my_craft:review",
+    ] {
+        assert!(named_skills(text, &s).is_empty(), "{text}");
+    }
+    for text in [
+        "craft:review",
+        "(craft:review)",
+        "`craft-review:review`",
+        "see/craft-developer:review",
+    ] {
+        assert_eq!(named_skills(text, &s), ["review"], "{text}");
+    }
+}
+
+#[test]
 fn a_backticked_skill_name_alone_counts_as_the_bodies_listed_them() {
     let s = skills(&[
         "nix-flakes",

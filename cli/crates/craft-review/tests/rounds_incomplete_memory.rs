@@ -50,7 +50,7 @@ fn a_finding_the_memory_set_aside_stays_in_an_incomplete_link() {
         s = submit(&run, json!({"dedup-rust": {"groups": []}}));
     }
     let v: Vec<Value> = (0..found.len())
-        .map(|i| json!({"index": i, "refuted": false, "citedLineMatches": true, "reachable": true, "premiseSupported": true, "behaviourIntended": false, "harmSupported": false, "confirmedHarmLevel": "none", "reason": "seen"}))
+        .map(|i| json!({"index": i, "refuted": false, "citedLineMatches": true, "reachable": true, "premiseSupported": true, "behaviourIntended": false, "testStrengthOnly": false, "harmSupported": false, "confirmedHarmLevel": "none", "reason": "seen"}))
         .collect();
     assert!(
         ids(&s).iter().any(|id| id == "verify-batch-0"),

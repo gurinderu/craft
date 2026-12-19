@@ -383,6 +383,11 @@ pub struct RunState {
     /// it reads as one no resume set aside.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub aside: String,
+    /// What each settled lens task read, which the round record files for the round after it, and
+    /// what a narrowing round would have skipped ([`crate::read`]). Optional, so a state written
+    /// before it reads as a run that kept none, chained onto no round.
+    #[serde(default, skip_serializing_if = "crate::read::Reads::is_empty")]
+    pub read: crate::read::Reads,
 }
 
 impl RunState {
@@ -420,6 +425,20 @@ pub fn finding_profile<'a>(run: &'a RunState, f: &'a Value) -> &'a str {
         .or_else(|| run.tracks.first().map(|t| t.profile.as_str()))
         .unwrap_or("")
 }
+
+/// A reopened prior `f` keeps the `profile` its row carried while the run has a part of that
+/// profile, so it is verified under its own; else the profile is dropped and it is verified under
+/// the run's first, as one that names none ([`finding_profile`]).
+pub fn own_profile_or_first(run: &RunState, f: &mut Value) {
+    let Some(o) = f.as_object_mut() else { return };
+    let known = |p: &str| run.tracks.iter().any(|t| t.profile == p);
+    if !o.get("profile").and_then(Value::as_str).is_some_and(known) {
+        o.remove("profile");
+    }
+}
+
+#[cfg(test)]
+mod profile_tests;
 
 /// The state file of the run in `dir`.
 #[must_use]

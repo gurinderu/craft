@@ -235,7 +235,7 @@ fn remembering(id: &str, recall: &Value) -> Value {
     } else if id == "match-judge" {
         json!({"verdicts": [{"pair": 0, "same": true, "violates": false, "why": "the same constant"}]})
     } else if id.starts_with("verify-batch") {
-        json!({"verdicts": [{"index": 0, "refuted": false, "citedLineMatches": true, "reachable": true, "premiseSupported": true, "behaviourIntended": false, "harmSupported": false, "confirmedHarmLevel": "none", "reason": "seen"}]})
+        json!({"verdicts": [{"index": 0, "refuted": false, "citedLineMatches": true, "reachable": true, "premiseSupported": true, "behaviourIntended": false, "testStrengthOnly": false, "harmSupported": false, "confirmedHarmLevel": "none", "reason": "seen"}]})
     } else {
         assert!(id.starts_with("verify-"), "{id}");
         common::verdict(false)

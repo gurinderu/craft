@@ -2,7 +2,7 @@
 //! is an exact file with the reason it is not reached; a sibling does not share it.
 
 /// The Claude Code engines: the Workflow tool loads each `src/<engine>.js` as built into `workflows/<engine>.js`.
-const ENGINES: [&str; 4] = ["audit", "review", "rust-audit", "triage-findings"];
+const ENGINES: [&str; 3] = ["audit", "review", "triage-findings"];
 
 /// What a host loads without an import from another module beyond the OpenCode package's entries, which the
 /// package's own materializer names, and the scripts a host's Markdown names, with who loads it. A test holds these to

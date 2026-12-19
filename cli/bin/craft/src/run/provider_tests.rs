@@ -14,6 +14,7 @@ fn host(kind: HostKind) -> Host {
         command: PathBuf::from("x"),
         agents: None,
         delegate: None,
+        identity: crate::run::identity::Identity::default(),
     }
 }
 
@@ -417,5 +418,47 @@ fn opencode_s_last_error_event_is_the_one_named() {
     assert_eq!(
         reported(&host(OpenCode), &e).as_deref(),
         Some("upstream exploded")
+    );
+}
+
+#[test]
+fn http_prefixed_statuses_are_parsed_without_matching_prose() {
+    for (line, expected) in [
+        ("HTTP 402 Payment Required", Some(402)),
+        ("HTTP/1.1 402 Payment Required", Some(402)),
+        ("HTTP/2 402 Payment Required", Some(402)),
+        ("HTTP 403 Forbidden", Some(403)),
+        ("HTTP/2 403 Forbidden", Some(403)),
+        ("HTTP 405 Method Not Allowed", Some(405)),
+        ("HTTP/1.1 429", Some(429)),
+        ("HTTP/2 429", Some(429)),
+        ("HTTP/1.1 429: slow down", Some(429)),
+        ("\u{feff} HTTP/2 402 Payment Required", Some(402)),
+        ("403 lines checked", None),
+        ("HTTP/2 requests: 429", None),
+        ("HTTP/foo 403 Forbidden", None),
+        ("HTTP/ 402 Payment Required", None),
+        ("HTTP/1..1 402 Payment Required", None),
+        ("HTTP/2 402 requests", None),
+        ("HTTP/2 429 requests", None),
+        ("step/1 403 Forbidden", None),
+        ("ééé 403 Forbidden", None),
+    ] {
+        assert_eq!(leading_status(line), expected, "{line}");
+    }
+    for kind in [HostKind::Agy, Pi] {
+        for line in [
+            "HTTP 402 Payment Required",
+            "HTTP/1.1 402 Payment Required",
+            "HTTP/2 402 Payment Required",
+        ] {
+            let e = quit("", line, &[line.into()]);
+            assert_eq!(stop(kind, &e), Some(said(line)), "{kind:?}: {line}");
+        }
+    }
+    let agy_html_model = quit("", "", &["403 Forbidden for model <html>".into()]);
+    assert_eq!(
+        status_line(&host(HostKind::Agy), &agy_html_model, |s| s == 403).as_deref(),
+        Some("403 Forbidden for model <html>")
     );
 }

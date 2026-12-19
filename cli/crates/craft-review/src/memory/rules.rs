@@ -24,6 +24,8 @@ use crate::tool::{finding_lenses, lens_words};
 
 #[cfg(test)]
 mod bound_tests;
+#[cfg(test)]
+mod long_tests;
 mod section;
 mod verdicts;
 
@@ -44,6 +46,24 @@ pub(super) fn is_critical(f: &Value) -> bool {
         .eq_ignore_ascii_case("critical")
 }
 
+/// Which severities the rule judge pairs with active project rules.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum RuleScope {
+    /// Every severity (used by `craft-triage` and `craft-audit`, where un-sifted Low/Info
+    /// findings still incur downstream validation or reporting).
+    All,
+    /// Critical, High, and Medium only (used by `craft-review`'s post-verification rule pass,
+    /// where Low/Info findings do not hold a verdict or merge).
+    MediumPlus,
+}
+
+/// Whether a finding is Low or Info, skipped under [`RuleScope::MediumPlus`].
+fn is_low_or_info(f: &Value) -> bool {
+    let s = crate::js::text(f.get("severity"));
+    let s = s.js_trim();
+    s.eq_ignore_ascii_case("low") || s.eq_ignore_ascii_case("info")
+}
+
 /// Whether rule `r` may cover `f`: its file inside the rule's scope, and, when the rule names a
 /// lens, raised by it (`ruleCandidate`).
 pub(super) fn candidate(f: &Value, r: &PriorDecision) -> bool {
@@ -61,8 +81,11 @@ pub(super) fn candidate(f: &Value, r: &PriorDecision) -> bool {
 pub(super) struct Pairs {
     rules: Vec<PriorDecision>,
     superseded: Vec<String>,
-    /// Every candidate pair as (finding, rule) indices, ranked: those past [`SENT_MAX`] are cut.
+    /// Every candidate pair as (finding, rule) indices, ranked: those past [`SENT_MAX`] are cut,
+    /// the pairs of a rule whose title no judge takes whole ([`judge::judgeable`]) last.
     pairs: Vec<(usize, usize)>,
+    /// In-scope Low/Info findings skipped under [`RuleScope::MediumPlus`].
+    skipped_low_or_info: usize,
     /// No reviewed paths were given to rank by.
     pathless: bool,
 }
@@ -110,11 +133,21 @@ impl Pairs {
     /// among them, before Critical ones (`rulePairs`).
     /// Past the bound the pairs of findings on the reviewed `focus` paths go first, then each
     /// finding's first rule before any finding's second ([`bounds::spread`]).
-    pub(super) fn new(findings: &[Value], records: &[PriorDecision], focus: &[String]) -> Self {
+    pub(super) fn new(
+        findings: &[Value],
+        records: &[PriorDecision],
+        focus: &[String],
+        scope: RuleScope,
+    ) -> Self {
         let (rules, gone) = active(records);
         let rules: Vec<PriorDecision> = rules.into_iter().cloned().collect();
         let mut pairs: Vec<(usize, usize)> = Vec::new();
+        let mut skipped_low_or_info = 0;
         for (fi, f) in findings.iter().enumerate() {
+            if scope == RuleScope::MediumPlus && is_low_or_info(f) {
+                skipped_low_or_info += usize::from(rules.iter().any(|r| candidate(f, r)));
+                continue;
+            }
             for (ri, r) in rules.iter().enumerate() {
                 if candidate(f, r) {
                     pairs.push((fi, ri));
@@ -128,17 +161,32 @@ impl Pairs {
                 .map_or(u8::MAX, |f| u8::from(is_critical(f)))
         };
         pairs.sort_by_key(|&(fi, ri)| group(fi, ri));
-        let pairs = bounds::spread(pairs, SENT_MAX, findings, focus, &group);
+        let fits = |&(_, ri): &(usize, usize)| rules.get(ri).is_some_and(judge::judgeable);
+        let (pairs, long): (Vec<_>, Vec<_>) = pairs.into_iter().partition(fits);
+        let mut pairs = bounds::spread(pairs, SENT_MAX, findings, focus, &group);
+        pairs.extend(long);
         Self {
             rules,
             superseded: gone.iter().map(|d| d.id.clone()).collect(),
             pairs,
+            skipped_low_or_info,
             pathless: focus.is_empty(),
         }
     }
 
+    /// How many of the pairs the judges are handed: those in the bound before the first of a rule
+    /// whose title no judge takes whole.
     pub(super) fn sent(&self) -> usize {
-        self.pairs.len().min(SENT_MAX)
+        self.pairs
+            .iter()
+            .take_while(|&&(_, ri)| self.rules.get(ri).is_some_and(judge::judgeable))
+            .count()
+            .min(SENT_MAX)
+    }
+
+    /// The rule of index `ri`.
+    pub(super) fn rule(&self, ri: usize) -> Option<&PriorDecision> {
+        self.rules.get(ri)
     }
 
     /// The rule judge's tasks over the pairs in its bound, [`PAIRS_MAX`] pairs each — `rule-judge`,
@@ -206,10 +254,19 @@ pub(super) fn apply(
     }
     if p.pairs.is_empty() {
         if !p.rules.is_empty() {
-            out.notes.push(format!(
-                "{} project rule(s) given, no finding in their scope",
-                p.rules.len()
-            ));
+            let note = if p.skipped_low_or_info > 0 {
+                format!(
+                    "{} project rule(s) given, no Medium+ finding in their scope ({} Low/Info finding(s) skipped)",
+                    p.rules.len(),
+                    p.skipped_low_or_info
+                )
+            } else {
+                format!(
+                    "{} project rule(s) given, no finding in their scope",
+                    p.rules.len()
+                )
+            };
+            out.notes.push(note);
         }
         out.kept = findings;
         return out;
@@ -217,15 +274,16 @@ pub(super) fn apply(
     let r = read(p, findings.len(), answers);
     let against = r.against.iter().filter(|a| a.is_some()).count();
     let mut names: Vec<(String, Vec<String>)> = Vec::new();
+    for &(fi, ri) in &r.long {
+        let why = p.rules.get(ri).map(|d| format!(
+            "the title of rule {} is over {} chars — a judge is handed a rule's title whole or not at all, since a clipped one may lose the clause that narrows it; shorten the rule to its claim",
+            d.id,
+            judge::TITLE_MAX
+        ));
+        name_unjudged(&mut names, &findings, &r, fi, why);
+    }
     for (fi, why) in &r.unjudged {
-        let covered = r.covers.get(*fi).is_some_and(Option::is_some);
-        let Some(f) = findings.get(*fi).filter(|_| !covered) else {
-            continue;
-        };
-        match names.iter_mut().find(|(w, _)| w == why) {
-            Some((_, list)) => list.push(judge::finding_name(f)),
-            None => names.push((why.clone(), vec![judge::finding_name(f)])),
-        }
+        name_unjudged(&mut names, &findings, &r, *fi, Some(why.clone()));
     }
     for (fi, f) in findings.into_iter().enumerate() {
         let covers = r.covers.get(fi).and_then(Option::as_ref);
@@ -266,6 +324,25 @@ pub(super) fn apply(
     out
 }
 
+/// Adds finding `fi` under `why` to the `names` of the findings a rule's scope holds that no
+/// verdict covered, unless another rule covers it.
+fn name_unjudged(
+    names: &mut Vec<(String, Vec<String>)>,
+    findings: &[Value],
+    r: &verdicts::Read,
+    fi: usize,
+    why: Option<String>,
+) {
+    let covered = r.covers.get(fi).is_some_and(Option::is_some);
+    let (Some(f), Some(why)) = (findings.get(fi).filter(|_| !covered), why) else {
+        return;
+    };
+    match names.iter_mut().find(|(w, _)| *w == why) {
+        Some((_, list)) => list.push(judge::finding_name(f)),
+        None => names.push((why, vec![judge::finding_name(f)])),
+    }
+}
+
 /// `f` covered by rule `d`, the judge's `why` its match, its mark appended to its field `key`.
 fn covered(f: &Value, d: &PriorDecision, why: &str, key: &str) -> Value {
     covered_as(f, d, &format!("covered by judge: {why}"), key)
@@ -281,7 +358,11 @@ pub(super) fn covered_as(f: &Value, d: &PriorDecision, how: &str, key: &str) -> 
     noted(
         f,
         key,
-        &format!("COVERED BY PROJECT RULE: {} (rule {})", d.title, d.id),
+        &format!(
+            "COVERED BY PROJECT RULE: {} (rule {})",
+            judge::clip(&d.title, WHY_MAX),
+            d.id
+        ),
         &[
             ("priorTier", Value::from(tier)),
             ("priorDecision", Value::from(d.id.as_str())),

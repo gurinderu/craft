@@ -1,4 +1,4 @@
-//! `craft review run --backend codex|pi|opencode`: the whole review in one command, the binary
+//! `craft review run --backend codex|pi|opencode|agy`: the whole review in one command, the binary
 //! itself driving its step protocol (realm @nick/craft, nodes #453, #499) — each task run as its
 //! own process of the host's CLI, under one concurrency limit, the answers handed in, until the
 //! verdict. Progress goes to stderr, as lines or, with `--events json`, as events (#506); the
@@ -20,6 +20,7 @@ mod ending;
 mod events;
 mod findings;
 mod host;
+mod identity;
 mod limit;
 mod lock;
 #[cfg(test)]
@@ -73,6 +74,10 @@ pub(crate) mod ours;
 #[cfg(test)]
 #[path = "../../../../test-support/cpu.rs"]
 pub(crate) mod cpu;
+// A run directory reached through a symbolic link and `..`.
+#[cfg(all(test, unix))]
+#[path = "../../../../test-support/linked_run.rs"]
+pub(crate) mod linked_run;
 
 use std::io::Write;
 use std::num::NonZeroUsize;
@@ -86,6 +91,7 @@ use clap::ValueEnum;
 use drive::Driver;
 use events::{Event, Sink};
 use host::Host;
+use identity::Identity;
 use protocol::InProcess;
 use round::RoundCtx;
 
@@ -94,6 +100,8 @@ use round::RoundCtx;
 pub enum HostKind {
     /// `codex exec`, read-only and ephemeral, one per task.
     Codex,
+    /// Google Antigravity CLI, one headless process per task.
+    Agy,
     /// `pi -p`, isolated and with read-only tools, one per task.
     Pi,
     /// Craft's read-only agents: one `opencode run` per task, or a child session with `--delegate`.
@@ -127,7 +135,7 @@ pub struct HostArgs {
     #[arg(long, value_enum)]
     pub backend: HostKind,
     /// At most this many task processes at once, 1 to 16; absent, `CRAFT_<HOST>_CONCURRENCY`
-    /// (`CODEX`, `PI`, `OPENCODE`), else 4.
+    /// (`CODEX`, `PI`, `OPENCODE`, `AGY`), else 4.
     #[arg(long, value_parser = clap::value_parser!(u8).range(1..=16))]
     pub concurrency: Option<u8>,
     /// The host's model for the binary's Claude tiers: one name for every tier, or
@@ -141,7 +149,7 @@ pub struct HostArgs {
     /// haiku low. A model `--models` names with its own `:<level>` keeps it.
     #[arg(long)]
     pub thinking: Option<String>,
-    /// The host CLI to run; absent, `CRAFT_<HOST>_BIN`, else `codex`, `pi` or `opencode` on the
+    /// The host CLI to run; absent, `CRAFT_<HOST>_BIN`, else `codex`, `pi`, `opencode` or `agy` on the
     /// PATH.
     #[arg(long)]
     pub host_bin: Option<PathBuf>,
@@ -232,6 +240,7 @@ fn ready_among(
     found: args::Finders<'_>,
 ) -> Result<(NonZeroUsize, Host, PathBuf), String> {
     let (concurrency, mut host) = concurrency_of(args).and_then(|c| Ok((c, host_of(args)?)))?;
+    let mut known = Identity::default();
     let root = if args.delegate {
         if host.kind != HostKind::OpenCode || !sink.json() {
             return Err("--delegate is opencode's alone, with --events json".into());
@@ -244,10 +253,12 @@ fn ready_among(
         let ready = opencode::preflight(&host.command, repo, &|l| sink.log(l))?;
         let root = root_among(given, saved, Some(&|l| sink.log(l)), found)?;
         host.agents = reads::readable(ready.agents, &ready.reads, &root, &|l| sink.log(l));
+        known = Identity::known(Some(ready.version));
         root
     } else {
         root_among(given, saved, None, found)?
     };
+    host.identity = known;
     // Said once the host is ready, so a refusal before it stays the stream's one event.
     sink.log(&format!("craft plugin root: {}", root.display()));
     Ok((concurrency, host, root))

@@ -1,7 +1,7 @@
 //! Tasks and answers travel as files, never through a model's copy (realm @nick/craft, node #453),
 //! as every kind of run lays them out ([`craft_step::handoff`]): the review renders each pending
-//! task's prompt with the skills it names and, when its schema asks, the note on saying it could
-//! not look.
+//! task's prompt with the skills it names — a lens's with what of them is not its own —, and, when
+//! its schema asks, the note on saying it could not look.
 
 use std::path::Path;
 
@@ -9,7 +9,7 @@ pub use craft_step::handoff::{answers_dir, tasks_dir};
 
 use crate::Error;
 use crate::blocked;
-use crate::state::{RunState, Task};
+use crate::state::{RunState, Task, TaskKind};
 
 /// Writes every pending task's prompt (a retry's with why its last answer was refused) and schema,
 /// and makes the answers directory.
@@ -18,11 +18,25 @@ use crate::state::{RunState, Task};
 /// When a task id is not file-safe, a prompt's content is missing, or a file cannot be written.
 pub(crate) fn write_pending(dir: &Path, run: &RunState) -> Result<(), Error> {
     craft_step::handoff::write_pending(dir, &run.tasks, |task: &Task| {
+        let skills = crate::prompts::skills::block(&run.context, &task.prompt);
+        let scope = if is_lens(&task.kind) && !skills.is_empty() {
+            crate::prompts::skills::lens_scope()?
+        } else {
+            String::new()
+        };
         Ok(format!(
-            "{}{}{}",
+            "{}{skills}{scope}{}",
             task.prompt_text(),
-            crate::prompts::skills::block(&run.context, &task.prompt),
             blocked::note(&task.schema)?
         ))
     })
 }
+
+/// Whether a task of `kind` is a lens, judging by its rubric: a lens of the roster or a critic's.
+fn is_lens(kind: &TaskKind) -> bool {
+    matches!(kind, TaskKind::Lens { .. } | TaskKind::CriticLens { .. })
+}
+
+#[cfg(test)]
+#[path = "handoff_tests.rs"]
+mod tests;

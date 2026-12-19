@@ -58,6 +58,11 @@ pub struct RoundRecord {
     /// again from here. Empty when it read the whole branch, or in a finished run's record.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub from: String,
+    /// What the round's lenses read ([`crate::read`]), which a later round's shadow compares its
+    /// own reads with. Absent in a record written before it, which reads as a round that filed
+    /// none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub read: Option<crate::read::Read>,
 }
 
 #[expect(
@@ -287,6 +292,7 @@ pub fn record(
         scope: String::new(),
         incomplete: false,
         from: String::new(),
+        read: None,
     }
 }
 

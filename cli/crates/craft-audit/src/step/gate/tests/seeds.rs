@@ -46,7 +46,7 @@ fn a_tool_seed_reaches_the_lenses_of_its_files_and_its_verifier_with_the_gate_pr
     assert!(v.contains("The gate invoked the tools as: \""), "{v}");
     assert!(v.contains("`semgrep scan --json"), "{v}");
     let vote = json!({"index": 0, "refuted": false, "citedLineMatches": true, "reachable": true,
-        "premiseSupported": true, "behaviourIntended": false, "harmSupported": true,
+        "premiseSupported": true, "behaviourIntended": false, "testStrengthOnly": false, "harmSupported": true,
         "confirmedHarmLevel": "outage", "reason": "semgrep says so again"});
     answer(
         &s.run,

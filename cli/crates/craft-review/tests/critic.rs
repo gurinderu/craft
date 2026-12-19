@@ -80,6 +80,11 @@ fn the_critic_admits_a_lens_and_its_finding_is_verified() {
         p.contains("Earlier lenses already produced 1 findings"),
         "{p}"
     );
+    // A critic's lens reads its rubric as a lens does, its session sections said not to be its own.
+    assert!(
+        p.contains("SKILL FILES:") && p.contains("RUBRIC SCOPE: "),
+        "{p}"
+    );
 
     let found = [
         titled("High", 1, "f returns 1"),

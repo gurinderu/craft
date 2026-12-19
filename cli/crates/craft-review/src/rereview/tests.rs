@@ -489,3 +489,30 @@ fn a_red_team_runs_on_the_model_it_is_handed_not_a_fixed_one() {
         );
     }
 }
+
+#[test]
+fn a_carry_check_or_a_red_team_that_reopens_a_prior_names_it_and_no_other() {
+    for (check, reopened) in [(Some(true), vec![0]), (Some(false), vec![]), (None, vec![])] {
+        let mut c = rejected_at_40();
+        judge(&mut c, &[carried(0, check)]);
+        assert_eq!(c.reopened, reopened, "{check:?}");
+    }
+    // A red team that defeats a resolved High's fix reopens it; one that does not leaves it.
+    let mut c = chained(vec![
+        row("a", "R1", "open", "confirmed"),
+        row("b", "R2", "open", "confirmed"),
+    ]);
+    for p in &mut c.priors {
+        p.fate = Fate::Resolved;
+    }
+    let attack = |prior: usize, defeated: bool| {
+        let mut t = adjudicated(
+            prior,
+            Some(json!({"defeated": defeated, "attack": "x breaks it"})),
+        );
+        t.kind = TaskKind::RedTeam { prior };
+        t
+    };
+    take_attacks(&mut c, &[attack(0, false), attack(1, true)]);
+    assert_eq!(c.reopened, [1]);
+}

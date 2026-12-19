@@ -64,6 +64,7 @@ pub(super) fn join(cwd: &Path, chain: &mut Chain, prior: Prior, full_every: u32)
         &record.head,
         &record.ledger,
     ));
+    chain.prior_read = record.read;
     chain.prior = Some(PriorRun {
         dir: dir.display().to_string(),
         round: record.round,

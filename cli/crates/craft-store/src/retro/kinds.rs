@@ -123,7 +123,7 @@ pub fn add(
         kind.agents += a;
     }
     let key = crate::parts::part_key(r);
-    let run = r.text_units("cliRun").to_utf8_lossy();
+    let run = crate::parts::cli_run(r).to_utf8_lossy();
     let cost = r.get("cost").cloned();
     if key.is_none() && (run.is_empty() || problem::problem(cost.as_ref()).is_none()) {
         let by = price(kind, cost.as_ref(), None);
