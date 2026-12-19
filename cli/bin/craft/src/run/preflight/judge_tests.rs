@@ -21,6 +21,7 @@ pub(super) fn host(kind: HostKind) -> Host {
         agents: None,
         delegate: None,
         identity: crate::run::identity::Identity::default(),
+        derived_models: Vec::new(),
     }
 }
 

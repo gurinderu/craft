@@ -40,6 +40,7 @@ fn opencode(agents: &[&str]) -> crate::run::host::Host {
         agents: Some(listed(agents)),
         delegate: None,
         identity: crate::run::identity::Identity::default(),
+        derived_models: Vec::new(),
     }
 }
 

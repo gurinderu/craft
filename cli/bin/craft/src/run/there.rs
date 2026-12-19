@@ -67,6 +67,7 @@ esac
             agents: Some(vec!["build".into(), "review-task".into()]),
             delegate: None,
             identity: crate::run::identity::Identity::default(),
+            derived_models: Vec::new(),
         }
     }
 
@@ -129,6 +130,7 @@ esac
             agents: None,
             delegate: None,
             identity: crate::run::identity::Identity::default(),
+            derived_models: Vec::new(),
         };
         let there = host_in(&host, Path::new("/nowhere"), Path::new("/craft"), &|_| {}).unwrap();
         assert_eq!(there.command, host.command);

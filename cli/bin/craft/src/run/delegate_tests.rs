@@ -338,6 +338,7 @@ async fn a_reply_with_no_answer_is_no_answer_and_an_error_is_a_failed_exit() {
         agents: None,
         delegate: None,
         identity: crate::run::identity::Identity::default(),
+        derived_models: Vec::new(),
     };
     assert!(stops(&host, &error), "no further task starts");
     assert!(matches!(
@@ -1004,6 +1005,7 @@ fn a_host_that_stopped_answering_stops_the_run_and_is_logged_as_a_stop() {
         agents: None,
         delegate: None,
         identity: crate::run::identity::Identity::default(),
+        derived_models: Vec::new(),
     };
     let gone = AgentError::HostGone("its input to craft ended".into());
     assert!(stops(&host, &gone));

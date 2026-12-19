@@ -814,3 +814,106 @@ async fn probes_settled(bench: &Bench, mark: &str) -> Vec<String> {
         tokio::time::sleep(Duration::from_millis(20)).await;
     }
 }
+
+#[tokio::test]
+async fn agy_preflight_probes_every_distinct_derived_tier_before_the_first_task() {
+    let mut bench = Bench::new(HostKind::Agy);
+    bench.preflight = true;
+    bench.models = [
+        ("opus", "gemini-4-neon-high"),
+        ("sonnet", "gemini-4-neon-medium"),
+        ("haiku", "gemini-4-carbon-low"),
+    ]
+    .into_iter()
+    .map(|(t, m)| (t.to_owned(), m.to_owned()))
+    .collect();
+    bench.derived_models = vec![
+        "gemini-4-neon-high".into(),
+        "gemini-4-neon-medium".into(),
+        "gemini-4-carbon-low".into(),
+    ];
+    let (host, real, log) = (
+        bench.path("host"),
+        bench.path("host.real"),
+        bench.path("log"),
+    );
+    std::fs::rename(&host, &real).unwrap();
+    let script = format!(
+        "#!/bin/sh\necho \"$@\" >> '{log}/invoked'\ncase \" $* \" in *\" --json-schema \"*) exec '{real}' \"$@\";; esac\ncat >/dev/null\necho '{{\"event\":\"result\",\"result\":{{\"status\":\"SUCCESS\",\"response\":\"OK\"}}}}'\n",
+        log = log.display(),
+        real = real.display()
+    );
+    write_executable(&host, &script).unwrap();
+    let mut fake = bench.fake(vec![Spec("a", "do a", None)]);
+    fake.later = vec![Spec("b", "do b SONNET", None)];
+    let answer = bench.drive(&fake).await;
+    assert!(answer.finished, "{}", answer.text);
+    let invoked = bench.invoked();
+    assert_eq!(
+        invoked.len(),
+        5,
+        "three upfront probes + two tasks, zero re-probes in round 2: {invoked:?}"
+    );
+    let probes = invoked.get(..3).unwrap_or_default();
+    for slug in [
+        "gemini-4-neon-high",
+        "gemini-4-neon-medium",
+        "gemini-4-carbon-low",
+    ] {
+        assert!(
+            probes
+                .iter()
+                .any(|c| c.contains(&format!("--model {slug}")) && !c.contains("--json-schema")),
+            "missing probe for {slug}: {probes:?}"
+        );
+    }
+    assert!(
+        invoked[3].contains("--model gemini-4-neon-high")
+            && invoked[4].contains("--model gemini-4-neon-medium"),
+        "tasks use their derived tiers: {invoked:?}"
+    );
+}
+
+#[tokio::test]
+async fn agy_refused_derived_tier_stops_at_preflight_before_any_task_runs() {
+    let mut bench = Bench::new(HostKind::Agy);
+    bench.preflight = true;
+    bench.models = [
+        ("opus", "gemini-4-neon-high"),
+        ("sonnet", "gemini-4-neon-medium"),
+        ("haiku", "gemini-4-carbon-low"),
+    ]
+    .into_iter()
+    .map(|(t, m)| (t.to_owned(), m.to_owned()))
+    .collect();
+    bench.derived_models = vec![
+        "gemini-4-neon-high".into(),
+        "gemini-4-neon-medium".into(),
+        "gemini-4-carbon-low".into(),
+    ];
+    let error = agy_selection("gemini-4-carbon-low");
+    let refused = json!({"event":"result","result":{"status":"ERROR","error":error}});
+    let (host, real, log) = (
+        bench.path("host"),
+        bench.path("host.real"),
+        bench.path("log"),
+    );
+    std::fs::rename(&host, &real).unwrap();
+    let script = format!(
+        "#!/bin/sh\necho \"$@\" >> '{log}/invoked'\ncat >/dev/null\ncase \" $* \" in\n  *\" --model gemini-4-carbon-low \"*) printf '%s\\n' '{refused}'; exit 1;;\n  *) echo '{{\"event\":\"result\",\"result\":{{\"status\":\"SUCCESS\",\"response\":\"OK\"}}}}';;\nesac\n",
+        log = log.display()
+    );
+    write_executable(&host, &script).unwrap();
+    let fake = bench.fake(vec![Spec("a", "do a", None)]);
+    let answer = bench.drive(&fake).await;
+    assert!(!answer.finished, "{}", answer.text);
+    assert!(
+        answer
+            .text
+            .contains("preflight: gemini-4-carbon-low was refused before any task ran"),
+        "{}",
+        answer.text
+    );
+    assert!(bench.calls().is_empty(), "no task dispatched");
+    assert!(fake.submits.borrow().is_empty(), "nothing submitted");
+}

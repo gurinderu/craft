@@ -330,6 +330,7 @@ struct Bench {
     stop_calls: usize,
     /// What the host's preflight said of it: nothing but where a test gives it.
     identity: crate::run::identity::Identity,
+    derived_models: Vec<String>,
 }
 
 impl Bench {
@@ -377,6 +378,7 @@ impl Bench {
             stop_once: None,
             stop_calls: 0,
             identity: crate::run::identity::Identity::default(),
+            derived_models: Vec::new(),
         }
     }
 
@@ -411,6 +413,7 @@ impl Bench {
             agents: self.agents.clone(),
             delegate: self.delegate.clone(),
             identity: self.identity.clone(),
+            derived_models: self.derived_models.clone(),
         };
         let (root, repo) = (self.path("root"), self.path("repo"));
         // The kind's own command, as each kind's run names it.

@@ -15,6 +15,7 @@ fn host(kind: HostKind, command: PathBuf) -> Host {
         agents: None,
         delegate: None,
         identity: Identity::default(),
+        derived_models: Vec::new(),
     }
 }
 

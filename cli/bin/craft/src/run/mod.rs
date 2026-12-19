@@ -6,6 +6,7 @@
 //! had nothing to review), 1 on one cut short or stopped, 2 on an argument or a host refused
 //! before anything ran.
 
+mod agy;
 mod args;
 mod attempt;
 pub(crate) mod audit;
@@ -138,9 +139,10 @@ pub struct HostArgs {
     /// (`CODEX`, `PI`, `OPENCODE`, `AGY`), else 4.
     #[arg(long, value_parser = clap::value_parser!(u8).range(1..=16))]
     pub concurrency: Option<u8>,
-    /// The host's model for the binary's Claude tiers: one name for every tier, or
-    /// `opus=<model>,sonnet=<model>,haiku=<model>` (any of them; opencode's as
-    /// `provider/model`); absent, `CRAFT_<HOST>_MODELS`, else the host's own configured model.
+    /// The host's model for the binary's Claude tiers: one name for every tier (on agy, verified
+    /// lower tiers are derived from `agy models`), or `opus=<model>,sonnet=<model>,haiku=<model>`
+    /// (any of them; opencode's as `provider/model`); absent, `CRAFT_<HOST>_MODELS`, else the
+    /// host's own configured model.
     #[arg(long)]
     pub models: Option<String>,
     /// pi only: how hard each tier's model thinks — one level for every tier, or
@@ -258,9 +260,17 @@ fn ready_among(
     } else {
         root_among(given, saved, None, found)?
     };
+    if host.kind == HostKind::Agy
+        && let Some(anchor) = args::bare_model_spec(args)
+    {
+        agy::resolve_tiers(&mut host, &anchor, repo);
+    }
     host.identity = known;
     // Said once the host is ready, so a refusal before it stays the stream's one event.
     sink.log(&format!("craft plugin root: {}", root.display()));
+    if !host.derived_models.is_empty() {
+        sink.log(&agy::tiers_summary(&host.models));
+    }
     Ok((concurrency, host, root))
 }
 
