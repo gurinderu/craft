@@ -78,7 +78,7 @@ impl Key {
 /// The program `tool` names, as the path it resolves to with its size and modification time, so
 /// another build of it is another key; `None` when it cannot be found.
 fn identity(tool: &str) -> Option<String> {
-    let real = located(tool, std::env::var_os("PATH"))?
+    let real = located(tool, std::env::var_os("PATH"), std::env::consts::EXE_SUFFIX)?
         .canonicalize()
         .ok()?;
     let m = real.metadata().ok()?;
@@ -103,12 +103,17 @@ pub(super) fn exe_name(tool: &str, suffix: &str) -> String {
     }
 }
 
-/// Where `tool` is: itself when it is a path of more than one component, else the first file of its name on `path`.
-pub(super) fn located(tool: &str, path: Option<std::ffi::OsString>) -> Option<PathBuf> {
+/// Where `tool` is: itself when it is a path of more than one component, else the first file of
+/// its name (carrying `suffix` if not already present) on `path`.
+pub(super) fn located(
+    tool: &str,
+    path: Option<std::ffi::OsString>,
+    suffix: &str,
+) -> Option<PathBuf> {
     if Path::new(tool).components().count() > 1 {
         return Some(PathBuf::from(tool));
     }
-    let named = exe_name(tool, std::env::consts::EXE_SUFFIX);
+    let named = exe_name(tool, suffix);
     std::env::split_paths(&path?)
         .map(|d| d.join(&named))
         .find(|p| p.is_file())

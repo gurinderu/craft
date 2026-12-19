@@ -58,6 +58,9 @@ pub(super) fn take(
     deadline: Instant,
     cancel: &Cancel,
 ) -> Result<Lock, CbmError> {
+    if cancel.is_cancelled() {
+        return Err(CbmError::Stopped);
+    }
     let failed = |e: std::io::Error| CbmError::Output(format!("the index lock of {project}: {e}"));
     craft_store::home_dir::create_dir_all(locks).map_err(failed)?;
     let dir = lock_dir(locks, project);

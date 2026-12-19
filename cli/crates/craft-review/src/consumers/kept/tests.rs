@@ -1,6 +1,7 @@
-//! Where the graph's program is found, a key's lock, and how long an answer is kept.
+//! Where the graph's program is found, stopping on a key's lock, and how long an answer is kept.
 
-use std::time::{Duration, SystemTime};
+use std::path::PathBuf;
+use std::time::{Duration, Instant, SystemTime};
 
 use super::key::{Key, digest, exe_name, file, located};
 use super::lock::locked;
@@ -10,31 +11,37 @@ use crate::consumers::answer::Answer;
 
 fn sample_key() -> Key {
     serde_json::from_value(serde_json::json!({
-        "craft": "0.0.0",
-        "tool": "cbm",
-        "walk": "walk",
-        "top": "/repo",
-        "head": "abc",
-        "since": "merge-base 000",
-        "worktree": "",
-        "files": ["src/lib.rs"],
-        "metrics": false,
-        "symbols": [],
+        "craft": "0.0.0", "tool": "cbm", "walk": "walk", "top": "/repo",
+        "head": "abc", "since": "merge-base 000", "worktree": "",
+        "files": ["src/lib.rs"], "metrics": false, "symbols": [],
     }))
     .unwrap()
+}
+
+fn aged(path: PathBuf, hours: u64) -> PathBuf {
+    let f = std::fs::File::create(&path).unwrap();
+    f.set_modified(SystemTime::now() - Duration::from_hours(hours))
+        .unwrap();
+    path
 }
 
 #[test]
 fn a_bare_name_is_found_on_the_path_and_a_path_is_taken_as_it_is() {
     let t = tempfile::tempdir().unwrap();
-    let named = format!("cbm{}", std::env::consts::EXE_SUFFIX);
+    let suffix = std::env::consts::EXE_SUFFIX;
+    let named = format!("cbm{suffix}");
+    let want = Some(t.path().join(&named));
     std::fs::write(t.path().join(&named), "").unwrap();
+    std::fs::write(t.path().join("tool.exe"), "").unwrap();
     let path = Some(t.path().as_os_str().to_owned());
-    assert_eq!(located("cbm", path), Some(t.path().join(&named)));
-    assert_eq!(located("cbm", Some("".into())), None);
+    assert_eq!(located("cbm", path.clone(), suffix), want);
+    assert_eq!(located(&named, path.clone(), suffix), want);
+    let exe = Some(t.path().join("tool.exe"));
+    assert_eq!(located("tool", path.clone(), ".exe"), exe);
+    assert_eq!(located("tool.exe", path, ".exe"), exe);
+    assert_eq!(located("cbm", Some("".into()), suffix), None);
     let at = t.path().join("elsewhere").join("cbm");
-    let named = at.display().to_string();
-    assert_eq!(located(&named, None), Some(at));
+    assert_eq!(located(&at.display().to_string(), None, suffix), Some(at));
     assert_eq!(exe_name("cbm", ""), "cbm");
     assert_eq!(exe_name("cbm", ".exe"), "cbm.exe");
     assert_eq!(exe_name("cbm.exe", ".exe"), "cbm.exe");
@@ -45,64 +52,18 @@ fn a_bare_name_is_found_on_the_path_and_a_path_is_taken_as_it_is() {
 #[test]
 fn a_keep_removes_the_answers_kept_longer_than_thirty_days_and_no_younger_one() {
     let t = tempfile::tempdir().unwrap();
-    let aged = |name: &str, hours: u64| {
-        let p = t.path().join(name);
-        let f = std::fs::File::create(&p).unwrap();
-        f.set_modified(SystemTime::now() - Duration::from_hours(hours))
-            .unwrap();
-        p
-    };
-    let old = aged("old.json", 30 * 24 + 1);
-    let young = aged("young.json", 30 * 24 - 1);
+    let old = aged(t.path().join("old.json"), 30 * 24 + 1);
+    let young = aged(t.path().join("young.json"), 30 * 24 - 1);
     prune(t.path());
     assert!(!old.exists() && young.exists());
 }
 
 #[test]
-fn a_key_s_lock_is_had_by_one_run_at_a_time_and_waited_for_no_longer_than_asked() {
-    let t = tempfile::tempdir().unwrap();
-    let wait = Duration::from_millis(300);
-    let none = Cancel::default();
-    let first = locked(t.path(), "k", wait, &none).unwrap();
-    let start = std::time::Instant::now();
-    assert!(locked(t.path(), "k", wait, &none).is_none());
-    assert!(start.elapsed() >= wait, "it did not wait");
-    assert!(
-        locked(t.path(), "other", wait, &none).is_some(),
-        "another key's"
-    );
-    let stopped = Cancel::default();
-    stopped.cancel();
-    let start = std::time::Instant::now();
-    assert!(locked(t.path(), "k", Duration::from_secs(30), &stopped).is_none());
-    assert!(
-        start.elapsed() < Duration::from_secs(5),
-        "a stop was waited through"
-    );
-    drop(first);
-    assert!(
-        locked(t.path(), "k", wait, &none).is_some(),
-        "a lock let go stays had"
-    );
-}
-
-#[test]
-fn a_stopped_run_waiting_on_a_held_key_lock_never_asks_the_graph() {
+fn a_pre_stopped_run_never_creates_locks_or_asks_the_graph() {
     let t = tempfile::tempdir().unwrap();
     let k = sample_key();
-    let held = locked(
-        &t.path().join("locks"),
-        &digest(&k),
-        Duration::from_secs(1),
-        &Cancel::default(),
-    )
-    .unwrap();
     let cancel = Cancel::default();
-    let stopper = cancel.clone();
-    let thread = std::thread::spawn(move || {
-        std::thread::sleep(Duration::from_millis(150));
-        stopper.cancel();
-    });
+    cancel.cancel();
     let mut asked = false;
     let (answer, word) = answered_within(
         Some((&k, t.path())),
@@ -115,22 +76,58 @@ fn a_stopped_run_waiting_on_a_held_key_lock_never_asks_the_graph() {
         ),
         &cancel,
     );
+    assert!(!asked, "a stopped run called ask()");
+    assert_eq!(answer.skipped, STOPPED);
+    assert!(!answer.indexed && word.is_empty());
+    assert!(!t.path().join("locks").exists(), "locks dir was created");
+}
+
+#[test]
+fn a_stopped_run_waiting_on_a_held_key_lock_never_asks_the_graph() {
+    let t = tempfile::tempdir().unwrap();
+    let k = sample_key();
+    let locks = t.path().join("locks");
+    let held = locked(
+        &locks,
+        &digest(&k),
+        Duration::from_secs(1),
+        &Cancel::default(),
+    )
+    .unwrap();
+    let cancel = Cancel::default();
+    let stopper = cancel.clone();
+    let thread = std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_millis(150));
+        stopper.cancel();
+    });
+    let mut asked = false;
+    let start = Instant::now();
+    let (answer, word) = answered_within(
+        Some((&k, t.path())),
+        (
+            || {
+                asked = true;
+                (Answer::default(), true)
+            },
+            Duration::from_secs(3),
+        ),
+        &cancel,
+    );
+    let elapsed = start.elapsed();
     thread.join().unwrap();
     drop(held);
     assert!(!asked, "a stopped run waiting on a key lock called ask()");
     assert_eq!(answer.skipped, STOPPED);
     assert!(!answer.indexed && word.is_empty());
+    assert!(
+        elapsed < Duration::from_secs(2),
+        "waited through stop ({elapsed:?})"
+    );
 }
 
 #[test]
 fn a_keep_invokes_prune_and_leaves_the_locks_directory_untouched() {
     let t = tempfile::tempdir().unwrap();
-    let aged = |path: std::path::PathBuf, hours: u64| {
-        let f = std::fs::File::create(&path).unwrap();
-        f.set_modified(SystemTime::now() - Duration::from_hours(hours))
-            .unwrap();
-        path
-    };
     let old = aged(t.path().join("old.json"), 30 * 24 + 1);
     let young = aged(t.path().join("young.json"), 30 * 24 - 1);
     let locks = t.path().join("locks");

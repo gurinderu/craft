@@ -14,6 +14,9 @@ const POLL: Duration = Duration::from_millis(100);
 /// The lock of the file `name` under `locks`, waited for until `wait` has passed or `cancel` is;
 /// `None` when it is not had by then or cannot be made.
 pub(super) fn locked(locks: &Path, name: &str, wait: Duration, cancel: &Cancel) -> Option<File> {
+    if cancel.is_cancelled() {
+        return None;
+    }
     craft_store::home_dir::create_dir_all(locks).ok()?;
     let file = File::options()
         .create(true)
@@ -23,12 +26,19 @@ pub(super) fn locked(locks: &Path, name: &str, wait: Duration, cancel: &Cancel) 
         .ok()?;
     let until = Instant::now() + wait;
     loop {
+        if cancel.is_cancelled() {
+            return None;
+        }
         match file.try_lock() {
             Ok(()) => return Some(file),
-            Err(TryLockError::WouldBlock) if Instant::now() < until && !cancel.is_cancelled() => {
+            Err(TryLockError::WouldBlock) if Instant::now() < until => {
                 std::thread::sleep(POLL);
             }
             Err(_) => return None,
         }
     }
 }
+
+#[cfg(test)]
+#[path = "lock_tests.rs"]
+mod tests;

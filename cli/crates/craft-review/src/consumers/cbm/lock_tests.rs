@@ -7,14 +7,47 @@ use crate::cancel::Cancel;
 #[test]
 fn a_stopped_taker_never_makes_an_uncontended_lock() {
     let t = tempfile::tempdir().unwrap();
+    let locks = t.path().join("locks");
     let cancel = Cancel::default();
     cancel.cancel();
     let until = Instant::now() + Duration::from_secs(30);
-    let why = take((t.path(), Duration::from_secs(600)), "p", until, &cancel).unwrap_err();
+    let why = take((&locks, Duration::from_secs(600)), "p", until, &cancel).unwrap_err();
+    assert_eq!(why, CbmError::Stopped);
+    assert!(!locks.exists(), "a stopped run created the locks directory");
+}
+
+#[test]
+fn a_stopped_taker_waiting_on_a_held_lock_returns_stopped() {
+    let t = tempfile::tempdir().unwrap();
+    let locks = t.path().join("locks");
+    let held = take(
+        (&locks, Duration::from_secs(600)),
+        "p",
+        Instant::now() + Duration::from_secs(1),
+        &Cancel::default(),
+    )
+    .unwrap();
+    let cancel = Cancel::default();
+    let stopper = cancel.clone();
+    let thread = std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_millis(150));
+        stopper.cancel();
+    });
+    let start = Instant::now();
+    let why = take(
+        (&locks, Duration::from_secs(600)),
+        "p",
+        Instant::now() + Duration::from_secs(3),
+        &cancel,
+    )
+    .unwrap_err();
+    let elapsed = start.elapsed();
+    thread.join().unwrap();
+    held.release();
     assert_eq!(why, CbmError::Stopped);
     assert!(
-        !t.path().join("p.lock").exists(),
-        "a stopped run created the project lock"
+        elapsed < Duration::from_secs(2),
+        "a stop was waited through ({elapsed:?})"
     );
 }
 

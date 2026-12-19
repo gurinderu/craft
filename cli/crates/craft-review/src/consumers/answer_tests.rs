@@ -25,15 +25,19 @@ fn only_a_question_the_time_cut_or_a_graph_without_numbers_lasts() {
 }
 
 #[test]
-fn a_lasting_failure_is_not_kept_when_the_index_waited_for_another_review() {
+fn a_time_cut_is_not_kept_when_the_index_was_unsettled() {
     let spent = GraphError::Cbm(CbmError::TimeBound);
     assert!(keeps(&spent, false));
     assert!(!keeps(&spent, true));
     assert!(keeps(&GraphError::Spent { what: "x" }, false));
     assert!(!keeps(&GraphError::Spent { what: "x" }, true));
+    assert!(!keeps(&GraphError::Cbm(CbmError::Graph("x".into())), false));
+}
+
+#[test]
+fn a_graph_holding_no_numbers_is_kept_even_when_the_index_was_unsettled() {
     assert!(keeps(&GraphError::NoNumbers, false));
     assert!(keeps(&GraphError::NoNumbers, true));
-    assert!(!keeps(&GraphError::Cbm(CbmError::Graph("x".into())), false));
 }
 
 #[test]
