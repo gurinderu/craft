@@ -105,6 +105,22 @@ fn refused(sink: &Sink, why: &anyhow::Error) -> Result<ExitCode> {
     )
 }
 
+/// A stop signal caught before anything ran: its answer and the last event, with the signal's exit.
+fn stopped_before_start(sink: &Sink, code: u8) -> Result<ExitCode> {
+    super::ended(
+        sink,
+        &format!("Triage stopped: triage run was stopped by a signal (exit {code}). Nothing ran."),
+        Event::TriageResult {
+            plan_file: None,
+            summary: None,
+            run: None,
+            stopped: None,
+            exit_code: code,
+        },
+        code,
+    )
+}
+
 pub(crate) async fn run(args: RunArgs) -> Result<ExitCode> {
     // A resume runs in the repository its state names, not the caller's directory.
     let recorded = args
@@ -124,13 +140,12 @@ pub(crate) async fn run(args: RunArgs) -> Result<ExitCode> {
         args.run.as_deref().or(args.start.run_dir.as_deref()),
     );
     let preflight = !args.host.no_preflight;
-    let prepared = match prepare::prepare(args, &sink).await {
-        Ok(p) => p,
+    let p = match prepare::prepare(args, &sink).await {
+        Ok(prepare::Outcome::Ready(p)) => p,
+        Ok(prepare::Outcome::Stopped(code)) => return stopped_before_start(&sink, code),
         Err(e) => return refused(&sink, &e),
     };
-    // (realm @nick/craft, node #735)
-    let stop = super::stopping();
-    let p = prepared;
+    let stop = p.stop;
     let again = |dir: &str| format!("`{}`", p.driven.command("triage", Path::new(dir)));
     let log = |line: &str| sink.log(line);
     let emit = |event: Event| sink.emit(event);

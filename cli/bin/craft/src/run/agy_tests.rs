@@ -877,14 +877,25 @@ async fn agy_models_inherited_stdout_and_slow_timeout_kill_process_group() {
 async fn agy_models_stop_signal_cancels_lookup_and_kills_process_group() {
     let tmp = tempfile::tempdir().unwrap();
     let stop_pid = tmp.path().join("stop.pid");
-    let stop_body = format!("sleep 60 &\necho $! > '{}'\nsleep 5\n", stop_pid.display());
+    let stop_pid_tmp = tmp.path().join("stop.pid.tmp");
+    let stop_body = format!(
+        "sleep 60 &\necho $! > '{}' && mv '{}' '{}'\nsleep 5\n",
+        stop_pid_tmp.display(),
+        stop_pid_tmp.display(),
+        stop_pid.display(),
+    );
     let (stop_bin, stop_mark) = write_marked_agy(tmp.path(), "agy-stop", &stop_body);
     let (tx, rx) = watch::channel(None);
-    tokio::spawn(async move {
-        tokio::time::sleep(Duration::from_millis(80)).await;
+    let wait_pid = stop_pid.clone();
+    let trigger = tokio::spawn(async move {
+        let deadline = Instant::now() + Duration::from_secs(4);
+        while !wait_pid.exists() && Instant::now() < deadline {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        let sent_at = Instant::now();
         let _sent = tx.send(Some(143));
+        sent_at
     });
-    let started = Instant::now();
     let got = list_models_within(
         &stop_bin,
         tmp.path(),
@@ -893,11 +904,12 @@ async fn agy_models_stop_signal_cancels_lookup_and_kills_process_group() {
         Some(&rx),
     )
     .await;
+    let sent_at = trigger.await.unwrap();
     assert_eq!(got, None);
     assert!(
-        started.elapsed() < Duration::from_secs(1),
+        sent_at.elapsed() < Duration::from_secs(1),
         "stop signal must cancel lookup promptly: {:?}",
-        started.elapsed()
+        sent_at.elapsed()
     );
-    settle_and_check_orphan(&stop_pid, &stop_mark, false).await;
+    settle_and_check_orphan(&stop_pid, &stop_mark, true).await;
 }

@@ -221,6 +221,18 @@ fn refused(sink: &Sink, why: &str) -> Result<ExitCode> {
     )
 }
 
+/// A stop signal caught before anything ran: its answer and the last event, with the signal's exit.
+fn stopped_before_start(sink: &Sink, code: u8) -> Result<ExitCode> {
+    ended(
+        sink,
+        &report::stopped_answer(&format!(
+            "review run was stopped by a signal (exit {code}). Nothing ran."
+        )),
+        Event::result(None, None, code),
+        code,
+    )
+}
+
 /// The host and what it runs with, or why it cannot be used: opencode is asked first which
 /// agents it has — or, with `--delegate`, takes those `--agents` names and runs no opencode.
 /// The root is the one given, else the one a resumed run `saved` ([`root_among`]).
@@ -267,6 +279,9 @@ async fn ready_among(
     {
         agy::resolve_tiers(&mut host, &anchor, repo, tiers, stop).await;
     }
+    if stop.and_then(|s| *s.borrow()).is_some() {
+        return Ok((concurrency, host, root));
+    }
     host.identity = known;
     // Said once the host is ready, so a refusal before it stays the stream's one event.
     sink.log(&format!("craft plugin root: {}", root.display()));
@@ -274,6 +289,15 @@ async fn ready_among(
         sink.log(&agy::tiers_summary(&host.models, tiers));
     }
     Ok((concurrency, host, root))
+}
+
+/// Why a start or resume is refused on pinned MCP memory, if it is.
+fn pinned_refusal(host: &Host, repo: &Path, here: &Path, args: &RunArgs) -> Option<String> {
+    let gave = args.start.no_recall || args.start.prior_decisions.is_some();
+    match args.run.as_deref() {
+        None => pinned::refusal_in(host, repo, gave),
+        Some(dir) => pinned::resumed::resume_refusal_in(host, here, pinned::resumed::review(dir)),
+    }
 }
 
 fn stopping() -> tokio::sync::watch::Receiver<Option<u8>> {
@@ -326,19 +350,18 @@ pub async fn run(mut args: RunArgs) -> Result<ExitCode> {
     let given = args.start.craft_root.as_deref();
     let roots = (given, saved.as_deref());
     let scope = (&models::TIERS[..], Some(&stop));
-    let (concurrency, host, root) = match ready(&args.host, roots, &repo, &sink, scope).await {
+    let ready = ready(&args.host, roots, &repo, &sink, scope).await;
+    if let Some(code) = *stop.borrow() {
+        return stopped_before_start(&sink, code);
+    }
+    let (concurrency, host, root) = match ready {
         Ok(s) => s,
         Err(why) => return refused(&sink, &why),
     };
     // The tasks start in the repository the run reviews: on a resume, the one it recorded
     // (drive.rs), wherever the resume is started from; a start roots its host binary itself.
     let here = rerun::review_repo(args.run.as_deref()).unwrap_or_else(|| repo.clone());
-    let gave = args.start.no_recall || args.start.prior_decisions.is_some();
-    let unreachable = match args.run.as_deref() {
-        None => pinned::refusal_in(&host, &repo, gave),
-        Some(dir) => pinned::resumed::resume_refusal_in(&host, &here, pinned::resumed::review(dir)),
-    };
-    if let Some(why) = unreachable {
+    if let Some(why) = pinned_refusal(&host, &repo, &here, &args) {
         return refused(&sink, &why);
     }
     let told = rerun::given(&args.host);

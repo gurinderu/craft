@@ -11,6 +11,8 @@
     reason = "the fixture helpers fail the test loudly, like the tests they serve"
 )]
 
+#[path = "run_interrupt/agy.rs"]
+mod agy;
 #[path = "../../../test-support/blocked.rs"]
 mod blocked;
 mod common;

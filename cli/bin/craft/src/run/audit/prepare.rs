@@ -22,9 +22,16 @@ pub(super) struct Prepared {
     pub(super) concurrency: NonZeroUsize,
     /// How this command is run again on its run.
     pub(super) driven: craft_step::stop::Driven,
+    /// The stop signal receiver installed once stdin has been read and before host readiness.
+    pub(super) stop: tokio::sync::watch::Receiver<Option<u8>>,
 }
 
-pub(super) async fn prepare(mut a: RunArgs, sink: &Sink) -> Result<Prepared> {
+pub(super) enum Outcome {
+    Ready(Box<Prepared>),
+    Stopped(u8),
+}
+
+pub(super) async fn prepare(mut a: RunArgs, sink: &Sink) -> Result<Outcome> {
     // A delegated run's stdin is the caller's reply channel, held open: read to its end, it
     // never returns.
     if a.host.delegate
@@ -53,6 +60,9 @@ pub(super) async fn prepare(mut a: RunArgs, sink: &Sink) -> Result<Prepared> {
         let repo = craft_audit::step::check_start(&opts)?;
         (Some(opts), None, repo)
     };
+    // Any stdin input (`--prior-decisions -`) was read above with default signal disposition
+    // (realm @nick/craft, node #737); install the stop handler before host readiness (`agy models`).
+    let stop = crate::run::stopping();
     // The host's tasks start in `repo`, which a relative `--host-bin` is found in.
     let driven = crate::run::rerun::driven(&a.host, &repo);
     // A resume runs in the plugin root its start saved, unless given another, which its submit
@@ -60,15 +70,18 @@ pub(super) async fn prepare(mut a: RunArgs, sink: &Sink) -> Result<Prepared> {
     let saved =
         crate::run::rerun::saved_root(resumed.as_ref().and_then(|s| s.args.craft_root.as_deref()));
     let given = a.start.craft_root.as_deref();
-    let (concurrency, host, root) = crate::run::ready(
+    let ready = crate::run::ready(
         &a.host,
         (given, saved.as_deref()),
         &repo,
         sink,
-        (&crate::run::models::OPUS_SONNET, None),
+        (&crate::run::models::OPUS_SONNET, Some(&stop)),
     )
-    .await
-    .map_err(anyhow::Error::msg)?;
+    .await;
+    if let Some(code) = *stop.borrow() {
+        return Ok(Outcome::Stopped(code));
+    }
+    let (concurrency, host, root) = ready.map_err(anyhow::Error::msg)?;
     let gave = a.start.no_recall || a.start.prior_decisions.is_some();
     let unreachable = match &resumed {
         None => crate::run::pinned::refusal_in(&host, &repo, gave),
@@ -98,7 +111,7 @@ pub(super) async fn prepare(mut a: RunArgs, sink: &Sink) -> Result<Prepared> {
             record.root = root.display().to_string();
         }
     }
-    Ok(Prepared {
+    Ok(Outcome::Ready(Box::new(Prepared {
         start,
         told,
         resume,
@@ -107,5 +120,6 @@ pub(super) async fn prepare(mut a: RunArgs, sink: &Sink) -> Result<Prepared> {
         host,
         concurrency,
         driven,
-    })
+        stop,
+    })))
 }
