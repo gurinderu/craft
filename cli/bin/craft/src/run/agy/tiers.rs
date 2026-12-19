@@ -1,7 +1,7 @@
 //! Pure model/effort tier derivation for Antigravity CLI (`agy`) slugs (realm `@nick/craft`,
 //! node #1050).
 
-use super::super::models::{ModelTable, TIERS};
+use super::super::models::ModelTable;
 
 /// Split `<base>-<effort>` when `<effort>` is a recognized `agy` effort suffix and `<base>` is
 /// non-empty.
@@ -120,8 +120,18 @@ fn gemini_candidates(anchor: &str) -> Option<(Vec<String>, Vec<String>)> {
     Some((sonnet, haiku))
 }
 
+/// Whether `anchor` has any lower-tier candidates among `used_tiers`.
+pub(super) fn has_candidates(anchor: &str, used_tiers: &[&str]) -> bool {
+    let Some((sonnet, haiku)) = candidates(anchor) else {
+        return false;
+    };
+    (used_tiers.contains(&"sonnet") && !sonnet.is_empty())
+        || (used_tiers.contains(&"haiku") && !haiku.is_empty())
+}
+
 /// Derive verified `(opus, sonnet, haiku)` tiers for `anchor` from `available`. Any tier without
-/// a verified sibling falls back monotonically (`haiku` -> `sonnet` -> `anchor`).
+/// a verified sibling falls back monotonically (`haiku` -> `sonnet` -> `anchor`); if `sonnet`
+/// already downgraded out of `claude-opus-*`, `haiku` never jumps back up to `claude-opus-*`.
 pub(super) fn derive_tiers(anchor: &str, available: &[String]) -> ModelTable {
     let pick = |list: &[String]| {
         list.iter()
@@ -131,7 +141,13 @@ pub(super) fn derive_tiers(anchor: &str, available: &[String]) -> ModelTable {
     let (sonnet, haiku) = match candidates(anchor) {
         Some((sonnet_cands, haiku_cands)) => {
             let s = pick(&sonnet_cands).unwrap_or_else(|| anchor.to_owned());
-            let h = pick(&haiku_cands).unwrap_or_else(|| s.clone());
+            let keep_opus = s.starts_with("claude-opus-");
+            let h = haiku_cands
+                .iter()
+                .filter(|c| keep_opus || !c.starts_with("claude-opus-"))
+                .find(|c| available.iter().any(|a| a == *c))
+                .cloned()
+                .unwrap_or_else(|| s.clone());
             (s, h)
         }
         None => (anchor.to_owned(), anchor.to_owned()),
@@ -145,12 +161,16 @@ pub(super) fn derive_tiers(anchor: &str, available: &[String]) -> ModelTable {
     .collect()
 }
 
-/// Distinct derived model slugs in `[opus, sonnet, haiku]` order when tiering derived at least
-/// one lower tier distinct from `anchor`; empty otherwise.
-pub(super) fn distinct_derived(anchor: &str, table: &ModelTable) -> Vec<String> {
+/// Distinct derived model slugs across `used_tiers` in order when tiering derived at least one
+/// lower tier distinct from `anchor`; empty otherwise.
+pub(super) fn distinct_derived(
+    anchor: &str,
+    table: &ModelTable,
+    used_tiers: &[&str],
+) -> Vec<String> {
     let mut slugs = Vec::new();
-    for tier in TIERS {
-        if let Some(model) = table.get(tier)
+    for tier in used_tiers {
+        if let Some(model) = table.get(*tier)
             && !slugs.contains(model)
         {
             slugs.push(model.clone());

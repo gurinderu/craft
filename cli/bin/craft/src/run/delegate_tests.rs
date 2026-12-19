@@ -579,7 +579,7 @@ struct Cli {
 }
 
 /// The host `review run` would run with, from `argv`.
-fn ready_of(argv: &[&str], json: bool) -> Result<super::super::host::Host, String> {
+async fn ready_of(argv: &[&str], json: bool) -> Result<super::super::host::Host, String> {
     use clap::Parser;
     let root = concat!(
         env!("CARGO_MANIFEST_DIR"),
@@ -593,14 +593,16 @@ fn ready_of(argv: &[&str], json: bool) -> Result<super::super::host::Host, Strin
         (cli.run.start.craft_root.as_deref(), None),
         std::path::Path::new("/nowhere"),
         &sink,
+        (&super::super::models::TIERS, None),
     )
+    .await
     .map(|(_, host, _)| host)
 }
 
-#[test]
-fn delegate_is_opencode_s_with_the_event_stream_and_the_agents_listed_and_runs_no_opencode() {
+#[tokio::test]
+async fn delegate_is_opencode_s_with_the_event_stream_and_the_agents_listed_and_runs_no_opencode() {
     // An opencode that is not there: delegated, it is never asked which agents it has.
-    let delegated = |agents: &str| {
+    let delegated = |agents: &'static str| async move {
         ready_of(
             &[
                 "--backend",
@@ -613,8 +615,9 @@ fn delegate_is_opencode_s_with_the_event_stream_and_the_agents_listed_and_runs_n
             ],
             true,
         )
+        .await
     };
-    let host = delegated("build, review-task,rust-reviewer").unwrap();
+    let host = delegated("build, review-task,rust-reviewer").await.unwrap();
     assert!(host.delegate.is_some());
     assert_eq!(
         host.agents,
@@ -624,16 +627,18 @@ fn delegate_is_opencode_s_with_the_event_stream_and_the_agents_listed_and_runs_n
             "rust-reviewer".to_owned()
         ])
     );
-    let missing = delegated("build,rust-reviewer").unwrap_err();
+    let missing = delegated("build,rust-reviewer").await.unwrap_err();
     assert!(missing.contains("no `review-task` agent"), "{missing}");
     assert!(
         ready_of(&["--backend", "opencode", "--delegate"], true)
+            .await
             .unwrap_err()
             .contains("--delegate needs --agents"),
         "no list: fail closed"
     );
     assert!(
         ready_of(&["--backend", "opencode", "--agents", "review-task"], true)
+            .await
             .unwrap_err()
             .contains("--delegate"),
         "--agents goes only with --delegate"
@@ -644,6 +649,7 @@ fn delegate_is_opencode_s_with_the_event_stream_and_the_agents_listed_and_runs_n
             &["--backend", "pi", "--delegate", "--agents", "review-task"],
             true
         )
+        .await
         .unwrap_err(),
         refused
     );
@@ -658,6 +664,7 @@ fn delegate_is_opencode_s_with_the_event_stream_and_the_agents_listed_and_runs_n
             ],
             false
         )
+        .await
         .unwrap_err(),
         refused
     );
@@ -666,6 +673,7 @@ fn delegate_is_opencode_s_with_the_event_stream_and_the_agents_listed_and_runs_n
             &["--backend", "opencode", "--host-bin", "/no/opencode"],
             true
         )
+        .await
         .unwrap_err()
         .contains("could not run"),
         "without --delegate opencode is asked first"

@@ -101,7 +101,10 @@ pub(super) fn bare_model_spec(args: &HostArgs) -> Option<String> {
     bare_model_spec_with(args, &|what| host_env(args.backend, what))
 }
 
-fn bare_model_spec_with(args: &HostArgs, env: &dyn Fn(&str) -> Option<String>) -> Option<String> {
+pub(super) fn bare_model_spec_with(
+    args: &HostArgs,
+    env: &dyn Fn(&str) -> Option<String>,
+) -> Option<String> {
     let raw = args.models.clone().or_else(|| env("MODELS"))?;
     let trimmed = raw.trim();
     (!trimmed.is_empty() && !trimmed.contains('=')).then(|| trimmed.to_owned())

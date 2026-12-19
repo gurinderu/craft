@@ -8,7 +8,7 @@ mod watch;
 pub use page::pi_diagnostics;
 
 use std::io::Write;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use serde_json::json;
@@ -18,6 +18,30 @@ use crate::{AgentBackend, AgentError, AgentReply, AgentRequest, subprocess};
 const STDOUT_BYTES: usize = 16 * 1024 * 1024;
 const STDERR_BYTES: usize = 1024 * 1024;
 const EVENT_BYTES: usize = 2 * 1024 * 1024;
+
+/// Run `<command> models` in `cwd` under process-group isolation with bounded stdout/stderr,
+/// returning raw stdout when it exits 0 within `timeout` and `stdout_limit` bytes.
+pub async fn models_output(
+    command: &Path,
+    cwd: &Path,
+    timeout: Duration,
+    stdout_limit: usize,
+) -> Option<String> {
+    let args = ["models".to_owned()];
+    let spawn = subprocess::Spawn {
+        program: command,
+        args: &args,
+        cwd,
+        stdin: b"",
+        env: &[],
+    };
+    let run = subprocess::bounded_output(spawn, stdout_limit, STDERR_BYTES, stdout_limit, |_| None);
+    let output = tokio::time::timeout(timeout, run).await.ok()?.ok()?;
+    output
+        .status
+        .success()
+        .then(|| String::from_utf8_lossy(&output.stdout).into_owned())
+}
 
 /// One fresh headless invocation per task, using the host's login.
 #[derive(Clone, Debug)]

@@ -124,7 +124,7 @@ pub(crate) async fn run(args: RunArgs) -> Result<ExitCode> {
         args.run.as_deref().or(args.start.run_dir.as_deref()),
     );
     let preflight = !args.host.no_preflight;
-    let prepared = match prepare::prepare(args, &sink) {
+    let prepared = match prepare::prepare(args, &sink).await {
         Ok(p) => p,
         Err(e) => return refused(&sink, &e),
     };

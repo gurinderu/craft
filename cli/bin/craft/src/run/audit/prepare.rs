@@ -24,7 +24,7 @@ pub(super) struct Prepared {
     pub(super) driven: craft_step::stop::Driven,
 }
 
-pub(super) fn prepare(mut a: RunArgs, sink: &Sink) -> Result<Prepared> {
+pub(super) async fn prepare(mut a: RunArgs, sink: &Sink) -> Result<Prepared> {
     // A delegated run's stdin is the caller's reply channel, held open: read to its end, it
     // never returns.
     if a.host.delegate
@@ -60,9 +60,15 @@ pub(super) fn prepare(mut a: RunArgs, sink: &Sink) -> Result<Prepared> {
     let saved =
         crate::run::rerun::saved_root(resumed.as_ref().and_then(|s| s.args.craft_root.as_deref()));
     let given = a.start.craft_root.as_deref();
-    let (concurrency, host, root) =
-        crate::run::ready(&a.host, (given, saved.as_deref()), &repo, sink)
-            .map_err(anyhow::Error::msg)?;
+    let (concurrency, host, root) = crate::run::ready(
+        &a.host,
+        (given, saved.as_deref()),
+        &repo,
+        sink,
+        (&crate::run::models::OPUS_SONNET, None),
+    )
+    .await
+    .map_err(anyhow::Error::msg)?;
     let gave = a.start.no_recall || a.start.prior_decisions.is_some();
     let unreachable = match &resumed {
         None => crate::run::pinned::refusal_in(&host, &repo, gave),

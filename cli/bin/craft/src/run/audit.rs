@@ -175,7 +175,7 @@ pub(crate) async fn run(args: RunArgs) -> Result<ExitCode> {
     );
     let run_dir_given = args.start.run_dir.is_some();
     let preflight = !args.host.no_preflight;
-    let p = match prepare::prepare(args, &sink) {
+    let p = match prepare::prepare(args, &sink).await {
         Ok(p) => p,
         Err(e) => return refused(&sink, &e),
     };

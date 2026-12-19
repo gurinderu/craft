@@ -224,21 +224,23 @@ fn refused(sink: &Sink, why: &str) -> Result<ExitCode> {
 /// The host and what it runs with, or why it cannot be used: opencode is asked first which
 /// agents it has — or, with `--delegate`, takes those `--agents` names and runs no opencode.
 /// The root is the one given, else the one a resumed run `saved` ([`root_among`]).
-fn ready(
+async fn ready(
     args: &HostArgs,
     roots: (Option<&Path>, Option<&Path>),
     repo: &Path,
     sink: &Sink,
+    scope: (&[&str], Option<&tokio::sync::watch::Receiver<Option<u8>>>),
 ) -> Result<(NonZeroUsize, Host, PathBuf), String> {
-    ready_among(args, roots, repo, sink, args::FOUND)
+    ready_among(args, roots, repo, sink, scope, args::FOUND).await
 }
 
 /// [`ready`] with the roots above the executable and in Claude Code's cache found by `found`.
-fn ready_among(
+async fn ready_among(
     args: &HostArgs,
     (given, saved): (Option<&Path>, Option<&Path>),
     repo: &Path,
     sink: &Sink,
+    (tiers, stop): (&[&str], Option<&tokio::sync::watch::Receiver<Option<u8>>>),
     found: args::Finders<'_>,
 ) -> Result<(NonZeroUsize, Host, PathBuf), String> {
     let (concurrency, mut host) = concurrency_of(args).and_then(|c| Ok((c, host_of(args)?)))?;
@@ -263,13 +265,13 @@ fn ready_among(
     if host.kind == HostKind::Agy
         && let Some(anchor) = args::bare_model_spec(args)
     {
-        agy::resolve_tiers(&mut host, &anchor, repo);
+        agy::resolve_tiers(&mut host, &anchor, repo, tiers, stop).await;
     }
     host.identity = known;
     // Said once the host is ready, so a refusal before it stays the stream's one event.
     sink.log(&format!("craft plugin root: {}", root.display()));
     if !host.derived_models.is_empty() {
-        sink.log(&agy::tiers_summary(&host.models));
+        sink.log(&agy::tiers_summary(&host.models, tiers));
     }
     Ok((concurrency, host, root))
 }
@@ -322,8 +324,9 @@ pub async fn run(mut args: RunArgs) -> Result<ExitCode> {
     // node #855).
     let saved = rerun::review_root(args.run.as_deref());
     let given = args.start.craft_root.as_deref();
-    let (concurrency, host, root) = match ready(&args.host, (given, saved.as_deref()), &repo, &sink)
-    {
+    let roots = (given, saved.as_deref());
+    let scope = (&models::TIERS[..], Some(&stop));
+    let (concurrency, host, root) = match ready(&args.host, roots, &repo, &sink, scope).await {
         Ok(s) => s,
         Err(why) => return refused(&sink, &why),
     };
