@@ -97,6 +97,7 @@ Establish each signal:
 
 If any `fmt`/`clippy`/`test`/`build` signal is red (a local run, or a red CI check that runs it), stop and report — don't review further. A green gate — green by your own runs — is the floor, not the ceiling: it means the change is *reviewable*, not that it's good.
 
+<!-- lens-rubric:start -->
 ## Step 1.5 — Resolve dependency context
 
 Review against the crate versions the project **actually pins**, not against crates-in-the-abstract.
@@ -193,10 +194,10 @@ footnote ⁴)
 - Bug fix landed without a regression test reproducing it
 
 A missing test takes the severity of the defect it would catch once that defect and its harm are
-named — a missing cross-tenant denial test on a new authz-guarded endpoint is HIGH. With no harm
-named, it stays here. A weak assertion — a test that exists and still passes under a named
-regression — is a different finding: it takes that regression's harm, capped at MEDIUM
-(`review-rules` `severity.md`).
+named — a missing cross-tenant denial test on a new authz-guarded endpoint is HIGH — except on
+`intent-unmet`, where a test gap is capped at MEDIUM. With no harm named, it stays here. A weak
+assertion — a test that exists and still passes under a named regression — is a different finding:
+it takes that regression's harm, capped at MEDIUM (`review-rules` `severity.md`).
 
 **Docs & lint hygiene** (no harm named, so optional)
 - `pub` item without a `///` doc
@@ -229,6 +230,7 @@ library-author concerns the general checklist above doesn't — missing common-t
 `Deref`-as-inheritance, out-parameters, unsealed extensible traits, leaking unstable deps, absent
 `CHANGELOG`/metadata. Each item points at the craft skill that owns the fix. Skip it for
 application-internal code.
+<!-- lens-rubric:end -->
 
 ## Review lenses
 
@@ -311,6 +313,7 @@ semver-checks check) — what tells two lints under one catalog rule apart — a
 tool's own message verbatim: a seed without `toolRule` goes to the match judge, and when the judge gives
 no verdict only a record with the very same title sets it aside; the report lists those titles verbatim.
 
+<!-- lens-rubric:start -->
 ## Severity magnitude — measure it, don't inherit it (`SAF-009`)
 
 "Same class as that other finding" is a claim about **mechanism**, not about severity. A shared root
@@ -395,6 +398,7 @@ it discards a real bug silently. Uncertain and unable to check? That is Suspecte
 An off-site premise nobody could pin costs a finding its Confirmed tier — it drops to Suspected,
 never to refuted. Unsupported is not disproven, and burying it as "refuted" would keep a possibly
 real defect out of every later round.
+<!-- lens-rubric:end -->
 
 ## Verification protocol
 
@@ -405,7 +409,8 @@ Every finding (lens or seed) is checked before it can be Confirmed:
   overrides judgement in both directions. Tool-reported seeds can never be refuted on reasoning
   alone — only by the tool demonstrably no longer reporting them.
 - **Adversarial:** skeptics try to REFUTE it (default to refuted when uncertain — except
-  tool-reported seeds, per above). One skeptic by default; three-vote consensus for Critical/High.
+  tool-reported seeds, per above). One skeptic by default; a Critical/High gets a deciding pair —
+  that skeptic plus one authoritative vote — and the rest of its panel only when the two disagree.
 - **Self-verification (anti-hallucination):** re-read the cited `file:line` — does the code
   actually say what the finding claims? A wrong citation drops the finding. A path that is
   test/example-only (not production-reachable) does NOT drop it — it demotes the confirmed

@@ -119,6 +119,7 @@ Establish each signal:
 If any signal is red (a local run, or a red CI check that runs it), stop and report — don't
 review further. A green gate — green by your own runs — is the floor, not the ceiling.
 
+<!-- lens-rubric:start -->
 ## Step 1.5 — Resolve flake input context
 
 Review against the input versions the project **actually locks**, not against nixpkgs-in-the-abstract.
@@ -194,6 +195,7 @@ one for severity, finding classes and the search sweeps.
 **Maintainability**
 - Dead code (`deadnix`) / anti-idiom (`statix`) / needless `rec`/`with` (`MNT-001`) — raised only
   when a harm is named (`review-rules` `severity.md`)
+<!-- lens-rubric:end -->
 
 ## Review lenses
 
@@ -233,6 +235,7 @@ formatter seed is the whole file — line 0, the fixed title "File not formatted
 by file, lens and title. Two tool seeds at one spot with different titles and no rule name are never
 merged; another title goes to the match judge and stays raised when the judge gives no verdict.
 
+<!-- lens-rubric:start -->
 ## Premise grounding — cite it or drop the claim
 
 Most findings rest on a premise **not visible at the line they cite**: "that flake input provides
@@ -248,6 +251,7 @@ unopened "the module already sets that" discards a real bug silently.
 
 An unpinnable off-site premise costs a finding its Confirmed tier — it drops to Suspected, never to
 refuted. Unsupported is not disproven.
+<!-- lens-rubric:end -->
 
 ## Verification protocol
 
@@ -258,7 +262,8 @@ Every finding (lens or seed) is checked before it can be Confirmed:
   judgement in both directions. Tool-reported seeds can never be refuted on reasoning alone —
   only by the tool demonstrably no longer reporting them.
 - **Adversarial:** skeptics try to REFUTE it (default to refuted when uncertain — except
-  tool-reported seeds, per above). One skeptic by default; three-vote consensus for Critical/High.
+  tool-reported seeds, per above). One skeptic by default; a Critical/High gets a deciding pair —
+  that skeptic plus one authoritative vote — and the rest of its panel only when the two disagree.
 - **Self-verification (anti-hallucination):** re-read the cited `file:line` — does the code
   actually say what the finding claims? A wrong citation drops the finding. A path only reachable
   from an example overlay or test derivation (not a real build) does NOT drop it — it demotes the

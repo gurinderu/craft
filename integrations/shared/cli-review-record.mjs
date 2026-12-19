@@ -70,6 +70,12 @@ export function cliRecorder(sb, { craftVersion, repo, run = '', via = '', serve 
   /** @type {string[]} */
   const said = []
   const noteLoss = telemetryLossNoter(lost, sb.log)
+  /** @param {string} line */
+  function noteUnlinked(line) {
+    const note = `⚠️ ${line}: the branch's next round builds on an older round.`
+    said.push(note)
+    sb.log(note)
+  }
   let craftRoot = ''
   let bin = ''
   // The run's directory: a resume's before any step is read, then the one the binary's steps name.
@@ -78,9 +84,10 @@ export function cliRecorder(sb, { craftVersion, repo, run = '', via = '', serve 
   function heard(step) {
     if (step.run) known = step.run
     heardLosses(step, lost, sb.log)
+    if (step.done && step.unlinked) noteUnlinked(step.unlinked)
   }
   /** @param {Step & { done: true }} finished @returns {string} */
-  const settled = finished => settledNotes(finished, lost, noteLoss)
+  const settled = finished => [...said, settledNotes(finished, lost, noteLoss)].filter(Boolean).join('\n\n')
   /** The notes of a run whose record no one can file, saying why. @param {string} why @returns {string} */
   function missing(why) {
     noteLoss('the run record', why, false)
@@ -90,7 +97,7 @@ export function cliRecorder(sb, { craftVersion, repo, run = '', via = '', serve 
   async function file(why) {
     // Filed already by the binary's recovery of a lost step: what it said is noted.
     if ('filed' in why) {
-      filedBy(noteLoss, why.filed)
+      filedBy(noteLoss, why.filed, noteUnlinked)
       return
     }
     if (!bin || !serve) {
@@ -99,7 +106,7 @@ export function cliRecorder(sb, { craftVersion, repo, run = '', via = '', serve 
     }
     const tokens = sb.budget?.spent() ?? null
     const runDir = 'refused' in why ? '' : known
-    await fileUnfinished(serve, noteLoss, bin, 'review', { run: runDir, repo, version: craftVersion, root: craftRoot, via, tokens, ...why })
+    await fileUnfinished(serve, noteLoss, bin, 'review', { run: runDir, repo, version: craftVersion, root: craftRoot, via, tokens, ...why }, noteUnlinked)
   }
   return {
     at: (/** @type {string} */ root, /** @type {string} */ b) => {
