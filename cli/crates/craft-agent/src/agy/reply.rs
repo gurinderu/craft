@@ -32,30 +32,6 @@ fn usage(raw: &Value) -> Option<Usage> {
 }
 
 const APPROVAL: &str = "Tool requires approval";
-const LOGIN_REQUIRED: &str = "authentication required; run 'agy login' to sign in";
-
-fn starts_with_ascii_ci(text: &str, prefix: &str) -> bool {
-    text.as_bytes()
-        .get(..prefix.len())
-        .is_some_and(|head| head.eq_ignore_ascii_case(prefix.as_bytes()))
-}
-
-fn login_prompt_line(line: &str) -> bool {
-    let trimmed = line.trim_start_matches(|c: char| c.is_whitespace() || c == '\u{feff}');
-    starts_with_ascii_ci(trimmed, "authentication required.")
-        || starts_with_ascii_ci(trimmed, "waiting for authentication")
-}
-
-/// Detect the interactive OAuth login prompt that unauthenticated `agy` prints
-/// before hanging (and ignoring SIGTERM), skipping proxy HTML pages.
-pub(super) fn login_prompt(stderr: &[u8]) -> Option<&'static str> {
-    let text = String::from_utf8_lossy(stderr);
-    diagnostics(&text)
-        .lines()
-        .flat_map(|line| line.split('\r'))
-        .any(login_prompt_line)
-        .then_some(LOGIN_REQUIRED)
-}
 
 fn has_denied_actions(result: &Value) -> bool {
     result
@@ -78,7 +54,7 @@ fn negation(word: &str) -> bool {
     matches!(word, "never" | "cannot" | "isn" | "wasn" | "must")
 }
 
-fn question_target(head: &str) -> Option<&str> {
+pub(super) fn question_target(head: &str) -> Option<&str> {
     let prompt = head
         .rsplit(|c: char| !name_char(c) && !c.is_whitespace())
         .next()
@@ -246,11 +222,22 @@ fn notice(line: &str) -> bool {
     })
 }
 
-fn status_reason(line: &str) -> Option<&str> {
-    let message = match line.split_once(char::is_whitespace) {
-        Some(("http" | "http/1.0" | "http/1.1" | "http/2" | "http/3", rest)) => rest.trim_start(),
-        _ => line,
+fn without_http_prefix(line: &str) -> &str {
+    let Some((prefix, rest)) = line.split_once(char::is_whitespace) else {
+        return line;
     };
+    let is_http = prefix.eq_ignore_ascii_case("http")
+        || prefix.split_at_checked(5).is_some_and(|(head, version)| {
+            head.eq_ignore_ascii_case("http/")
+                && version
+                    .split('.')
+                    .all(|part| !part.is_empty() && part.bytes().all(|b| b.is_ascii_digit()))
+        });
+    if is_http { rest } else { line }
+}
+
+pub(super) fn status_reason(line: &str) -> Option<&str> {
+    let message = without_http_prefix(line).trim_start();
     let (code, rest) = message.split_once([' ', '\t', ':'])?;
     (code.len() == 3 && code.bytes().all(|c| c.is_ascii_digit())).then(|| rest.trim_start())
 }
@@ -355,7 +342,7 @@ fn host_diagnostic(line: &str) -> bool {
     let login = |s| {
         matches!(
             s,
-            "authentication required" | "authentication failed or timed out"
+            "authentication required" | "authentication failed or timed out" | "not signed in"
         )
     };
     let detail = detail.trim();
@@ -435,6 +422,40 @@ fn words(mut line: &str) -> impl Iterator<Item = &str> {
 #[test]
 fn notice_words_end_even_after_trailing_separators() {
     assert!(words("… permission_not_granted: \t").eq(["permission", "not", "granted"]));
+}
+
+#[test]
+fn status_reason_accepts_numeric_http_versions_and_rejects_malformed_ones() {
+    assert_eq!(status_reason("HTTP/2.0 403 Forbidden"), Some("Forbidden"));
+    assert_eq!(status_reason("http/1.1 403 Forbidden"), Some("Forbidden"));
+    assert_eq!(status_reason("HTTP 403 Forbidden"), Some("Forbidden"));
+    assert_eq!(status_reason("HTTP/1.2.3 403 Forbidden"), Some("Forbidden"));
+    assert_eq!(status_reason("403: Forbidden"), Some("Forbidden"));
+    for bad in [
+        "HTTP/ 403 Forbidden",
+        "HTTP/2. 403 Forbidden",
+        "HTTP/.2 403 Forbidden",
+        "HTTP/2a 403 Forbidden",
+        "HTTP/2.0 403",
+        "foo",
+    ] {
+        assert_eq!(status_reason(bad), None, "{bad}");
+    }
+}
+
+#[test]
+fn host_diagnostic_preserves_http_2_0_and_not_signed_in() {
+    for good in [
+        "HTTP/2.0 403 Forbidden",
+        "HTTP/2.0 403 Forbidden: Not signed in",
+        "403 Forbidden: Not signed in",
+        "Not signed in: access denied",
+    ] {
+        assert!(host_diagnostic(good), "{good}");
+    }
+    assert!(!host_diagnostic(
+        "403 Forbidden: Not signed in private-marker"
+    ));
 }
 
 fn permission(word: &str) -> bool {

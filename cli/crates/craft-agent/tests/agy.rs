@@ -82,15 +82,7 @@ fn check_permissions(flags: &str) {
             "toolPermission": "request-review",
             "allowNonWorkspaceAccess": false,
             "permissions": {
-                "allow": [
-                    "command(git diff)",
-                    "command(git log)",
-                    "command(git merge-base)",
-                    "command(git rev-parse)",
-                    "command(git show)",
-                    "command(git status)",
-                    "command(regex:git -C .+ (diff|show|status|log|rev-parse|merge-base))"
-                ],
+                "allow": ["command(*)"],
                 "deny": [
                     "download_url(*)", "execute_url(*)", "mcp(*)", "read_url(*)",
                     "unsandboxed(*)", "write_file(*)"
@@ -328,11 +320,10 @@ async fn agy_aborts_on_login_prompt_variants_and_skips_proxy_pages() {
     let expected = "authentication required; run 'agy login' to sign in";
     for script in [
         "trap '' TERM\nprintf 'Waiting for authentication (timeout 60s)...\\n' >&2\nexec sleep 60",
-        "trap '' TERM\nprintf '  Authentication required. Please visit:\\n' >&2\nexec sleep 60",
-        "trap '' TERM\nprintf '\\357\\273\\277Authentication required. Please visit:\\n' >&2\nexec sleep 60",
-        "trap '' TERM\nprintf 'loading\\rAuthentication required. Please visit:\\n' >&2\nexec sleep 60",
-        "trap '' TERM\nprintf 'Auth' >&2; sleep 0.05; printf 'entication required. Please visit:\\n' >&2\nexec sleep 60",
-        "trap '' TERM\nprintf '<html>proxy</html>\\nAuthentication required. Please visit:\\n' >&2\nexec sleep 60",
+        "trap '' TERM\nprintf '\\357\\273\\277Authentication required. Please visit the URL to log in:\\n' >&2\nexec sleep 60",
+        "trap '' TERM\nprintf 'loading\\rAuthentication required. Please visit the URL to log in:\\n' >&2\nexec sleep 60",
+        "trap '' TERM\nprintf 'Auth' >&2; sleep 0.05; printf 'entication required. Please visit the URL to log in:\\n' >&2\nexec sleep 60",
+        "trap '' TERM\nprintf '<html>proxy</html>\\nAuthentication required. Please visit the URL to log in:\\n' >&2\nexec sleep 60",
     ] {
         let mut agy = host(dir, script);
         agy.timeout = Duration::from_secs(30);
@@ -348,6 +339,42 @@ async fn agy_aborts_on_login_prompt_variants_and_skips_proxy_pages() {
     let page = "<html>\nAuthentication required. Please visit the URL to log in:\n</html>";
     let agy = host(dir, &format!("printf '%s\\n' '{page}' >&2\necho '{GOOD}'"));
     let reply = agy.run(&request(dir)).await.unwrap();
+    assert_eq!(reply.structured, Some(json!({"a":"ok"})));
+}
+
+#[tokio::test]
+async fn agy_does_not_abort_on_indented_approval_notices_or_chunked_paired_tags() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    for notice in [
+        "Allow mcp-1.echo(\n  Authentication required. Please visit the URL to log in:\n)?",
+        "Tool requires approval:\n  Authentication required. Please visit the URL to log in:",
+    ] {
+        let agy = host(
+            dir,
+            &format!("printf '%s\\n' '{notice}' >&2\necho '{GOOD}'"),
+        );
+        let reply = agy.run(&request(dir)).await;
+        assert!(
+            matches!(&reply, Err(AgentError::NoAnswer { stderr, stdout, .. })
+                if stderr == "Tool requires approval" && stdout.is_empty()),
+            "indented notice must stay approval refusal: {notice}: {reply:?}"
+        );
+        let agy = host(dir, &format!("printf '%s\\n' '{notice}' >&2\nexit 1"));
+        let reply = agy.run(&request(dir)).await;
+        assert!(
+            matches!(&reply, Err(AgentError::Quit { code: Some(1), stderr, stdout, .. })
+                if stderr == "Tool requires approval" && stdout.is_empty()),
+            "indented notice on quit must stay approval refusal: {notice}: {reply:?}"
+        );
+    }
+    let chunked = format!(
+        "printf '<error>\\nAuthentication required. Please visit the URL to log in:\\n' >&2\n\
+         sleep 0.1\n\
+         printf '</error>\\n' >&2\n\
+         echo '{GOOD}'"
+    );
+    let reply = host(dir, &chunked).run(&request(dir)).await.unwrap();
     assert_eq!(reply.structured, Some(json!({"a":"ok"})));
 }
 

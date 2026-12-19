@@ -3,6 +3,7 @@
 
 mod page;
 mod reply;
+mod watch;
 
 pub use page::pi_diagnostics;
 
@@ -33,18 +34,14 @@ fn settings() -> String {
         "toolPermission": "request-review",
         "allowNonWorkspaceAccess": false,
         "permissions": {
-            "allow": [
-                "command(git diff)",
-                "command(git show)",
-                "command(git status)",
-                "command(git log)",
-                "command(git rev-parse)",
-                "command(git merge-base)",
-                "command(regex:git -C .+ (diff|show|status|log|rev-parse|merge-base))"
-            ],
+            "allow": ["command(*)"],
             "deny": [
-                "write_file(*)", "mcp(*)", "read_url(*)", "execute_url(*)",
-                "download_url(*)", "unsandboxed(*)"
+                "download_url(*)",
+                "execute_url(*)",
+                "mcp(*)",
+                "read_url(*)",
+                "unsandboxed(*)",
+                "write_file(*)"
             ]
         }
     })
@@ -90,13 +87,11 @@ impl AgentBackend for Agy {
             stdin: input.as_bytes(),
             env: &[],
         };
-        let run = subprocess::bounded_output(
-            spawn,
-            STDOUT_BYTES,
-            STDERR_BYTES,
-            EVENT_BYTES,
-            reply::login_prompt,
-        );
+        let mut watch = watch::LoginWatch::default();
+        let run =
+            subprocess::bounded_output(spawn, STDOUT_BYTES, STDERR_BYTES, EVENT_BYTES, |chunk| {
+                watch.push(chunk)
+            });
         let output = tokio::time::timeout(self.timeout, run)
             .await
             .map_err(|_elapsed| AgentError::TimedOut(self.timeout))??;

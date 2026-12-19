@@ -42,16 +42,14 @@ For a pinned MCP store, supply the records from the calling session as [launch.m
 
 The [headless CLI](https://antigravity.google/docs/cli/headless) can finish successfully even when a tool
 needed approval. Craft discards an answer on `denied_actions` in the result, a tool error, or an approval
-or denial notice on stderr. Check the reported tool if the run is incomplete. Session settings allow
-read-only `git` inspection commands (`git diff`, `git show`, `git status`, `git log`, `git rev-parse`, and
-`git merge-base`, including with `-C`) while denying file writes, MCP, URL tools, and unsandboxed access.
-A triage task reads the report by path. For a report outside the workspace, allow
-`read_file(/absolute/path/to/report.md)` for that file in the
-[CLI permissions](https://antigravity.google/docs/permissions). Avoid blanket command approval.
+or denial notice on stderr. Check the reported tool if the run is incomplete. A triage task reads the report
+by path; for a report outside the workspace, allow `read_file(/absolute/path/to/report.md)` for that file in
+the [CLI permissions](https://antigravity.google/docs/permissions).
 
-Craft requests the default mode, review of commands, a terminal sandbox, explicit access to the installed
-rubrics, read-only `git` command allow rules, and denials for file writes, MCP, URL tools, and unsandboxed
-access. This does not make the shell read-only. The host can inherit local rules, credentials and plugins,
-and sandbox support varies. Run untrusted code in an isolated environment with `--no-gate`. Plugin
-installation, the missing-login prompt, headless auto-denial, and read-only `git` allow rules were checked
-with `agy` 1.5.32.
+Session settings request default mode, command review, a terminal sandbox, `command(*)` inside that sandbox,
+explicit access to installed rubrics, and explicit denials for file writes (`write_file(*)`), MCP (`mcp(*)`),
+network URL tools (`read_url(*)`, `execute_url(*)`, `download_url(*)`), and unsandboxed access
+(`unsandboxed(*)`). This does not make the shell read-only. The host can inherit local rules, credentials
+and plugins, and sandbox support varies. Run untrusted repositories in an isolated environment with
+`--no-gate`. Plugin installation, the missing-login prompt, and headless auto-denial were checked with
+`agy` 1.5.32.

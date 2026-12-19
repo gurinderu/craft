@@ -42,6 +42,13 @@ impl GroupGuard {
     }
 
     /// Sends SIGKILL to the guarded group immediately and disarms the drop guard.
+    #[cfg_attr(
+        not(unix),
+        expect(
+            clippy::unused_self,
+            reason = "Windows relies on Child::start_kill without a Unix process group"
+        )
+    )]
     pub(crate) fn kill_now(&mut self) {
         #[cfg(unix)]
         if let Some(pgid) = self.pgid.take() {

@@ -63,14 +63,14 @@ impl From<io::Error> for CollectError {
 
 /// Drain both pipes while feeding stdin. On any overflow drop the entire attempt,
 /// including the group guard, without waiting for another byte or the child's exit.
-/// If `abort_stderr` matches accumulated stderr bytes, immediately SIGKILL the
+/// If `abort_stderr` matches incoming stderr bytes, immediately SIGKILL the
 /// process group, reap the child, and return `AgentError::Quit` with its static reason.
 pub(crate) async fn bounded_output(
     spawn: Spawn<'_>,
     stdout_limit: usize,
     stderr_limit: usize,
     event_limit: usize,
-    abort_stderr: impl Fn(&[u8]) -> Option<&'static str>,
+    abort_stderr: impl FnMut(&[u8]) -> Option<&'static str>,
 ) -> Result<Output, AgentError> {
     let mut child = start(spawn)?;
     let mut group = GroupGuard::new(child.id());
@@ -117,7 +117,7 @@ async fn collect(
     limit: usize,
     stream: &str,
     event_limit: Option<usize>,
-    abort: impl Fn(&[u8]) -> Option<&'static str>,
+    mut abort: impl FnMut(&[u8]) -> Option<&'static str>,
 ) -> Result<Vec<u8>, CollectError> {
     let mut reader = BufReader::new(pipe);
     let mut data = Vec::new();
@@ -143,9 +143,10 @@ async fn collect(
             }
         }
         data.extend_from_slice(chunk);
+        let aborted = abort(chunk);
         let n = chunk.len();
         reader.consume(n);
-        if let Some(reason) = abort(&data) {
+        if let Some(reason) = aborted {
             return Err(CollectError::Abort(reason));
         }
     }

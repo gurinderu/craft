@@ -544,6 +544,8 @@ async fn quit_preserves_standalone_host_diagnostics_in_all_copies() {
         "HTTP 403 PERMISSION_DENIED: Authentication required",
         "403 Permission denied: authentication failed or timed out",
         "HTTP/2 403 Forbidden: Authentication required",
+        "HTTP/2.0 403 Forbidden",
+        "403 Forbidden: Not signed in",
         "Authentication required: access denied",
         "403 access denied",
         "403 Forbidden: Access denied",
