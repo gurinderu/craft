@@ -422,6 +422,26 @@ provider's status and its body's codes, which the binary reads a refusal by.
 beside its state model. Ordinary tables share comfy-table through
 `cli/bin/craft/src/runs/render.rs`, with focused tests in `runs/render/tests.rs`.
 
+In the agent crate, `src/pi.rs` filters proxy pages from zero-exit stdout before reading
+events and from the final assistant text before extracting an answer. `src/proxy.rs`
+locates standalone pages (`reply`) and applies a single page-or-answer rule to decoded
+assistant text (`reply_text`: text opening as a page or a status line is read as raw output;
+otherwise a valid `craft-answer` block leaves the model's words unfiltered),
+`src/proxy/scan.rs` walks the message to what precedes a page and the comments where one may
+begin (`src/proxy/scan/prefix.rs` tracking standalone lines and leading comment chains in one
+forward pass), `src/proxy/headers.rs` identifies their headers, `src/proxy/headers/lines.rs` telling
+a header field from a diagnostic line, and `src/proxy/markup.rs` finds where the page ends,
+`src/proxy/markup/scope.rs` following SVG and MathML content within it,
+`src/proxy/markup/raw.rs` where raw text and a script's escaped states end and
+`src/proxy/markup/tag.rs` where a tag ends, a quote opening only an attribute value.
+`src/proxy/tests.rs` and its modules in `src/proxy/tests/` — `suffix.rs`, `boundary.rs`,
+`foreign.rs`, `framing.rs`, `prefix.rs`, `script.rs`, `comment.rs` for every comment ending HTML knows and
+`assistant.rs` for `reply_text`'s page-or-answer rule — check those boundaries;
+`tests/host_cli_spawn/pi_documents.rs` and its `pi_bodies.rs` check replies, errors and spend
+through a stand-in pi process, its `pi_excerpts.rs` an answer after an HTML excerpt and a
+response opening as a page or status, and `tests/host_cli_spawn/pi_lifecycle.rs` pi's own
+lifecycle events beside a page.
+
 `cli/` is a Cargo workspace for `craft review`, designed so the binary decides a review's work and
 a host (the `review` engine above) runs its agents. The step protocol was observed end to end
 in a live session (craft 0.41.0, a Rust diff, finished with Approve); the full-lens review it runs
