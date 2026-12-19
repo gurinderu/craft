@@ -58,27 +58,29 @@ fn standalone(before: &str) -> bool {
     prefix.is_empty() || bare || http
 }
 
-// The text before a comment that ends `text`, read forward as the scan reads
-// it: a comment closed earlier ends there.
-fn trailing_comment(text: &str) -> Option<&str> {
+// The earliest standalone prefix whose remaining text is complete HTML
+// comments, read forward as `scan::comments` reads them.
+fn before_comments(text: &str) -> Option<&str> {
     let text = text.trim_end_matches(space);
-    if !(text.ends_with("-->") || text.ends_with("--!>")) {
-        return None;
+    let mut at = 0;
+    while let Some(offset) = text.split_at(at).1.find("<!--") {
+        let start = at + offset;
+        let (head, tail) = text.split_at(start);
+        let len = if standalone(head) {
+            scan::comments(tail)
+        } else {
+            0
+        };
+        if len == tail.len() {
+            return Some(head);
+        }
+        at = start + len.max("<!--".len());
     }
-    let (head, body) = text.rsplit_once("<!--")?;
-    (markup::comment_end(body) == Some("")).then_some(head)
+    None
 }
 
 fn reply_start(before: &str) -> Option<&str> {
-    let mut prefix = before;
-    while let Some(head) = trailing_comment(prefix) {
-        prefix = head;
-    }
-    if standalone(prefix) {
-        Some(prefix)
-    } else {
-        standalone(before).then_some(before)
-    }
+    before_comments(before).or_else(|| standalone(before).then_some(before))
 }
 
 /// `None` when no document was found. An unfinished one runs to the end.

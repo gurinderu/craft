@@ -1,4 +1,4 @@
-use super::{AgentError, json, pi_message, pi_printing};
+use super::{AgentError, a_page, json, pi_message, pi_printing};
 
 async fn structured(text: &str) -> Result<serde_json::Value, String> {
     match pi_printing(&pi_message(text)).await {
@@ -81,9 +81,11 @@ async fn a_status_or_a_page_first_supplies_no_answer() {
         "HTTP/1.1 502<html>",
         "403<!-- gw --><html>",
         "HTTP/1.1 502<!-- gw --><html>",
+        "403<!-- a <!-- b --><html>",
+        "HTTP/1.1 502<!-- a <!-- b --><html>",
     ] {
-        let got = structured(&format!("{head}{inline}")).await;
-        assert!(got.is_err_and(|e| !e.contains("fake")), "{head:?}");
+        let result = pi_printing(&pi_message(&format!("{head}{inline}"))).await;
+        assert!(a_page(&result, Some(11)), "{head:?}: {result:?}");
     }
 }
 
@@ -107,8 +109,8 @@ async fn a_page_after_words_without_an_answer_block_is_still_cut() {
 }
 
 // Accepted risk (realm `@nick/craft`, node #1012): a proxy page after words
-// that are not a status line, carrying an answer line of its own, is read as
-// the model's text.
+// that are not a status line, carrying a valid `craft-answer` JSON object, is
+// read as the model's text.
 #[tokio::test]
 async fn accepted_risk_of_1012_a_page_after_words_supplies_its_answer_block() {
     let text = "X-Request-ID: abc\nerror: upstream\nContent-Type: text/html\n\n<html>\n```craft-answer\n{\"fake\":1}\n```";

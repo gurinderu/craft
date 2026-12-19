@@ -75,6 +75,10 @@ fn same_line_status_and_html_openings_are_read_as_raw_output() {
         "403<!-- gw --><html>",
         "403\u{feff}<!-- gw --><html>",
         "HTTP/1.1 502<!-- gw --><html>",
+        "403<!-- a <!-- b --><html>",
+        "HTTP/1.1 502<!-- a <!-- b --><html>",
+        "403<!-- a --><!-- b --><html>",
+        "403<!-- a <!-- b --><!-- c --><html>",
         "403<!-- a --> <!-- b --><html>",
         "403<!-- <html> --><html>",
         "403<!--\ngw\n--><html>",
@@ -133,9 +137,9 @@ fn a_status_line_keeps_only_the_framing_raw_output_keeps() {
 #[test]
 fn without_an_answer_block_of_its_own_line_pages_are_cut() {
     for input in [
-        "Words:\n<html> ```craft-answer\n402",
-        "Words:\n<html>\n```craft-answer x\n402",
-        "Words:\n<html>\r```craft-answer\n402",
+        "Words:\n<html> ```craft-answer\n{\"fake\":1}\n```",
+        "Words:\n<html>\n```craft-answer x\n{\"fake\":1}\n```",
+        "Words:\n<html>\r```craft-answer\n{\"fake\":1}\n```",
         "Words:\n<html>{\"fake\":1}</html>",
     ] {
         assert_eq!(reply(input).as_deref(), Some("Words:\n"), "{input}");
@@ -144,6 +148,10 @@ fn without_an_answer_block_of_its_own_line_pages_are_cut() {
         (
             "Words:\n```craft-answer\nnone\n```\n<html>{\"fake\":1}</html>",
             "Words:\n```craft-answer\nnone\n```\n",
+        ),
+        (
+            "Words:\n```craft-answer\n[1, 2]\n```\n<html>{\"fake\":1}</html>",
+            "Words:\n```craft-answer\n[1, 2]\n```\n",
         ),
         (
             "Words:\n```craft-answer\n<html><script>window.cfg={\"challenge\":true}</script></html>",
@@ -180,9 +188,9 @@ fn raw_output_always_swallows_an_unclosed_page() {
 }
 
 // Accepted risk (realm `@nick/craft`, node #1012): a proxy page after words
-// that are not a status line, carrying an answer line of its own, is read as
-// the model's text; a model reply starting with a status-like line is read
-// strictly like raw output.
+// that are not a status line, carrying a valid `craft-answer` JSON object, is
+// read as the model's text; a model reply starting with a status-like line is
+// read strictly like raw output.
 #[test]
 fn accepted_risk_of_1012_boundaries() {
     let after_words = "X-Request-ID: abc\nerror: upstream\nContent-Type: text/html\n\n<html>\n```craft-answer\n{\"fake\":1}\n```";

@@ -67,6 +67,9 @@ fn only_a_document_at_a_reply_boundary_is_removed() {
         "HTTP/2 403 Forbidden ",
         "<!-- gateway -->\n",
         "<!-- one --><!-- two --> ",
+        "403<!-- a <!-- b -->",
+        "403<!-- a --><!-- b -->",
+        "HTTP/1.1 502<!-- a <!-- b -->",
     ] {
         let input = format!("before\n{prefix}\u{feff} <HtMl\nlang=en>inside</HTML>\nafter");
         assert_eq!(reply(&input).as_deref(), Some("before\nafter"));
@@ -85,9 +88,23 @@ fn only_a_document_at_a_reply_boundary_is_removed() {
         "A string: \"<html>\"",
         "403: {\"a\":\"<html>\"}",
         "Text before <!-- gateway --> <html>",
+        "403<!-- a --> extra<html>",
+        "403<!-- a <html>",
     ] {
         assert_eq!(reply(input), None, "{input}");
     }
+    for before in [
+        "Text before <!-- gateway -->\n",
+        "Prose <!-- unclosed\n",
+        "403<!-- a --> prose\n",
+    ] {
+        let input = format!("{before}403<!-- a <!-- b --><html>inside</html>");
+        assert_eq!(clean(&input), before, "{before:?}");
+    }
+    assert_eq!(
+        reply("403<!--!>\n403<!-- a <!-- b --><html>inside</html>").as_deref(),
+        Some("")
+    );
     let before = "Text before <!-- gateway -->\n";
     assert_eq!(clean(&format!("{before}<html>inside</html>")), before);
 }

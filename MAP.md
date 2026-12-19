@@ -426,7 +426,7 @@ In the agent crate, `src/pi.rs` filters proxy pages from zero-exit stdout before
 events and from the final assistant text before extracting an answer. `src/proxy.rs`
 locates standalone pages (`reply`) and applies a single page-or-answer rule to decoded
 assistant text (`reply_text`: text opening as a page or a status line is read as raw output;
-otherwise an answer block on its own line leaves the model's words unfiltered),
+otherwise a valid `craft-answer` block leaves the model's words unfiltered),
 `src/proxy/scan.rs` walks the message to what precedes a page and the comments where one may
 begin, `src/proxy/headers.rs` identifies their headers, `src/proxy/headers/lines.rs` telling
 a header field from a diagnostic line, and `src/proxy/markup.rs` finds where the page ends,
