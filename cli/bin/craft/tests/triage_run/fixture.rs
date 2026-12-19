@@ -171,10 +171,12 @@ if (mode === 'limit') { console.error("You've hit your usage limit. Try again in
 const codex = args.includes('exec');
 const opencode = args[0] === 'run';
 const output = codex ? args[args.indexOf('-o') + 1] : '';
-const message = codex || opencode ? fs.readFileSync(0, 'utf8') : args.at(-1);
+const agy = args.includes('--json-schema');
+const message = agy ? JSON.parse(fs.readFileSync(0, 'utf8')).message.content
+  : codex || opencode ? fs.readFileSync(0, 'utf8') : args.at(-1);
 // A task on craft's own agent (the memory recall's) carries its prompt in the message, not a file.
 const file = /^Read the file (.+?) and do/s.exec(message);
-const prompt = codex || !file ? message : fs.readFileSync(file[1], 'utf8');
+const prompt = agy || codex || !file ? message : fs.readFileSync(file[1], 'utf8');
 const state = JSON.parse(fs.readFileSync(at + '/run/state.json', 'utf8'));
 const task = state.tasks.find(t => t.state === 'pending');
 const plan = task.kind === 'plan';
@@ -196,7 +198,8 @@ else if (task.kind === 'validate') {
 } else if (plan) value = {plan_markdown: 'BODY', summary: 'SUM', ledger: state.tasks.filter(t => t.kind === 'validate').map(t => ({stable_id: t.finding, verdict: 'accept', reason: 'observed condition'}))};
 const answer = mode === 'malformed' && !plan ? '{bad'
   : JSON.stringify(value);
-if (codex) fs.writeFileSync(output, answer);
+if (agy) console.log(JSON.stringify({event: 'result', result: {status: 'SUCCESS', structured_output: value}}));
+else if (codex) fs.writeFileSync(output, answer);
 else if (opencode) console.log(JSON.stringify({type: 'text', part: {id: 'p', text: '```craft-answer\n' + answer + '\n```'}}));
 else console.log('```craft-answer\n' + answer + '\n```');
 "#;

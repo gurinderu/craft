@@ -13,11 +13,13 @@ if (args[0] === '--version') { console.log('opencode v2.2.7'); process.exit(0); 
 if (args[0] === 'debug') { console.log('[{"id":"review-task"},{"id":"memory-recall"}]'); process.exit(0); }
 if (args[0] === 'agent' && args[1] === 'list') { console.log('review-task (primary)'); process.exit(0); }
 if (args[0] === 'run' && args[1] === '--help') { console.log('--agent --format --title --model --variant'); process.exit(0); }
-const message = codex || opencode ? fs.readFileSync(0, 'utf8') : args.at(-1);
+const agy = args.includes('--json-schema');
+const message = agy ? JSON.parse(fs.readFileSync(0, 'utf8')).message.content
+  : codex || opencode ? fs.readFileSync(0, 'utf8') : args.at(-1);
 const state = JSON.parse(fs.readFileSync(process.env.RUN_DIR + '/state.json', 'utf8'));
 const file = /^Read the file (.+?) and do/ms.exec(message);
 // A task on craft's own agent (the memory recall's) carries its prompt in the message, not a file.
-const prompt = codex || !file ? message : fs.readFileSync(file[1], 'utf8');
+const prompt = agy || codex || !file ? message : fs.readFileSync(file[1], 'utf8');
 // The pending task whose prompt lines (those naming no plugin root, which the host spells) the
 // prompt holds, the most of them winning.
 const lines = t => t.prompt.split('\n').filter(l => l.trim() && !l.includes('${'));
@@ -72,7 +74,11 @@ if (mode === 'hang') {
     value.blocked = {couldNotLook: true, what: 'installed rubric unread'};
   }
   const answer = JSON.stringify(value);
-  if (codex) fs.writeFileSync(args[args.indexOf('-o') + 1], answer);
+  if (agy) {
+    if (mode === 'denied') console.error('Tool read_file requires approval. To allow it, add permissions.allow');
+    const usage = {input_tokens: 100, output_tokens: 10, cache_read_tokens: 75, thinking_tokens: 8, total_tokens: 110};
+    console.log(JSON.stringify({event: 'result', result: {status: 'SUCCESS', structured_output: value, usage}}));
+  } else if (codex) fs.writeFileSync(args[args.indexOf('-o') + 1], answer);
   else if (opencode) {
     // `REFUSE`: a read outside the repository the host refused before the answer.
     if (process.env.REFUSE) console.log(JSON.stringify({type: 'tool_use', part: {tool: 'read',

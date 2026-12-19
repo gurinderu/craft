@@ -115,6 +115,121 @@ async fn a_refusal_for_the_balance_at_preflight_stops_the_run_as_a_limit_with_no
     assert_eq!(submits[0].agents, 0);
 }
 
+fn agy_selection(model: &str) -> String {
+    format!(
+        r#"invalid model selection (--model "{model}" --effort ""): model {model} is not recognized as a known model or custom model in settings"#
+    )
+}
+
+fn agy_failure(model: &str, error: &str, stderr: &str, at_probe: bool) -> Bench {
+    let result = json!({"event":"result","result":{"status":"ERROR","error":error}});
+    let failure = format!(
+        "cat >/dev/null; printf '%s\\n' '{result}'; printf '%s\\n' '{stderr}' >&2; exit 1;"
+    );
+    let mut bench = if at_probe {
+        preflighted(HostKind::Agy, &failure)
+    } else {
+        let bench = preflighted(
+            HostKind::Agy,
+            r#"cat >/dev/null; echo '{"event":"result","result":{"status":"SUCCESS","response":"OK"}}'; exit 0;"#,
+        );
+        write_executable(&bench.path("host.real"), &format!("#!/bin/sh\n{failure}\n")).unwrap();
+        bench
+    };
+    bench.models.insert("opus".into(), model.into());
+    bench
+}
+
+#[tokio::test]
+async fn agy_refuses_the_model_even_when_its_name_says_balance_cap_or_rate() {
+    for model in [
+        "denied-billing_error",
+        "vendor/budgetlimiterror",
+        "rate_limit_error",
+        "vendor:denied-billing_error",
+        "vendor:rate_limit",
+        "vendor:org/budgetlimiterror",
+    ] {
+        let error = agy_selection(model);
+        let bench = agy_failure(model, &error, &error, true);
+        let fake = bench.fake(vec![Spec("a", "do a", None)]);
+        let answer = bench.drive(&fake).await;
+        assert!(
+            answer.text.contains(&format!(
+                "preflight: {model} was refused before any task ran: {error}"
+            )),
+            "{}: {:?}",
+            answer.text,
+            fake.submits.borrow()
+        );
+        assert_eq!(bench.invoked().len(), 1);
+        assert!(fake.submits.borrow().is_empty());
+        assert!(
+            !bench
+                .events
+                .borrow()
+                .iter()
+                .any(|e| matches!(e, Event::UsageLimit { .. }))
+        );
+    }
+}
+
+#[tokio::test]
+async fn agy_selection_on_stderr_alone_leaves_the_probe_unchecked() {
+    let model = "denied-billing_error";
+    let bench = agy_failure(model, "upstream failure", &agy_selection(model), true);
+    let fake = bench.fake(vec![Spec("a", "do a", None)]);
+    bench.drive(&fake).await;
+    assert!(bench.invoked().len() > 1, "the task was dispatched");
+    let submits = fake.submits.borrow();
+    assert!(
+        submits[0]
+            .degraded
+            .iter()
+            .any(|note| note.contains("could not be checked before its first task"))
+    );
+    assert_eq!(submits[0].limit, None);
+}
+
+#[tokio::test]
+async fn agy_selection_after_a_good_probe_does_not_stop_the_run_on_a_limit() {
+    let model = "denied-billing_error";
+    let bench = agy_failure(model, &agy_selection(model), "", false);
+    let fake = bench.fake(vec![Spec("a", "do a", None)]);
+    bench.drive(&fake).await;
+    let submits = fake.submits.borrow();
+    assert_eq!(submits[0].limit, None, "{submits:?}");
+    assert_eq!(
+        submits[0].host_errors,
+        [format!("a={}", agy_selection(model))]
+    );
+    assert!(submits[0].degraded.is_empty());
+    assert!(submits.len() > 1, "the failed task was handed out again");
+}
+
+#[tokio::test]
+async fn agy_still_stops_for_an_independent_balance_refusal_beside_a_model_name() {
+    let model = "denied-billing_error";
+    let selection = agy_selection(model);
+    let balance = "Request rejected: insufficient_quota";
+    let expected = format!("the provider refused for its account's balance or quota: {balance}");
+    for (error, stderr) in [
+        (format!("{selection}\n{balance}"), ""),
+        (format!("{balance}\n{selection}"), ""),
+        (selection, balance),
+    ] {
+        for at_probe in [true, false] {
+            let bench = agy_failure(model, &error, stderr, at_probe);
+            let fake = bench.fake(vec![Spec("a", "do a", None)]);
+            bench.drive(&fake).await;
+            let submits = fake.submits.borrow();
+            assert_eq!(submits.len(), 1, "{submits:?}");
+            assert_eq!(submits[0].limit.as_ref(), Some(&expected));
+            assert_eq!(bench.invoked().len(), if at_probe { 1 } else { 2 });
+        }
+    }
+}
+
 #[tokio::test]
 async fn a_rate_refusal_at_preflight_does_not_end_the_run() {
     let bench = preflighted(
