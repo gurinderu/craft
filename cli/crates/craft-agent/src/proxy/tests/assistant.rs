@@ -97,13 +97,25 @@ fn same_line_status_and_html_openings_are_read_as_raw_output() {
         ("403<!-- a\n403<!--!> b <html> --><html>", "403<!-- a\n"),
         ("403<!-- a\n403<!---!> b <html> --><html>", "403<!-- a\n"),
         (
-            "403<!-- a\n403<!--!> b\n<html>x</html>\n--><html>",
-            "403<!-- a\n",
+            "403<!-- a\n403<!--!> b\n<html>\n<!-- footer -->",
+            "403<!-- a\n403<!--!> b\n",
         ),
         ("<!-- a\n403<!--!> b --><html>", "<!-- a\n"),
         ("<!-- a\n<!--!> b --><html>", "<!-- a\n"),
         ("<!-- a\n403<!---!> b <html> --><html>", "<!-- a\n"),
-        ("<!-- a\n<!--!> b\n<html> --><html>", "<!-- a\n"),
+        ("<!-- a\n<!--!><html><!-- note -->", ""),
+        ("<!-- a\n403<!--!> <html><!-- note -->", ""),
+        ("<!-- a\n<!--!>\n<html><!-- inner -->", ""),
+        ("<!-- a\n<!--!> <!--!><html><!-- note -->", "<!-- a\n"),
+        ("<!-- a\n403<!--!> b\n<!--!><html>\n<!-- -->", "<!-- a\n"),
+        (
+            "<!-- a\n<!--!>\nHTTP/1.1 502 Bad Gateway\nSet-Cookie: sid=secret\nContent-Type: text/html\n\n<html>\n<!-- footer -->",
+            "<!-- a\n<!--!>\n",
+        ),
+        (
+            "<!-- a\n<!--!>\n403\n<html>\n<!-- footer -->",
+            "<!-- a\n<!--!>\n",
+        ),
         (
             "<!-- a\n403<!--!> b\n<!--!> c --!><html>",
             "<!-- a\n403<!--!> b\n",
@@ -122,7 +134,7 @@ fn same_line_status_and_html_openings_are_read_as_raw_output() {
         assert_eq!(answer_of(got.as_deref().unwrap()), None, "{head:?}");
     }
     // Mid-line status after a leading comment is not standalone, so opens_as_page
-    // agrees with raw reply and leaves a valid answer block unfiltered.
+    // leaves a valid answer block unfiltered.
     for head in [
         "<!-- a -->403<html>",
         "<!-- a -->403\n<html>",
@@ -130,6 +142,14 @@ fn same_line_status_and_html_openings_are_read_as_raw_output() {
         "<!-- a -->\t403\n<html>",
         "<!-- a -->\u{feff}403\n<html>",
         "<!-- a --> HTTP/1.1 502\n<html>",
+    ] {
+        let input = format!("{head}{body}");
+        assert_eq!(reply(&input), None, "{head:?}");
+        assert!(answer_of(&input).is_some(), "{head:?}");
+    }
+    // Prose after a leading bang-prefixed comment (closed or unclosed) and
+    // non-standalone inner comments do not open as a page.
+    for head in [
         "<!-- a\n403<!--!> b -->\nLine 3:\n<html>",
         "<!-- a\n<!--!> b\n<html>",
         "<!-- a\nx<!--!> b --><html>",

@@ -104,24 +104,27 @@ fn opening_status(text: &str) -> bool {
     status(trimmed) || http_status(trimmed)
 }
 
+fn opens_after(lower: &str, at: usize) -> bool {
+    let after = lower.split_at(at).1;
+    let rest = after.trim_start_matches(space);
+    if at > 0
+        && after
+            .chars()
+            .take_while(|&c| space(c))
+            .all(|c| !matches!(c, '\r' | '\n'))
+    {
+        return is_document(rest);
+    }
+    let (line, _) = next_line(rest);
+    opening_status(line)
+        || document(line).is_some_and(|open| open == 0 || opening_status(line.split_at(open).0))
+        || line
+            .find("<!--")
+            .is_some_and(|open| opening_status(line.split_at(open).0))
+}
+
 // The first line past leading blanks, BOMs and complete comments.
 fn opens_as_page(message: &str) -> bool {
     let lower = message.to_ascii_lowercase();
-    let comments = scan::opening_comments(&lower);
-    let after = lower.split_at(comments).1;
-    let rest = after.trim_start_matches(space);
-    let (line, _) = next_line(rest);
-    if comments > 0
-        && !after
-            .strip_suffix(rest)
-            .unwrap_or_default()
-            .contains(['\r', '\n'])
-    {
-        return is_document(line);
-    }
-    opening_status(line)
-        || document(line).is_some_and(|at| at == 0 || opening_status(line.split_at(at).0))
-        || line
-            .find("<!--")
-            .is_some_and(|at| opening_status(line.split_at(at).0))
+    scan::opens_past_comments(&lower, opens_after)
 }

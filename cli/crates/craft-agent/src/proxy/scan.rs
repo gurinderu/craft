@@ -10,6 +10,7 @@ pub(super) use prefix::Prefix;
 use prefix::Prefix;
 
 /// The length of the complete comments that open `text`.
+#[cfg(test)]
 pub(super) fn comments(text: &str) -> usize {
     let mut rest = text;
     while let Some(comment) = rest.trim_start_matches(space).strip_prefix("<!--")
@@ -18,6 +19,12 @@ pub(super) fn comments(text: &str) -> usize {
         rest = after;
     }
     text.len() - rest.len()
+}
+
+fn one_comment(text: &str) -> Option<usize> {
+    let comment = text.trim_start_matches(space).strip_prefix("<!--")?;
+    let after = comment_end(comment)?;
+    Some(text.len() - after.len())
 }
 
 fn next_closer_end(text: &str, from: usize) -> Option<usize> {
@@ -42,20 +49,28 @@ pub(super) fn last_closer(text: &str) -> Option<usize> {
     })
 }
 
-/// The length of leading complete HTML comments, including any standalone
-/// `<!--!>` / `<!---!>` comment that an outer comment stopped on.
-pub(super) fn opening_comments(lower: &str) -> usize {
-    let mut at = comments(lower);
+/// Checks `opens` at the start and after each leading complete comment,
+/// including speculative inner `<!--!>` / `<!---!>` comment closures, stopping
+/// as soon as `opens` fires so a later closer inside the page cannot skip it.
+pub(super) fn opens_past_comments(lower: &str, opens: impl Fn(&str, usize) -> bool) -> bool {
+    let last = last_closer(lower);
     let mut prefix = Prefix::new(0);
-    prefix.advance(lower, at);
-    while prefix.is_open() {
-        let Some(end) = next_closer_end(lower, at) else {
-            break;
+    let mut at = 0;
+    loop {
+        if opens(lower, at) {
+            return true;
+        }
+        let next = if prefix.is_open() {
+            next_closer_end(lower, at)
+        } else {
+            one_comment(lower.split_at(at).1).map(|len| at + len)
         };
-        at = end + comments(lower.split_at(end).1);
-        prefix.advance(lower, at);
+        let Some(end) = next else {
+            return false;
+        };
+        at = end;
+        prefix.advance(lower, at, last);
     }
-    at
 }
 
 // Positions are offsets into the lowercased message.

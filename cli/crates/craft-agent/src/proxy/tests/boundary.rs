@@ -74,6 +74,19 @@ fn only_a_document_at_a_reply_boundary_is_removed() {
         let input = format!("before\n{prefix}\u{feff} <HtMl\nlang=en>inside</HTML>\nafter");
         assert_eq!(reply(&input).as_deref(), Some("before\nafter"));
     }
+    for opener in [
+        "<html\r\nlang=en>inside</html>",
+        "<html\rlang=en>inside</html>",
+        "<!doctype\r\nhtml><body>inside</body>",
+        "<!doctype\nhtml><body>inside</body>",
+    ] {
+        let input = format!("before\n{opener}\nafter");
+        assert_eq!(
+            reply(&input).as_deref(),
+            Some("before\nafter"),
+            "{opener:?}"
+        );
+    }
     for input in [
         "<html-parser>",
         "<!doctypex>",

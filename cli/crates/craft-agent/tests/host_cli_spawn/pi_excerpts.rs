@@ -92,19 +92,26 @@ async fn a_status_or_a_page_first_supplies_no_answer() {
         ("403<!-- a\n403<!---!> b --><html>", "403<!-- a"),
         ("403<!-- a\n403<!--!> b <html> --><html>", "403<!-- a"),
         ("403<!-- a\n403<!---!> b <html> --><html>", "403<!-- a"),
-        (
-            "403<!-- a\n403<!--!> b\n<html>x</html>\n--><html>",
-            "403<!-- a",
-        ),
         ("<!-- a\n403<!--!> b --><html>", "<!-- a"),
         ("<!-- a\n<!--!> b --><html>", "<!-- a"),
         ("<!-- a\n403<!---!> b <html> --><html>", "<!-- a"),
+        (
+            "<!-- a\n<!--!>\nHTTP/1.1 502 Bad Gateway\nSet-Cookie: sid=secret\nContent-Type: text/html\n\n<html>\n<!-- footer -->",
+            "<!-- a\n<!--!>",
+        ),
     ] {
         let result = pi_printing(&pi_message(&format!("{head}{inline}"))).await;
         assert!(
             matches!(&result, Err(AgentError::NoAnswer { stdout, .. }) if stdout == expected),
             "{head:?}: {result:?}"
         );
+    }
+    for head in [
+        "<!-- a\n<!--!><html><!-- note -->",
+        "<!-- a\n<!--!>\n<html><!-- inner -->",
+    ] {
+        let result = pi_printing(&pi_message(&format!("{head}{inline}"))).await;
+        assert!(a_page(&result, Some(11)), "{head:?}: {result:?}");
     }
 }
 

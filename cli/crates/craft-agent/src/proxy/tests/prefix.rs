@@ -126,25 +126,26 @@ fn bang_prefixed_inner_comments_and_chains_keep_the_earliest_standalone_prefix()
             "403<!-- a\n",
         ),
         (
-            "403<!-- a\n403<!--!> b\n<html> --><html>inside</html>\n429",
-            "403<!-- a\n429",
-        ),
-        (
-            "403<!-- a\n403<!---!> b\n<html> --><html>inside</html>\n429",
-            "403<!-- a\n429",
-        ),
-        (
             "HTTP/1.1 502\n\n<!-- a\n<!--!> b <html> --><html>inside</html>\n429",
-            "429",
-        ),
-        (
-            "HTTP/1.1 502\n\n<!-- a <!--!> b <html> --><html>inside</html>\n429",
             "429",
         ),
         (
             "HTTP/1.1 502\r\nContent-Type: text/html\r\n\r\n{blocked} <!-- <html> --><html>inside</html>\r\n429",
             "429",
         ),
+        (
+            "<!-- a\n<!--!>\nHTTP/1.1 502 Bad Gateway\nSet-Cookie: sid=secret\nContent-Type: text/html\n\n<html>\n<!-- footer -->\n</html>\n429",
+            "<!-- a\n<!--!>\n429",
+        ),
+        (
+            "<!-- a -->\n<!-- unclosed\n<html>inside</html>\n429",
+            "<!-- a -->\n<!-- unclosed\n429",
+        ),
+        (
+            "<!-- a --><html>first</html>\nkeep\n<!-- unclosed\n<html>second</html>\n429",
+            "keep\n<!-- unclosed\n429",
+        ),
+        ("<!-- a\n<html> --!>\n<html>inside</html>\n429", "429"),
         (
             "<html><script>\n<!--\n</script></html>\n<!-- gw --><html>second</html>\n429",
             "429",
@@ -181,6 +182,9 @@ fn bang_prefixed_inner_comments_and_chains_keep_the_earliest_standalone_prefix()
         "HTTP/1.1 <!-- a -->502<html>inside</html>",
         "HTTP/1.1 \u{feff}502<html>inside</html>",
         "HTTP/1.1 502 <html<!-- <html> -->\n429",
+        "<!-- a\n<html> --!>\n429",
+        "<!--\nHTTP/1.1 502 Bad Gateway\n\n--> {\"type\":\"message_end\",\"text\":\"<html>source</html>\"}",
+        "<!--\nHTTP/1.1 502 Bad Gateway\n\nx<!--!> b --><html>",
     ] {
         assert_eq!(reply(input), None, "{input:?}");
     }
@@ -188,7 +192,7 @@ fn bang_prefixed_inner_comments_and_chains_keep_the_earliest_standalone_prefix()
 
 #[test]
 fn adversarial_comment_and_markup_shapes_stay_linear() {
-    let cases: [(&str, String, bool); 8] = [
+    let cases: [(&str, String, bool); 9] = [
         (
             "unclosed_opens_then_inline_html",
             format!("{}{}", "<!--\n".repeat(4_000), "x<html>\n".repeat(2_000)),
@@ -227,6 +231,11 @@ fn adversarial_comment_and_markup_shapes_stay_linear() {
         (
             "single_line_http_status_with_interleaved_comments",
             format!("HTTP/1.1 502 {}", "<!-- a --> x ".repeat(4_000)),
+            false,
+        ),
+        (
+            "single_line_leading_comments_without_page",
+            format!("{}x", "<!-- a -->".repeat(4_000)),
             false,
         ),
     ];

@@ -82,7 +82,13 @@ impl Line {
 pub(in crate::proxy) struct Prefix {
     cursor: usize,
     line_start: usize,
-    open: Option<usize>,
+    // Forward HTML5 comment currently open from a valid start (shields markup
+    // and blocks commented-out headers from opening `body`).
+    real_open: Option<usize>,
+    // Inner `<!--!>` / `<!---!>` comment that closed an outer `real_open`:
+    // recovers a standalone comment chain when closed, without shielding
+    // subsequent standalone markup or headers.
+    spec_open: Option<usize>,
     chain: Option<usize>,
     line: Line,
     body: headers::Body,
@@ -93,7 +99,8 @@ impl Prefix {
         Self {
             cursor: from,
             line_start: from,
-            open: None,
+            real_open: None,
+            spec_open: None,
             chain: None,
             line: EMPTY_LINE,
             body: headers::Body::new(),
@@ -101,13 +108,16 @@ impl Prefix {
     }
 
     pub(super) const fn is_open(&self) -> bool {
-        self.open.is_some()
+        self.real_open.is_some() || self.spec_open.is_some()
     }
 
     /// The earliest valid prefix in `from..to` whose remainder up to `to` is
-    /// complete HTML comments, or `to` itself if `from..to` is standalone or
-    /// opens a confirmed response body. Returns `None` when `to` sits inside
-    /// an open comment that closes at or after `to`.
+    /// complete HTML comments (`self.chain`, which takes precedence), or `to`
+    /// itself if `from..to` is standalone or opens a confirmed response body.
+    /// When no complete comment chain ends at `to`, returns `None` if `to`
+    /// sits inside an open forward HTML5 comment started at a valid boundary
+    /// (`real_open`) that closes at or after `to`; prose-prefixed comments and
+    /// speculative inner `<!--!>` / `<!---!>` comments do not shield `to`.
     ///
     /// Callers must pass monotonically non-decreasing byte offsets `to` that do
     /// not split a comment delimiter or `\r\n` (such as `<` or end-of-buffer).
@@ -117,17 +127,17 @@ impl Prefix {
         to: usize,
         last_closer: Option<usize>,
     ) -> Option<usize> {
-        self.advance(lower, to);
+        self.advance(lower, to, last_closer);
         if let Some(chain) = self.chain {
             return Some(chain);
         }
-        if self.open.is_some() && last_closer.is_some_and(|c| c >= to) {
+        if self.real_open.is_some() && last_closer.is_some_and(|c| c >= to) {
             return None;
         }
         self.valid_start(lower).then_some(to)
     }
 
-    pub(super) fn advance(&mut self, lower: &str, to: usize) {
+    pub(super) fn advance(&mut self, lower: &str, to: usize, last_closer: Option<usize>) {
         while let Some(rest) = lower.get(self.cursor..to)
             && let Some(ch) = rest.chars().next()
         {
@@ -139,8 +149,12 @@ impl Prefix {
                 self.close_comment(4);
             } else if matches!(ch, '\r' | '\n') {
                 let len = if rest.starts_with("\r\n") { 2 } else { 1 };
-                let finished = lower.get(self.line_start..self.cursor).unwrap_or_default();
-                self.body = self.body.push(finished);
+                let in_closed =
+                    self.real_open.is_some() && last_closer.is_some_and(|c| c >= self.cursor);
+                if !in_closed || self.body.open() {
+                    let finished = lower.get(self.line_start..self.cursor).unwrap_or_default();
+                    self.body = self.body.push(finished);
+                }
                 self.line = EMPTY_LINE;
                 self.cursor += len;
                 self.line_start = self.cursor;
@@ -164,15 +178,25 @@ impl Prefix {
             .chain
             .or_else(|| self.valid_start(lower).then_some(start));
         let len = if let Some(len) = abrupt_end(body) {
-            self.chain = earlier(self.open, eff);
-            self.open = None;
+            self.chain = earlier(earlier(self.real_open, self.spec_open), eff);
+            self.real_open = None;
+            self.spec_open = None;
             len
         } else if let Some(len) = bang_prefix(body) {
-            self.chain = self.open;
-            self.open = eff;
+            if self.real_open.is_some() {
+                self.chain = earlier(self.real_open, self.spec_open);
+                self.real_open = None;
+                self.spec_open = eff;
+            } else {
+                self.chain = self.spec_open;
+                self.real_open = eff;
+                self.spec_open = None;
+            }
             len
         } else {
-            self.open = earlier(self.open, eff);
+            if self.real_open.is_none() {
+                self.real_open = eff;
+            }
             self.chain = None;
             4
         };
@@ -182,8 +206,9 @@ impl Prefix {
 
     fn close_comment(&mut self, len: usize) {
         let start = self.cursor;
-        self.chain = self.open;
-        self.open = None;
+        self.chain = earlier(self.real_open, self.spec_open);
+        self.real_open = None;
+        self.spec_open = None;
         self.line.push_token(start, start + len);
         self.cursor = start + len;
     }
