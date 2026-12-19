@@ -480,6 +480,17 @@ fn start_verify(dir: &Path, run: &mut RunState) -> Result<(), Error> {
     Ok(())
 }
 
+/// Removes a stale `round.json` (for example an incomplete link written before a resumed run ended
+/// on a red gate without filing a record); missing is ignored.
+fn remove_stale_record(dir: &Path) -> Result<(), Error> {
+    let path = chain::record_path(dir);
+    match std::fs::remove_file(&path) {
+        Ok(()) => Ok(()),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(source) => Err(StepError::NoReport { path, source }.into()),
+    }
+}
+
 /// Files the run's round record, which a later run of its branch builds on; a run on no branch,
 /// or one a parent engine launched (`nested`), files none. Neither does a run its red gate ended before any lens: no lens read its head, so a
 /// later round reviewing only the commits since it would leave the branch's own changes unread;
@@ -501,6 +512,7 @@ fn file_round(dir: &Path, run: &mut RunState, read: Option<Read>) -> Result<(), 
             run.notes.push(
                 "this round is not filed for the branch's next round: its gate was red and no lens read it, so the next round builds on the last round that did".into(),
             );
+            remove_stale_record(dir)?;
             return Ok(());
         }
         run.notes.push(

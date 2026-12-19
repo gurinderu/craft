@@ -192,6 +192,13 @@ impl ReScope {
     pub fn is_first(&self) -> bool {
         *self == Self::First
     }
+
+    /// Whether a round with this scope and `--delta` flag `delta` reviews only fix commits rather
+    /// than the whole branch.
+    #[must_use]
+    pub const fn is_delta(self, delta: bool) -> bool {
+        matches!(self, Self::Fixes) || (delta && matches!(self, Self::First))
+    }
 }
 
 /// `s` single-quoted for a shell, as `shq` in `integrations/shared/plugin-script.mjs`.

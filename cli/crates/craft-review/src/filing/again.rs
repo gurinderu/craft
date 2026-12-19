@@ -36,8 +36,24 @@ pub enum Again {
 }
 
 /// Files again the INCOMPLETE record of the stopped segment of the run in `run`, its `notRun`
-/// lines saying why it stopped ([`Again`]).
+/// lines saying why it stopped ([`Again`]), and ensures the incomplete round link is left,
+/// returning any round-link failure apart from telemetry losses.
+pub fn unfinished_again_apart(
+    run: &Path,
+    not_run: &[&str],
+    w: &dyn Writer,
+) -> (Again, Option<String>) {
+    let unlinked = crate::rereview::interrupted::file_saved(run);
+    (record_again(run, not_run, w), unlinked)
+}
+
+/// Files again the INCOMPLETE record of the stopped segment of the run in `run`, its `notRun`
+/// lines saying why it stopped ([`Again`]), and leaves its incomplete round link.
 pub fn unfinished_again(run: &Path, not_run: &[&str], w: &dyn Writer) -> Again {
+    unfinished_again_apart(run, not_run, w).0
+}
+
+fn record_again(run: &Path, not_run: &[&str], w: &dyn Writer) -> Again {
     let Some(mut filing) = load(run) else {
         return Again::NoRecord;
     };

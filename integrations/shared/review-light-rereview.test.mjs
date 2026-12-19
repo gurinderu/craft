@@ -1,6 +1,7 @@
 // The light re-review after fixes (skills/addressing-findings, step 7; realm @nick/craft, node #12): with the commit
-// the addressed review was made on as `base` and `fresh`, craft:review's lenses diff exactly base...HEAD, the fix
-// commits, even when an older run on the branch could be chained to. Without `fresh` it chains to that run's head.
+// the addressed review was made on as `base` and `delta`, craft:review chains to the branch's newest earlier round and
+// judges again what it left open, its lenses diffing the commits since that round's head; with no earlier round, from
+// `base`. No `fresh`: a fresh round would drop that round's open findings (realm @nick/craft, node #982).
 // Executed through the engine harness: the lens prompts carry the diff range each lens is told to run.
 import { test } from 'vitest'
 import assert from 'node:assert/strict'
@@ -14,7 +15,7 @@ test('step 7 checks for a merge since the reviewed commit before a light re-revi
   const skill = fs.readFileSync(new URL('../../skills/addressing-findings/SKILL.md', import.meta.url), 'utf8')
   const step7 = skill.slice(skill.indexOf('7. Re-review'), skill.indexOf('\n8. '))
   assert.match(step7, /--is-ancestor <that commit> HEAD`[\s\S]*`git rev-list --merges <that commit>\.\.HEAD`[\s\S]*ask[\s\S]*the human/)
-  assert.match(step7, /`base: <trunk>`, still `fresh: true`/)
+  assert.match(step7, /`base: <trunk>`, `fullEvery: 1`: still chained/)
   // The prompt hook's re-review nudge, in each harness's words: the craft binary's, as its parity cases hold it.
   const cases = JSON.parse(fs.readFileSync(new URL('../../content/parity/hook-cases.json', import.meta.url), 'utf8')).cases
   const nudges = cases.filter((/** @type {{ entry: { reason?: string } | null }} */ c) => c.entry?.reason === 're-review-nudge')
@@ -26,13 +27,14 @@ test('step 7 checks for a merge since the reviewed commit before a light re-revi
 })
 
 // A re-review round over fix commits runs at depth light (the diff-scoped lenses once, Medium and above verified,
-// every prior the chain left open adjudicated whatever the depth), fresh from the reviewed commit or chained to the
-// branch's last craft:review round; full depth is for a first review and the final full review.
-test('step 7, chained or fresh, and the review skills each host routes to run the re-review at depth light', () => {
+// every prior the chain left open adjudicated whatever the depth), chained to the branch's last craft:review round,
+// never fresh; full depth is for a first review and the final full review.
+test('step 7, chained, and the review skills each host routes to run the re-review at depth light', () => {
   const skill = fs.readFileSync(new URL('../../skills/addressing-findings/SKILL.md', import.meta.url), 'utf8')
   const step7 = skill.slice(skill.indexOf('7. Re-review'), skill.indexOf('\n8. '))
-  assert.match(step7, /`\{ base: <that commit>, fresh: true, delta: true, fullEvery: 0, depth: 'light', extraLenses: \[\] \}`/)
-  assert.match(step7, /chain to that run with\s+`\{ base: <trunk>, fullEvery: 0, depth: 'light', extraLenses: \[\] \}`/)
+  assert.match(step7, /`\{ base: <that commit>, delta: true, fullEvery: 0, depth: 'light', extraLenses: \[\] \}`/)
+  assert.match(step7, /no `fresh`: when the branch has an earlier `craft:review` round/)
+  assert.doesNotMatch(step7, /fresh: true|--fresh/)
   // Codex's and pi's review skills list the same flags; their re-review line sends the session through step 7.
   for (const rel of ['../../skills/codex-review/SKILL.md', '../pi/skills/craft-review/SKILL.md']) {
     const line =
@@ -40,7 +42,8 @@ test('step 7, chained or fresh, and the review skills each host routes to run th
         .readFileSync(new URL(rel, import.meta.url), 'utf8')
         .split('\n')
         .find(l => l.startsWith('- Re-review of fix commits:')) ?? ''
-    assert.match(line, /--fresh --delta --full-every 0 --depth light --extra-lenses off/, rel)
+    assert.match(line, /--base <the commit the review was made on> --delta --full-every 0 --depth light --extra-lenses off/, rel)
+    assert.doesNotMatch(line, /--fresh --delta/, rel)
     assert.match(
       line,
       /step 7 of `[^`]*addressing-findings[^`]*` says: if `git rev-list --merges <that commit>\.\.HEAD` lists a merge[^.]*ask the human first/,
@@ -74,7 +77,7 @@ test("every host's entry body routes a re-review of fix commits to step 7, which
   const after = step7.slice(guard)
   for (const run of [
     /In Claude\s+Code run the\s+`craft:review` workflow/,
-    /`--fresh --delta --full-every 0 --depth light --extra-lenses off`/,
+    /`--delta --full-every 0 --depth light --extra-lenses off`/,
     /in OpenCode the `review` tool, the flags\s+in its `args`/,
     /in Codex the `craft:codex-review` command/,
     /in pi the `craft_review`\s+tool/,
@@ -95,4 +98,29 @@ test("step 7 passes the recalled records to Codex's and pi's re-review when the 
   assert.match(others, /`--no-recall --prior-decisions <file>`/)
   assert.match(others, /`--recall-degraded=<why>`/)
   assert.ok(others.indexOf('--no-recall') < others.indexOf('Only when that run cannot start or fails'))
+})
+
+// Every host's review command/skill/tool description keeps chained light re-review parity (no --fresh
+// beside --delta, clarifying how fresh interacts with any non-restart review round).
+test('OpenCode command, Claude Code entry, Rust wiring and pi extension stay aligned on chained light re-review', () => {
+  const read = (/** @type {string} */ rel) => fs.readFileSync(new URL(rel, import.meta.url), 'utf8')
+
+  const opencode = read('../opencode/commands/craft-review.md')
+  assert.match(opencode, /--base <the commit the review was made on>\s+--delta --full-every 0 --depth light --extra-lenses off/)
+  assert.match(opencode, /chained to the branch's newest earlier round \(no\s+`--fresh`\)/)
+  assert.doesNotMatch(opencode, /--fresh\s+--delta/)
+
+  const claudeCode = read('../../skills/craft/claude-code.md')
+  assert.match(claudeCode, /head of any non-restart review round of this branch on `HEAD`'s history/)
+  assert.match(claudeCode, /\{ base: <that review's commit>, delta: true, fullEvery: 0, depth: 'light' \}/)
+  assert.match(claudeCode, /with no `fresh`/)
+
+  const rustWiring = read('../../skills/addressing-findings/rust.md')
+  assert.match(rustWiring, /\{ base: <the commit the review was made on>,\s+delta: true, fullEvery: 0, depth: 'light', extraLenses: \[\] \}/)
+  assert.match(rustWiring, /chained to the branch's last `craft:review` round/)
+  assert.doesNotMatch(rustWiring, /fresh: true|--fresh/)
+
+  const piExt = read('../pi/pi-extension.mjs')
+  assert.match(piExt, /--base <commit> --delta --full-every 0` \(re-review of fix commits, chained to the branch's last round\)/)
+  assert.doesNotMatch(piExt, /--fresh\s+--delta/)
 })

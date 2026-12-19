@@ -18,11 +18,13 @@ use crate::observed::fence::Refused;
 use crate::unfinished::Kind;
 use crate::unfinished::send::said;
 
-/// What filing the stop again did: one line for the answer, and what did not land.
+/// What filing the stop again did: one line for the answer, what telemetry did not land, and any
+/// round-link failure apart from telemetry.
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
 pub(crate) struct Refiled {
     pub(crate) line: String,
     pub(crate) lost: Vec<String>,
+    pub(crate) unlinked: Option<String>,
 }
 
 /// A plain submit refused on a run a recovery marked stopped ([`Refused`]), and what filing that
@@ -55,7 +57,8 @@ pub(crate) fn refiled(_held: &Held, kind: Kind, run: &Path, w: &dyn Writer) -> R
     let lines = crate::unfinished::stopped_lines(cause);
     if kind == Kind::Review {
         let lines: Vec<&str> = lines.iter().map(String::as_str).collect();
-        return reviewed(craft_review::filing::unfinished_again(run, &lines, w));
+        let (again, unlinked) = craft_review::filing::unfinished_again_apart(run, &lines, w);
+        return reviewed(again, unlinked);
     }
     let filed = crate::unfinished::run::filed(kind, run, &lines, None, w)
         .unwrap_or_else(|e| said(false, "", &[format!("the run record — {e:#}")], ""));
@@ -63,7 +66,7 @@ pub(crate) fn refiled(_held: &Held, kind: Kind, run: &Path, w: &dyn Writer) -> R
 }
 
 /// What filing a review's stopped segment again did.
-fn reviewed(again: Again) -> Refiled {
+fn reviewed(again: Again, unlinked: Option<String>) -> Refiled {
     let (line, lost) = match again {
         Again::Landed(lost) => (FILED_NOW.to_owned(), lost),
         Again::Found(lost) => (FILED_ALREADY.to_owned(), lost),
@@ -76,18 +79,31 @@ fn reviewed(again: Again) -> Refiled {
         Again::Aside => (unfiled(craft_review::filing::SET_ASIDE), Vec::new()),
         Again::NoRecord => (unfiled("the run files no record"), Vec::new()),
     };
-    Refiled { line, lost }
+    Refiled {
+        line,
+        lost,
+        unlinked,
+    }
 }
 
 fn unfiled(why: &str) -> String {
     format!("No INCOMPLETE record of the stop was filed now: {why}.")
 }
 
-/// What the filing's answer `{filed, lost, why?}` says — a refused submit's filing again, or a
-/// recovery's of its stop ([`craft_step::unfinished::stop_said`]).
+/// What the filing's answer `{filed, lost, why?, unlinked?}` says — a refused submit's filing
+/// again, or a recovery's of its stop ([`craft_step::unfinished::stop_said`]).
 pub(crate) fn read(filed: &Value) -> Refiled {
     let (line, lost) = craft_step::unfinished::stop_said(filed);
-    Refiled { line, lost }
+    let unlinked = filed
+        .get("unlinked")
+        .and_then(Value::as_str)
+        .filter(|s| !s.is_empty())
+        .map(str::to_owned);
+    Refiled {
+        line,
+        lost,
+        unlinked,
+    }
 }
 
 #[cfg(test)]

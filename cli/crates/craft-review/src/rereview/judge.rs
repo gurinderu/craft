@@ -4,7 +4,7 @@
 use serde_json::Value;
 
 use super::{Chain, Fate, carry_check};
-use crate::absorbed::{DEFERRAL_RELEASED, base_why};
+use crate::absorbed::{DEFERRAL_RELEASED, RESOLVED, base_why, without_resolved};
 use crate::agent::Model;
 use crate::content::{self, ContentError};
 use crate::coverage;
@@ -70,7 +70,12 @@ fn fate_of(row: &LedgerRow, answer: Option<&Value>) -> (Fate, String) {
     let attack = prompts::sanitize(field(a, "attack"));
     let note = prompts::sanitize(field(a, "note"));
     match field(a, "status") {
-        "resolved" if attack.is_empty() => (Fate::Resolved, row.why.clone()),
+        "resolved" if attack.is_empty() && note.is_empty() => {
+            (Fate::Resolved, without_resolved(&row.why).to_owned())
+        }
+        // The adjudicator's note — why it holds the defect gone — rides the rationale into the
+        // report and the tombstone (realm @nick/craft, node #982).
+        "resolved" if attack.is_empty() => (Fate::Resolved, format!("{base}{RESOLVED}{note}")),
         "cannot-tell" => (
             Fate::StillOpen,
             format!("{base} — UNVERIFIED (adjudicator could not tell): {note}"),
@@ -83,7 +88,7 @@ fn fate_of(row: &LedgerRow, answer: Option<&Value>) -> (Fate, String) {
             )
         }
         // still-open, a resolved that carries an attack, and any status the schema does not know.
-        _ if attack.is_empty() => (Fate::StillOpen, row.why.clone()),
+        _ if attack.is_empty() => (Fate::StillOpen, without_resolved(&row.why).to_owned()),
         _ => (
             Fate::StillOpen,
             format!("{base} — fix incomplete: {attack}"),
@@ -157,6 +162,9 @@ pub fn judge(chain: &mut Chain, tasks: &[Task]) -> Vec<String> {
 
 #[cfg(test)]
 mod hold_tests;
+
+#[cfg(test)]
+mod resolved_tests;
 
 #[cfg(test)]
 mod rubric_tests {

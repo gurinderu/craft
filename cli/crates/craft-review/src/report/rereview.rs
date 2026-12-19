@@ -1,15 +1,16 @@
 //! What a report says about the round it was in its branch's chain: which round, what it built on,
 //! what its lenses reviewed, and what became of each finding the prior round left.
 
+use super::dropped::not_carried;
 use crate::prompts::ReScope;
-use crate::rereview::{Fate, PriorFinding};
+use crate::rereview::{Fate, PriorFinding, resolved_note};
 use crate::state::RunState;
 
 /// One line on the round: its number and what it built on and reviewed.
 pub(crate) fn rereview_line(state: &RunState) -> String {
     let line = round_line(state);
     match &state.chain.branch_from {
-        Some(from) => format!("{line}; {from}"),
+        Some(from) => format!("{line}; {}", crate::plain::line(from)),
         None => line,
     }
 }
@@ -18,19 +19,38 @@ pub(crate) fn rereview_line(state: &RunState) -> String {
 fn round_line(state: &RunState) -> String {
     let c = &state.chain;
     let Some(prior) = &c.prior else {
-        let why = c.unchained.as_deref().unwrap_or("no chain was read");
+        let why = crate::plain::line(c.unchained.as_deref().unwrap_or("no chain was read"));
         return format!("round {}, a first review ({why})", c.round.max(1));
     };
-    let head = prior.head.get(..12).unwrap_or(&prior.head);
+    let short = |sha: &str| crate::plain::line(sha).chars().take(12).collect::<String>();
+    let head = short(&prior.head);
+    let from = short(prior.read_from());
+    let dir = crate::plain::line(&prior.dir);
     let scope = match (&state.context.re_review, &c.rescan) {
-        (ReScope::Fixes, _) => format!("its lenses reviewed only the fix commits since `{head}`"),
-        (_, Some(why)) => format!("its lenses reviewed the whole diff again: {why}"),
+        (ReScope::Fixes, _) => format!("its lenses reviewed only the fix commits since `{from}`"),
+        (_, Some(why)) => format!(
+            "its lenses reviewed the whole diff again: {}",
+            crate::plain::line(why)
+        ),
         (_, None) => "its lenses reviewed the whole diff again".into(),
     };
-    format!(
-        "round {} of this branch, building on round {} at `{head}` (run {}); {scope}",
-        c.round, prior.round, prior.dir
-    )
+    let mut line = format!(
+        "round {} of this branch, building on round {} at `{head}` (run {dir}); {scope}",
+        c.round, prior.round
+    );
+    if prior.incomplete {
+        line.push_str(&format!(
+            "; round {} ended INCOMPLETE, so what its lenses had not finished is read again and its findings are carried as it left them",
+            prior.round
+        ));
+    }
+    if prior.joined {
+        line.push_str(&format!(
+            "; `fresh` was asked, but this delta starts at the head of a round of this branch, so it continues the branch's chain from its newest round, round {}, and judges again what the chain left open",
+            prior.round
+        ));
+    }
+    line
 }
 
 fn label(fate: Fate) -> &'static str {
@@ -55,13 +75,15 @@ fn entry(p: &PriorFinding) -> String {
     let mut e = format!(
         "- {}: **{}** `{}:{}` — {}\n",
         label(p.fate),
-        r.severity,
+        crate::plain::line(&r.severity),
         super::shown(&r.file),
         r.line,
         super::one_line(&r.title)
     );
     if p.fate != Fate::Resolved {
         e.push_str(&format!("  - Why: {}\n", super::one_line(&r.why)));
+    } else if let Some(note) = resolved_note(&r.why) {
+        e.push_str(&format!("  - Adjudicator: {}\n", super::one_line(note)));
     }
     e
 }
@@ -72,6 +94,9 @@ pub(crate) fn section(state: &RunState) -> String {
     let c = &state.chain;
     let mut out = format!("## Re-review\n\nThis is {}.\n", rereview_line(state));
     if c.prior.is_none() {
+        if let Some(n) = &c.not_carried {
+            out.push_str(&not_carried(n));
+        }
         out.push('\n');
         return out;
     }
@@ -86,6 +111,7 @@ pub(crate) fn section(state: &RunState) -> String {
     if !c.priors.is_empty() {
         out.push('\n');
     }
+    out.push_str(&super::dropped::outside(state));
     out
 }
 
@@ -118,6 +144,68 @@ mod tests {
                 "**Medium** `\\u001b]0;pwned\\u0007src/lib.rs\\u001b[2J:3` — a bug\n  - Why: it breaks\n"
             ),
             "{e}"
+        );
+    }
+
+    #[test]
+    fn round_line_and_entry_sanitize_dir_head_from_and_severity() {
+        let mut s: RunState = serde_json::from_value(serde_json::json!({
+            "version": crate::state::STATE_VERSION,
+            "context": {"repo": "/r", "base": "origin/main", "spec": "", "craftRoot": null, "craftVersion": null, "reReview": "fixes"},
+            "diff": {"base": "origin/main", "mergeBase": "abc", "head": "def", "dirty": false, "files": [], "stat": "", "log": ""},
+            "tracks": [], "light": false, "phase": "done", "tasks": [],
+            "rounds": {"round": 1, "pool": [], "yields": [], "expected": [], "returned": [], "failures": {}},
+            "findings": [], "settled": [], "notes": [], "notRun": []
+        }))
+        .unwrap();
+        s.chain.round = 2;
+        s.chain.prior = Some(crate::rereview::PriorRun {
+            dir: "/tmp/run\n## Injected\u{1b}[31m".into(),
+            round: 1,
+            head: "abc\n## H".into(),
+            since: "def\n## F".into(),
+            ..crate::rereview::PriorRun::default()
+        });
+        let line = round_line(&s);
+        assert!(!line.contains('\n') && !line.contains('\u{1b}'), "{line:?}");
+        assert!(line.contains("at `abc ## H`"), "{line}");
+        assert!(line.contains("since `def ## F`"), "{line}");
+        assert!(line.contains("(run /tmp/run ## Injected)"), "{line}");
+        let p = PriorFinding {
+            row: LedgerRow {
+                file: "src/lib.rs".into(),
+                line: 1,
+                severity: "High\n## Fake\u{1b}[31m".into(),
+                title: "bug".into(),
+                ..LedgerRow::default()
+            },
+            fate: Fate::StillOpen,
+            located: false,
+            contradicts: None,
+        };
+        let e = entry(&p);
+        assert!(e.contains("**High ## Fake**"), "{e:?}");
+        assert!(!e.contains('\u{1b}'), "{e:?}");
+    }
+
+    #[test]
+    fn rereview_line_sanitizes_unchained_and_branch_from() {
+        let mut s: RunState = serde_json::from_value(serde_json::json!({
+            "version": crate::state::STATE_VERSION,
+            "context": {"repo": "/r", "base": "origin/main", "spec": "", "craftRoot": null, "craftVersion": null, "reReview": "first"},
+            "diff": {"base": "origin/main", "mergeBase": "abc", "head": "def", "dirty": false, "files": [], "stat": "", "log": ""},
+            "tracks": [], "light": false, "phase": "done", "tasks": [],
+            "rounds": {"round": 1, "pool": [], "yields": [], "expected": [], "returned": [], "failures": {}},
+            "findings": [], "settled": [], "notes": [], "notRun": []
+        }))
+        .unwrap();
+        s.chain.unchained = Some("fresh\n## Forged\u{1b}[31m".into());
+        s.chain.branch_from = Some("PR #9\n## Branch\u{1b}[31m".into());
+        let line = rereview_line(&s);
+        assert!(!line.contains('\n') && !line.contains('\u{1b}'), "{line:?}");
+        assert_eq!(
+            line,
+            "round 1, a first review (fresh ## Forged); PR #9 ## Branch"
         );
     }
 }

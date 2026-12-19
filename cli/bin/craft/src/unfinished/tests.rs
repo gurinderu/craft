@@ -201,6 +201,7 @@ mod cli_run;
 mod held;
 pub(crate) mod kinds;
 mod landed;
+mod linked;
 mod locked;
 mod lost;
 mod raced;
