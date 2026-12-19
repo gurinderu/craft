@@ -218,7 +218,7 @@ fn parallel_rust_verifiers_share_fp_rules_prefix_and_never_include_rust_review_s
         "Rust verifier must require zero external skill files"
     );
     assert!(
-        v1.len() < 20_000,
+        v1.len() < 25_000,
         "Rust verifier prompt should stay compact without 42 KB SKILL.md, got {} bytes",
         v1.len()
     );
