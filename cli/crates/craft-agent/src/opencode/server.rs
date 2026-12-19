@@ -1,13 +1,12 @@
-//! Ephemeral per-run `opencode serve` lifecycle (realm @nick/craft, nodes #985, #990, #1020, #1049):
-//! starts a dedicated loopback OpenCode 2.x server with project configuration disabled and a fresh
+//! Ephemeral per-run `opencode serve` lifecycle (realm @nick/craft, nodes #985, #990, #1020, #1049).
+//!
+//! Starts a dedicated loopback OpenCode 2.x server with project configuration disabled and a fresh
 //! per-run password, hands its `--server <url>` and auth environment to every OpenCode command of
 //! the run, and stops its process group cleanly on shutdown or drop.
 
 #[path = "server/read.rs"]
 mod read;
 
-use std::collections::hash_map::RandomState;
-use std::hash::{BuildHasher, Hasher};
 use std::path::Path;
 use std::process::Stdio;
 use std::sync::{Mutex, PoisonError};
@@ -35,6 +34,8 @@ const KILL_REAP: Duration = Duration::from_millis(200);
 /// Why craft's ephemeral OpenCode server could not start.
 #[derive(Debug, thiserror::Error)]
 pub enum ServerError {
+    #[error("could not generate ephemeral server password: {0}")]
+    Random(String),
     #[error("could not start `{command} serve`: {source}")]
     Spawn {
         command: String,
@@ -61,7 +62,7 @@ pub enum ServerError {
     },
 }
 
-fn detail<'a>(stderr: &'a str, stdout: &'a str) -> &'a str {
+const fn detail<'a>(stderr: &'a str, stdout: &'a str) -> &'a str {
     if !stderr.is_empty() {
         stderr
     } else if !stdout.is_empty() {
@@ -69,6 +70,21 @@ fn detail<'a>(stderr: &'a str, stdout: &'a str) -> &'a str {
     } else {
         "no output"
     }
+}
+
+/// Returns `env` with OpenCode server password values replaced by `"<redacted>"` for debug output.
+#[must_use]
+pub fn redacted_env(env: &[(String, String)]) -> Vec<(&str, &str)> {
+    env.iter()
+        .map(|(k, v)| {
+            let shown = if k == PASSWORD_ENV || k == SERVER_PASSWORD_ENV {
+                "<redacted>"
+            } else {
+                v.as_str()
+            };
+            (k.as_str(), shown)
+        })
+        .collect()
 }
 
 struct Running {
@@ -104,17 +120,6 @@ impl std::fmt::Debug for Server {
     }
 }
 
-impl Drop for Server {
-    fn drop(&mut self) {
-        let running = self
-            .inner
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .take();
-        drop(running);
-    }
-}
-
 impl Server {
     /// Starts an ephemeral `opencode serve --hostname 127.0.0.1 --port 0` in `cwd` with `env`,
     /// project configuration disabled, and a fresh per-run password, waiting up to
@@ -129,7 +134,7 @@ impl Server {
         env: &[(String, String)],
         startup_timeout: Duration,
     ) -> Result<Self, ServerError> {
-        let password = fresh_password();
+        let password = fresh_password()?;
         let mut cmd = Command::new(command);
         cmd.args(["serve", "--hostname", "127.0.0.1", "--port", "0"])
             .current_dir(cwd)
@@ -166,7 +171,7 @@ impl Server {
         )
         .await
         {
-            Ok(Ok(bound)) => Ok(Self {
+            Ok(Some(bound)) => Ok(Self {
                 url: bound.url,
                 password,
                 inner: Mutex::new(Some(Running {
@@ -175,20 +180,20 @@ impl Server {
                     drains: bound.drains,
                 })),
             }),
-            Ok(Err(())) => {
+            Ok(None) => {
                 let code = reap_or_kill(&mut child, &mut group).await;
                 Err(ServerError::ExitedEarly {
                     code,
-                    stderr: output.stderr,
-                    stdout: output.stdout,
+                    stderr: scrub(&output.stderr, &password),
+                    stdout: scrub(&output.stdout, &password),
                 })
             }
             Err(_elapsed) => {
                 kill_and_reap(&mut child, &mut group).await;
                 Err(ServerError::TimedOut {
                     timeout: startup_timeout,
-                    stderr: output.stderr,
-                    stdout: output.stdout,
+                    stderr: scrub(&output.stderr, &password),
+                    stdout: scrub(&output.stdout, &password),
                 })
             }
         }
@@ -259,10 +264,18 @@ fn isolation_env(password: &str) -> Vec<(String, String)> {
     ]
 }
 
-fn fresh_password() -> String {
-    let a = RandomState::new().build_hasher().finish();
-    let b = RandomState::new().build_hasher().finish();
-    format!("{a:016x}{b:016x}")
+fn fresh_password() -> Result<String, ServerError> {
+    let mut bytes = [0_u8; 32];
+    getrandom::fill(&mut bytes).map_err(|e| ServerError::Random(e.to_string()))?;
+    Ok(bytes.iter().map(|b| format!("{b:02x}")).collect())
+}
+
+fn scrub(text: &str, password: &str) -> String {
+    if password.is_empty() {
+        text.to_owned()
+    } else {
+        text.replace(password, "<redacted>")
+    }
 }
 
 async fn reap_or_kill(child: &mut Child, group: &mut GroupGuard) -> Option<i32> {

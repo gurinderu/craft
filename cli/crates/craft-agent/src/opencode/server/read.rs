@@ -4,10 +4,9 @@
 use std::io;
 
 use tokio::io::{AsyncBufReadExt, AsyncRead, BufReader};
-use tokio::process::{ChildStderr, ChildStdout};
 use tokio::task::JoinHandle;
 
-/// Maximum diagnostic bytes retained from each stream during startup.
+/// Maximum diagnostic bytes retained from each stream during startup, and per-line buffer cap.
 const DIAGNOSTIC_CAP: usize = 16 * 1024;
 
 /// What was captured on startup before the server closed its output without printing a URL.
@@ -23,15 +22,18 @@ pub(super) struct Bound {
     pub(super) drains: [JoinHandle<()>; 2],
 }
 
-/// Extracts `http://127.0.0.1:<port>` from a line emitted by `opencode serve`.
+/// Extracts `http://127.0.0.1:<port>` anchored immediately after a case-insensitive
+/// `"listening on "` prefix, rejecting non-root paths such as `/mcp` or `/api`.
 #[must_use]
 pub(super) fn parse_url(line: &str) -> Option<String> {
-    let mut rest = line;
-    while let Some((_, after)) = rest.split_once("http://127.0.0.1:") {
+    let lower = line.to_ascii_lowercase();
+    let mut rest = lower.as_str();
+    while let Some((_, after)) = rest.split_once("listening on http://127.0.0.1:") {
         let digits: String = after.chars().take_while(char::is_ascii_digit).collect();
         let tail = after.strip_prefix(&digits).unwrap_or("");
-        let valid_boundary = tail.chars().next().is_none_or(|c| {
-            matches!(c, '/' | '\r' | '\n' | '\x1b' | ')' | ',' | ';') || c.is_whitespace()
+        let after_slash = tail.strip_prefix('/').unwrap_or(tail);
+        let valid_boundary = after_slash.chars().next().is_none_or(|c| {
+            matches!(c, '\r' | '\n' | '\x1b' | ')' | ',' | ';') || c.is_whitespace()
         });
         if valid_boundary
             && let Ok(port) = digits.parse::<u16>()
@@ -66,58 +68,106 @@ fn spawn_drain<R: AsyncRead + Unpin + Send + 'static>(mut reader: BufReader<R>) 
     })
 }
 
-async fn next_line<R: AsyncRead + Unpin>(
-    reader: &mut BufReader<R>,
-    buf: &mut Vec<u8>,
-) -> io::Result<Option<String>> {
-    buf.clear();
-    let n = reader.read_until(b'\n', buf).await?;
-    if n == 0 {
-        return Ok(None);
+/// Cancel-safe, bounded line reader: retains partial bytes in `buf` across `tokio::select!`
+/// cancellations and only yields & clears once `\n` or EOF is reached.
+struct LineStream<R> {
+    reader: BufReader<R>,
+    buf: Vec<u8>,
+    truncated: bool,
+    done: bool,
+}
+
+impl<R: AsyncRead + Unpin> LineStream<R> {
+    fn new(inner: R) -> Self {
+        Self {
+            reader: BufReader::new(inner),
+            buf: Vec::new(),
+            truncated: false,
+            done: false,
+        }
     }
-    Ok(Some(String::from_utf8_lossy(buf).into_owned()))
+
+    async fn read_line_capped(&mut self) -> io::Result<Option<String>> {
+        loop {
+            let chunk = self.reader.fill_buf().await?;
+            if chunk.is_empty() {
+                if self.buf.is_empty() {
+                    return Ok(None);
+                }
+                self.truncated = false;
+                return Ok(Some(
+                    String::from_utf8_lossy(&std::mem::take(&mut self.buf)).into_owned(),
+                ));
+            }
+            let (take, found_nl) = match chunk.iter().position(|&b| b == b'\n') {
+                Some(pos) => (pos + 1, true),
+                None => (chunk.len(), false),
+            };
+            if !self.truncated {
+                let room = DIAGNOSTIC_CAP.saturating_sub(self.buf.len());
+                let keep = take.min(room);
+                if let Some(slice) = chunk.get(..keep) {
+                    self.buf.extend_from_slice(slice);
+                }
+                if keep < take {
+                    self.truncated = true;
+                }
+            }
+            self.reader.consume(take);
+            if found_nl {
+                self.truncated = false;
+                return Ok(Some(
+                    String::from_utf8_lossy(&std::mem::take(&mut self.buf)).into_owned(),
+                ));
+            }
+        }
+    }
+
+    async fn next_line(&mut self) -> Option<String> {
+        if let Ok(Some(line)) = self.read_line_capped().await {
+            Some(line)
+        } else {
+            self.done = true;
+            None
+        }
+    }
 }
 
 /// Reads `stdout` and `stderr` concurrently until `opencode serve` prints its bound loopback URL
 /// or both streams close.
-pub(super) async fn await_url(
-    stdout: ChildStdout,
-    stderr: ChildStderr,
+pub(super) async fn await_url<O, E>(
+    stdout: O,
+    stderr: E,
     output: &mut StartupOutput,
-) -> Result<Bound, ()> {
-    let mut out_reader = BufReader::new(stdout);
-    let mut err_reader = BufReader::new(stderr);
-    let mut out_buf = Vec::new();
-    let mut err_buf = Vec::new();
-    let (mut out_done, mut err_done) = (false, false);
+) -> Option<Bound>
+where
+    O: AsyncRead + Unpin + Send + 'static,
+    E: AsyncRead + Unpin + Send + 'static,
+{
+    let mut out = LineStream::new(stdout);
+    let mut err = LineStream::new(stderr);
 
-    while !(out_done && err_done) {
+    while !(out.done && err.done) {
         let line = tokio::select! {
-            res = next_line(&mut out_reader, &mut out_buf), if !out_done => {
-                if let Ok(Some(line)) = res {
-                    push_capped(&mut output.stdout, &line);
-                    Some(line)
-                } else {
-                    out_done = true;
-                    None
+            line = out.next_line(), if !out.done => {
+                if let Some(ref text) = line {
+                    push_capped(&mut output.stdout, text);
                 }
+                line
             }
-            res = next_line(&mut err_reader, &mut err_buf), if !err_done => {
-                if let Ok(Some(line)) = res {
-                    push_capped(&mut output.stderr, &line);
-                    Some(line)
-                } else {
-                    err_done = true;
-                    None
+            line = err.next_line(), if !err.done => {
+                if let Some(ref text) = line {
+                    push_capped(&mut output.stderr, text);
                 }
+                line
             }
         };
         if let Some(line) = line
             && let Some(url) = parse_url(&line)
         {
-            let drains = [spawn_drain(out_reader), spawn_drain(err_reader)];
-            return Ok(Bound { url, drains });
+            let drains = [spawn_drain(out.reader), spawn_drain(err.reader)];
+            return Some(Bound { url, drains });
         }
     }
-    Err(())
+    None
 }

@@ -588,6 +588,7 @@ fn ready_of(argv: &[&str], json: bool) -> Result<super::super::host::Host, Strin
     let cli = Cli::try_parse_from([&["craft", "--craft-root", root], argv].concat())
         .map_err(|e| e.to_string())?;
     let sink = Sink::new(json);
+    let (_tx, stop) = tokio::sync::watch::channel(None);
     tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
@@ -597,8 +598,13 @@ fn ready_of(argv: &[&str], json: bool) -> Result<super::super::host::Host, Strin
             (cli.run.start.craft_root.as_deref(), None),
             std::path::Path::new("/nowhere"),
             &sink,
+            &stop,
         ))
         .map(|(_, host, _)| host)
+        .map_err(|e| match e {
+            super::super::ReadyError::Refused(why) => why,
+            super::super::ReadyError::Signalled(code) => format!("signalled {code}"),
+        })
 }
 
 #[test]

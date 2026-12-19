@@ -25,7 +25,8 @@ pub(crate) async fn host_in(
     repo: &Path,
     root: &Path,
     log: &dyn Fn(&str),
-) -> Result<Host, String> {
+    stop: &tokio::sync::watch::Receiver<Option<u8>>,
+) -> Result<Host, super::ReadyError> {
     if host.kind != HostKind::OpenCode || host.delegate.is_some() {
         return Ok(host.clone());
     }
@@ -35,12 +36,20 @@ pub(crate) async fn host_in(
             repo.display()
         )
     };
-    let version = opencode::version_of(&host.command, repo)
+    let mut stop_rx = stop.clone();
+    let version = tokio::select! {
+        biased;
+        code = super::wait_stop(&mut stop_rx) => return Err(super::ReadyError::Signalled(code)),
+        res = opencode::version_of(&host.command, repo) => {
+            res.map_err(|w| super::ReadyError::Refused(explain(w)))?
+        }
+    };
+    let ready = opencode::preflight(&host.command, &version, repo, root, log, stop)
         .await
-        .map_err(explain)?;
-    let ready = opencode::preflight(&host.command, &version, repo, root, log)
-        .await
-        .map_err(explain)?;
+        .map_err(|e| match e {
+            super::ReadyError::Refused(w) => super::ReadyError::Refused(explain(w)),
+            super::ReadyError::Signalled(c) => super::ReadyError::Signalled(c),
+        })?;
     Ok(Host {
         agents: readable(ready.agents, &ready.reads, root, log),
         opencode_server: ready.server,
@@ -87,7 +96,8 @@ esac
         std::fs::create_dir_all(checkout.join(".opencode")).unwrap();
         std::fs::create_dir_all(&worktree).unwrap();
         let host = project_scoped(dir.path());
-        let there = host_in(&host, &checkout, Path::new("/craft"), &|_| {})
+        let (_tx, stop) = tokio::sync::watch::channel(None);
+        let there = host_in(&host, &checkout, Path::new("/craft"), &|_| {}, &stop)
             .await
             .unwrap();
         assert_eq!(
@@ -101,9 +111,13 @@ esac
             "what the preflight there said, for the run's attempt lines"
         );
         there.shutdown_server().await;
-        let why = host_in(&host, &worktree, Path::new("/craft"), &|_| {})
-            .await
-            .unwrap_err();
+        let super::super::ReadyError::Refused(why) =
+            host_in(&host, &worktree, Path::new("/craft"), &|_| {}, &stop)
+                .await
+                .unwrap_err()
+        else {
+            panic!("expected Refused");
+        };
         for want in [
             worktree.display().to_string().as_str(),
             "review-task",
@@ -125,11 +139,13 @@ esac
             identity: crate::run::identity::Identity::default(),
             ..project_scoped(dir.path())
         };
+        let (_tx, stop) = tokio::sync::watch::channel(None);
         let there = host_in(
             &host,
             &dir.path().join("worktree"),
             Path::new("/craft"),
             &|_| {},
+            &stop,
         )
         .await
         .unwrap();
@@ -149,9 +165,16 @@ esac
             opencode_server: None,
             identity: crate::run::identity::Identity::default(),
         };
-        let there = host_in(&host, Path::new("/nowhere"), Path::new("/craft"), &|_| {})
-            .await
-            .unwrap();
+        let (_tx, stop) = tokio::sync::watch::channel(None);
+        let there = host_in(
+            &host,
+            Path::new("/nowhere"),
+            Path::new("/craft"),
+            &|_| {},
+            &stop,
+        )
+        .await
+        .unwrap();
         assert_eq!(there.command, host.command);
     }
 }

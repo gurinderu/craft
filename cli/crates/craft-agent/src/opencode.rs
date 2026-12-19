@@ -25,7 +25,7 @@ use crate::pi::answer::answer_of;
 use crate::{AgentBackend, AgentError, AgentReply, AgentRequest, Spent, subprocess};
 
 /// Runs agents through `opencode run`.
-#[derive(Debug, Clone)]
+#[derive(Clone)]
 pub struct OpenCode {
     /// The CLI to run, `opencode` by default.
     pub command: PathBuf,
@@ -41,6 +41,18 @@ pub struct OpenCode {
     /// (`run`, `debug`, `session delete`) so craft never attaches to or autostarts the user's
     /// background service (realm @nick/craft, nodes #985, #990, #1020, #1049).
     pub server: Option<String>,
+}
+
+impl std::fmt::Debug for OpenCode {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("OpenCode")
+            .field("command", &self.command)
+            .field("timeout", &self.timeout)
+            .field("env", &server::redacted_env(&self.env))
+            .field("delete_session", &self.delete_session)
+            .field("server", &self.server)
+            .finish()
+    }
 }
 
 impl Default for OpenCode {

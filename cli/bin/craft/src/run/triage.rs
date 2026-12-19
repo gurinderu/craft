@@ -105,6 +105,22 @@ fn refused(sink: &Sink, why: &anyhow::Error) -> Result<ExitCode> {
     )
 }
 
+/// A stop signal received before the loop started: nothing ran, exit with the signal's code.
+fn signalled(sink: &Sink, code: u8) -> Result<ExitCode> {
+    super::ended(
+        sink,
+        &format!("Triage run was stopped by a signal (exit {code}). Nothing ran."),
+        Event::TriageResult {
+            plan_file: None,
+            summary: None,
+            run: None,
+            stopped: None,
+            exit_code: code,
+        },
+        code,
+    )
+}
+
 pub(crate) async fn run(args: RunArgs) -> Result<ExitCode> {
     // A resume runs in the repository its state names, not the caller's directory.
     let recorded = args
@@ -124,13 +140,21 @@ pub(crate) async fn run(args: RunArgs) -> Result<ExitCode> {
         args.run.as_deref().or(args.start.run_dir.as_deref()),
     );
     let preflight = !args.host.no_preflight;
-    let prepared = match prepare::prepare(args, &sink).await {
-        Ok(p) => p,
+    let opts = match prepare::start_options(args) {
+        Ok(o) => o,
         Err(e) => return refused(&sink, &e),
     };
-    // (realm @nick/craft, node #735)
+    // Registered after any stdin read (#735) and before `ready` can spawn an ephemeral server.
     let stop = super::stopping();
-    let p = prepared;
+    let p = match prepare::host(opts, &sink, &stop).await {
+        Ok(p) => p,
+        Err(super::ReadyError::Refused(why)) => return refused(&sink, &anyhow::Error::msg(why)),
+        Err(super::ReadyError::Signalled(code)) => return signalled(&sink, code),
+    };
+    if let Some(code) = *stop.borrow() {
+        p.host.shutdown_server().await;
+        return signalled(&sink, code);
+    }
     let again = |dir: &str| format!("`{}`", p.driven.command("triage", Path::new(dir)));
     let log = |line: &str| sink.log(line);
     let emit = |event: Event| sink.emit(event);

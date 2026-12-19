@@ -86,7 +86,7 @@ impl GroupGuard {
             reason = "Windows has no Unix process group guard to disarm"
         )
     )]
-    pub(crate) fn disarm(&mut self) {
+    pub(crate) const fn disarm(&mut self) {
         #[cfg(unix)]
         {
             self.pgid = None;

@@ -232,19 +232,25 @@ pub(crate) async fn preflight(
     repo: &Path,
     root: &Path,
     log: &dyn Fn(&str),
-) -> Result<Ready, String> {
+    stop: &tokio::sync::watch::Receiver<Option<u8>>,
+) -> Result<Ready, super::ReadyError> {
     let Some(major) = major_of(version) else {
-        return Err(format!(
+        return Err(super::ReadyError::Refused(format!(
             "`{} --version` said {:?}, not a version",
             command.display(),
             version.trim()
-        ));
+        )));
     };
     let mut env = task_env(root);
     let owned_server = if major >= 2 {
-        let server = Server::start(command, repo, &env, server::DEFAULT_STARTUP_TIMEOUT)
-            .await
-            .map_err(|e| craft_review::plain::line(&e.to_string()))?;
+        let mut stop_rx = stop.clone();
+        let server = tokio::select! {
+            biased;
+            code = super::wait_stop(&mut stop_rx) => return Err(super::ReadyError::Signalled(code)),
+            started = Server::start(command, repo, &env, server::DEFAULT_STARTUP_TIMEOUT) => {
+                started.map_err(|e| super::ReadyError::Refused(craft_review::plain::line(&e.to_string())))?
+            }
+        };
         env.extend(server.client_env());
         Some(server)
     } else {
@@ -261,10 +267,19 @@ pub(crate) async fn preflight(
     } else {
         &["agent", "list"]
     };
-    let said = stdout_of(&oc, list, repo)
-        .await
-        .map_err(|e| log(&format!("⚠️ opencode's agents could not be listed ({e}); each task runs on its agent unchecked")))
-        .ok();
+    let mut stop_rx = stop.clone();
+    let said = tokio::select! {
+        biased;
+        code = super::wait_stop(&mut stop_rx) => {
+            if let Some(server) = &owned_server {
+                server.shutdown().await;
+            }
+            return Err(super::ReadyError::Signalled(code));
+        }
+        out = stdout_of(&oc, list, repo) => out
+            .map_err(|e| log(&format!("⚠️ opencode's agents could not be listed ({e}); each task runs on its agent unchecked")))
+            .ok(),
+    };
     let json = said
         .as_deref()
         .filter(|_| major >= 2)
@@ -283,7 +298,7 @@ pub(crate) async fn preflight(
         if let Some(server) = &owned_server {
             server.shutdown().await;
         }
-        return Err(no_task_agent());
+        return Err(super::ReadyError::Refused(no_task_agent()));
     }
     // A 1.x list that could not be read is taken as `review-task` alone: a subagent named to its
     // `run` would run as the writable default agent, so none is ever named there.

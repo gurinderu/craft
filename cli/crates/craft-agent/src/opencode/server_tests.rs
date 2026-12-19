@@ -3,7 +3,7 @@ use std::time::Duration;
 
 use serde_json::json;
 
-use super::read::parse_url;
+use super::read::{StartupOutput, await_url, parse_url};
 use super::{
     CONFIG_PROJECT_DISABLE, DISABLE_PROJECT_CONFIG, PASSWORD_ENV, SERVER_PASSWORD_ENV, Server,
     ServerError,
@@ -33,28 +33,108 @@ fn pid_alive(pid: u32) -> bool {
 }
 
 #[test]
-fn parse_url_extracts_loopback_urls_and_rejects_invalid_ones() {
+fn parse_url_extracts_anchored_loopback_urls_and_rejects_invalid_ones() {
     assert_eq!(
-        parse_url("server listening on http://127.0.0.1:38261\n").as_deref(),
-        Some("http://127.0.0.1:38261")
+        parse_url("server listening on http://127.0.0.1:42421\n").as_deref(),
+        Some("http://127.0.0.1:42421")
     );
     assert_eq!(
-        parse_url("\x1b[32mhttp://127.0.0.1:41234/\x1b[0m").as_deref(),
+        parse_url("server listening on http://127.0.0.1:42421/\n").as_deref(),
+        Some("http://127.0.0.1:42421")
+    );
+    assert_eq!(
+        parse_url("\x1b[32mServer Listening On http://127.0.0.1:41234/\x1b[0m").as_deref(),
         Some("http://127.0.0.1:41234")
     );
     assert_eq!(
-        parse_url("ignoring http://127.0.0.1:0 then http://127.0.0.1:8080 ready").as_deref(),
+        parse_url(
+            "ignoring listening on http://127.0.0.1:0 then listening on http://127.0.0.1:8080 ready"
+        )
+        .as_deref(),
         Some("http://127.0.0.1:8080")
     );
     for bad in [
-        "http://127.0.0.1:0",
-        "http://127.0.0.1:99999",
-        "http://127.0.0.1:8080abc",
-        "http://0.0.0.0:8080",
+        "Connected to MCP server at http://127.0.0.1:8765/mcp",
+        "Background service at http://127.0.0.1:4096",
+        "server listening on http://127.0.0.1:8765/mcp",
+        "server listening on http://127.0.0.1:8765/api",
+        "server listening on http://127.0.0.1:8765/?foo=1",
+        "http://127.0.0.1:41234/",
+        "server listening on http://127.0.0.1:0",
+        "server listening on http://127.0.0.1:99999",
+        "server listening on http://127.0.0.1:8080abc",
+        "server listening on http://0.0.0.0:8080",
         "listening on :8080",
     ] {
         assert_eq!(parse_url(bad), None, "{bad}");
     }
+}
+
+#[tokio::test]
+async fn await_url_preserves_partial_line_across_concurrent_stderr_line() {
+    use tokio::io::AsyncWriteExt;
+
+    let (mut out_tx, out_rx) = tokio::io::duplex(256);
+    let (mut err_tx, err_rx) = tokio::io::duplex(256);
+
+    let writer = tokio::spawn(async move {
+        out_tx.write_all(b"server listening on ").await.unwrap();
+        out_tx.flush().await.unwrap();
+        tokio::time::sleep(Duration::from_millis(20)).await;
+        err_tx.write_all(b"warming up plugins\n").await.unwrap();
+        err_tx.flush().await.unwrap();
+        tokio::time::sleep(Duration::from_millis(20)).await;
+        out_tx.write_all(b"http://127.0.0.1:42429\n").await.unwrap();
+        out_tx.flush().await.unwrap();
+    });
+
+    let mut output = StartupOutput::default();
+    let bound = tokio::time::timeout(
+        Duration::from_secs(5),
+        await_url(out_rx, err_rx, &mut output),
+    )
+    .await
+    .expect("await_url hung after partial stdout + stderr")
+    .expect("await_url dropped partial stdout line");
+    assert_eq!(bound.url, "http://127.0.0.1:42429");
+    assert!(output.stderr.contains("warming up plugins"), "{output:?}");
+    for drain in bound.drains {
+        drain.abort();
+    }
+    writer.await.unwrap();
+}
+
+#[tokio::test]
+async fn await_url_bounds_oversized_unterminated_line_and_still_reads_next_line() {
+    use tokio::io::AsyncWriteExt;
+
+    let (mut out_tx, out_rx) = tokio::io::duplex(4096);
+    let (_err_tx, err_rx) = tokio::io::duplex(64);
+
+    let writer = tokio::spawn(async move {
+        let noise = vec![b'x'; 64 * 1024];
+        out_tx.write_all(&noise).await.unwrap();
+        out_tx
+            .write_all(b"\nserver listening on http://127.0.0.1:42430\n")
+            .await
+            .unwrap();
+        out_tx.flush().await.unwrap();
+    });
+
+    let mut output = StartupOutput::default();
+    let bound = tokio::time::timeout(
+        Duration::from_secs(5),
+        await_url(out_rx, err_rx, &mut output),
+    )
+    .await
+    .unwrap()
+    .unwrap();
+    assert_eq!(bound.url, "http://127.0.0.1:42430");
+    assert!(output.stdout.len() <= 16 * 1024, "{}", output.stdout.len());
+    for drain in bound.drains {
+        drain.abort();
+    }
+    writer.await.unwrap();
 }
 
 #[cfg(unix)]
@@ -263,4 +343,119 @@ async fn server_url_printed_on_stderr_is_accepted() {
         .unwrap();
     assert_eq!(server.url(), "http://127.0.0.1:42423");
     server.shutdown().await;
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn post_startup_stdout_and_stderr_flood_is_drained_without_blocking_or_sigpipe() {
+    let dir = tempfile::tempdir().unwrap();
+    let done = dir.path().join("drained.txt");
+    let script = write_script(
+        dir.path(),
+        "opencode",
+        &format!(
+            r"printf 'server listening on http://127.0.0.1:42424\n'
+dd if=/dev/zero bs=1024 count=200 2>/dev/null | tr '\0' 'o'
+printf '\n'
+dd if=/dev/zero bs=1024 count=200 2>/dev/null | tr '\0' 'e' >&2
+printf '\n' >&2
+printf 'drained\n' > '{}'
+exec sleep 60",
+            done.display()
+        ),
+    );
+    let server = Server::start(&script, dir.path(), &[], Duration::from_secs(5))
+        .await
+        .unwrap();
+    assert_eq!(server.url(), "http://127.0.0.1:42424");
+    let pid = server.pid().unwrap();
+
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
+    while !done.exists() && tokio::time::Instant::now() < deadline {
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    assert!(
+        done.exists(),
+        "post-startup stdout/stderr >128 KiB writes deadlocked or died on SIGPIPE"
+    );
+    #[cfg(target_os = "linux")]
+    assert!(
+        pid_alive(pid),
+        "server pid {pid} exited unexpectedly after post-startup output flood"
+    );
+    server.shutdown().await;
+    #[cfg(target_os = "linux")]
+    assert!(!pid_alive(pid), "server pid {pid} lingered after shutdown");
+    let _ = pid;
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn each_server_gets_a_fresh_64_hex_char_password_from_os_csprng() {
+    let dir = tempfile::tempdir().unwrap();
+    let script = write_script(
+        dir.path(),
+        "opencode",
+        "printf 'server listening on http://127.0.0.1:42425\\n'\nexec sleep 60",
+    );
+    let s1 = Server::start(&script, dir.path(), &[], Duration::from_secs(5))
+        .await
+        .unwrap();
+    let s2 = Server::start(&script, dir.path(), &[], Duration::from_secs(5))
+        .await
+        .unwrap();
+    let pw_of = |s: &Server| {
+        s.client_env()
+            .into_iter()
+            .find_map(|(k, v)| (k == PASSWORD_ENV).then_some(v))
+            .unwrap()
+    };
+    let (pw1, pw2) = (pw_of(&s1), pw_of(&s2));
+    for pw in [&pw1, &pw2] {
+        assert_eq!(
+            pw.len(),
+            64,
+            "expected 32 random bytes as 64 hex chars: {pw}"
+        );
+        assert!(
+            pw.bytes()
+                .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b)),
+            "expected lowercase hex: {pw}"
+        );
+    }
+    assert_ne!(pw1, pw2, "two servers must not share a password");
+    s1.shutdown().await;
+    s2.shutdown().await;
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn server_errors_scrub_password_and_opencode_debug_redacts_password_env() {
+    let dir = tempfile::tempdir().unwrap();
+    let script = write_script(
+        dir.path(),
+        "opencode",
+        "printf 'leaked=%s\\n' \"$OPENCODE_PASSWORD\"\nprintf 'err=%s\\n' \"$OPENCODE_SERVER_PASSWORD\" >&2\nexit 19",
+    );
+    let err = Server::start(&script, dir.path(), &[], Duration::from_secs(5))
+        .await
+        .unwrap_err();
+    let ServerError::ExitedEarly { stdout, stderr, .. } = &err else {
+        panic!("expected ExitedEarly, got {err:?}");
+    };
+    assert_eq!(stdout, "leaked=<redacted>");
+    assert_eq!(stderr, "err=<redacted>");
+
+    let oc = OpenCode {
+        env: vec![
+            ("CLAUDE_PLUGIN_ROOT".into(), "/plugin".into()),
+            (PASSWORD_ENV.into(), "super-secret-pw".into()),
+            (SERVER_PASSWORD_ENV.into(), "super-secret-pw".into()),
+        ],
+        ..OpenCode::default()
+    };
+    let dbg = format!("{oc:?}");
+    assert!(!dbg.contains("super-secret-pw"), "{dbg}");
+    assert!(dbg.contains("<redacted>"), "{dbg}");
+    assert!(dbg.contains("/plugin"), "{dbg}");
 }

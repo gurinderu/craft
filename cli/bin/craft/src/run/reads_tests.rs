@@ -178,12 +178,14 @@ async fn ready_with(
         package,
         installed: &installed,
     };
+    let (_tx, stop) = tokio::sync::watch::channel(None);
     let (_, host, root) = super::super::ready_among(
         &cli.run.host,
         (cli.run.start.craft_root.as_deref(), None),
         repo,
         &Sink::new(false),
         found,
+        &stop,
     )
     .await
     .unwrap();
@@ -298,7 +300,8 @@ async fn a_run_rooted_outside_opencode_s_package_places_no_task_where_its_reads_
             .any(|a| a == "rust-reviewer")
     );
     // Listed again in the repository the run reviews, the same agent is left out there too.
-    let there = super::super::there::host_in(&host, d.path(), &claude, &|_| {})
+    let (_tx, stop) = tokio::sync::watch::channel(None);
+    let there = super::super::there::host_in(&host, d.path(), &claude, &|_| {}, &stop)
         .await
         .unwrap();
     assert!(
@@ -348,12 +351,14 @@ async fn a_codex_pi_or_delegated_run_never_asks_for_opencode_s_package() {
             package: &package,
             installed: &installed,
         };
+        let (_tx, stop) = tokio::sync::watch::channel(None);
         let (_, _, root) = super::super::ready_among(
             &cli.run.host,
             (None, None),
             d.path(),
             &Sink::new(json),
             found,
+            &stop,
         )
         .await
         .unwrap();

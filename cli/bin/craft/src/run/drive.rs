@@ -238,7 +238,15 @@ async fn host_there<P: Protocol>(
     let Some(repo) = repo.filter(|p| !same_dir(p, d.round.repo)) else {
         return Ok((d.round.host.clone(), d.round.repo.to_owned(), false));
     };
-    match super::there::host_in(d.round.host, &repo, d.round.root, d.round.log).await {
+    match super::there::host_in(
+        d.round.host,
+        &repo,
+        d.round.root,
+        d.round.log,
+        &d.round.stop,
+    )
+    .await
+    {
         Ok(host) => {
             let switched = match (&d.round.host.opencode_server, &host.opencode_server) {
                 (Some(old), Some(new)) => !std::sync::Arc::ptr_eq(old, new),
@@ -248,9 +256,16 @@ async fn host_there<P: Protocol>(
             if switched {
                 d.round.host.shutdown_server().await;
             }
+            if let Some(code) = *d.round.stop.borrow() {
+                if switched {
+                    host.shutdown_server().await;
+                }
+                return Err(Ending::Signalled(code, Caught::Running));
+            }
             Ok((host, repo, switched))
         }
-        Err(why) => Err(Ending::Stopped(
+        Err(super::ReadyError::Signalled(code)) => Err(Ending::Signalled(code, Caught::Running)),
+        Err(super::ReadyError::Refused(why)) => Err(Ending::Stopped(
             format!(
                 "{} cannot run its tasks: {why}. The run is in {}. {}",
                 P::Life::NAME,
@@ -272,16 +287,10 @@ async fn identified<P: Protocol>(
     repo: &Path,
 ) -> super::host::Host {
     let mut stop = d.round.stop.clone();
-    let stopped = async move {
-        // A sender gone without a signal never stops the ask.
-        if stop.wait_for(Option::is_some).await.is_err() {
-            std::future::pending::<()>().await;
-        }
-    };
     let asked = tokio::select! {
         id = super::identity::of(&host, (repo, d.round.root)) => Some(id),
         // Dropped, the ask's processes are stopped with their group.
-        () = stopped => None,
+        _ = super::wait_stop(&mut stop) => None,
     };
     // A stopped ask is no host that could not say: the run ends before any task, and says why.
     let Some(asked) = asked else {

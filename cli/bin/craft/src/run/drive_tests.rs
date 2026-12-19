@@ -310,6 +310,8 @@ struct Bench {
     agents: Option<Vec<String>>,
     /// opencode's tasks handed to this delegate rather than run as `opencode run`.
     delegate: Option<super::delegate::Delegate>,
+    /// Dedicated ephemeral OpenCode 2.x server owned by the run, when set.
+    opencode_server: Option<std::sync::Arc<craft_agent::opencode::Server>>,
     /// Whether each model is tried before its first task (`preflight.rs`): off but where a test
     /// asks for it, so the stand-in host sees only the tasks.
     preflight: bool,
@@ -365,6 +367,7 @@ impl Bench {
             backoff: Duration::from_millis(1),
             agents: None,
             delegate: None,
+            opencode_server: None,
             preflight: false,
             thinking: super::models::ThinkingTable::new(),
             models: [("opus", "big"), ("sonnet", "small")]
@@ -410,7 +413,7 @@ impl Bench {
             command: self.path("host"),
             agents: self.agents.clone(),
             delegate: self.delegate.clone(),
-            opencode_server: None,
+            opencode_server: self.opencode_server.clone(),
             identity: self.identity.clone(),
         };
         let (root, repo) = (self.path("root"), self.path("repo"));
@@ -1081,5 +1084,8 @@ async fn a_task_ledger_that_cannot_be_written_is_said_and_the_run_goes_on() {
     assert!(answer.text.contains(&said), "{}", answer.text);
 }
 
+#[cfg(unix)]
+#[path = "opencode_worktree_drive_tests.rs"]
+mod opencode_worktree;
 #[path = "preflight_drive_tests.rs"]
 mod preflight;

@@ -91,7 +91,13 @@ fn fake(dir: &Path, version: &str, agents: &str) -> PathBuf {
 
 async fn run_preflight(oc: &Path, dir: &Path, log: &dyn Fn(&str)) -> Result<Ready, String> {
     let version = version_of(oc, dir).await?;
-    preflight(oc, &version, dir, dir, log).await
+    let (_tx, stop) = tokio::sync::watch::channel(None);
+    preflight(oc, &version, dir, dir, log, &stop)
+        .await
+        .map_err(|e| match e {
+            super::super::ReadyError::Refused(why) => why,
+            super::super::ReadyError::Signalled(code) => format!("signalled {code}"),
+        })
 }
 
 #[tokio::test]
@@ -280,4 +286,57 @@ async fn a_2x_opencode_whose_server_crashes_refuses_without_fallback() {
         !dir.path().join("fallback.txt").exists(),
         "must never fall back to running debug agents without our own server"
     );
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn preflight_aborts_and_shuts_down_server_when_stopped_during_debug_agents() {
+    let dir = tempfile::tempdir().unwrap();
+    let serve_pid_file = dir.path().join("serve.pid");
+    let debug_started = dir.path().join("debug.started");
+    let path = dir.path().join("opencode");
+    let script = format!(
+        "#!/bin/sh\ncase \"$1\" in\n  --version) echo 'opencode v2.6.3';;\n  serve) echo $$ > '{}'; printf 'server listening on http://127.0.0.1:42437\\n'; exec sleep 60;;\n  debug) touch '{}'; exec sleep 60;;\n  *) exit 9;;\nesac\n",
+        serve_pid_file.display(),
+        debug_started.display(),
+    );
+    write_executable(&path, &script).unwrap();
+    let (tx, stop) = tokio::sync::watch::channel(None);
+    let waiter = tokio::spawn(async move {
+        let bound = tokio::time::Instant::now() + Duration::from_secs(5);
+        while !debug_started.exists() && tokio::time::Instant::now() < bound {
+            tokio::time::sleep(Duration::from_millis(15)).await;
+        }
+        let _sent = tx.send(Some(143));
+    });
+    let err = preflight(
+        &path,
+        "opencode v2.6.3\n",
+        dir.path(),
+        dir.path(),
+        &|_| {},
+        &stop,
+    )
+    .await
+    .unwrap_err();
+    waiter.await.unwrap();
+    assert_eq!(err, super::super::ReadyError::Signalled(143));
+    tokio::task::spawn_blocking(craft_agent::settle_stops)
+        .await
+        .unwrap();
+    #[cfg(target_os = "linux")]
+    {
+        let pid: u32 = std::fs::read_to_string(&serve_pid_file)
+            .unwrap()
+            .trim()
+            .parse()
+            .unwrap();
+        let stat = std::fs::read_to_string(format!("/proc/{pid}/stat"));
+        let alive =
+            stat.is_ok_and(|t| !t.split_once(") ").is_some_and(|(_, r)| r.starts_with('Z')));
+        assert!(
+            !alive,
+            "server pid {pid} lingered after stop during debug agents"
+        );
+    }
 }

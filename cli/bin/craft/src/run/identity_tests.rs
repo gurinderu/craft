@@ -286,3 +286,23 @@ fn the_last_layer_naming_a_model_is_the_default_in_either_spelling() {
         assert_eq!(opencode_default(none), None, "{none}");
     }
 }
+
+#[test]
+fn via_debug_redacts_opencode_server_passwords() {
+    use craft_agent::opencode::server::{PASSWORD_ENV, SERVER_PASSWORD_ENV};
+    let via = Via {
+        command: PathBuf::from("/oc"),
+        env: vec![
+            ("CLAUDE_PLUGIN_ROOT".into(), "/root".into()),
+            (PASSWORD_ENV.into(), "secret-pw".into()),
+            (SERVER_PASSWORD_ENV.into(), "secret-pw".into()),
+        ],
+        cwd: PathBuf::from("/repo"),
+        server: Some("http://127.0.0.1:42421".into()),
+    };
+    let dbg = format!("{via:?}");
+    assert!(!dbg.contains("secret-pw"), "{dbg}");
+    assert!(dbg.contains("<redacted>"), "{dbg}");
+    assert!(dbg.contains("/root"), "{dbg}");
+    assert!(dbg.contains("http://127.0.0.1:42421"), "{dbg}");
+}
