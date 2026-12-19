@@ -27,12 +27,12 @@ fn sev_rank(f: &Value) -> usize {
 
 fn one_line(v: Option<&Value>) -> String {
     let s = v.and_then(Value::as_str).unwrap_or("");
-    s.split(['\r', '\n'])
+    let flat = s
+        .split(['\r', '\n'])
         .filter(|p| !p.is_empty())
         .collect::<Vec<_>>()
-        .join(" ")
-        .js_trim()
-        .to_owned()
+        .join(" ");
+    crate::rubric_inline::defang_fences(flat.js_trim())
 }
 
 /// What the pool holds so far, worst first, one `file:line title` a line, capped; `none yet` when
@@ -230,7 +230,7 @@ pub(super) fn repo_rules_line(paths: &[String]) -> Result<String, ContentError> 
     }
     let paths = paths
         .iter()
-        .map(|p| format!("`{p}`"))
+        .map(|p| format!("`{}`", crate::rubric_inline::defang_fences(p)))
         .collect::<Vec<_>>()
         .join(", ");
     content::prompt("repo-rules-line", &vars([("paths", paths)]))
@@ -240,7 +240,10 @@ pub(super) fn intent_line(intent: &str) -> String {
     if intent.is_empty() {
         String::new()
     } else {
-        format!("INTENT (what the change should do): {intent}")
+        format!(
+            "INTENT (what the change should do): {}",
+            crate::rubric_inline::defang_fences(intent)
+        )
     }
 }
 
@@ -269,7 +272,10 @@ pub(super) fn hot_line(plan: &Plan) -> String {
     if plan.churn.is_empty() {
         String::new()
     } else {
-        format!("HOT FILES (scrutinize harder): {}", plan.churn.join(", "))
+        format!(
+            "HOT FILES (scrutinize harder): {}",
+            crate::rubric_inline::defang_fences(&plan.churn.join(", "))
+        )
     }
 }
 
@@ -544,15 +550,17 @@ pub(super) fn negative_space_vars(
             profile.nav_skill
         )
     };
-    let rule_catalog_ref = if !ctx.installed_only && inlined {
+    let rule_catalog_ref = if !profile.catalog_of("negative-space") {
+        "Set `ruleId` to \"\" (this profile has no rule catalog).".to_owned()
+    } else if !ctx.installed_only && inlined {
         format!(
-            "the matching inlined {} rules catalog ID above",
-            profile.rubric_skill
+            "Set `ruleId` to the matching inlined {} rules catalog ID above or \"\" if none fits.",
+            profile.rubric_of("negative-space")
         )
     } else {
         format!(
-            "the matching {} skill's rules.md catalog ID",
-            profile.rubric_skill
+            "Set `ruleId` to the matching {} skill's rules.md catalog ID or \"\" if none fits.",
+            profile.rubric_of("negative-space")
         )
     };
     Ok(vars([

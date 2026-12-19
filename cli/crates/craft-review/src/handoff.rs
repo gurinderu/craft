@@ -32,22 +32,42 @@ pub(crate) fn mark_inline_only(run: &mut RunState) -> Result<(), Error> {
         if !task.pending() {
             continue;
         }
-        let has_catalogue = task.kind.lens_members().is_some_and(|(lens, members)| {
+        if !supports_inline_rubrics(&task.kind) {
+            task.flags.inline_only = false;
+            continue;
+        }
+        let needs_external_or_metrics = task.kind.lens_members().is_some_and(|(lens, members)| {
             members.iter().any(|pid| {
                 profiles
                     .iter()
                     .find(|p| p.id == *pid)
                     .and_then(|p| p.lens(lens))
-                    .is_some_and(|l| l.catalogue.is_some())
+                    .is_some_and(|l| l.catalogue.is_some() || l.metrics)
             })
         });
         let has_inlined = !crate::rubric_inline::inlined_skills(&task.prompt).is_empty();
         let needs_skill_block =
             !crate::prompts::skills::block(&run.context, &task.prompt).is_empty();
-        task.flags.inline_only =
-            task.consumer_agent.is_none() && !has_catalogue && has_inlined && !needs_skill_block;
+        task.flags.inline_only = task.consumer_agent.is_none()
+            && !needs_external_or_metrics
+            && has_inlined
+            && !needs_skill_block;
     }
     Ok(())
+}
+
+/// Whether `kind` is a task kind that inlines rubrics (lenses, verifiers, adjudicators); all other
+/// task kinds (`Scout`, `Seam`, `Dedup`, `CarryCheck`, `Recall`, `RedTeam`, `MatchJudge`,
+/// `RuleJudge`, `Warmup`, `Critic`, `Extra`) never set `inline_only`.
+fn supports_inline_rubrics(kind: &TaskKind) -> bool {
+    matches!(
+        kind,
+        TaskKind::Lens { .. }
+            | TaskKind::CriticLens { .. }
+            | TaskKind::Verify { .. }
+            | TaskKind::VerifyBatch { .. }
+            | TaskKind::Adjudicate { .. }
+    )
 }
 
 /// Writes every pending task's prompt (a retry's with why its last answer was refused) and schema,

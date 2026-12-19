@@ -65,6 +65,32 @@ fn adjudicate_rubric_inlines_full_review_rules_and_has_lens_rubric_tracks_compil
     assert!(adj_rules.contains("CONV") && adj_rules.contains("LIFE"));
     assert!(adj_rules.contains("sibling sweep") || adj_rules.contains("Sibling sweep"));
 
+    for (skill, marker) in [
+        ("rust-review", "SAF-001"),
+        ("nix-review", "PUR-001"),
+        ("sql-review", "MIG-001"),
+    ] {
+        let adj = adjudicate_rubric(skill).unwrap().unwrap();
+        assert!(
+            adj.contains("=== INLINED RUBRIC: review-rules ==="),
+            "{skill} adjudicator missing review-rules block"
+        );
+        assert!(adj.contains("# Severity"), "{skill} missing severity.md");
+        assert!(
+            adj.contains("CONV") && adj.contains("LIFE"),
+            "{skill} missing classes.md"
+        );
+        assert!(
+            adj.contains("sibling sweep") || adj.contains("Sibling sweep"),
+            "{skill} missing sweeps.md"
+        );
+        assert!(adj.contains("FP-002"), "{skill} missing fp-rules.md");
+        assert!(
+            adj.contains(&format!("=== INLINED RUBRIC: {skill} ===")) && adj.contains(marker),
+            "{skill} adjudicator missing language rubric"
+        );
+    }
+
     assert_eq!(adjudicate_rubric("unknown-skill").unwrap(), None);
     assert!(has_lens_rubric("rust-review") && has_lens_rubric("review-rules"));
     assert!(!has_lens_rubric("unknown-skill"));
@@ -150,6 +176,14 @@ fn trusted_rubric_prefix_stops_at_all_non_change_context_untrusted_boundaries() 
         "ALREADY-FOUND (do not re-report):",
         "3. Questions the lenses left open: []",
         "Scope: src/lib.rs",
+        "SCOPE: review ONLY the crate/dir at `src`.",
+        "FOUND BY THE AUDIT (before any agent): x",
+        "CODE GRAPH: craft read codebase-memory-mcp's index",
+        "   The consumers list (name search) names these lines:",
+        "The consumers list (name search) names these lines:",
+        "GRAPH METRICS (head; `file:start-end` `function`):",
+        "You are scouting a Rust diff to plan an elastic review.",
+        "PROJECT MEMORY: records of this project's memory",
         "ACCEPTED (with their findings):",
     ] {
         let prompt =

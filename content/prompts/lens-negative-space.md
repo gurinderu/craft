@@ -10,7 +10,7 @@ INSTRUCTIONS:
   2. For EACH item, Grep the UNCHANGED tree for existing code that reads, references, {{shapeUses}} that shape. Ask: does this pre-existing path violate an invariant the change assumes?
   3. Report each concrete violation ANCHORED TO THE UNCHANGED file:line that is actually wrong, not the diff line. That anchor is real — cite it precisely so it can be verified.
 - Only report a violation you can name a concrete reachable path for. Put the triggering surface in `blastRadius`; in `why`, state the invariant and the exact old path that breaks it. Do NOT restate a place already in the ALREADY-FOUND set below — look for what it MISSED.
-- Return {lens: "negative-space", findings: [...]} using the shared finding schema. Set `ruleId` to {{ruleCatalogRef}} or "" if none fits. Observability: the workflow records this run — do NOT write your own record.
+- Return {lens: "negative-space", findings: [...]} using the shared finding schema. {{ruleCatalogRef}} Observability: the workflow records this run — do NOT write your own record.
 
 CHANGE CONTEXT:
 Diff base: {{base}}.

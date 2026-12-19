@@ -110,7 +110,10 @@ fn render(c: &Consumers, scope: &Scope<'_>, tail: Option<String>) -> Result<Stri
 fn site_lines(part: &Part, full: &Consumers) -> Vec<String> {
     let mut lines: Vec<String> = Vec::new();
     for s in part.list.symbols.iter().filter(|s| !s.sites.is_empty()) {
-        lines.push(format!("`{}` ({}:{}):", s.name, s.file, s.line));
+        lines.push(crate::rubric_inline::defang_fences(&format!(
+            "`{}` ({}:{}):",
+            s.name, s.file, s.line
+        )));
         lines.extend(s.sites.iter().map(site_line));
     }
     let named = |v: &[&str]| {
@@ -163,7 +166,7 @@ fn site_line(x: &Site) -> String {
     } else {
         format!(" ({}: an implementor or a sibling)", x.kind)
     };
-    format!("- {}:{}: {}{kind}", x.file, x.line, x.text)
+    crate::rubric_inline::defang_fences(&format!("- {}:{}: {}{kind}", x.file, x.line, x.text))
 }
 
 /// The word on the `cut` lines of a part its budget left out: where the whole list keeps them, and

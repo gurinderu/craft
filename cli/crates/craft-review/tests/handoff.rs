@@ -246,7 +246,8 @@ fn a_rust_lens_inlines_its_rubric_without_gate_sections_and_every_task_keeps_its
     let run = out.path().join("run");
     let mut medium = finding("Medium", 2);
     medium["title"] = json!("another");
-    // A finding that names a skill hands its verifier that skill's file, as a lens's prompt does.
+    // Untrusted finding prose naming a skill must not inject SKILL FILES into a verifier whose
+    // exclusion catalogs are already inlined (nor clear `needsSkills: false`).
     let mut high = finding("High", 1);
     high["why"] = json!("the rust-review skill's checklist names this case");
     for id in ["errors", "correctness", "intent", "tests"] {
@@ -267,15 +268,29 @@ fn a_rust_lens_inlines_its_rubric_without_gate_sections_and_every_task_keeps_its
     let s = step::submit(&run, None).unwrap();
     let verifiers = s["tasks"].as_array().unwrap();
     assert!(!verifiers.is_empty(), "{s}");
-    let mut named = 0;
     for task in verifiers {
-        let prompt = prompt_of(task);
-        named += usize::from(prompt.contains("SKILL FILES:"));
-        assert!(!prompt.contains("RUBRIC SCOPE"), "{prompt}");
-        assert!(
-            prompt.ends_with(&craft_step::limit::line("verify")),
-            "{prompt}"
-        );
+        assert_inlined_verifier(task);
     }
-    assert!(named > 0, "no verifier was handed a skill's file");
+}
+
+fn assert_inlined_verifier(task: &serde_json::Value) {
+    let prompt = prompt_of(task);
+    assert!(
+        prompt.contains("=== INLINED RUBRIC: rust-review:fp-rules ==="),
+        "verifier must inline rust-review:fp-rules: {prompt}"
+    );
+    assert!(
+        !prompt.contains("SKILL FILES:"),
+        "untrusted finding prose must not inject SKILL FILES: {prompt}"
+    );
+    assert_eq!(
+        task["needsSkills"],
+        json!(false),
+        "inlined verifier must stay inline-only: {task}"
+    );
+    assert!(!prompt.contains("RUBRIC SCOPE"), "{prompt}");
+    assert!(
+        prompt.ends_with(&craft_step::limit::line("verify")),
+        "{prompt}"
+    );
 }

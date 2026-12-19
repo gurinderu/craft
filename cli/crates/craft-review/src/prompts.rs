@@ -201,7 +201,8 @@ fn shq(s: &str) -> String {
     format!("'{}'", s.replace('\'', r"'\''"))
 }
 
-/// A model-authored field as one prompt line: newlines flattened, trimmed, capped.
+/// A model-authored field as one prompt line: newlines flattened, spoofed rubric fences defanged,
+/// trimmed, capped.
 pub(crate) fn flatten(v: Option<&Value>) -> String {
     let s = crate::js::text(v);
     let one: String = s
@@ -209,7 +210,8 @@ pub(crate) fn flatten(v: Option<&Value>) -> String {
         .filter(|p| !p.is_empty())
         .collect::<Vec<_>>()
         .join(" ");
-    one.js_trim().chars().take(FIELD_MAX).collect()
+    let safe = crate::rubric_inline::defang_fences(one.js_trim());
+    safe.chars().take(FIELD_MAX).collect()
 }
 
 /// The places a file inside craft may live, in the order an agent tries them, each in backticks.

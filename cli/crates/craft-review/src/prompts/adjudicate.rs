@@ -157,8 +157,16 @@ pub fn adjudicate_prompt(
             ("line", row.line.to_string()),
             ("symbol", or(field(&row.symbol), "?")),
             ("ruleId", or(field(&row.rule_id), "—")),
-            ("why", sanitize(&absorbed::without_absorbed(&row.why))),
-            ("absorbed", absorbed::prompt_block(&row.why)),
+            (
+                "why",
+                crate::rubric_inline::defang_fences(&sanitize(&absorbed::without_absorbed(
+                    &row.why,
+                ))),
+            ),
+            (
+                "absorbed",
+                crate::rubric_inline::defang_fences(&absorbed::prompt_block(&row.why)),
+            ),
         ]),
     )?;
     Ok(format!("{}{body}", repo_directive(&ctx.repo)))

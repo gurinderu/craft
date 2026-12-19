@@ -21,10 +21,17 @@ fn task(agent: Option<&str>, consumer: Option<&str>) -> Task {
 
 #[test]
 fn a_step_task_is_read_and_a_malformed_one_refused() {
-    let step = json!({"tasks": [{"id": "a", "label": "A", "model": "haiku", "promptFile": "/p", "schemaFile": "/s", "answerFile": "/a", "kind": "lens"}]});
+    let step = json!({"tasks": [
+        {"id": "a", "label": "A", "model": "haiku", "promptFile": "/p", "schemaFile": "/s", "answerFile": "/a", "kind": "lens"},
+        {"id": "b", "label": "B", "model": "opus", "promptFile": "/p2", "schemaFile": "/s2", "answerFile": "/a2", "kind": "lens", "needsSkills": false},
+        {"id": "c", "label": "C", "model": "opus", "promptFile": "/p3", "schemaFile": "/s3", "answerFile": "/a3", "kind": "lens", "needsSkills": true}
+    ]});
     let tasks = tasks_of(&step).unwrap();
     assert_eq!(tasks[0].kind.as_deref(), Some("lens"));
     assert_eq!(tasks[0].agent_type, None);
+    assert_eq!(tasks[0].needs_skills, None);
+    assert_eq!(tasks[1].needs_skills, Some(false));
+    assert_eq!(tasks[2].needs_skills, Some(true));
     let relative = json!({"tasks": [{"id": "a", "label": "A", "model": "haiku", "promptFile": "p", "schemaFile": "/s", "answerFile": "/a"}]});
     tasks_of(&relative).unwrap_err();
     tasks_of(&json!({"tasks": []})).unwrap_err();

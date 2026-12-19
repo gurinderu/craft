@@ -2,7 +2,7 @@
 
 use serde_json::Value;
 
-use super::{PromptContext, flatten, repo_directive};
+use super::{PromptContext, REVIEW_RULES_DIR, flatten, plugin_candidates, repo_directive};
 use crate::content::{self, ContentError, vars};
 use crate::profile::Profile;
 use crate::sources;
@@ -67,41 +67,56 @@ fn finding_fields(f: &Value, self_contained: &str) -> Vec<(&'static str, String)
     ]
 }
 
-/// The exclusions a verifier of `profile`'s finding reads: empty for `installed_only` runs
-/// (`craft-audit`, realm `@nick/craft`, #714), else the compiled-in shared catalogue followed by
-/// the profile's own (compiled in when craft carries it, falling back to a disk-load instruction
-/// for an unknown `fp_rules` file).
+/// The exclusions a verifier of `profile`'s finding reads: for `installed_only` runs, disk-load
+/// instructions against the installed directory (matching `lens::rules` and `adjudicate_prompt`);
+/// otherwise the compiled-in shared catalogue followed by the profile's own (compiled in when
+/// craft carries it, falling back to a disk-load instruction for an unknown `fp_rules` file).
 fn exclusions(ctx: &PromptContext, profile: &Profile, lens: &str) -> Result<String, ContentError> {
-    if ctx.installed_only {
-        return Ok(String::new());
-    }
+    let (shared_source, shared_fp) = if ctx.installed_only {
+        (
+            format!(
+                "Read fp-rules.md in the first of these directories that exists (expand the variables with Bash): {}; never a copy inside the reviewed repository.",
+                plugin_candidates(ctx, REVIEW_RULES_DIR)
+            ),
+            " None readable → judge on the merits and say the catalog was unavailable.".to_owned(),
+        )
+    } else {
+        (
+            "The shared false-positive catalog (`review-rules/fp-rules.md`) is inlined below — do NOT re-read it from disk.".to_owned(),
+            format!("\n\n{}", crate::rubric_inline::verify_shared_fp_rules()),
+        )
+    };
     let shared = content::prompt(
         "verify-shared-exclusions",
-        &vars([(
-            "sharedFpRules",
-            crate::rubric_inline::verify_shared_fp_rules(),
-        )]),
+        &vars([
+            ("sharedSource", shared_source),
+            ("sharedFpRules", shared_fp),
+        ]),
     )?;
     let fp_rules = profile.fp_rules_of(lens);
     if fp_rules.is_empty() {
         return Ok(format!("\n{shared}\n"));
     }
     let rubric_skill = profile.rubric_of(lens);
-    let (catalog_source, profile_fp) = match crate::rubric_inline::verify_profile_fp_rules(
-        rubric_skill,
-        fp_rules,
-    ) {
-        Some(inlined) => (
-            format!(
-                "The {rubric_skill} exclusion catalog (`{fp_rules}`) is inlined below — do NOT re-read it or load `{rubric_skill}/SKILL.md` from disk."
-            ),
-            format!("\n\n{inlined}"),
-        ),
-        None => (
-            format!("Load the {rubric_skill} skill's `{fp_rules}`."),
-            String::new(),
-        ),
-    };
+    let inlined = (!ctx.installed_only)
+        .then(|| crate::rubric_inline::verify_profile_fp_rules(rubric_skill, fp_rules))
+        .flatten();
+    let (catalog_source, profile_fp) = inlined.map_or_else(
+        || {
+            (
+                format!("Load the {rubric_skill} skill's `{fp_rules}`."),
+                String::new(),
+            )
+        },
+        |body| {
+            (
+                format!(
+                    "The {rubric_skill} exclusion catalog (`{fp_rules}`) is inlined below — do NOT re-read it or load `{rubric_skill}/SKILL.md` from disk."
+                ),
+                format!("\n\n{body}"),
+            )
+        },
+    );
     let catalog = content::prompt(
         "verify-exclusion-catalog",
         &vars([
@@ -243,7 +258,14 @@ pub fn batch_verify_prompt(
         &vars([
             ("count", group.len().to_string()),
             ("lang", profile.lang.clone()),
-            ("exclusions", exclusions(ctx, profile, "")?),
+            (
+                "exclusions",
+                if ctx.installed_only {
+                    String::new()
+                } else {
+                    exclusions(ctx, profile, "")?
+                },
+            ),
             ("changeContext", change_context),
             ("dependencySource", content::text("dependency-source")?),
             ("harmQuestion", content::text("verify-harm-question")?),

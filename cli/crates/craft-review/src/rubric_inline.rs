@@ -60,7 +60,7 @@ const SQL_REVIEW_RULES: &str = skill_file!("sql-review/rules.md");
 /// Section headers that begin untrusted repository, diff, finding or per-task content: craft
 /// never emits an inlined rubric block at or after any of these lines, so fence parsing stops
 /// before them.
-const UNTRUSTED_BOUNDARIES: [&str; 18] = [
+const UNTRUSTED_BOUNDARIES: [&str; 28] = [
     "CHANGE CONTEXT:",
     "STATED SPEC",
     "FINDING: [",
@@ -68,6 +68,8 @@ const UNTRUSTED_BOUNDARIES: [&str; 18] = [
     "Finding (",
     "BATCH (",
     "CONSUMERS:",
+    "   The consumers list (",
+    "The consumers list (",
     "ALREADY-FOUND",
     "ASSIGNED LENS:",
     "SLICE:",
@@ -76,6 +78,14 @@ const UNTRUSTED_BOUNDARIES: [&str; 18] = [
     "SKILL FILES:",
     "3. Questions the lenses left open",
     "Scope:",
+    "SCOPE:",
+    "FOUND BY THE AUDIT ",
+    "CODE GRAPH:",
+    "GRAPH METRICS (",
+    "You are scouting ",
+    "PROJECT MEMORY:",
+    "DESIGN SEED:",
+    "PROSE FILES:",
     "ACCEPTED (",
     "ALL VERDICTS (",
     "SETTLED BEFORE VALIDATION",
@@ -226,8 +236,10 @@ pub fn lens_rubric(
 
 /// Inlined rubric for an adjudicator judging a prior finding under `rubric_skill`. Unlike a lens
 /// prompt, `adjudicate.md` carries no separate `{{rules}}` block, so `"review-rules"` includes
-/// `severity.md`, `classes.md`, `sweeps.md`, `fp-rules.md`, and `runbooks.md` alongside `SKILL.md`
-/// so general and runbook adjudicators alike are self-contained without disk access.
+/// `severity.md`, `classes.md`, `sweeps.md`, `fp-rules.md`, and `runbooks.md` alongside `SKILL.md`,
+/// and language rubrics (`"rust-review"`, `"nix-review"`, `"sql-review"`) prepend the shared
+/// `review-rules` block (`SKILL.md`, `severity.md`, `classes.md`, `sweeps.md`, `fp-rules.md`)
+/// before the language rubric so every adjudicator is self-contained without disk access.
 ///
 /// # Errors
 /// When a marked `SKILL.md` fails marker extraction.
@@ -244,7 +256,21 @@ pub fn adjudicate_rubric(rubric_skill: &str) -> Result<Option<String>, ContentEr
         );
         return Ok(Some(fence("review-rules", &body)));
     }
-    lens_rubric("", rubric_skill, "")
+    let Some(lang) = lens_rubric("", rubric_skill, "")? else {
+        return Ok(None);
+    };
+    let shared = format!(
+        "{}\n\n{}\n\n{}\n\n{}\n\n{}",
+        strip_frontmatter(REVIEW_RULES_SKILL),
+        REVIEW_RULES_SEVERITY.trim(),
+        REVIEW_RULES_CLASSES.trim(),
+        REVIEW_RULES_SWEEPS.trim(),
+        REVIEW_RULES_FP.trim(),
+    );
+    Ok(Some(format!(
+        "{}\n\n{lang}",
+        fence("review-rules", &shared)
+    )))
 }
 
 /// Tier 0 shared verifier false-positive rules (`review-rules/fp-rules.md`).

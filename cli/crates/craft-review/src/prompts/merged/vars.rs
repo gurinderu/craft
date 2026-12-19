@@ -58,7 +58,14 @@ pub(super) fn one_value(key: &str, langs: &[&str], values: &[&str]) -> String {
             .copied()
             .unwrap_or(first)
             .to_owned(),
-        "rubricSkill" | "ruleCatalogRef" => joined(values.iter().copied(), " or "),
+        "rubricSkill" => joined(values.iter().copied(), " or "),
+        "ruleCatalogRef" => langs
+            .iter()
+            .zip(values)
+            .filter(|(_, v)| !v.is_empty())
+            .map(|(lang, v)| format!("For the {lang} files: {v}"))
+            .collect::<Vec<_>>()
+            .join(" "),
         "newSurface" | "shapeUses" => langs
             .iter()
             .zip(values)
