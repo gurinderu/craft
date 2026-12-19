@@ -55,6 +55,63 @@ impl GroupGuard {
             let _gone = nix::sys::signal::killpg(pgid, nix::sys::signal::Signal::SIGKILL);
         }
     }
+
+    /// Sends SIGTERM to the guarded group without disarming the drop guard.
+    /// Returns `true` when the signal reached a live group.
+    #[cfg_attr(
+        not(unix),
+        expect(
+            clippy::unused_self,
+            reason = "Windows has no Unix process groups to signal with SIGTERM"
+        )
+    )]
+    pub(crate) fn send_term(&self) -> bool {
+        #[cfg(unix)]
+        {
+            self.pgid.is_some_and(|pgid| {
+                nix::sys::signal::killpg(pgid, nix::sys::signal::Signal::SIGTERM).is_ok()
+            })
+        }
+        #[cfg(not(unix))]
+        {
+            false
+        }
+    }
+
+    /// Disarms the drop guard after the child and its group have already exited and been reaped.
+    #[cfg_attr(
+        not(unix),
+        expect(
+            clippy::unused_self,
+            reason = "Windows has no Unix process group guard to disarm"
+        )
+    )]
+    pub(crate) fn disarm(&mut self) {
+        #[cfg(unix)]
+        {
+            self.pgid = None;
+        }
+    }
+
+    /// Whether no process remains in the guarded Unix process group (`true` off Unix).
+    #[cfg_attr(
+        not(unix),
+        expect(
+            clippy::unused_self,
+            reason = "Windows has no Unix process groups to probe"
+        )
+    )]
+    pub(crate) fn is_gone(&self) -> bool {
+        #[cfg(unix)]
+        {
+            self.pgid
+                .is_none_or(|pgid| nix::sys::signal::killpg(pgid, None).is_err())
+        }
+        #[cfg(not(unix))]
+        {
+            true
+        }
+    }
 }
 
 /// Blocks until every group a guard has stopped on a grace thread is gone or has been sent SIGKILL:

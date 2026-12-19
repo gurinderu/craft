@@ -14,6 +14,7 @@ fn host(kind: HostKind, command: PathBuf) -> Host {
         command,
         agents: None,
         delegate: None,
+        opencode_server: None,
         identity: Identity::default(),
     }
 }
@@ -176,10 +177,15 @@ fn a_task_run_otherwise_than_the_host_was_asked_runs_on_an_unknown_model() {
         command: "/other-opencode".into(),
         ..via.clone()
     };
+    let other_server = Via {
+        server: Some("http://127.0.0.1:41111".into()),
+        ..via.clone()
+    };
     for (what, task) in [
         ("another directory", Some(&elsewhere)),
         ("another environment", Some(&other_env)),
         ("another CLI", Some(&other_cli)),
+        ("another server", Some(&other_server)),
         ("run no way the binary knows", None),
     ] {
         assert_eq!(id.default_for(Some("review-task"), task), None, "{what}");

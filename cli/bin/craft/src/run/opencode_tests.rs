@@ -60,7 +60,7 @@ fn the_major_version_is_read_from_either_lines_words() {
     assert_eq!(major_of("opencode"), None);
 }
 
-/// A stand-in opencode that says `version` and lists `agents` (a JSON array of ids).
+/// A stand-in opencode that says `version`, serves on loopback when 2.x, and lists `agents`.
 fn fake(dir: &Path, version: &str, agents: &str) -> PathBuf {
     let path = dir.join("opencode");
     let list = agents
@@ -83,34 +83,40 @@ fn fake(dir: &Path, version: &str, agents: &str) -> PathBuf {
         .collect::<Vec<_>>()
         .join("\n");
     let script = format!(
-        "#!/bin/sh\ncase \"$1\" in --version) echo '{version}';; debug) echo '[{list}]';; agent) printf '%s\\n' '{names}';; *) exit 9;; esac\n"
+        "#!/bin/sh\ncase \"$1\" in --version) echo '{version}';; serve) printf 'server listening on http://127.0.0.1:42433\\n'; exec sleep 60;; debug) echo '[{list}]';; agent) printf '%s\\n' '{names}';; *) exit 9;; esac\n"
     );
     write_executable(&path, &script).unwrap();
     path
 }
 
-#[test]
-fn a_2x_opencode_with_review_task_is_ready_and_its_agents_read() {
+async fn run_preflight(oc: &Path, dir: &Path, log: &dyn Fn(&str)) -> Result<Ready, String> {
+    let version = version_of(oc, dir).await?;
+    preflight(oc, &version, dir, dir, log).await
+}
+
+#[tokio::test]
+async fn a_2x_opencode_with_review_task_is_ready_and_its_agents_read() {
     let dir = tempfile::tempdir().unwrap();
     let oc = fake(
         dir.path(),
         "opencode v2.2.7",
         "build,review-task,rust-reviewer",
     );
-    let mut got = preflight(&oc, dir.path(), &|_| {}).unwrap();
+    let got = run_preflight(&oc, dir.path(), &|_| {}).await.unwrap();
     assert!(!got.version.is_empty(), "what --version said is kept");
-    got.version = String::new();
+    assert!(got.server.is_some(), "2.x starts its own ephemeral server");
     assert_eq!(
-        got,
-        Ready {
-            agents: Some(vec![
-                "build".into(),
-                "review-task".into(),
-                "rust-reviewer".into()
-            ]),
-            ..Ready::default()
-        }
+        got.agents,
+        Some(vec![
+            "build".into(),
+            "review-task".into(),
+            "rust-reviewer".into()
+        ])
     );
+    assert_eq!(got.reads, Reads::default());
+    if let Some(s) = &got.server {
+        s.shutdown().await;
+    }
 }
 
 #[test]
@@ -136,33 +142,28 @@ fn a_2x_list_names_each_agent_s_own_model_as_it_resolves_it() {
     );
 }
 
-#[test]
-fn a_1x_opencode_lists_its_runnable_agents_from_agent_list() {
+#[tokio::test]
+async fn a_1x_opencode_lists_its_runnable_agents_from_agent_list() {
     let dir = tempfile::tempdir().unwrap();
     let oc = fake(dir.path(), "1.19.5", "build,review-task,rust-reviewer");
-    let mut got = preflight(&oc, dir.path(), &|_| {}).unwrap();
+    let got = run_preflight(&oc, dir.path(), &|_| {}).await.unwrap();
     assert!(!got.version.is_empty(), "what --version said is kept");
-    got.version = String::new();
-    assert_eq!(
-        got,
-        Ready {
-            agents: Some(vec!["build".into(), "review-task".into()]),
-            ..Ready::default()
-        }
-    );
+    assert!(got.server.is_none(), "1.x starts no ephemeral server");
+    assert_eq!(got.agents, Some(vec!["build".into(), "review-task".into()]));
+    assert_eq!(got.reads, Reads::default());
 }
 
-#[test]
-fn an_opencode_without_review_task_is_refused() {
+#[tokio::test]
+async fn an_opencode_without_review_task_is_refused() {
     let dir = tempfile::tempdir().unwrap();
     let old = fake(dir.path(), "1.19.5", "build");
-    let why = preflight(&old, dir.path(), &|_| {}).unwrap_err();
+    let why = run_preflight(&old, dir.path(), &|_| {}).await.unwrap_err();
     assert!(
         why.contains("rerun integrations/opencode/install.sh"),
         "{why}"
     );
     let bare = fake(dir.path(), "opencode v2.2.7", "build");
-    let why = preflight(&bare, dir.path(), &|_| {}).unwrap_err();
+    let why = run_preflight(&bare, dir.path(), &|_| {}).await.unwrap_err();
     assert!(
         why.contains("rerun integrations/opencode/install.sh"),
         "{why}"
@@ -174,26 +175,30 @@ fn an_opencode_without_review_task_is_refused() {
     assert!(why.contains(&package), "{why}");
 }
 
-#[test]
-fn an_unreadable_agent_list_is_said_and_no_refusal() {
+#[tokio::test]
+async fn an_unreadable_agent_list_is_said_and_no_refusal() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("opencode");
     write_executable(
         &path,
-        "#!/bin/sh\ncase \"$1\" in --version) echo 'opencode v2.2.7';; *) echo down >&2; exit 1;; esac\n",
+        "#!/bin/sh\ncase \"$1\" in --version) echo 'opencode v2.2.7';; serve) printf 'server listening on http://127.0.0.1:42434\\n'; exec sleep 60;; *) echo down >&2; exit 1;; esac\n",
     )
     .unwrap();
     let heard = std::cell::RefCell::new(Vec::new());
-    let got = preflight(&path, dir.path(), &|l| {
+    let got = run_preflight(&path, dir.path(), &|l| {
         heard.borrow_mut().push(l.to_owned());
     })
+    .await
     .unwrap();
     assert_eq!(got.agents, None);
     assert!(heard.borrow()[0].contains("down"), "{:?}", heard.borrow());
+    if let Some(s) = &got.server {
+        s.shutdown().await;
+    }
 }
 
-#[test]
-fn an_unreadable_agent_list_on_1x_runs_every_task_on_review_task() {
+#[tokio::test]
+async fn an_unreadable_agent_list_on_1x_runs_every_task_on_review_task() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("opencode");
     write_executable(
@@ -201,15 +206,10 @@ fn an_unreadable_agent_list_on_1x_runs_every_task_on_review_task() {
         "#!/bin/sh\ncase \"$1\" in --version) echo '1.19.5';; *) echo down >&2; exit 1;; esac\n",
     )
     .unwrap();
-    let got = preflight(&path, dir.path(), &|_| {}).unwrap();
-    assert_eq!(
-        got,
-        Ready {
-            agents: Some(vec![TASK_AGENT.to_owned()]),
-            version: "1.19.5\n".into(),
-            ..Ready::default()
-        }
-    );
+    let got = run_preflight(&path, dir.path(), &|_| {}).await.unwrap();
+    assert_eq!(got.agents, Some(vec![TASK_AGENT.to_owned()]));
+    assert_eq!(got.version, "1.19.5\n");
+    assert!(got.server.is_none());
     let list = got.agents.unwrap_or_default();
     let placed = placement(&task(Some("rust-reviewer"), None), Some(&list), false);
     assert_eq!(placed.agent, TASK_AGENT, "never the subagent itself");
@@ -218,19 +218,20 @@ fn an_unreadable_agent_list_on_1x_runs_every_task_on_review_task() {
 
 /// What opencode wrote on stderr when a command it was asked failed reaches the run's log plain:
 /// no escape, one line (realm @nick/craft, node #858).
-#[test]
-fn what_a_failed_opencode_command_wrote_is_said_plain() {
+#[tokio::test]
+async fn what_a_failed_opencode_command_wrote_is_said_plain() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("opencode");
     write_executable(
         &path,
-        "#!/bin/sh\ncase \"$1\" in --version) echo 'opencode v2.2.7';; *) printf '\\033]0;pwned\\007agents\\033[2J\\r\\n  down\\n' >&2; exit 1;; esac\n",
+        "#!/bin/sh\ncase \"$1\" in --version) echo 'opencode v2.2.7';; serve) printf 'server listening on http://127.0.0.1:42435\\n'; exec sleep 60;; *) printf '\\033]0;pwned\\007agents\\033[2J\\r\\n  down\\n' >&2; exit 1;; esac\n",
     )
     .unwrap();
     let heard = std::cell::RefCell::new(Vec::new());
-    preflight(&path, dir.path(), &|l| {
+    let got = run_preflight(&path, dir.path(), &|l| {
         heard.borrow_mut().push(l.to_owned());
     })
+    .await
     .unwrap();
     let line = heard.borrow()[0].clone();
     assert!(line.contains("failed: agents down"), "{line:?}");
@@ -238,23 +239,45 @@ fn what_a_failed_opencode_command_wrote_is_said_plain() {
         !line.contains('\u{1b}') && !line.contains('\u{7}'),
         "{line:?}"
     );
+    if let Some(s) = &got.server {
+        s.shutdown().await;
+    }
 }
 
 /// A 2.x list that is not JSON is unread, never taken for 1.x's lines (realm @nick/craft, node #953).
-#[test]
-fn a_2x_list_that_is_not_json_is_not_read_as_1x_lines() {
+#[tokio::test]
+async fn a_2x_list_that_is_not_json_is_not_read_as_1x_lines() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("opencode");
     write_executable(
         &path,
-        "#!/bin/sh\ncase \"$1\" in --version) echo 'opencode v2.4.3';; *) printf 'review-task (all)\\nrust-reviewer (primary)\\n';; esac\n",
+        "#!/bin/sh\ncase \"$1\" in --version) echo 'opencode v2.4.3';; serve) printf 'server listening on http://127.0.0.1:42436\\n'; exec sleep 60;; *) printf 'review-task (all)\\nrust-reviewer (primary)\\n';; esac\n",
     )
     .unwrap();
-    assert_eq!(
-        preflight(&path, dir.path(), &|_| {}).unwrap(),
-        Ready {
-            version: "opencode v2.4.3\n".into(),
-            ..Ready::default()
-        }
+    let got = run_preflight(&path, dir.path(), &|_| {}).await.unwrap();
+    assert_eq!(got.version, "opencode v2.4.3\n");
+    assert_eq!(got.agents, None);
+    assert_eq!(got.reads, Reads::default());
+    if let Some(s) = &got.server {
+        s.shutdown().await;
+    }
+}
+
+/// On OpenCode 2.x, a server that crashes on startup refuses the run with its stderr instead of
+/// falling back to the user's background service (realm @nick/craft, nodes #1020, #1049).
+#[tokio::test]
+async fn a_2x_opencode_whose_server_crashes_refuses_without_fallback() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("opencode");
+    write_executable(
+        &path,
+        "#!/bin/sh\ncase \"$1\" in --version) echo 'opencode v2.6.3';; serve) echo 'port bind failed' >&2; exit 2;; *) echo 'should never run' > fallback.txt; exit 9;; esac\n",
+    )
+    .unwrap();
+    let why = run_preflight(&path, dir.path(), &|_| {}).await.unwrap_err();
+    assert!(why.contains("port bind failed"), "{why}");
+    assert!(
+        !dir.path().join("fallback.txt").exists(),
+        "must never fall back to running debug agents without our own server"
     );
 }

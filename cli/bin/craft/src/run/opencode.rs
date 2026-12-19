@@ -5,10 +5,17 @@
 //! degraded.
 
 use std::path::Path;
-use std::process::Command;
+use std::sync::Arc;
+use std::time::Duration;
 
+use craft_agent::opencode::{OpenCode, Server, server};
+
+use super::identity::task_env;
 use super::reads::{Reads, reads_of};
 use super::task::Task;
+
+/// Bound for a single OpenCode preflight probe (`--version`, `debug agents`, `agent list`).
+const SAY_WITHIN: Duration = Duration::from_secs(30);
 
 /// The read-only agent every task without one of its own runs on.
 pub(crate) const TASK_AGENT: &str = "review-task";
@@ -78,29 +85,34 @@ pub(crate) fn placement(task: &Task, agents: Option<&[String]>, mcp_recall: bool
     }
 }
 
-/// The text a command printed on stdout, or why it could not be run.
-fn stdout_of(command: &Path, args: &[&str], cwd: &Path) -> Result<String, String> {
-    let out = Command::new(command)
-        .args(args)
-        .current_dir(cwd)
-        .output()
-        .map_err(|e| {
-            format!(
-                "`{} {}` could not run: {e}",
-                command.display(),
-                args.join(" ")
-            )
-        })?;
+/// The text an OpenCode command printed on stdout, or why it could not be run.
+async fn stdout_of(oc: &OpenCode, args: &[&str], cwd: &Path) -> Result<String, String> {
+    let out = oc.said_output(args, cwd, SAY_WITHIN).await.map_err(|e| {
+        format!(
+            "`{} {}` could not run: {e}",
+            oc.command.display(),
+            args.join(" ")
+        )
+    })?;
     if !out.status.success() {
         // What opencode wrote reaches the run's answer and log: plain, one line.
         let said = craft_review::plain::line(&String::from_utf8_lossy(&out.stderr));
         return Err(format!(
             "`{} {}` failed: {said}",
-            command.display(),
+            oc.command.display(),
             args.join(" "),
         ));
     }
     Ok(String::from_utf8_lossy(&out.stdout).into_owned())
+}
+
+/// What `opencode --version` prints, run locally without starting or contacting a server.
+pub(crate) async fn version_of(command: &Path, repo: &Path) -> Result<String, String> {
+    let oc = OpenCode {
+        command: command.to_path_buf(),
+        ..OpenCode::default()
+    };
+    stdout_of(&oc, &["--version"], repo).await
 }
 
 /// The major version in `opencode --version`'s words (`opencode v2.2.7`, `1.19.5`).
@@ -169,13 +181,16 @@ fn agents_listed(said: &str) -> Option<Vec<String>> {
 }
 
 /// What a review runs on in this opencode: the agents it lists (`None` when the list cannot be
-/// read), and what craft's own among them may read outside the repository, where 2.x lists it.
-#[derive(Debug, Default, PartialEq, Eq)]
+/// read), what craft's own among them may read outside the repository where 2.x lists it, and the
+/// dedicated ephemeral OpenCode 2.x server started for this run (`None` on 1.x).
+#[derive(Debug, Default)]
 pub(crate) struct Ready {
     pub(crate) agents: Option<Vec<String>>,
     pub(crate) reads: Reads,
     /// What `opencode --version` said.
     pub(crate) version: String,
+    /// Dedicated ephemeral server for OpenCode 2.x runs (realm @nick/craft, node #1049).
+    pub(crate) server: Option<Arc<Server>>,
 }
 
 /// Why a review cannot run on an opencode without `review-task`.
@@ -205,24 +220,49 @@ pub(crate) fn delegated(list: Option<&str>) -> Result<Vec<String>, String> {
 }
 
 /// The opencode a review can run on, or why it cannot run: an opencode without `review-task`
-/// would run every task on another agent or fail it. On 1.x, `review-task` runs as named only as
-/// a `mode: all` agent (1.19.5 puts a subagent named to `run --agent` on its default agent, which
-/// writes; observed). `log` hears a list it could not read.
-pub(crate) fn preflight(command: &Path, repo: &Path, log: &dyn Fn(&str)) -> Result<Ready, String> {
-    let version = stdout_of(command, &["--version"], repo)?;
-    let Some(major) = major_of(&version) else {
+/// would run every task on another agent or fail it. On 2.x, craft starts its own ephemeral
+/// `opencode serve` with project configuration disabled and passes `--server <url>` to `debug
+/// agents` and every subsequent command (realm @nick/craft, nodes #985, #990, #1020, #1049). On
+/// 1.x, `review-task` runs as named only as a `mode: all` agent (1.19.5 puts a subagent named to
+/// `run --agent` on its default agent, which writes; observed). `log` hears a list it could not
+/// read.
+pub(crate) async fn preflight(
+    command: &Path,
+    version: &str,
+    repo: &Path,
+    root: &Path,
+    log: &dyn Fn(&str),
+) -> Result<Ready, String> {
+    let Some(major) = major_of(version) else {
         return Err(format!(
             "`{} --version` said {:?}, not a version",
             command.display(),
             version.trim()
         ));
     };
+    let mut env = task_env(root);
+    let owned_server = if major >= 2 {
+        let server = Server::start(command, repo, &env, server::DEFAULT_STARTUP_TIMEOUT)
+            .await
+            .map_err(|e| craft_review::plain::line(&e.to_string()))?;
+        env.extend(server.client_env());
+        Some(server)
+    } else {
+        None
+    };
+    let oc = OpenCode {
+        command: command.to_path_buf(),
+        env,
+        server: owned_server.as_ref().map(|s| s.url().to_owned()),
+        ..OpenCode::default()
+    };
     let list: &[&str] = if major >= 2 {
         &["debug", "agents"]
     } else {
         &["agent", "list"]
     };
-    let said = stdout_of(command, list, repo)
+    let said = stdout_of(&oc, list, repo)
+        .await
         .map_err(|e| log(&format!("⚠️ opencode's agents could not be listed ({e}); each task runs on its agent unchecked")))
         .ok();
     let json = said
@@ -240,6 +280,9 @@ pub(crate) fn preflight(command: &Path, repo: &Path, log: &dyn Fn(&str)) -> Resu
     if let Some(list) = &agents
         && !list.iter().any(|a| a == TASK_AGENT)
     {
+        if let Some(server) = &owned_server {
+            server.shutdown().await;
+        }
         return Err(no_task_agent());
     }
     // A 1.x list that could not be read is taken as `review-task` alone: a subagent named to its
@@ -248,7 +291,8 @@ pub(crate) fn preflight(command: &Path, repo: &Path, log: &dyn Fn(&str)) -> Resu
     Ok(Ready {
         agents,
         reads,
-        version,
+        version: version.to_owned(),
+        server: owned_server.map(Arc::new),
     })
 }
 

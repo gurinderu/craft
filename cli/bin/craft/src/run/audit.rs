@@ -175,7 +175,7 @@ pub(crate) async fn run(args: RunArgs) -> Result<ExitCode> {
     );
     let run_dir_given = args.start.run_dir.is_some();
     let preflight = !args.host.no_preflight;
-    let p = match prepare::prepare(args, &sink) {
+    let p = match prepare::prepare(args, &sink).await {
         Ok(p) => p,
         Err(e) => return refused(&sink, &e),
     };
@@ -207,6 +207,7 @@ pub(crate) async fn run(args: RunArgs) -> Result<ExitCode> {
         again: &again,
     };
     let (answer, code) = super::ending::drive(&driver, p.resume.as_deref(), false).await;
+    p.host.shutdown_server().await;
     // The audit ends as the review and the triage do: the last event joins the queue with the rest,
     // and the exit waits for what was offered (realm @nick/craft, node #690).
     super::ended(

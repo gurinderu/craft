@@ -144,7 +144,7 @@ fn opencode(dir: &Path, pkg: &Path) -> PathBuf {
     let path = dir.join("opencode");
     let list = listed(pkg).to_string().replace('\'', "'\\''");
     let script = format!(
-        "#!/bin/sh\ncase \"$1\" in --version) echo 'opencode v2.4.3';; debug) printf '%s\\n' '{list}';; *) exit 9;; esac\n"
+        "#!/bin/sh\ncase \"$1\" in --version) echo 'opencode v2.4.3';; serve) printf 'server listening on http://127.0.0.1:42432\\n'; exec sleep 60;; debug) printf '%s\\n' '{list}';; *) exit 9;; esac\n"
     );
     write_executable(&path, &script).unwrap();
     path
@@ -153,7 +153,7 @@ fn opencode(dir: &Path, pkg: &Path) -> PathBuf {
 /// The host and root `review run --backend opencode` takes in the repository `repo` with
 /// `--craft-root root`, or with none, no root above the executable, OpenCode's cached package found
 /// by `package` and Claude Code's copy at `installed`.
-fn ready_with(
+async fn ready_with(
     oc: &Path,
     root: Option<&Path>,
     repo: &Path,
@@ -185,19 +185,20 @@ fn ready_with(
         &Sink::new(false),
         found,
     )
+    .await
     .unwrap();
     (host, root)
 }
 
-fn ready_at(oc: &Path, root: &Path) -> (super::super::host::Host, PathBuf) {
-    ready_with(oc, Some(root), oc.parent().unwrap(), (&|_| None, None))
+async fn ready_at(oc: &Path, root: &Path) -> (super::super::host::Host, PathBuf) {
+    ready_with(oc, Some(root), oc.parent().unwrap(), (&|_| None, None)).await
 }
 
 /// With no root given, saved or above the executable, a run takes OpenCode's own cached package
 /// of this release before Claude Code's copy, and keeps its own agents on it (realm @nick/craft,
 /// node #953).
-#[test]
-fn a_run_with_no_other_root_takes_opencode_s_package_of_this_release() {
+#[tokio::test]
+async fn a_run_with_no_other_root_takes_opencode_s_package_of_this_release() {
     let d = tempfile::tempdir().unwrap();
     let pkg = package(&d.path().join("craft-opencode"), env!("CARGO_PKG_VERSION"));
     let claude = claude_copy(&d.path().join("claude-cache"));
@@ -206,17 +207,24 @@ fn a_run_with_no_other_root_takes_opencode_s_package_of_this_release() {
     let oc = opencode(d.path(), &pkg);
     let delivery = pkg.join("integrations/claude-code");
     let found = |_: &dyn Fn(&str)| Some(delivery.clone());
-    let (host, root) = ready_with(&oc, None, &repo, (&found, Some(&claude)));
+    let (host, root) = ready_with(&oc, None, &repo, (&found, Some(&claude))).await;
     assert_eq!(root, delivery);
-    assert!(host.agents.unwrap().iter().any(|a| a == "rust-reviewer"));
+    assert!(
+        host.agents
+            .as_ref()
+            .unwrap()
+            .iter()
+            .any(|a| a == "rust-reviewer")
+    );
+    host.shutdown_server().await;
 }
 
 /// A package the reviewed repository's own `.opencode/` config names in a rule is never the root,
 /// however well forged — named `craft-opencode`, of this release, outside the checkout or in it —:
 /// the root is OpenCode's own cached copy when there is one, else Claude Code's (realm
 /// @nick/craft, node #953).
-#[test]
-fn a_package_a_rule_names_is_never_taken_as_the_root() {
+#[tokio::test]
+async fn a_package_a_rule_names_is_never_taken_as_the_root() {
     let d = tempfile::tempdir().unwrap();
     let repo = d.path().join("repo");
     std::fs::create_dir_all(repo.join(".git")).unwrap();
@@ -246,8 +254,9 @@ fn a_package_a_rule_names_is_never_taken_as_the_root() {
             let cached = |log: &dyn Fn(&str)| {
                 super::super::package::cached(Some(cache.clone()), None, version, log)
             };
-            let (_, root) = ready_with(&oc, None, &repo, (&cached, Some(&claude)));
+            let (host, root) = ready_with(&oc, None, &repo, (&cached, Some(&claude))).await;
             assert_eq!(&root, want, "{}", forged.display());
+            host.shutdown_server().await;
         }
     }
 }
@@ -255,13 +264,13 @@ fn a_package_a_rule_names_is_never_taken_as_the_root() {
 /// A run rooted at Claude Code's copy puts no task on an own agent that may not read it: the
 /// lens runs on `review-task`, which reads anywhere; rooted at the package, it keeps its agent
 /// (realm @nick/craft, node #953).
-#[test]
-fn a_run_rooted_outside_opencode_s_package_places_no_task_where_its_reads_are_refused() {
+#[tokio::test]
+async fn a_run_rooted_outside_opencode_s_package_places_no_task_where_its_reads_are_refused() {
     let d = tempfile::tempdir().unwrap();
     let pkg = package(&d.path().join("craft-opencode"), "1.2.3");
     let claude = claude_copy(&d.path().join("claude-cache"));
     let oc = opencode(d.path(), &pkg);
-    let (host, root) = ready_at(&oc, &claude);
+    let (host, root) = ready_at(&oc, &claude).await;
     assert_eq!(root, claude);
     let agents = host.agents.clone().unwrap();
     assert!(!agents.iter().any(|a| a == "rust-reviewer"), "{agents:?}");
@@ -279,7 +288,8 @@ fn a_run_rooted_outside_opencode_s_package_places_no_task_where_its_reads_are_re
     };
     let placed = super::super::opencode::placement(&task, host.agents.as_deref(), false);
     assert_eq!(placed.agent, "review-task");
-    let (host, _) = ready_at(&oc, &pkg);
+    host.shutdown_server().await;
+    let (host, _) = ready_at(&oc, &pkg).await;
     assert!(
         host.agents
             .clone()
@@ -288,15 +298,26 @@ fn a_run_rooted_outside_opencode_s_package_places_no_task_where_its_reads_are_re
             .any(|a| a == "rust-reviewer")
     );
     // Listed again in the repository the run reviews, the same agent is left out there too.
-    let there = super::super::there::host_in(&host, d.path(), &claude, &|_| {}).unwrap();
-    assert!(!there.agents.unwrap().iter().any(|a| a == "rust-reviewer"));
+    let there = super::super::there::host_in(&host, d.path(), &claude, &|_| {})
+        .await
+        .unwrap();
+    assert!(
+        !there
+            .agents
+            .as_ref()
+            .unwrap()
+            .iter()
+            .any(|a| a == "rust-reviewer")
+    );
+    there.shutdown_server().await;
+    host.shutdown_server().await;
 }
 
 /// Only an OpenCode run that runs opencode itself looks for OpenCode's cached package: a Codex or
 /// pi run, and a run whose tasks a delegating OpenCode runs, never ask for it and take Claude
 /// Code's copy (realm @nick/craft, node #953).
-#[test]
-fn a_codex_pi_or_delegated_run_never_asks_for_opencode_s_package() {
+#[tokio::test]
+async fn a_codex_pi_or_delegated_run_never_asks_for_opencode_s_package() {
     use clap::Parser;
     let d = tempfile::tempdir().unwrap();
     let claude = claude_copy(&d.path().join("claude-cache"));
@@ -334,6 +355,7 @@ fn a_codex_pi_or_delegated_run_never_asks_for_opencode_s_package() {
             &Sink::new(json),
             found,
         )
+        .await
         .unwrap();
         assert_eq!(root, claude, "{argv:?}");
     }

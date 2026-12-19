@@ -3,12 +3,10 @@
 //! agent's own model, else the configuration's. No host says which model answered, so a later
 //! round's shadow knows a lens's model by what was asked of which host; what a host cannot say
 //! stays unknown, never guessed. OpenCode is asked as its tasks are run ([`Via`]): the same CLI,
-//! environment and directory, so the two reach one server. The ask's commands resolve a server
-//! with autostart (`debug config` and `debug agents`, as `session delete` does after each task;
-//! read in OpenCode 2.4.3's source): with none running they start the persistent detached service
-//! (`opencode serve --service`, carrying the run's environment), which the run's tasks then attach
-//! to; `opencode run` starts none. A task run any other way than the ask was is taken to have
-//! reached another server, its model unknown.
+//! environment, directory and dedicated per-run `--server <url>` ([`craft_agent::opencode::Server`],
+//! realm @nick/craft, nodes #1020, #1049), so the ask and every task reach craft's own ephemeral
+//! server without touching or autostarting the user's background service. A task run any other way
+//! than the ask was is taken to have reached another server, its model unknown.
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -23,12 +21,14 @@ use super::host::Host;
 /// on the configuration's.
 pub(crate) type AgentModels = BTreeMap<String, Option<String>>;
 
-/// How a host's tasks are run: its CLI, the environment on top of craft's own, and the directory.
+/// How a host's tasks are run: its CLI, the environment on top of craft's own, the directory, and
+/// the dedicated server URL when craft owns an OpenCode 2.x server for the run.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Via {
     pub(crate) command: PathBuf,
     pub(crate) env: Vec<(String, String)>,
     pub(crate) cwd: PathBuf,
+    pub(crate) server: Option<String>,
 }
 
 /// The environment every task process is given on top of craft's own: the plugin root `root`.
@@ -41,8 +41,9 @@ impl Via {
     pub(crate) fn tasks(host: &Host, root: &Path, cwd: &Path) -> Self {
         Self {
             command: host.command.clone(),
-            env: task_env(root),
+            env: host.task_env(root),
             cwd: cwd.to_path_buf(),
+            server: host.opencode_server_url(),
         }
     }
 
@@ -51,6 +52,7 @@ impl Via {
         OpenCode {
             command: self.command.clone(),
             env: self.env.clone(),
+            server: self.server.clone(),
             ..OpenCode::default()
         }
     }

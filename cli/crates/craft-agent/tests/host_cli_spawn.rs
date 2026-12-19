@@ -212,6 +212,7 @@ fn opencode(command: PathBuf) -> OpenCode {
         timeout: Duration::from_secs(10),
         env: Vec::new(),
         delete_session: false,
+        server: None,
     }
 }
 
@@ -267,6 +268,7 @@ async fn opencode_deletes_the_session_its_run_made_once_it_read_the_answer() {
         timeout: Duration::from_secs(10),
         env: Vec::new(),
         delete_session: true,
+        server: None,
     };
     backend.run(&request(dir.path())).await.unwrap();
     let deleted = std::fs::read_to_string(dir.path().join("deleted.txt")).unwrap();
@@ -287,6 +289,7 @@ printf '%s\n' '{"type":"error","sessionID":"ses_of_the_failing_run","error":{"ty
         timeout: Duration::from_secs(10),
         env: Vec::new(),
         delete_session: true,
+        server: None,
     };
     let err = backend.run(&request(dir.path())).await.unwrap_err();
     assert!(matches!(err, AgentError::Quit { .. }), "{err:?}");
@@ -302,6 +305,7 @@ async fn opencode_keeps_the_session_when_asked_not_to_delete_it() {
         timeout: Duration::from_secs(10),
         env: Vec::new(),
         delete_session: false,
+        server: None,
     };
     backend.run(&request(dir.path())).await.unwrap();
     assert!(

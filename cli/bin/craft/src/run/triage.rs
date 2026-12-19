@@ -124,7 +124,7 @@ pub(crate) async fn run(args: RunArgs) -> Result<ExitCode> {
         args.run.as_deref().or(args.start.run_dir.as_deref()),
     );
     let preflight = !args.host.no_preflight;
-    let prepared = match prepare::prepare(args, &sink) {
+    let prepared = match prepare::prepare(args, &sink).await {
         Ok(p) => p,
         Err(e) => return refused(&sink, &e),
     };
@@ -155,6 +155,7 @@ pub(crate) async fn run(args: RunArgs) -> Result<ExitCode> {
         again: &again,
     };
     let (answer, code) = super::ending::drive(&driver, p.resume.as_deref(), false).await;
+    p.host.shutdown_server().await;
     let last = answer.step.as_ref();
     let text = |key| {
         last.and_then(|s| s.get(key))

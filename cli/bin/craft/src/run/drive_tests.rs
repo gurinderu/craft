@@ -410,6 +410,7 @@ impl Bench {
             command: self.path("host"),
             agents: self.agents.clone(),
             delegate: self.delegate.clone(),
+            opencode_server: None,
             identity: self.identity.clone(),
         };
         let (root, repo) = (self.path("root"), self.path("repo"));

@@ -222,17 +222,17 @@ fn refused(sink: &Sink, why: &str) -> Result<ExitCode> {
 /// The host and what it runs with, or why it cannot be used: opencode is asked first which
 /// agents it has — or, with `--delegate`, takes those `--agents` names and runs no opencode.
 /// The root is the one given, else the one a resumed run `saved` ([`root_among`]).
-fn ready(
+async fn ready(
     args: &HostArgs,
     roots: (Option<&Path>, Option<&Path>),
     repo: &Path,
     sink: &Sink,
 ) -> Result<(NonZeroUsize, Host, PathBuf), String> {
-    ready_among(args, roots, repo, sink, args::FOUND)
+    ready_among(args, roots, repo, sink, args::FOUND).await
 }
 
 /// [`ready`] with the roots above the executable and in Claude Code's cache found by `found`.
-fn ready_among(
+async fn ready_among(
     args: &HostArgs,
     (given, saved): (Option<&Path>, Option<&Path>),
     repo: &Path,
@@ -250,9 +250,12 @@ fn ready_among(
         host.delegate = Some(delegate::Delegate::wired(sink, || std::io::stdin().lock()));
         root
     } else if host.kind == HostKind::OpenCode {
-        let ready = opencode::preflight(&host.command, repo, &|l| sink.log(l))?;
+        let version = opencode::version_of(&host.command, repo).await?;
         let root = root_among(given, saved, Some(&|l| sink.log(l)), found)?;
+        let ready =
+            opencode::preflight(&host.command, &version, repo, &root, &|l| sink.log(l)).await?;
         host.agents = reads::readable(ready.agents, &ready.reads, &root, &|l| sink.log(l));
+        host.opencode_server = ready.server;
         known = Identity::known(Some(ready.version));
         root
     } else {
@@ -312,11 +315,11 @@ pub async fn run(mut args: RunArgs) -> Result<ExitCode> {
     // node #855).
     let saved = rerun::review_root(args.run.as_deref());
     let given = args.start.craft_root.as_deref();
-    let (concurrency, host, root) = match ready(&args.host, (given, saved.as_deref()), &repo, &sink)
-    {
-        Ok(s) => s,
-        Err(why) => return refused(&sink, &why),
-    };
+    let (concurrency, host, root) =
+        match ready(&args.host, (given, saved.as_deref()), &repo, &sink).await {
+            Ok(s) => s,
+            Err(why) => return refused(&sink, &why),
+        };
     // The tasks start in the repository the run reviews: on a resume, the one it recorded
     // (drive.rs), wherever the resume is started from; a start roots its host binary itself.
     let here = rerun::review_repo(args.run.as_deref()).unwrap_or_else(|| repo.clone());
@@ -326,6 +329,7 @@ pub async fn run(mut args: RunArgs) -> Result<ExitCode> {
         Some(dir) => pinned::resumed::resume_refusal_in(&host, &here, pinned::resumed::review(dir)),
     };
     if let Some(why) = unreachable {
+        host.shutdown_server().await;
         return refused(&sink, &why);
     }
     let told = rerun::given(&args.host);
@@ -376,6 +380,7 @@ pub async fn run(mut args: RunArgs) -> Result<ExitCode> {
         again: &again,
     };
     let (answer, code) = ending::drive(&driver, args.run.as_deref().map(Path::new), comment).await;
+    host.shutdown_server().await;
     ended(
         &sink,
         &answer.text,
