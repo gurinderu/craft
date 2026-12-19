@@ -80,6 +80,10 @@ fn a_lens_prompt_names_its_whole_files_its_brief_and_rubric_and_no_diff() {
         p.contains("the rust-review skill") && p.contains("the rust-navigation skill"),
         "{p}"
     );
+    assert!(
+        p.contains("from the rust-review skill's rules.md") && !p.contains("from the inlined"),
+        "audit lens ruleId must point to installed rules.md, not an inlined catalog: {p}"
+    );
     assert!(p.contains("REVIEW RULES (all languages)"), "{p}");
     assert!(p.contains(REPO_RULE_LINE), "{p}");
     assert!(!p.contains("git diff") && !p.contains("{{"), "{p}");

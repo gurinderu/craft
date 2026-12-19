@@ -101,7 +101,13 @@ pub(super) fn base_label(ctx: &PromptContext) -> Result<String, ContentError> {
     let Some(a) = synthetic(ctx) else {
         return Ok(format!("`{}`", shown_base(ctx)));
     };
-    let quoted = |files: &[String]| files.iter().map(|f| format!("`{f}`")).collect::<Vec<_>>();
+    let clean = |s: &str| flatten(Some(&Value::String(s.to_owned())));
+    let quoted = |files: &[String]| {
+        files
+            .iter()
+            .map(|f| format!("`{}`", clean(f)))
+            .collect::<Vec<_>>()
+    };
     let conflicted = if a.conflicted.is_empty() {
         String::new()
     } else {
@@ -114,7 +120,7 @@ pub(super) fn base_label(ctx: &PromptContext) -> Result<String, ContentError> {
         let files: Vec<String> = a
             .seams
             .iter()
-            .map(|f| format!("`{f}` (`{}`)", a.main_change(&ctx.base, f)))
+            .map(|f| format!("`{}` (`{}`)", clean(f), clean(&a.main_change(&ctx.base, f))))
             .collect();
         content::prompt(
             "lens-delta-seams",
@@ -147,9 +153,11 @@ pub(super) fn range(ctx: &PromptContext) -> String {
     )
 }
 
-/// The REVIEW RULES block every judging lens carries: HARM, and the compiled-in `review-rules`
-/// (`severity.md`, `classes.md`, `sweeps.md`); audit tasks (`installed_only`) read from the
-/// installed directory instead (realm `@nick/craft`, #714).
+/// The REVIEW RULES block every judging lens carries.
+///
+/// Carries HARM and the compiled-in `review-rules` (`severity.md`, `classes.md`, `sweeps.md`);
+/// audit tasks (`installed_only`) read from the installed directory instead (realm `@nick/craft`,
+/// #714).
 ///
 /// # Errors
 /// When its content file is missing.
@@ -536,6 +544,17 @@ pub(super) fn negative_space_vars(
             profile.nav_skill
         )
     };
+    let rule_catalog_ref = if !ctx.installed_only && inlined {
+        format!(
+            "the matching inlined {} rules catalog ID above",
+            profile.rubric_skill
+        )
+    } else {
+        format!(
+            "the matching {} skill's rules.md catalog ID",
+            profile.rubric_skill
+        )
+    };
     Ok(vars([
         ("lang", profile.lang.clone()),
         ("rubric", rubric),
@@ -557,6 +576,6 @@ pub(super) fn negative_space_vars(
             "alreadyFound",
             content::prompt("already-found", &vars([("summary", prior.to_owned())]))?,
         ),
-        ("rubricSkill", profile.rubric_skill.clone()),
+        ("ruleCatalogRef", rule_catalog_ref),
     ]))
 }

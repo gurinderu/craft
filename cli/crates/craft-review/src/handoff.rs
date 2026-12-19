@@ -11,6 +11,45 @@ use crate::Error;
 use crate::blocked;
 use crate::state::{RunState, Task, TaskKind};
 
+/// Marks each pending task whose rubrics are all inlined and which needs no external `skills/`
+/// files on disk (not `installed_only`, no consumer agent, no `SKILL FILES:` block, and no lens
+/// catalogue file), so host drivers decide `needs_skills` from trusted task metadata rather than
+/// scraping rendered prompts containing untrusted repository text.
+///
+/// # Errors
+/// When the profiles cannot be loaded.
+pub(crate) fn mark_inline_only(run: &mut RunState) -> Result<(), Error> {
+    if run.context.installed_only {
+        for task in &mut run.tasks {
+            if task.pending() {
+                task.flags.inline_only = false;
+            }
+        }
+        return Ok(());
+    }
+    let profiles = crate::profile::Profile::all()?;
+    for task in &mut run.tasks {
+        if !task.pending() {
+            continue;
+        }
+        let has_catalogue = task.kind.lens_members().is_some_and(|(lens, members)| {
+            members.iter().any(|pid| {
+                profiles
+                    .iter()
+                    .find(|p| p.id == *pid)
+                    .and_then(|p| p.lens(lens))
+                    .is_some_and(|l| l.catalogue.is_some())
+            })
+        });
+        let has_inlined = !crate::rubric_inline::inlined_skills(&task.prompt).is_empty();
+        let needs_skill_block =
+            !crate::prompts::skills::block(&run.context, &task.prompt).is_empty();
+        task.flags.inline_only =
+            task.consumer_agent.is_none() && !has_catalogue && has_inlined && !needs_skill_block;
+    }
+    Ok(())
+}
+
 /// Writes every pending task's prompt (a retry's with why its last answer was refused) and schema,
 /// and makes the answers directory.
 ///

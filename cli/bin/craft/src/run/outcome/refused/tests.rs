@@ -23,6 +23,7 @@ pub(super) fn task_in(dir: &std::path::Path, schema: &serde_json::Value) -> Task
         agent_type: Some("rust-reviewer".into()),
         consumer_agent: None,
         kind: None,
+        needs_skills: None,
     }
 }
 

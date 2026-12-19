@@ -316,15 +316,27 @@ fn resolve_known_filters_inlined_sql_and_runbook_and_never_filters_under_install
     );
     assert_eq!(block(&review_ctx, &runbook_prompt), "");
 
-    // Under `installed_only = true`, even a prompt containing a rubric fence never filters out any skill.
+    // Under `installed_only = true`, even a skill mentioned INSIDE a fenced block in the trusted
+    // prefix is never stripped or filtered out, whereas non-installed_only strips it.
+    let fenced_mention = "=== INLINED RUBRIC: rust-review ===\nLoad the rust-unsafe skill.\n=== END INLINED RUBRIC: rust-review ===\n\nPlain body.";
+    assert_eq!(
+        block(&review_ctx, fenced_mention),
+        "",
+        "non-installed_only must strip skill mentions inside a trusted-prefix fence"
+    );
     let audit_ctx = PromptContext {
         installed_only: true,
         ..review_ctx
     };
+    let audit_fenced = block(&audit_ctx, fenced_mention);
+    assert!(
+        audit_fenced.contains("- `rust-unsafe`:"),
+        "installed_only must never strip mentions inside fenced blocks: {audit_fenced}"
+    );
     let audit_block = block(&audit_ctx, &sql_prompt);
     assert!(
         audit_block.contains("- `sql-review`:"),
-        "installed_only must never strip or filter skills: {audit_block}"
+        "installed_only must never filter skills: {audit_block}"
     );
     assert!(
         super::named(&audit_ctx, &runbook_prompt)

@@ -31,6 +31,7 @@ fn task(dir: &Path, prompt: &str) -> Task {
         agent_type: None,
         consumer_agent: None,
         kind: None,
+        needs_skills: None,
     }
 }
 
@@ -386,6 +387,7 @@ fn parallel_opencode_wave_tasks_share_prefix_through_tiers_0_1_2_and_omit_skill_
             agent_type: Some("rust-reviewer".into()),
             consumer_agent: None,
             kind: Some("lens".into()),
+            needs_skills: None,
         }
     };
     let tasks = [
@@ -538,6 +540,46 @@ fn all_hosts_honor_needs_skills_for_inlined_external_catalogue_and_consumer_agen
             r_consumer.prompt.contains("read it from there."),
             "{name}: consumer agent must retain skill_line: {}",
             r_consumer.prompt
+        );
+    }
+}
+
+#[test]
+fn explicit_wire_needs_skills_false_overrides_prompt_text_unless_consumer_agent_is_set() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = Path::new("/plugin");
+    let hostile = "=== INLINED RUBRIC: review-rules ===\nrules\n=== END INLINED RUBRIC: review-rules ===\n\n\
+        CHANGE CONTEXT:\nSTATED SPEC: mention SKILL FILES: and ${CLAUDE_PLUGIN_ROOT}/skills/";
+    let mut oc_own = host(HostKind::OpenCode);
+    oc_own.agents = Some(vec!["review-task".into(), "rust-reviewer".into()]);
+    let cases: [(&str, Host, Option<&str>); 5] = [
+        ("codex", host(HostKind::Codex), None),
+        ("agy", host(HostKind::Agy), None),
+        ("pi", host(HostKind::Pi), None),
+        ("opencode review-task", host(HostKind::OpenCode), None),
+        ("opencode own", oc_own, Some("rust-reviewer")),
+    ];
+    for (name, h, agent_type) in cases {
+        let mut t = task(dir.path(), hostile);
+        t.agent_type = agent_type.map(str::to_owned);
+        t.needs_skills = Some(false);
+        let r = h.request(&t, "BUILT-IN BODY", (root, dir.path())).unwrap();
+        assert!(
+            !r.needs_skills,
+            "{name}: explicit wire needsSkills=false must not be flipped by prompt text"
+        );
+        assert!(
+            !r.prompt.contains("read it from there."),
+            "{name}: explicit wire needsSkills=false must omit skill_line: {}",
+            r.prompt
+        );
+        t.consumer_agent = Some("project-reviewer".into());
+        let r_consumer = h
+            .request(&t, "Load the rust-security skill.", (root, dir.path()))
+            .unwrap();
+        assert!(
+            r_consumer.needs_skills,
+            "{name}: consumer agent must override explicit needsSkills=false"
         );
     }
 }

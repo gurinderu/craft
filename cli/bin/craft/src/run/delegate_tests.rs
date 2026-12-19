@@ -116,6 +116,7 @@ fn task(id: &str, label: &str) -> Task {
         agent_type: None,
         consumer_agent: None,
         kind: Some("lens".into()),
+        needs_skills: None,
     }
 }
 

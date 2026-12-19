@@ -60,11 +60,12 @@ const SQL_REVIEW_RULES: &str = skill_file!("sql-review/rules.md");
 /// Section headers that begin untrusted repository, diff, finding or per-task content: craft
 /// never emits an inlined rubric block at or after any of these lines, so fence parsing stops
 /// before them.
-const UNTRUSTED_BOUNDARIES: [&str; 14] = [
+const UNTRUSTED_BOUNDARIES: [&str; 18] = [
     "CHANGE CONTEXT:",
     "STATED SPEC",
     "FINDING: [",
     "FINDINGS:",
+    "Finding (",
     "BATCH (",
     "CONSUMERS:",
     "ALREADY-FOUND",
@@ -75,6 +76,9 @@ const UNTRUSTED_BOUNDARIES: [&str; 14] = [
     "SKILL FILES:",
     "3. Questions the lenses left open",
     "Scope:",
+    "ACCEPTED (",
+    "ALL VERDICTS (",
+    "SETTLED BEFORE VALIDATION",
 ];
 
 /// Extracts all `<!-- lens-rubric:start -->` … `<!-- lens-rubric:end -->` slices from `raw`.
@@ -222,18 +226,21 @@ pub fn lens_rubric(
 
 /// Inlined rubric for an adjudicator judging a prior finding under `rubric_skill`. Unlike a lens
 /// prompt, `adjudicate.md` carries no separate `{{rules}}` block, so `"review-rules"` includes
-/// `severity.md`, `classes.md`, and `sweeps.md` alongside `SKILL.md`.
+/// `severity.md`, `classes.md`, `sweeps.md`, `fp-rules.md`, and `runbooks.md` alongside `SKILL.md`
+/// so general and runbook adjudicators alike are self-contained without disk access.
 ///
 /// # Errors
 /// When a marked `SKILL.md` fails marker extraction.
 pub fn adjudicate_rubric(rubric_skill: &str) -> Result<Option<String>, ContentError> {
     if rubric_skill == "review-rules" {
         let body = format!(
-            "{}\n\n{}\n\n{}\n\n{}",
+            "{}\n\n{}\n\n{}\n\n{}\n\n{}\n\n{}",
             strip_frontmatter(REVIEW_RULES_SKILL),
             REVIEW_RULES_SEVERITY.trim(),
             REVIEW_RULES_CLASSES.trim(),
             REVIEW_RULES_SWEEPS.trim(),
+            REVIEW_RULES_FP.trim(),
+            REVIEW_RULES_RUNBOOKS.trim(),
         );
         return Ok(Some(fence("review-rules", &body)));
     }
@@ -294,6 +301,15 @@ pub fn defang_fences(text: &str) -> String {
         .replace(INLINED_CLOSE_PREFIX, "[END INLINED RUBRIC: ")
 }
 
+/// Matches a known opening fence at `lines[i]` with its closing fence later in `lines`, returning
+/// `(name, next_index_after_close)`.
+fn match_closed_fence<'a>(lines: &[&'a str], i: usize) -> Option<(&'a str, usize)> {
+    let name = open_name(lines.get(i)?)?;
+    let close = format!("{INLINED_CLOSE_PREFIX}{name}{FENCE_SUFFIX}");
+    let rel = lines.get(i + 1..)?.iter().position(|l| *l == close)?;
+    Some((name, i + rel + 2))
+}
+
 /// The known rubric names properly fenced in the trusted prefix of `prompt`, in appearance order,
 /// each once. Text in untrusted sections (commit messages, consumers, findings, prose, memory) is
 /// never scanned.
@@ -303,21 +319,15 @@ pub fn inlined_skills(prompt: &str) -> Vec<String> {
     let mut out = Vec::new();
     let lines: Vec<&str> = prefix.lines().collect();
     let mut i = 0;
-    while let Some(&line) = lines.get(i) {
-        if let Some(name) = open_name(line) {
-            let close = format!("{INLINED_CLOSE_PREFIX}{name}{FENCE_SUFFIX}");
-            if let Some(rel) = lines
-                .get(i + 1..)
-                .and_then(|tail| tail.iter().position(|l| *l == close))
-            {
-                if !out.iter().any(|s| s == name) {
-                    out.push(name.to_owned());
-                }
-                i += rel + 2;
-                continue;
+    while i < lines.len() {
+        if let Some((name, next)) = match_closed_fence(&lines, i) {
+            if !out.iter().any(|s| s == name) {
+                out.push(name.to_owned());
             }
+            i = next;
+        } else {
+            i += 1;
         }
-        i += 1;
     }
     out
 }
@@ -331,19 +341,13 @@ pub fn strip_inlined_blocks(prompt: &str) -> String {
     let lines: Vec<&str> = prefix.lines().collect();
     let mut kept = Vec::with_capacity(lines.len());
     let mut i = 0;
-    while let Some(&line) = lines.get(i) {
-        if let Some(name) = open_name(line) {
-            let close = format!("{INLINED_CLOSE_PREFIX}{name}{FENCE_SUFFIX}");
-            if let Some(rel) = lines
-                .get(i + 1..)
-                .and_then(|tail| tail.iter().position(|l| *l == close))
-            {
-                i += rel + 2;
-                continue;
-            }
+    while i < lines.len() {
+        if let Some((_, next)) = match_closed_fence(&lines, i) {
+            i = next;
+        } else if let Some(&line) = lines.get(i) {
+            kept.push(line);
+            i += 1;
         }
-        kept.push(line);
-        i += 1;
     }
     let head = kept.join("\n");
     if rest.is_empty() {
@@ -384,23 +388,17 @@ fn split_blocks(text: &str) -> Vec<String> {
         }
         plain.clear();
     };
-    while let Some(&line) = lines.get(i) {
-        if let Some(name) = open_name(line) {
-            let close = format!("{INLINED_CLOSE_PREFIX}{name}{FENCE_SUFFIX}");
-            if let Some(rel) = lines
-                .get(i + 1..)
-                .and_then(|tail| tail.iter().position(|l| *l == close))
-            {
-                flush(&mut plain, &mut out);
-                if let Some(slice) = lines.get(i..=i + rel + 1) {
-                    out.push(slice.join("\n"));
-                }
-                i += rel + 2;
-                continue;
+    while i < lines.len() {
+        if let Some((_, next)) = match_closed_fence(&lines, i) {
+            flush(&mut plain, &mut out);
+            if let Some(slice) = lines.get(i..next) {
+                out.push(slice.join("\n"));
             }
+            i = next;
+        } else if let Some(&line) = lines.get(i) {
+            plain.push(line);
+            i += 1;
         }
-        plain.push(line);
-        i += 1;
     }
     flush(&mut plain, &mut out);
     out

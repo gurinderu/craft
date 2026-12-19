@@ -120,11 +120,18 @@ impl Host {
                 .map_err(|e| format!("{} could not be read: {e}", p.display()))
         };
         let prompt = read(&task.prompt_file)?;
-        let skills_dir = craft_review::prompts::plugin_path(root, "skills");
         // Consumer extra lenses (`.claude/agents/<agent>.md`) may name craft skills in `body`, so
         // always keep external skill access and the skill line when a consumer agent is present.
-        let needs_skills = task.consumer_agent.is_some()
-            || craft_review::prompts::skills::needs_external_skills(&prompt, Some(&skills_dir));
+        // Otherwise prefer trusted wire metadata (`task.needs_skills`) over prompt inspection so
+        // untrusted repository text in the prompt cannot flip `--add-dir` or `skill_line`.
+        let needs_skills = if task.consumer_agent.is_some() {
+            true
+        } else if let Some(explicit) = task.needs_skills {
+            explicit
+        } else {
+            let skills_dir = craft_review::prompts::plugin_path(root, "skills");
+            craft_review::prompts::skills::needs_external_skills(&prompt, Some(&skills_dir))
+        };
         let (prompt, schema, agent) = match self.kind {
             HostKind::Codex | HostKind::Agy => {
                 let schema: Value = serde_json::from_str(&read(&task.schema_file)?)
@@ -230,7 +237,7 @@ pub(crate) fn prompt_copy(prompt_file: &Path) -> PathBuf {
 /// The message a pi or opencode task is given: the agent's body, if any, then the task, which reads its prompt
 /// file and prints its answer in a `craft-answer` block, then where craft's skills are when external
 /// (non-inlined) skills are needed.
-pub(crate) fn pi_message(
+fn pi_message(
     body: &str,
     task: &Task,
     prompt_file: &Path,
@@ -286,7 +293,7 @@ fn own_message(prompt: &str, schema: &str, skills: &str, nonce: &str) -> String 
 /// A fresh random word for one parallel wave's block markers: the hash of the time under a
 /// randomly keyed hasher, each wave keyed anew, so no text written before the wave can name it.
 #[must_use]
-pub(crate) fn nonce() -> String {
+pub(super) fn nonce() -> String {
     let mut h = RandomState::new().build_hasher();
     h.write_u128(
         SystemTime::now()

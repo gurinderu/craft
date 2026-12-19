@@ -23,6 +23,9 @@ pub(crate) struct Task {
     pub(crate) consumer_agent: Option<String>,
     /// What it is for, by which its deadline is set.
     pub(crate) kind: Option<String>,
+    /// Authoritative external-skill requirement set by `craft-review` when all rubrics are inlined
+    /// (`Some(false)`); `None` falls back to inspecting the prompt (or `true`).
+    pub(crate) needs_skills: Option<bool>,
 }
 
 impl Task {
@@ -40,6 +43,7 @@ impl Task {
             agent_type: s("agentType"),
             consumer_agent: s("consumerAgent"),
             kind: s("kind"),
+            needs_skills: v.get("needsSkills").and_then(Value::as_bool),
         })
     }
 }

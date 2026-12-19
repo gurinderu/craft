@@ -19,9 +19,10 @@ use crate::{AgentBackend, AgentError, AgentReply, AgentRequest, Spent, subproces
 /// tool. Bash is not contained: pi has no sandbox.
 const TOOLS: &str = "read,bash,grep,find,ls";
 
-/// Prompts larger than this byte limit travel on piped stdin rather than as a CLI `argv` element,
-/// staying well clear of Linux's 128 KiB `MAX_ARG_STRLEN` (`E2BIG`) ceiling when rubrics are
-/// inlined (realm `@nick/craft`, node #1046).
+/// Byte ceiling for passing a prompt on `pi`'s CLI `argv`.
+///
+/// Larger prompts travel on piped stdin, staying well clear of Linux's 128 KiB `MAX_ARG_STRLEN`
+/// (`E2BIG`) ceiling when rubrics are inlined (realm `@nick/craft`, node #1046).
 pub const ARGV_PROMPT_LIMIT: usize = 32 * 1024;
 
 /// Runs agents through `pi -p`.

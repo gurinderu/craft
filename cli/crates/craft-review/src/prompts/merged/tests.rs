@@ -126,6 +126,21 @@ fn a_rubric_every_member_shares_is_inlined_once_and_distinct_rubrics_join_cleanl
             .count(),
         1,
     );
+
+    // Mixing an inlined profile with an uncompiled disk-load profile keeps both rubrics and
+    // prefers the disk-load `rubricInstruction` so the lens does not skip `SKILL FILES`.
+    let mut custom = Profile::load("general").unwrap();
+    custom.id = "custom".into();
+    custom.lang = "Custom".into();
+    custom.rubric_skill = "custom-rubric".into();
+    let mixed_fallback =
+        merged_lens_prompt(&PromptContext::default(), &[at(&rust), at(&custom)], None).unwrap();
+    assert!(mixed_fallback.contains("=== INLINED RUBRIC: rust-review ==="));
+    assert!(mixed_fallback.contains("Load the custom-rubric skill for the rubric."));
+    assert!(
+        mixed_fallback.contains("before judging, read each rubric file the SKILL FILES block"),
+        "mixed inlined+external merged prompt must keep disk-load rubricInstruction"
+    );
     merged_lens_prompt(&PromptContext::default(), &[], None).unwrap_err();
 }
 

@@ -35,6 +35,7 @@ fn quit_or(kind: HostKind, e: AgentError) -> Outcome {
         agent_type: None,
         consumer_agent: None,
         kind: None,
+        needs_skills: None,
     };
     outcome_of(&task, Err(e), &host(kind))
 }

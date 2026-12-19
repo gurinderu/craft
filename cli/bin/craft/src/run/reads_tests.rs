@@ -275,6 +275,7 @@ fn a_run_rooted_outside_opencode_s_package_places_no_task_where_its_reads_are_re
         agent_type: Some("rust-reviewer".into()),
         consumer_agent: None,
         kind: None,
+        needs_skills: None,
     };
     let placed = super::super::opencode::placement(&task, host.agents.as_deref(), false);
     assert_eq!(placed.agent, "review-task");

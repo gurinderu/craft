@@ -27,10 +27,18 @@ pub struct Marks {
     pub memory_shown: Vec<String>,
 }
 
-/// A review task's flags, kept last in the state: none since no task reaches for the code graph's
-/// MCP tools — a metrics lens and its verifier judge from the numbers in their prompt.
+/// A review task's flags, kept last in the state.
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
-pub struct Flags {}
+pub struct Flags {
+    /// All rubrics for this task are inlined in its prompt and it needs no external `skills/`
+    /// directory on disk (realm `@nick/craft`, node #1046).
+    #[serde(
+        default,
+        rename = "inlineOnly",
+        skip_serializing_if = "std::ops::Not::not"
+    )]
+    pub inline_only: bool,
+}
 
 impl TaskKind {
     /// The lens a lens task or a critic's lens runs, and every profile it judges for: its own, then
@@ -97,6 +105,14 @@ impl craft_step::Kind for TaskKind {
             Self::Critic { .. } => "critic",
             Self::CriticLens { .. } => "criticLens",
             Self::Extra { .. } => "extra",
+        }
+    }
+
+    fn wire(task: &Task) -> Vec<(&'static str, Value)> {
+        if task.flags.inline_only {
+            vec![("needsSkills", serde_json::json!(false))]
+        } else {
+            Vec::new()
         }
     }
 

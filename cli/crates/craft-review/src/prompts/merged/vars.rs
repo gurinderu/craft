@@ -58,7 +58,7 @@ pub(super) fn one_value(key: &str, langs: &[&str], values: &[&str]) -> String {
             .copied()
             .unwrap_or(first)
             .to_owned(),
-        "rubricSkill" => joined(values.iter().copied(), " or "),
+        "rubricSkill" | "ruleCatalogRef" => joined(values.iter().copied(), " or "),
         "newSurface" | "shapeUses" => langs
             .iter()
             .zip(values)

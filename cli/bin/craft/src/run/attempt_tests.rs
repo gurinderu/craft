@@ -41,6 +41,7 @@ fn task() -> Task {
         agent_type: None,
         consumer_agent: None,
         kind: Some("lens".into()),
+        needs_skills: None,
     }
 }
 
