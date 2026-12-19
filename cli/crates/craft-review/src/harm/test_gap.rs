@@ -3,7 +3,8 @@
 //! behaviour. A weak assertion is rated by the harm of the regression it lets through, capped at
 //! should-fix whatever level it names, since the test is the missing guard, not the defect; one
 //! that names no regression is read as harm level `none`. A missing test keeps the level its lens
-//! named. A test gap's reachability is its regression's, on the production line it breaks. A test
+//! named, except on `intent-unmet`, where a test gap is held to should-fix (realm @nick/craft,
+//! node #1047). A test gap's reachability is its regression's, on the production line it breaks. A test
 //! that passes against an implementation broken exactly the way the change promises not to break is
 //! at least Medium, its harm the unmet promise (realm @nick/craft, node #619): the tests lens's brief
 //! and the verifier both read [`PROMISE_FLOOR`], and the floor below raises it once it names that harm.
@@ -18,6 +19,8 @@ use super::{ceiling, effective_level, severity_rank, text};
 
 /// The lens whose `testGap` the engine honours.
 const TESTS_LENS: &str = "tests";
+/// No test exercises the changed behaviour at all.
+const MISSING: &str = "missing";
 /// A test that exists and still passes under the named regression.
 const WEAK: &str = "weak-assertion";
 /// The most a weak assertion is allowed: should-fix.
@@ -49,6 +52,16 @@ pub(super) fn unnamed(f: &Value) -> bool {
 /// Whether `f` is the tests lens's weak assertion naming the regression it lets through.
 pub(crate) fn is_weak(f: &Value) -> bool {
     gap(f) == Some(WEAK) && regression(f).is_some()
+}
+
+/// Whether `f` is the tests lens's missing-test finding.
+pub(super) fn is_missing(f: &Value) -> bool {
+    gap(f) == Some(MISSING)
+}
+
+/// Whether `f` is a tests-only test-gap finding (`missing` or `weak-assertion`).
+pub(super) fn has_gap(f: &Value) -> bool {
+    matches!(gap(f), Some(MISSING | WEAK))
 }
 
 /// Whether `f` is the tests lens's test gap naming its regression, so its `reachable` is that

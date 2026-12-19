@@ -272,3 +272,80 @@ fn a_low_weak_assertion_is_routed_even_on_a_light_pass_and_raised_by_its_confirm
         assert_eq!(route_in(&unnamed, light), Route::Skip, "light {light}");
     }
 }
+
+#[test]
+fn a_narrow_edge_case_blocks_intent_unmet_but_not_other_must_fix_harms() {
+    let intent = gap(
+        &json!({"source": "correctness", "testGap": null, "severity": "Medium",
+        "harmLevel": "intent-unmet"}),
+    );
+    let mut edge = vote(true, "intent-unmet");
+    edge["narrowEdgeCase"] = json!(true);
+    let kept = finalize(&tier_from_votes(&intent, &[Some(edge.clone()), Some(edge)]));
+    assert_eq!(kept["severity"], "Medium", "{kept}");
+    assert!(kept.get("harmVerified").is_none(), "{kept}");
+    for level in ["security", "data-loss", "outage", "irreversible"] {
+        let f = gap(
+            &json!({"source": "correctness", "testGap": null, "severity": "Medium",
+            "harmLevel": level}),
+        );
+        let mut v = vote(true, level);
+        v["narrowEdgeCase"] = json!(true);
+        let raised = finalize(&tier_from_votes(&f, &[Some(v.clone()), Some(v)]));
+        assert_eq!(raised["severity"], "High", "{level}: {raised}");
+        assert_eq!(raised["harmVerified"], level, "{level}: {raised}");
+    }
+}
+
+#[test]
+fn a_missing_test_is_capped_at_medium_on_intent_unmet_but_raises_on_other_must_fix_harms() {
+    let med =
+        gap(&json!({"testGap": "missing", "severity": "Medium", "harmLevel": "intent-unmet"}));
+    let settled = finalize(&confirmed(&med, "intent-unmet"));
+    assert_eq!(settled["severity"], "Medium", "{settled}");
+    assert!(
+        !settled["why"].as_str().unwrap().contains("raised to High"),
+        "{settled}"
+    );
+    for from in ["Low", "Info"] {
+        let low =
+            gap(&json!({"testGap": "missing", "severity": from, "harmLevel": "intent-unmet"}));
+        let settled = finalize(&confirmed(&low, "intent-unmet"));
+        assert_eq!(settled["severity"], "Medium", "{from}: {settled}");
+        assert!(
+            settled["why"]
+                .as_str()
+                .unwrap()
+                .contains("a test gap held to should-fix on intent-unmet"),
+            "{from}: {settled}"
+        );
+    }
+    for high in ["High", "Critical"] {
+        let over =
+            gap(&json!({"testGap": "missing", "severity": high, "harmLevel": "intent-unmet"}));
+        let capped = cap(&over);
+        assert_eq!(capped["severity"], "Medium", "{high}: {capped}");
+        assert!(
+            capped["why"]
+                .as_str()
+                .unwrap()
+                .contains("a test gap on intent-unmet is at most Medium"),
+            "{high}: {capped}"
+        );
+    }
+    for level in ["security", "data-loss", "outage", "irreversible"] {
+        let f = gap(&json!({"testGap": "missing", "severity": "Medium", "harmLevel": level}));
+        let raised = finalize(&confirmed(&f, level));
+        assert_eq!(raised["severity"], "High", "{level}: {raised}");
+    }
+    // Merged with a code lens: no longer tests-only, so intent-unmet raises and keeps High.
+    let merged = gap(&json!({"testGap": "missing", "severity": "Medium",
+        "harmLevel": "intent-unmet", "sources": ["tests", "errors"]}));
+    assert_eq!(
+        finalize(&confirmed(&merged, "intent-unmet"))["severity"],
+        "High"
+    );
+    let merged_high = gap(&json!({"testGap": "missing", "severity": "High",
+        "harmLevel": "intent-unmet", "sources": ["tests", "errors"]}));
+    assert_eq!(cap(&merged_high)["severity"], "High");
+}

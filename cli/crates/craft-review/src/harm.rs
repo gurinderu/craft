@@ -1,7 +1,6 @@
-//! The harm a finding names, held in code as the engines hold it (realm @nick/craft, node #379):
-//! the ceiling each harm level allows (`integrations/shared/harm-levels.mjs`) and the cap that lowers a finding to
-//! its level's ceiling (`integrations/shared/harm-cap.mjs`); the verified-harm raise is [`raise`].
-//! `content/parity/verify-cases.json` holds both ports to the same answers.
+//! The harm a finding names (realm @nick/craft, node #379): the ceiling each harm level allows
+//! and the cap that lowers a finding to its level's ceiling; the verified-harm raise is [`raise`].
+//! `content/parity/verify-cases.json` holds the golden answers.
 
 mod floor;
 pub(crate) mod raise;
@@ -39,6 +38,7 @@ const RANK: [&str; 5] = ["Critical", "High", "Medium", "Low", "Info"];
 const LINT_SEED_SOURCES: [&str; 4] = ["clippy-pedantic", "statix", "deadnix", "fmt"];
 
 const REPO_RULE: &str = "repo-rule";
+pub(super) const INTENT_UNMET: &str = "intent-unmet";
 
 fn ceiling(level: &str) -> Option<&'static str> {
     LEVELS.iter().find(|(l, _)| *l == level).map(|(_, c)| *c)
@@ -103,7 +103,8 @@ fn note(f: &mut Map<String, Value>, why: &str) {
 }
 
 /// The most `f` is allowed and why: its level's row, but a weak assertion naming its regression
-/// no more than should-fix, whatever level it names or none (realm @nick/craft, node #527).
+/// no more than should-fix, whatever level it names or none (realm @nick/craft, node #527), and a
+/// missing test on `intent-unmet` no more than should-fix (node #1047).
 fn limit(f: &Value) -> Option<(&'static str, String)> {
     let level = effective_level(f);
     let row = level.and_then(|l| Some((ceiling(l)?, l)));
@@ -120,6 +121,13 @@ fn limit(f: &Value) -> Option<(&'static str, String)> {
             w,
             format!("weak assertion naming no known harm level: at most {w}"),
         )),
+        (Some((top, l)), None) if l == INTENT_UNMET && test_gap::is_missing(f) && held(top) => {
+            let w = test_gap::WEAK_CEILING;
+            Some((
+                w,
+                format!("missing test, harm level {l}: a test gap on intent-unmet is at most {w}"),
+            ))
+        }
         (Some((top, l)), _) => Some((
             top,
             if test_gap::unnamed(f) {
