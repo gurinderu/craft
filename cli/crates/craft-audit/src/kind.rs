@@ -193,7 +193,7 @@ mod tests {
 
     fn verdict(index: u64) -> serde_json::Value {
         json!({"index": index, "refuted": false, "citedLineMatches": true, "reachable": true,
-            "premiseSupported": true, "behaviourIntended": false, "harmSupported": true,
+            "premiseSupported": true, "behaviourIntended": false, "testStrengthOnly": false, "harmSupported": true,
             "confirmedHarmLevel": "outage", "reason": "r"})
     }
 

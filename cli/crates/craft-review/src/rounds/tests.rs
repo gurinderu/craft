@@ -113,6 +113,51 @@ fn a_round_pools_new_findings_by_the_dispatched_lens_and_notes_exact_copies() {
 }
 
 #[test]
+fn a_missing_test_folded_in_as_an_exact_copy_keeps_the_finding_out_of_the_hold() {
+    let mut r = Rounds {
+        round: 1,
+        ..Rounds::default()
+    };
+    let mut missing = f("A bug", 3);
+    missing["testGap"] = json!("missing");
+    r.absorb(
+        &[
+            lens_task(
+                "errors",
+                1,
+                Some(json!({"lens": "x", "findings": [f("A bug", 3)]})),
+            ),
+            lens_task(
+                "tests",
+                1,
+                Some(json!({"lens": "x", "findings": [missing]})),
+            ),
+        ],
+        &Owners::default(),
+    );
+    assert_eq!(r.pool.len(), 1, "{:?}", r.pool);
+    assert!(
+        r.pool[0].get("testGap").is_none(),
+        "the kept copy is the errors lens's"
+    );
+    let vote = json!({"refuted": false, "citedLineMatches": true, "reachable": true,
+        "premiseSupported": true, "behaviourIntended": false, "harmSupported": false,
+        "confirmedHarmLevel": "none", "testStrengthOnly": true, "reason": "r"});
+    let settled = crate::settle::finalize(&crate::settle::tier_from_votes(
+        &r.pool[0],
+        &[Some(vote.clone()), Some(vote)],
+    ));
+    assert_eq!(settled["severity"], "Medium", "{settled}");
+    assert!(
+        !settled["why"]
+            .as_str()
+            .unwrap_or("")
+            .contains("held at Low"),
+        "{settled}"
+    );
+}
+
+#[test]
 fn a_copy_raised_in_a_later_round_is_counted_raw_and_names_both_rounds() {
     let mut r = Rounds::default();
     for (round, title) in [(1, "A bug"), (2, "a BUG"), (3, "a bug")] {

@@ -1,10 +1,35 @@
 //! What a finding a record answers carries (`priorDecisionMark`, `reraiseReason`, `reraisedNote` in
 //! `prior-decision-apply.mjs`, the JavaScript the binary replaced): set aside, the record's mark; raised again, why.
 
+use std::borrow::Cow;
+
 use craft_store::js::JsStr;
 use serde_json::{Map, Value, json};
 
 use super::{PriorDecision, RecordKind, Scope, matching, or};
+
+/// The most of a record's reason a mark and a deferral carry, in UTF-16 units: the ceiling a
+/// record's reason had before a longer one was applied (realm @nick/craft, node #987).
+const REASON_SHOWN_MAX: usize = 1200;
+/// What ends a reason cut to [`REASON_SHOWN_MAX`], so no one reads the cut as all its author wrote.
+const REASON_CUT: &str = "… [cut: the record's reason runs on]";
+
+/// `reason` whole when it fits [`REASON_SHOWN_MAX`]; else its head and [`REASON_CUT`] within it.
+fn shown_reason(reason: &str) -> Cow<'_, str> {
+    if crate::js::len(reason) <= REASON_SHOWN_MAX {
+        return Cow::Borrowed(reason);
+    }
+    let room = REASON_SHOWN_MAX - crate::js::len(REASON_CUT);
+    let mut n = 0;
+    let head: String = reason
+        .chars()
+        .take_while(|c| {
+            n += c.len_utf16();
+            n <= room
+        })
+        .collect();
+    Cow::Owned(format!("{head}{REASON_CUT}"))
+}
 
 /// The mark a set-aside finding carries (`priorDecisionMark`, `deferralMark`).
 fn mark(d: &PriorDecision) -> String {
@@ -12,16 +37,15 @@ fn mark(d: &PriorDecision) -> String {
         or(&d.who, "author not recorded"),
         or(&d.when, "date not recorded"),
     );
-    let link = or(&d.link, "no link");
+    let (link, reason) = (or(&d.link, "no link"), shown_reason(&d.reason));
     if d.kind == RecordKind::Question {
         return format!(
-            "KNOWN AND DEFERRED: {} — {who}, {when}, {link} (question {})",
-            d.reason, d.id
+            "KNOWN AND DEFERRED: {reason} — {who}, {when}, {link} (question {})",
+            d.id
         );
     }
     format!(
-        "REJECTED BEFORE: {} — {who}, {when}, {link} ({} {})",
-        d.reason,
+        "REJECTED BEFORE: {reason} — {who}, {when}, {link} ({} {})",
         d.kind.label(),
         d.id
     )
@@ -112,7 +136,7 @@ pub(in crate::memory) fn set_aside(f: &Value, d: &PriorDecision, how: &str, key:
         ("priorMatch", Value::from(how)),
     ];
     if d.kind == RecordKind::Question {
-        let mut deferral = json!({"id": d.id, "reason": d.reason, "who": d.who, "when": d.when, "link": d.link, "commit": d.commit});
+        let mut deferral = json!({"id": d.id, "reason": shown_reason(&d.reason), "who": d.who, "when": d.when, "link": d.link, "commit": d.commit});
         // Its pull requests ride beside `link`, which names only one link, and not always a pull
         // request's: the next round anchors the deferral by them; and its scope, which the next
         // round checks unchanged, as this check did (realm @nick/craft, node #680).
@@ -128,6 +152,10 @@ pub(in crate::memory) fn set_aside(f: &Value, d: &PriorDecision, how: &str, key:
     }
     noted(f, key, &mark(d), &extra)
 }
+
+#[cfg(test)]
+#[path = "mark_tests.rs"]
+mod long_reason_tests;
 
 #[cfg(test)]
 mod tests {

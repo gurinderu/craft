@@ -4,21 +4,19 @@
 
 /// Words of an identifier that name money, matched whole after splitting snake and camel case.
 #[rustfmt::skip]
-const MONEY: [&str; 116] = [
-    "amount", "amounts", "price", "prices", "priced", "pricing", "balance", "balances", "currency",
-    "currencies", "decimal", "decimals", "cents", "cent", "money", "monetary", "payment",
-    "payments", "pay", "paid", "payer", "payers", "payee", "payees", "payable", "payout", "payouts",
-    "receivable", "invoice", "invoices", "invoiced", "refund", "refunds", "refunded", "refunding",
-    "refundable", "wallet", "wallets", "fee", "fees", "tax", "taxes", "bill", "bills", "billed",
+const MONEY: &[&str] = &[
+    "amount", "amounts", "price", "prices", "priced", "pricing", "currency", "currencies",
+    "decimal", "decimals", "cents", "cent", "money", "monetary", "payment", "payments", "pay",
+    "paid", "payer", "payers", "payee", "payees", "payable", "payout", "payouts", "receivable",
+    "invoice", "invoices", "invoiced", "refund", "refunds", "refunded", "refunding", "refundable",
+    "wallet", "wallets", "fee", "fees", "tax", "taxes", "vat", "bill", "bills", "billed",
     "billing", "usd", "eur", "gbp", "jpy", "eth", "usdc", "sats", "satoshi", "gwei", "wei", "btc",
-    "lamports", "fiat", "charge", "charges", "charged", "ledger", "ledgers", "credit", "credits",
-    "credited", "debit", "debits", "debited", "transfer", "transfers", "transferred",
-    "transferring", "deposit", "deposits", "withdraw", "withdraws", "withdrawal", "withdrawals",
-    "cost", "costs", "total", "totals", "subtotal", "subtotals", "discount", "discounts", "settle",
-    "settles", "settled", "settlement", "settlements", "escrow", "revenue", "revenues", "salary",
-    "salaries", "rounding", "checkout", "checkouts", "cart", "carts", "purchase", "purchases",
-    "purchased", "purchasing", "orders", "subscription", "subscriptions",
-    "subscribe", "subscribed", "donation", "donations", "donate", "donated",
+    "lamport", "lamports", "fiat", "credit", "credits", "credited", "debit", "debits", "debited",
+    "deposit", "deposits", "withdraw", "withdraws", "withdrawal", "withdrawals", "subtotal",
+    "subtotals", "discount", "discounts", "settlement", "settlements", "escrow", "revenue",
+    "revenues", "salary", "salaries", "payroll", "rounding", "checkout", "checkouts", "cart",
+    "carts", "purchase", "purchases", "purchased", "purchasing", "subscription", "subscriptions",
+    "donation", "donations", "donate", "donated", "stripe",
 ];
 
 /// An allocation or an I/O call: what a loop body pays for on every turn.

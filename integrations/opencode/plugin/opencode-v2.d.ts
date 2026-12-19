@@ -142,6 +142,10 @@ export interface V2Context {
   }
   app: { version: string }
   location: { directory: string; project?: { directory?: string } }
+  // Observed on opencode 2.6.3 (`server.model` / `model.list`): available chat models as `{ providerID, id }`.
+  model?: {
+    list(): Promise<{ data: { providerID: string; id: string }[] }>
+  }
   agent: {
     list(): Promise<{ data: { id: string }[] }>
     transform: V2Transform<{ get(id: string): V2AgentDraft | undefined; update(id: string, edit: (draft: V2AgentDraft) => void): void }>

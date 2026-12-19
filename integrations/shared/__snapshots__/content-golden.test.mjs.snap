@@ -23,6 +23,7 @@ exports[`the schemas the engine builds inside its phases are as before > BATCH_V
      "behaviourIntended",
      "harmSupported",
      "confirmedHarmLevel",
+     "testStrengthOnly",
      "reason"
     ],
     "properties": {
@@ -64,6 +65,10 @@ exports[`the schemas the engine builds inside its phases are as before > BATCH_V
        "none"
       ],
       "description": "the worst listed level that holds; \\"none\\" when no listed level holds or none is listed — a vote naming \\"none\\" confirms no level"
+     },
+     "testStrengthOnly": {
+      "type": "boolean",
+      "description": "true only when the finding's whole content is that a test is weaker than it could be (a mutant or regression the tests would not catch) and the production code that test covers behaves correctly as written; false when it names wrong behaviour of the code, a lost record, a security or data-loss path, a promised behaviour no test exercises at all, or is not about a test. A true finding is held at Low and does not hold the verdict"
      },
      "reason": {
       "type": "string"

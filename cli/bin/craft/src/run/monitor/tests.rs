@@ -3,6 +3,41 @@ use crate::run::events::Sink;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+#[test]
+fn agy_is_named_in_the_live_snapshot() {
+    // Recorder publishes under HOME on construction. Give only the child a private store.
+    const CHILD: &str = "CRAFT_TEST_MONITOR_HOME";
+    if let Some(home) = std::env::var_os(CHILD) {
+        let home = Path::new(&home);
+        assert_eq!(craft_store::read::home().as_deref(), Some(home));
+        let _sink = Sink::new(false).monitoring("review", HostKind::Agy, home, None);
+        let store = craft_store::read::home_store().unwrap();
+        let (found, warnings) = craft_store::monitor::read(&store).unwrap();
+        assert!(warnings.is_empty(), "{warnings:?}");
+        assert_eq!(found.len(), 1);
+        let snapshot = &found[0].snapshot;
+        assert_eq!(snapshot.status, "running");
+        assert_eq!(snapshot.backend, "agy");
+        return;
+    }
+    let home = tempfile::tempdir().unwrap();
+    let out = std::process::Command::new(std::env::current_exe().unwrap())
+        .args([
+            "--exact",
+            "run::monitor::tests::agy_is_named_in_the_live_snapshot",
+        ])
+        .env(CHILD, home.path())
+        .env("HOME", home.path())
+        .output()
+        .unwrap();
+    let said = String::from_utf8_lossy(&out.stdout);
+    assert!(
+        out.status.success() && said.contains("1 passed"),
+        "{said}{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
 fn recorder(store: &Path) -> Recorder {
     Recorder {
         store: store.to_owned(),

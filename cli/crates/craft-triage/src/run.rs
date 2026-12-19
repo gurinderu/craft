@@ -123,6 +123,12 @@ pub struct Ask {
 /// it was and gave none.
 pub trait Answers {
     fn answer(&self, kind: &TriageKind) -> Option<Option<Js>>;
+
+    /// The answer of the agent of `kind` asked `prompt`; one asked another prompt was not asked
+    /// this ([`TriageKind::read_by_prompt`]).
+    fn answer_to(&self, kind: &TriageKind, _prompt: &str) -> Option<Option<Js>> {
+        self.answer(kind)
+    }
 }
 
 /// What the run does next: ask the agents of a phase, or end.

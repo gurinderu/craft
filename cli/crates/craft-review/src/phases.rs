@@ -217,7 +217,7 @@ fn plan_tracks(run: &mut RunState, profiles: &[Profile]) {
         let unscouted = crate::composition::allow::names_none(run.context.allowed.as_ref(), p);
         if scout.is_none() && !unscouted {
             run.not_run.push(format!(
-                "{} scout classification — the plan is the conservative fallback (the security floor, 3-vote, 2 rounds — 3 when its counted lines make it large), not a scouted one ({})",
+                "{} scout classification — the plan is the conservative fallback (the security floor, 3-vote, 2 rounds), not a scouted one ({})",
                 p.id,
                 why_failed(task)
             ));
@@ -391,6 +391,9 @@ fn to_pool(dir: &Path, run: &mut RunState, profiles: &[Profile]) -> Result<(), E
         let note;
         (reopened, note) = rereview::reverify(&mut run.chain);
         run.notes.extend(note);
+        for f in &mut reopened {
+            state::own_profile_or_first(run, f);
+        }
     }
     // Nothing to verify: the critic is still asked whether a lens that did not run should have.
     // A lens's set-aside is judged before verification even when the pool is empty (node #874).

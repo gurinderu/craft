@@ -75,3 +75,60 @@ fn a_set_aside_kept_before_the_shown_records_were_cites_none() {
         "{kept:?}"
     );
 }
+
+/// A lens is shown a record's title cut at 200 chars, and the cut may lose the clause that narrows
+/// it: its set-aside on such a record goes back to verification, the judge reading the whole
+/// title (realm @nick/craft, node #987); one on a title shown whole stands.
+#[test]
+fn a_set_aside_on_a_title_its_lens_saw_cut_goes_back_and_one_shown_whole_stands() {
+    let (t, head) = repo();
+    let f = finding("Medium");
+    let at = |title: String| {
+        let d = crate::memory::PriorDecision {
+            title,
+            ..decision(&head, false)
+        };
+        let it = item(&d.id, &f, AT, true, "");
+        back(t.path(), vec![d], it, vec![], true)
+    };
+    assert_eq!(at("a".repeat(200)), "", "a title shown whole");
+    let cut = at(format!("{} but only in test code", "a".repeat(200)));
+    assert!(
+        cut.contains("title is longer than its lens was shown — a lens sets nothing aside on a title it saw cut"),
+        "{cut}"
+    );
+}
+
+/// A lens is shown a record's reason cut at 600 chars, and the cut may lose a condition that
+/// narrows it: its set-aside on such a record goes back to verification (realm @nick/craft,
+/// node #987); one on a reason shown whole stands.
+#[test]
+fn a_set_aside_on_a_reason_its_lens_saw_cut_goes_back_and_one_shown_whole_stands() {
+    let (t, head) = repo();
+    let f = finding("Medium");
+    let at = |reason: String| {
+        let d = crate::memory::PriorDecision {
+            reason,
+            ..decision(&head, false)
+        };
+        let it = item(&d.id, &f, AT, true, "");
+        back(t.path(), vec![d], it, vec![], true)
+    };
+    assert_eq!(at("a".repeat(600)), "", "a reason shown whole");
+    assert_eq!(
+        at(format!("{}  {}", "a".repeat(300), "a".repeat(299))),
+        "",
+        "600 chars once plain::line collapses whitespace"
+    );
+    for long in [
+        "a".repeat(601),
+        format!("{} but only when flag X is off", "a".repeat(1575)),
+    ] {
+        let cut = at(long);
+        assert!(
+            cut.contains("reason is longer than its lens was shown — a lens sets nothing aside on a reason it saw cut"),
+            "{cut}"
+        );
+        assert!(cut.contains("no judge reads a record's reason"), "{cut}");
+    }
+}

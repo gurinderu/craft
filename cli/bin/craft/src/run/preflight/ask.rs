@@ -137,6 +137,12 @@ async fn ran(through: &Through, request: &AgentRequest) -> Outcome {
     let (command, timeout) = (through.command.clone(), through.timeout);
     let ran = async {
         match through.kind {
+            HostKind::Agy => (
+                super::super::host::agy(command, &through.root)
+                    .run(request)
+                    .await,
+                Vec::new(),
+            ),
             HostKind::Codex => {
                 let codex = Codex {
                     command,

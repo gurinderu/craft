@@ -56,7 +56,7 @@ fn findings_at_medium_and_above_are_verified_and_the_audit_ends_with_its_verdict
     assert_eq!(verify["phase"], "verify");
     assert_eq!(ids(&verify), ["verify-1-0"]);
     let vote = json!({"index": 0, "refuted": false, "citedLineMatches": true, "reachable": true,
-        "premiseSupported": true, "behaviourIntended": false, "harmSupported": true,
+        "premiseSupported": true, "behaviourIntended": false, "testStrengthOnly": false, "harmSupported": true,
         "confirmedHarmLevel": "outage", "reason": "seen"});
     answer(&s.run, "verify-1-0", &json!({"verdicts": [vote]}));
     let done = next(&s.run, &w, &Said::default());

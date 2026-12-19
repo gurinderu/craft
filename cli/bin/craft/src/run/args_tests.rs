@@ -20,6 +20,43 @@ fn host(argv: &[&str], vars: &[(&str, &str)]) -> Result<Host, String> {
 }
 
 #[test]
+fn agy_validates_model_names_from_the_flag_and_the_environment() {
+    let from_both = |spec: &str| {
+        [
+            host(&["--backend", "agy", &format!("--models={spec}")], &[]),
+            host(&["--backend", "agy"], &[("MODELS", spec)]),
+        ]
+    };
+    let longest = "m".repeat(120);
+    for (spec, name) in [
+        ("7", "7"),
+        ("opus=A.b_c:d/e-f", "A.b_c:d/e-f"),
+        (&longest, &longest),
+    ] {
+        for result in from_both(spec) {
+            assert_eq!(result.unwrap().models["opus"], name);
+        }
+    }
+    for name in [".m", "_m", ":m", "/m", "-m", "m@x", "mé", &"m".repeat(121)] {
+        for result in from_both(name) {
+            assert_eq!(
+                result.unwrap_err(),
+                format!("--models {name:?} is not a model name")
+            );
+        }
+    }
+    for pair in ["haiku=-m", "haiku=m*", "giant=m"] {
+        let spec = format!("opus=good,{pair}");
+        for result in from_both(&spec) {
+            assert_eq!(
+                result.unwrap_err(),
+                format!("--models {spec:?}: {pair:?} is not <opus|sonnet|haiku>=<model>")
+            );
+        }
+    }
+}
+
+#[test]
 fn pi_thinks_by_the_flag_then_its_variable_then_the_tier() {
     let tiered = host(&["--backend", "pi"], &[]).unwrap();
     assert_eq!(tiered.thinking["opus"], "high");
