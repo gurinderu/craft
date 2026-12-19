@@ -54,8 +54,9 @@ An exported `CRAFT_BIN` selects a local build. None of the three writes anything
   preflight is not ledgered), with their `usd` and `usdPerRun`, and `unpriced` by why. `missing`
   on every run means neither the records nor a task ledger hold a cost (a Claude Code Workflow run
   never enriched): say so and read minutes and agents instead. A ledger prices its run directory
-  once, by the newest record naming it, so an older record of the same directory reads `missing`
-  though its spend is counted in the newer one's. `partial` means a process's spend is unknown,
+  once, by the newest record the retro counts naming it — and by none when a counted record naming
+  the directory is priced by its own cost —, so any other record of the same directory reads
+  `missing` though its spend is counted where the ledger or that cost went. `partial` means a process's spend is unknown,
   so the total is only a lower bound; a ledger can also miss a spend it never recorded (a round
   killed before its lines were written, or lost lines of a task a stop put back and a resume
   asked again), so even a priced total is a floor. Tokens are never

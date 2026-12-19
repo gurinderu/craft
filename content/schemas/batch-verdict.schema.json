@@ -18,8 +18,10 @@
           "reachable",
           "premiseSupported",
           "behaviourIntended",
+          "narrowEdgeCase",
           "harmSupported",
           "confirmedHarmLevel",
+          "testStrengthOnly",
           "reason"
         ],
         "properties": {
@@ -42,9 +44,13 @@
             "type": "boolean",
             "description": "true when the code (a doc comment, a name, a test) or the PR states that the flagged behaviour is intended; false otherwise. It never refutes the finding: it only stops the intent-unmet harm level"
           },
+          "narrowEdgeCase": {
+            "type": "boolean",
+            "description": "true when the change's headline mechanism works on its stated/normal inputs and the finding only triggers on a narrow, contrived, or synthetic corner case (e.g. crafted nested delimiters, repeated punctuation, doc-comment literalism); false when the headline mechanism fails on normal/realistic inputs. It never refutes the finding and never blocks security, data-loss, outage, or irreversible — it only stops the intent-unmet harm level"
+          },
           "harmSupported": {
             "type": "boolean",
-            "description": "true only if the code shows a listed harm (effect, who, recovery) as stated at a level that holds; behaviour stated as intended is not intent-unmet"
+            "description": "true only if the code shows a listed harm (effect, who, recovery) as stated at a level that holds; behaviour stated as intended or a narrow edge case is not intent-unmet"
           },
           "confirmedHarmLevel": {
             "type": "string",
@@ -61,6 +67,10 @@
               "none"
             ],
             "description": "the worst listed level that holds; \"none\" when no listed level holds or none is listed — a vote naming \"none\" confirms no level"
+          },
+          "testStrengthOnly": {
+            "type": "boolean",
+            "description": "true only when the finding's whole content is that a test is weaker than it could be (a mutant or regression the tests would not catch) and the production code that test covers behaves correctly as written; false when it names wrong behaviour of the code, a lost record, a security or data-loss path, a promised behaviour no test exercises at all, or is not about a test. A true finding is held at Low and does not hold the verdict"
           },
           "reason": {
             "type": "string"

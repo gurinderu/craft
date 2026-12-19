@@ -6,6 +6,7 @@
 import { finishedStep, isObject } from './cli-review-step.mjs'
 import { briefOf, unrecordedWhy } from './cli-review-ended.mjs'
 import { stopNoteOf, strings } from './cli-review-step-fields.mjs'
+import { oneLine } from './cli-review-findings.mjs'
 
 /** @typedef {import('./cli-review-step.mjs').Finished} Finished @typedef {import('./cli-review-ended.mjs').Brief} Brief */
 /** @typedef {import('./cli-review-stop.mjs').Why} Why */
@@ -51,7 +52,8 @@ function heldAs(sb, recorder, brief) {
   if (brief['stopped'] !== true || brief['done'] === true) return null
   const given = brief['filing']
   const filing = isObject(given) ? given : {}
-  const stop = stopNoteOf(brief['stop'])
+  // One line, as the finished answer's stop note is (realm @nick/craft, node #974).
+  const stop = oneLine(stopNoteOf(brief['stop']))
   sb.log(`the run's last step could not be read; the binary's brief status says it holds the run stopped${stop ? ` (${stop})` : ''}`)
   toldFiling(recorder, filing)
   return { standing: '', why: { filed: heldFiled(filing, isObject(given)) }, ...(stop ? { stop } : {}) }

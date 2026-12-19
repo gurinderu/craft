@@ -2,7 +2,7 @@
 
 **AI code review for the change your coding agent just made.**
 
-craft is an AI code review tool that runs inside Claude Code, OpenCode, Codex and pi. It checks code quality before
+craft is an AI code review tool that runs inside Claude Code, OpenCode, Codex, pi and Antigravity CLI. It checks code quality before
 the pull request is opened: point it at a branch and it comes back with one report and a verdict — Approve, Warning
 or Block.
 
@@ -43,7 +43,7 @@ OpenCode 2.x:
 
 <!-- x-release-please-start-version -->
 ```bash
-opencode plugin add git+https://github.com/gurinderu/craft#opencode-v0.67.0
+opencode plugin add git+https://github.com/gurinderu/craft#opencode-v0.68.0
 ```
 <!-- x-release-please-end -->
 
@@ -54,7 +54,7 @@ model strategy and what differs from Claude Code: [integrations/opencode/README.
 
 <!-- x-release-please-start-version -->
 ```
-codex plugin marketplace add gurinderu/craft --ref v0.67.0
+codex plugin marketplace add gurinderu/craft --ref v0.68.0
 codex plugin add craft@craft
 ```
 <!-- x-release-please-end -->
@@ -66,7 +66,7 @@ To move to a new release, remove the marketplace first — Codex refuses to add 
 <!-- x-release-please-start-version -->
 ```
 codex plugin marketplace remove craft
-codex plugin marketplace add gurinderu/craft --ref v0.67.0
+codex plugin marketplace add gurinderu/craft --ref v0.68.0
 codex plugin add craft@craft
 ```
 <!-- x-release-please-end -->
@@ -78,12 +78,23 @@ Why the tag is pinned, and the sandbox fix for Ubuntu 24.04:
 
 <!-- x-release-please-start-version -->
 ```sh
-pi install git:github.com/gurinderu/craft@v0.67.0
+pi install git:github.com/gurinderu/craft@v0.68.0
 ```
 <!-- x-release-please-end -->
 
 The pi package brings the review, the triage and the audit, none of craft's other skills. Details:
 [integrations/pi/README.md](https://github.com/gurinderu/craft/blob/main/integrations/pi/README.md).
+
+### Google Antigravity CLI
+
+From a clean checkout of a release that includes `integrations/agy/`, with `agy` on the path:
+
+```sh
+sh integrations/agy/package.sh ../craft-agy
+agy plugin install ../craft-agy
+```
+
+Use a new directory for the package. See [the Antigravity guide](integrations/agy/README.md) for permissions and upgrades.
 
 ## Your first review
 
@@ -95,6 +106,7 @@ Ask your agent for a craft review of your branch. This is what runs it on each h
 | OpenCode | `/craft-review` |
 | Codex | the `craft:codex-review` skill |
 | pi | `/skill:craft-review`, or just ask |
+| Antigravity CLI | ask for the `craft-review` skill |
 
 The skills need no command: the agent loads one when your work matches its description — `rust-testing` when you
 write Rust tests, `nix-flakes` when you edit a flake. In Claude Code and Codex they appear as `craft:<name>`.
@@ -104,12 +116,12 @@ and which check of your CI runs what; the review then reads those systems' sourc
 
 ## What works where
 
-| | Claude Code | OpenCode | Codex | pi |
-|---|---|---|---|---|
-| Skills | all | all but `codex-review`, `codex-triage`, `codex-audit` | all | `craft` and `craft-review` only |
-| Diff review | yes | yes | yes ¹ | yes ² |
-| Triage of findings | `craft:triage-findings` | `/triage-findings` ¹ | `craft:codex-triage` ¹ | `craft_triage` ¹ |
-| Audit of the whole project | `craft:audit` ¹ | `/audit` ¹ | `craft:codex-audit` ¹ | `craft_audit` ¹ |
+| | Claude Code | OpenCode | Codex | pi | Antigravity CLI |
+|---|---|---|---|---|---|
+| Skills | all | all but `codex-review`, `codex-triage`, `codex-audit` | all | `craft` and `craft-review` only | the three below |
+| Diff review | yes | yes | yes ¹ | yes ² | `craft-review` ¹ |
+| Triage of findings | `craft:triage-findings` | `/triage-findings` ¹ | `craft:codex-triage` ¹ | `craft_triage` ¹ | `craft-triage` ¹ |
+| Audit of the whole project | `craft:audit` ¹ | `/audit` ¹ | `craft:codex-audit` ¹ | `craft_audit` ¹ | `craft-audit` ¹ |
 
 ¹ New, not yet observed in a real session. ² Observed from a checkout, not yet as an installed package.
 
@@ -123,6 +135,7 @@ and `nix flake check` runs its checks. On a Rust change, where `cargo mutants` i
 the branch's unit tests**. For a branch you do not trust, pass `gate=false` (`--no-gate` on the command line): it
 turns off both.
 
+On Antigravity CLI use a container or VM as well: `--sandbox` depends on host support and shell permissions.
 On pi and OpenCode that is not enough. pi has no sandbox: a review task's shell runs with your permissions, so
 review an untrusted branch with `--no-gate` and inside a container or VM. On OpenCode 1.x a `--pr` review loads the
 PR's own OpenCode configuration and plugins, so its code runs even with `--no-gate`: review it on another host. See

@@ -25,7 +25,7 @@
   },
   "negativeSpace": { "newSurface": "enum variant / status value / DB column / table / migration / public fn / route / struct field", "shapeUses": "lists, updates, deletes, cascades, serializes, orders, or authorizes" },
   "lenses": [
-    { "id": "safety", "brief": "lens-briefs/rust-safety", "model": "opus" },
+    { "id": "safety", "brief": "lens-briefs/rust-safety", "model": "opus", "rounds": 1 },
     { "id": "errors", "refine": "lens-briefs/rust-errors", "rounds": null },
     { "id": "concurrency", "refine": "lens-briefs/rust-concurrency" },
     { "id": "performance", "refine": "lens-briefs/rust-performance" },
