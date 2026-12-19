@@ -9,13 +9,13 @@ use super::{
     PriorDecision, RecordKind, has_control, json, record_kind, record_line, scope_parts, text,
 };
 
-/// Each field's ceiling, in the order a refusal names the first one over it. The title has none:
-/// a long one is applied whole — matched and its id derived by all of it — and clipped wherever it
-/// is shown (realm @nick/craft, node #987).
-const FIELD_MAX: [(&str, usize); 6] = [
+/// Each field's ceiling, in the order a refusal names the first one over it. The title and the
+/// reason have none: a long title is applied whole — matched and its id derived by all of it — and
+/// clipped wherever it is shown; a long reason is kept whole and shown cut, the cut said, where it
+/// marks a finding (realm @nick/craft, node #987).
+const FIELD_MAX: [(&str, usize); 5] = [
     ("id", 80),
     ("scope", 300),
-    ("reason", 1200),
     ("who", 120),
     ("when", 40),
     ("link", 500),
@@ -80,7 +80,6 @@ fn field<'a>(d: &'a PriorDecision, k: &str) -> &'a str {
     match k {
         "id" => &d.id,
         "scope" => &d.scope,
-        "reason" => &d.reason,
         "who" => &d.who,
         "when" => &d.when,
         _ => &d.link,

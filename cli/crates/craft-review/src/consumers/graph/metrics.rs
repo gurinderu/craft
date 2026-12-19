@@ -12,10 +12,10 @@ use crate::consumers::cbm::{CbmError, Functions};
 use crate::gate::lines::Lines;
 
 /// How many changed files' functions are read.
-const FILES_MAX: usize = 40;
+pub(super) const FILES_MAX: usize = 40;
 
 /// The share of the graph's budget the callers leave to the metrics read, however long they take.
-const METRICS_FLOOR: Duration = Duration::from_secs(20);
+pub(super) const METRICS_FLOOR: Duration = Duration::from_secs(20);
 
 /// What of the graph's budget the callers leave to the metrics read: [`METRICS_FLOOR`] when a
 /// metrics lens wants the numbers, nothing otherwise.
@@ -41,11 +41,15 @@ pub struct Measured {
 /// were not wholly read, each with why (`file (why)`), and the files the graph answered no function
 /// for — one without functions, or a name it does not hold: the two cannot be told apart (realm
 /// @nick/craft, node #613).
-#[derive(Debug, Default)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub(in crate::consumers) struct Read {
     pub(in crate::consumers) measured: Vec<Measured>,
     pub(in crate::consumers) unread: Vec<String>,
     pub(in crate::consumers) empty: Vec<String>,
+    /// The failures of the files asked after the first: whether the answer lasts is decided by
+    /// them, never kept with it.
+    #[serde(skip)]
+    pub(in crate::consumers) failed: Vec<CbmError>,
 }
 
 /// The question the metrics read asks, as an error about it names it.
@@ -127,22 +131,35 @@ pub(in crate::consumers) fn graph_metrics(r: &Ready, changed: &Lines) -> Result<
         asked += 1;
         match r.cbm.functions(&r.project, file, until) {
             Ok(fns) => take(&mut out, file, ranges, fns),
-            Err(why) if asked == 1 => return Err(budget_said(why)),
-            Err(why) => out.unread.push(format!("{file} ({})", budget_said(why))),
+            Err(why) if asked == 1 => {
+                // A first file the time cut is checked too: an index read again says its time
+                // was this head's, not another run's index (node #89).
+                if why.of_time() {
+                    super::recheck::recheck(r, r.deadline, ASKED)?;
+                }
+                return Err(budget_said(why));
+            }
+            Err(why) => {
+                out.failed.push(why.clone());
+                out.unread.push(format!("{file} ({})", budget_said(why)));
+            }
         }
     }
     // Every file asked answered no function: the graph is asked whether it holds any numbers at
     // all, else a property it renamed would read as a change with nothing to judge (node #613).
     let all_empty = out.measured.is_empty() && out.unread.is_empty() && !out.empty.is_empty();
     let holds = all_empty.then(|| r.cbm.holds_numbers(&r.project, until));
-    // A moved index first: its answers, the probe's too, are another checkout's.
-    let after = r.cbm.index(&r.project, r.deadline).map_err(budget_said)?;
-    if (&after.at, &after.root) != (&r.index.at, &r.index.root) {
-        return Err(GraphError::Moved {
-            project: r.project.clone(),
-            during: ASKED,
-        });
-    }
+    // A moved index first: its answers, the probe's too, are another checkout's. A question that
+    // failed before — a file's or the probe's — otherwise than by time, is what cut the answer,
+    // however the index then failed to be read again.
+    let probed = holds.as_ref().and_then(|h| h.as_ref().err());
+    super::recheck::recheck(r, r.deadline, ASKED).map_err(|e| {
+        let first = out.failed.iter().chain(probed).find(|f| !f.of_time());
+        match (e, first) {
+            (GraphError::Unchecked { .. }, Some(first)) => budget_said(first.clone()),
+            (e, _) => e,
+        }
+    })?;
     if let Some(holds) = holds
         && !holds.map_err(budget_said)?
     {

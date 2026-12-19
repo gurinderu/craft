@@ -4,7 +4,7 @@
 
 use std::time::Duration;
 
-use super::tests::{nix_track, package, repo, setup, tool};
+use super::tests::{HANGS, nix_track, package, repo, setup, tool};
 use super::{Status, run};
 use crate::state::Track;
 
@@ -20,7 +20,7 @@ fn semgrep_answers_while_a_clippy_run_takes_the_whole_budget() {
     tool(
         tools.path(),
         "cargo",
-        r#"case "$*" in *clippy::pedantic*) while :; do :; done ;; esac"#,
+        &format!(r#"case "$*" in *clippy::pedantic*) {HANGS} ;; esac"#),
     );
     tool(
         tools.path(),
@@ -58,7 +58,7 @@ fn a_tool_the_budget_never_let_start_is_named_so_with_what_spent_it_and_stays_un
         tempfile::tempdir().unwrap(),
         tempfile::tempdir().unwrap(),
     );
-    tool(tools.path(), "nix", "while :; do :; done");
+    tool(tools.path(), "nix", HANGS);
     let (gate, _) = run(
         repo.path(),
         crate::git::Since::MergeBase("HEAD~1"),
