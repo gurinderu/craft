@@ -222,14 +222,14 @@ fn another_provider_error_is_named_in_the_record_and_never_in_a_prompt() {
     named_but_never_prompted(
         "codex",
         &format!(
-            "#!/bin/sh\ninput=$(cat)\nprev=''; for a in \"$@\"; do [ \"$prev\" = -o ] && out=\"$a\"; prev=\"$a\"; done\ncase \"$input\" in *correctness*) printf '{{}}' > \"$out\"; exit 0;; esac\necho 'exec' >&2\necho '{CODEX_500}' >&2\nexit 1\n"
+            "#!/bin/sh\ninput=$(cat)\nprev=''; for a in \"$@\"; do [ \"$prev\" = -o ] && out=\"$a\"; prev=\"$a\"; done\ncase \"$input\" in *\"ASSIGNED LENS: **correctness**\"*) printf '{{}}' > \"$out\"; exit 0;; esac\necho 'exec' >&2\necho '{CODEX_500}' >&2\nexit 1\n"
         ),
         CODEX_500,
     );
     named_but_never_prompted(
         "pi",
         &format!(
-            "#!/bin/sh\nfor a in \"$@\"; do msg=\"$a\"; done\nfile=$(printf '%s' \"$msg\" | sed -n 's/^Read the file \\([^ ]*\\) and do.*/\\1/p')\ninput=$(cat \"$file\")\ncase \"$input\" in *correctness*) printf '```craft-answer\\n{{}}\\n```\\n'; exit 0;; esac\nprintf '%s\\n' '{PI_500_EVENT}'\nexit 0\n"
+            "#!/bin/sh\nfor a in \"$@\"; do msg=\"$a\"; done\nfile=$(printf '%s' \"$msg\" | sed -n 's/^Read the file \\([^ ]*\\) and do.*/\\1/p')\ninput=$(cat \"$file\")\ncase \"$input\" in *\"ASSIGNED LENS: **correctness**\"*) printf '```craft-answer\\n{{}}\\n```\\n'; exit 0;; esac\nprintf '%s\\n' '{PI_500_EVENT}'\nexit 0\n"
         ),
         PI_500,
     );

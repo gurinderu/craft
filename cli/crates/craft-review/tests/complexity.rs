@@ -126,12 +126,18 @@ fn with_an_index_a_finding_stands_on_the_metrics_it_carries_and_the_verifier_rer
             "lens-general-maintainability-r1"
         ]
     );
-    // A judging lens names its rubric's file by an absolute path any agent can read.
+    // A judging lens carries its review-rules rubric inlined directly, and a specialty lens
+    // (`maintainability`) still names its external specialty skill by an absolute readable path.
     let rules = prompt_of(&s["tasks"][1]);
-    let line = rules
+    assert!(
+        rules.contains("=== INLINED RUBRIC: review-rules ==="),
+        "{rules}"
+    );
+    let maint = prompt_of(&s["tasks"][5]);
+    let line = maint
         .lines()
-        .find(|l| l.starts_with("- `review-rules`: `"))
-        .unwrap_or_else(|| panic!("{rules}"));
+        .find(|l| l.starts_with("- `refactoring`: `"))
+        .unwrap_or_else(|| panic!("{maint}"));
     let path = line.split('`').nth(3).unwrap();
     assert!(
         Path::new(path).is_absolute() && Path::new(path).is_file(),

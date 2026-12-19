@@ -30,6 +30,8 @@ mod memory_tests;
 mod merged;
 #[cfg(test)]
 mod parity;
+#[cfg(test)]
+mod prefix_tests;
 mod prose;
 mod red_team;
 #[cfg(test)]
@@ -54,7 +56,7 @@ pub use seam::{contract_prompt, seam_prompt};
 pub use units::slice_lens_prompt;
 pub use verify::{batch_verify_prompt, verify_prompt};
 
-/// The skill directory every lens and verifier reads beside its rubric.
+/// The skill directory an audit (`installed_only`) reads from its installation on disk.
 const REVIEW_RULES_DIR: &str = "skills/review-rules";
 /// How much of a model-authored field enters a prompt, as `flattenField` caps it.
 const FIELD_MAX: usize = 500;

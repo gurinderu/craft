@@ -95,6 +95,11 @@ impl Scan<'_> {
         };
         let keys = self.patterns.frontmatter.parse(&src);
         report.fail(&place, lint_skill(s, keys.as_ref()));
+        if craft_review::rubric_inline::MARKED_SKILLS.contains(&s)
+            && let Err(e) = craft_review::rubric_inline::extract_marked(&src, s)
+        {
+            report.fail(&place, [format!("broken lens-rubric markers: {e}")]);
+        }
         let lines = src.split('\n').count();
         if lines > BODY_MAX_LINES {
             report.fail(&place, [format!("SKILL.md too long ({lines} > {BODY_MAX_LINES} lines — keep the body lean, split into sub-files)")]);

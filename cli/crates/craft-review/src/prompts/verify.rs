@@ -2,7 +2,7 @@
 
 use serde_json::Value;
 
-use super::{PromptContext, REVIEW_RULES_DIR, flatten, plugin_candidates, repo_directive};
+use super::{PromptContext, flatten, repo_directive};
 use crate::content::{self, ContentError, vars};
 use crate::profile::Profile;
 use crate::sources;
@@ -68,21 +68,30 @@ fn finding_fields(f: &Value, self_contained: &str) -> Vec<(&'static str, String)
 }
 
 /// The exclusions a verifier of `profile`'s finding reads: the shared catalogue, then the
-/// profile's own when it ships one, as `sharedExclusionsLine` and `exclusionCatalogText` join them.
-fn exclusions(ctx: &PromptContext, profile: &Profile, lens: &str) -> Result<String, ContentError> {
+/// profile's own when it ships one — both compiled in directly, never naming `SKILL.md`.
+fn exclusions(profile: &Profile, lens: &str) -> Result<String, ContentError> {
     let shared = content::prompt(
         "verify-shared-exclusions",
-        &vars([("dirs", plugin_candidates(ctx, REVIEW_RULES_DIR))]),
+        &vars([(
+            "sharedFpRules",
+            crate::rubric_inline::verify_shared_fp_rules(),
+        )]),
     )?;
     let fp_rules = profile.fp_rules_of(lens);
     if fp_rules.is_empty() {
         return Ok(format!("\n{shared}\n"));
     }
+    let rubric_skill = profile.rubric_of(lens);
+    let Some(profile_fp) = crate::rubric_inline::verify_profile_fp_rules(rubric_skill, fp_rules)
+    else {
+        return Ok(format!("\n{shared}\n"));
+    };
     let catalog = content::prompt(
         "verify-exclusion-catalog",
         &vars([
-            ("rubricSkill", profile.rubric_of(lens).to_owned()),
+            ("rubricSkill", rubric_skill.to_owned()),
             ("fpRules", fp_rules.to_owned()),
+            ("profileFpRules", profile_fp),
         ]),
     )?;
     Ok(format!("\n{shared}\n\n{catalog}\n"))
@@ -121,12 +130,12 @@ pub fn verify_prompt(
     } else {
         content::prompt("verify-head-skeptic", &vars([("n", n)]))?
     };
-    let gate = if gate.is_empty() {
+    let gate_block = if gate.is_empty() {
         String::new()
     } else {
         let provenance = flatten(Some(&Value::String(gate.to_owned())));
         format!(
-            " {}",
+            "\n{}",
             content::prompt("verify-gate", &vars([("provenance", provenance)]))?
         )
     };
@@ -148,12 +157,13 @@ pub fn verify_prompt(
     };
     let mut v = vars([
         ("head", head),
-        ("gate", gate),
+        ("base", super::lens::base_label(ctx)?),
+        ("range", super::lens::range(ctx)),
+        ("gateBlock", gate_block),
         ("toolFallback", fallback.into()),
         (
             "exclusions",
             exclusions(
-                ctx,
                 profile,
                 f.get("source").and_then(Value::as_str).unwrap_or(""),
             )?,
@@ -202,6 +212,16 @@ pub fn batch_verify_prompt(
         &vars([
             ("count", group.len().to_string()),
             ("lang", profile.lang.clone()),
+            ("base", super::lens::base_label(ctx)?),
+            ("range", super::lens::range(ctx)),
+            (
+                "exclusions",
+                if ctx.installed_only {
+                    String::new()
+                } else {
+                    exclusions(profile, "")?
+                },
+            ),
             ("sources", sources::verify_block(&ctx.sources.prepared)),
             ("dependencySource", content::text("dependency-source")?),
             ("harmQuestion", content::text("verify-harm-question")?),

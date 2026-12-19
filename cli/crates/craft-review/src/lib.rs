@@ -64,6 +64,7 @@ pub mod report;
 pub mod rereview;
 mod resume;
 pub mod rounds;
+pub mod rubric_inline;
 pub mod rubric_read;
 mod runbook;
 pub mod scope;

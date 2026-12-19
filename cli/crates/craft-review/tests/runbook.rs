@@ -85,7 +85,7 @@ fn a_runbook_goes_to_the_runbook_lens_and_prose_beside_it_does_not() {
     );
     let p = prompt_of(&s["tasks"][0]);
     assert!(
-        p.contains("You are the **runbook** review lens for a Markdown runbook diff"),
+        p.contains("ASSIGNED LENS: **runbook** (a Markdown runbook diff)"),
         "{p}"
     );
     assert!(

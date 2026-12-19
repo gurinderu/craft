@@ -107,8 +107,8 @@ fn a_typescript_only_diff_is_reviewed_by_the_general_lenses() {
     let p = prompt_of(task(&s, "lens-general-security-r1"));
     for want in [
         "RULE ID (required field): this profile has no rule catalog",
-        "You are the **security** review lens for a source diff",
-        "Load the review-rules skill for the rubric.",
+        "ASSIGNED LENS: **security** (a source diff)",
+        "=== INLINED RUBRIC: review-rules ===",
         "SLICE: security: injection, authz/authn gaps",
         "-- ':(literal)web/app.ts'",
     ] {
@@ -176,9 +176,9 @@ fn a_nix_only_diff_runs_the_nix_lenses_on_the_hosts_task_agent() {
     }
     let p = prompt_of(task(&s, "lens-nix-purity-r1"));
     for want in [
-        "for a Nix diff",
-        "Load the nix-review skill for the rubric.",
-        "the matching catalog ID from the nix-review skill's rules.md",
+        "(a Nix diff)",
+        "=== INLINED RUBRIC: nix-review ===",
+        "the matching catalog ID from the inlined nix-review rules catalog above",
         "-- '*.nix' 'flake.lock'",
     ] {
         assert!(p.contains(want), "{want}: {p}");
@@ -235,7 +235,7 @@ fn shared_checks(s: &Value) {
     assert_eq!(shared["label"], json!("lens:rust+nix+general:intent r1"));
     let p = prompt_of(shared);
     assert!(
-        p.contains("for a Rust and Nix and source diff")
+        p.contains("(a Rust and Nix and source diff)")
             && p.contains("-- '*.rs' '*.nix' 'flake.lock' ':(literal)web/app.ts'`")
             && p.contains("Rust REFINEMENT, for files matching `*.rs` only")
             && p.contains("Nix REFINEMENT, for files matching `*.nix`, `flake.lock` only"),
@@ -305,7 +305,7 @@ fn a_mixed_diff_plans_each_profile_over_its_own_files_and_settles_one_pool() {
     let s = submit(&run, json!({"dedup-rust-nix-general": {"groups": []}}));
     assert_eq!(ids(&s), ["verify-0-v0", "verify-0-v1", "verify-batch-0"]);
     let rust = prompt_of(task(&s, "verify-0-v0"));
-    assert!(rust.contains("rust-review skill's fp-rules.md"), "{rust}");
+    assert!(rust.contains("EXCLUSION CATALOG (rust-review)"), "{rust}");
     let batch = prompt_of(task(&s, "verify-batch-0"));
     assert!(
         batch.contains("INDEPENDENT source review findings"),
@@ -360,9 +360,9 @@ fn a_sql_diff_runs_both_sql_lenses_on_the_default_agent() {
     }
     let p = prompt_of(task(&s, "lens-sql-sql-migrations-r1"));
     for want in [
-        "for a SQL diff",
-        "Load the sql-review skill for the rubric.",
-        "the matching catalog ID from the sql-review skill's rules.md",
+        "(a SQL diff)",
+        "=== INLINED RUBRIC: sql-review ===",
+        "the matching catalog ID from the inlined sql-review rules catalog above",
         "CREATE INDEX takes SHARE",
         "-- '*.sql'",
     ] {
@@ -386,8 +386,8 @@ fn a_query_string_on_a_changed_rust_line_adds_the_queries_lens() {
     );
     let p = prompt_of(task(&s, "lens-rust-sql-queries-r1"));
     for want in [
-        "Load the sql-review skill for the rubric",
-        "the matching catalog ID from the sql-review skill's rules.md",
+        "=== INLINED RUBRIC: sql-review ===",
+        "the matching catalog ID from the inlined sql-review rules catalog above",
     ] {
         assert!(p.contains(want), "{want}: {p}");
     }
@@ -404,7 +404,7 @@ fn a_query_string_on_a_changed_rust_line_adds_the_queries_lens() {
     let s = submit(&run, round(&s, &found));
     let v = prompt_of(task(&s, "verify-0-v0"));
     assert!(
-        v.contains("SHARED EXCLUSION CATALOG") && !v.contains("rust-review skill's fp-rules.md"),
+        v.contains("SHARED EXCLUSION CATALOG") && !v.contains("EXCLUSION CATALOG (rust-review)"),
         "its verifier reads no Rust exclusions: {v}"
     );
 

@@ -58,20 +58,33 @@ pub fn named_skills() -> Result<Vec<String>, crate::content::ContentError> {
     Ok(known(&crate::profile::Profile::all()?))
 }
 
-/// The skill names `prompt` mentions, each once, in the order they first appear.
+/// The skill names `prompt` mentions outside inlined rubric blocks, each once, in appearance order.
 #[must_use]
 pub fn mentioned(prompt: &str) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
     let Some(re) = NAMED.as_ref() else {
         return out;
     };
-    for c in re.captures_iter(prompt) {
+    let visible = crate::rubric_inline::strip_inlined_blocks(prompt);
+    for c in re.captures_iter(&visible) {
         let name = c[1].to_ascii_lowercase();
         if !out.contains(&name) {
             out.push(name);
         }
     }
     out
+}
+
+/// Whether `prompt` needs external skill files from disk (false when craft inlined its rubrics
+/// and no `SKILL FILES:` block or plugin skills path remains).
+#[must_use]
+pub fn needs_external_skills(prompt: &str, skills_dir: Option<&Path>) -> bool {
+    if crate::rubric_inline::inlined_skills(prompt).is_empty() {
+        return true;
+    }
+    prompt.contains("SKILL FILES:")
+        || prompt.contains("${CLAUDE_PLUGIN_ROOT}/skills/")
+        || skills_dir.is_some_and(|dir| prompt.contains(&dir.display().to_string()))
 }
 
 /// Whether `prompt` names a skill whose file the run found, so its SKILL FILES block points the
@@ -108,7 +121,11 @@ fn resolve_known(
     prompt: &str,
     known: &[String],
 ) -> (Vec<(String, PathBuf)>, Vec<String>) {
-    let names = mentioned(prompt);
+    let inlined = crate::rubric_inline::inlined_skills(prompt);
+    let names: Vec<String> = mentioned(prompt)
+        .into_iter()
+        .filter(|name| !inlined.iter().any(|s| s == name))
+        .collect();
     // A root that holds no skills at all is as good as none: every name is left without a file.
     let Some(root) = root(ctx).filter(|r| holds_skills(r)) else {
         return (Vec::new(), names);

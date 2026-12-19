@@ -30,9 +30,12 @@ pub(crate) struct Prepared {
     moved: BTreeMap<String, u64>,
 }
 
-/// Each task as its request, a stale answer removed first.
+/// Each task as its request, a stale answer removed first. One fresh wave nonce is shared across
+/// all parallel tasks prepared in this call so OpenCode tasks keep a byte-identical prefix through
+/// Tiers 0–2 while every later wave gets a new nonce (realm @nick/craft, node #1046).
 pub(crate) fn prepare(tasks: &[Task], ctx: &RoundCtx<'_>) -> Prepared {
     let mut p = Prepared::default();
+    let wave_nonce = super::host::nonce();
     for (i, task) in tasks.iter().enumerate() {
         // A stale answer from an earlier attempt is never read as this one's.
         let _gone = std::fs::remove_file(&task.answer_file);
@@ -46,7 +49,10 @@ pub(crate) fn prepare(tasks: &[Task], ctx: &RoundCtx<'_>) -> Prepared {
             *p.moved.entry(agent).or_default() += 1;
         }
         let own = place.is_some_and(|pl| pl.own);
-        match ctx.host.request(task, &rubric.body, (ctx.root, ctx.repo)) {
+        match ctx
+            .host
+            .request_with_nonce(task, &rubric.body, (ctx.root, ctx.repo), &wave_nonce)
+        {
             Ok(r) => {
                 let craft_run = ctx.host.kind == HostKind::OpenCode && ctx.host.delegate.is_none();
                 p.placed.push(Placed {

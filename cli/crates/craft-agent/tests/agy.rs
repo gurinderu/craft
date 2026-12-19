@@ -527,3 +527,39 @@ async fn agy_accepts_recovered_missing_file_read_but_vetoes_denied_and_other_too
         );
     }
 }
+
+#[tokio::test]
+async fn agy_omits_add_dir_when_rubrics_are_inlined_and_includes_it_for_external_skills() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    let agy = host(dir, &format!("printf '%s\\n' \"$@\" > argv\necho '{GOOD}'"));
+    let read_args = || std::fs::read_to_string(dir.join("argv")).unwrap();
+
+    // All rubrics inlined, no SKILL FILES or external skill path -> omit `--add-dir`.
+    let mut inlined = request(dir);
+    inlined.prompt = "=== INLINED RUBRIC: review-rules ===\nrules\n=== END INLINED RUBRIC: review-rules ===\n\nASSIGNED LENS: **correctness**".into();
+    agy.run(&inlined).await.unwrap();
+    let flags = read_args();
+    assert!(
+        !flags.lines().any(|a| a == "--add-dir"),
+        "expected no --add-dir when all rubrics are inlined: {flags}"
+    );
+
+    // Specialty lens with SKILL FILES -> keep `--add-dir`.
+    let mut specialty = inlined.clone();
+    specialty
+        .prompt
+        .push_str("\n\nSKILL FILES:\n- `rust-unsafe`: `/p/skills/rust-unsafe/SKILL.md`");
+    agy.run(&specialty).await.unwrap();
+    let flags = read_args();
+    let flag = |name| flags.lines().skip_while(|l| *l != name).nth(1).unwrap();
+    assert_eq!(Path::new(flag("--add-dir")), agy.skills);
+
+    // Non-inlined task (e.g. memory-recall) -> keep `--add-dir`.
+    let mut recall = request(dir);
+    recall.prompt = "Recall project memory using the memory skill.".into();
+    agy.run(&recall).await.unwrap();
+    let flags = read_args();
+    let flag = |name| flags.lines().skip_while(|l| *l != name).nth(1).unwrap();
+    assert_eq!(Path::new(flag("--add-dir")), agy.skills);
+}

@@ -140,12 +140,12 @@ pub(crate) fn spell_root(text: &str, root: &Path) -> String {
     out
 }
 
-/// The line that ends every task's message: a host loads none of craft's skills, so a skill the
-/// prompt names is read from the plugin's own file.
+/// The line that ends a task's message when external (non-inlined) skills are needed: a host loads
+/// none of craft's skills, so an additional skill named in the prompt is read from the plugin's file.
 pub(crate) fn skill_line(root: &Path) -> String {
     let file = plugin_path(root, "skills").join("<name>").join("SKILL.md");
     format!(
-        "A skill named in the prompt or the guidance (such as `rust-review`) is the file {}: read it from there.",
+        "Any additional skill named in the prompt or guidance that is not already inlined above is the file {}: read it from there.",
         file.display()
     )
 }

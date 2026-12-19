@@ -229,10 +229,13 @@ fn a_rust_lens_is_told_it_runs_no_gate_and_every_task_its_time_limit() {
     let (_, s) = small_run(repo.path(), out.path());
     for task in s["tasks"].as_array().unwrap() {
         let prompt = prompt_of(task);
-        assert!(prompt.contains("the rust-review skill"), "{prompt}");
         assert!(
-            prompt.contains("RUBRIC SCOPE: ") && prompt.contains("Run no such gate"),
+            prompt.contains("=== INLINED RUBRIC: rust-review ==="),
             "{prompt}"
+        );
+        assert!(
+            !prompt.contains("## Step 1 — Establish the gate"),
+            "inlined rubric omits gate sections: {prompt}"
         );
         assert!(
             prompt.ends_with(&craft_step::limit::line("lens")),

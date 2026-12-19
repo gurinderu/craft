@@ -48,6 +48,18 @@ fn settings() -> String {
     .to_string()
 }
 
+/// Whether `prompt` needs `--add-dir <skills>`: true unless craft inlined its rubrics and no
+/// external skill reference (`SKILL FILES:`, `${CLAUDE_PLUGIN_ROOT}/skills/`, or `skills`)
+/// remains (realm @nick/craft, node #1046).
+fn needs_skills_dir(prompt: &str, skills: &std::path::Path) -> bool {
+    if !prompt.contains("=== INLINED RUBRIC:") {
+        return true;
+    }
+    prompt.contains("SKILL FILES:")
+        || prompt.contains("${CLAUDE_PLUGIN_ROOT}/skills/")
+        || prompt.contains(&skills.display().to_string())
+}
+
 impl AgentBackend for Agy {
     async fn run(&self, request: &AgentRequest) -> Result<AgentReply, AgentError> {
         let mut args = vec![
@@ -68,12 +80,10 @@ impl AgentBackend for Agy {
             let mut file = tempfile::Builder::new().suffix(".json").tempfile()?;
             file.write_all(schema.to_string().as_bytes())?;
             let path = file.into_temp_path();
-            args.extend([
-                "--json-schema".into(),
-                path.display().to_string(),
-                "--add-dir".into(),
-                self.skills.display().to_string(),
-            ]);
+            args.extend(["--json-schema".into(), path.display().to_string()]);
+            if needs_skills_dir(&request.prompt, &self.skills) {
+                args.extend(["--add-dir".into(), self.skills.display().to_string()]);
+            }
             Some(path)
         } else {
             None

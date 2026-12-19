@@ -19,6 +19,11 @@ use crate::{AgentBackend, AgentError, AgentReply, AgentRequest, Spent, subproces
 /// tool. Bash is not contained: pi has no sandbox.
 const TOOLS: &str = "read,bash,grep,find,ls";
 
+/// Prompts larger than this byte limit travel on piped stdin rather than as a CLI argv element,
+/// staying well clear of Linux's 128 KiB `MAX_ARG_STRLEN` (`E2BIG`) ceiling when rubrics are
+/// inlined (realm @nick/craft, node #1046).
+pub const ARGV_PROMPT_LIMIT: usize = 32 * 1024;
+
 /// Runs agents through `pi -p`.
 #[derive(Debug, Clone)]
 pub struct Pi {
@@ -41,9 +46,11 @@ impl Default for Pi {
 }
 
 impl Pi {
-    /// The argv for one run, the prompt its last word.
+    /// The argv and stdin bytes for one run: prompts up to [`ARGV_PROMPT_LIMIT`] ride as the last
+    /// argv word after `--`; larger prompts travel on piped stdin (`pi -p --mode json` reads
+    /// piped stdin as the initial prompt) so argv never approaches `MAX_ARG_STRLEN` (`E2BIG`).
     #[must_use]
-    pub fn argv(request: &AgentRequest) -> Vec<String> {
+    pub fn invocation(request: &AgentRequest) -> (Vec<String>, &[u8]) {
         let mut argv: Vec<String> = [
             "-p",
             "--mode",
@@ -69,21 +76,31 @@ impl Pi {
             argv.push("--thinking".into());
             argv.push(level.clone());
         }
-        argv.push("--".into());
-        argv.push(request.prompt.clone());
-        argv
+        if request.prompt.len() <= ARGV_PROMPT_LIMIT {
+            argv.push("--".into());
+            argv.push(request.prompt.clone());
+            (argv, &[])
+        } else {
+            (argv, request.prompt.as_bytes())
+        }
+    }
+
+    /// The argv for one run; prompts up to [`ARGV_PROMPT_LIMIT`] sit at the end after `--`.
+    #[must_use]
+    pub fn argv(request: &AgentRequest) -> Vec<String> {
+        Self::invocation(request).0
     }
 }
 
 impl AgentBackend for Pi {
     async fn run(&self, request: &AgentRequest) -> Result<AgentReply, AgentError> {
-        let argv = Self::argv(request);
+        let (argv, stdin) = Self::invocation(request);
         let spawn = subprocess::Spawn {
             program: &self.command,
             args: &argv,
             cwd: &request.cwd,
             env: &self.env,
-            stdin: &[],
+            stdin,
         };
         let output = tokio::time::timeout(self.timeout, subprocess::output(spawn))
             .await
@@ -177,5 +194,44 @@ mod tests {
         };
         let argv = Pi::argv(&bare);
         assert!(!argv.iter().any(|a| a == "--model" || a == "--thinking"));
+    }
+
+    #[test]
+    fn large_prompts_move_to_stdin_so_no_argv_element_approaches_e2big() {
+        let huge = "x".repeat(160 * 1024);
+        let request = AgentRequest {
+            label: "big".into(),
+            agent: None,
+            prompt: huge.clone(),
+            model: Some("openai-codex/gpt-6-luna".into()),
+            thinking: None,
+            schema: None,
+            allowed_tools: Vec::new(),
+            cwd: PathBuf::from("/repo"),
+        };
+        let (argv, stdin) = Pi::invocation(&request);
+        assert!(
+            argv.iter().all(|a| a.len() < 128 * 1024),
+            "no argv element may exceed Linux MAX_ARG_STRLEN"
+        );
+        assert!(!argv.iter().any(|a| a == "--"));
+        assert_eq!(stdin, huge.as_bytes());
+
+        // Right at the threshold stays in argv; one byte over moves to stdin.
+        let at_limit = AgentRequest {
+            prompt: "a".repeat(ARGV_PROMPT_LIMIT),
+            ..request.clone()
+        };
+        let (argv_at, stdin_at) = Pi::invocation(&at_limit);
+        assert!(stdin_at.is_empty());
+        assert_eq!(argv_at.last().map(String::len), Some(ARGV_PROMPT_LIMIT));
+
+        let over_limit = AgentRequest {
+            prompt: "a".repeat(ARGV_PROMPT_LIMIT + 1),
+            ..request
+        };
+        let (argv_over, stdin_over) = Pi::invocation(&over_limit);
+        assert_eq!(stdin_over.len(), ARGV_PROMPT_LIMIT + 1);
+        assert!(!argv_over.iter().any(|a| a == "--"));
     }
 }

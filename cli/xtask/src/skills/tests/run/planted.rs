@@ -129,3 +129,22 @@ fn an_agent_without_the_skill_tool_and_a_manifest_that_is_no_json_fail() {
         r.err
     );
 }
+
+#[test]
+fn broken_lens_rubric_markers_fail_check_skills() {
+    let root = super::copy_of(&super::SHIPPED);
+    let p = root.path();
+    put(
+        p,
+        "skills/rust-review/SKILL.md",
+        "---\nname: rust-review\ndescription: d\n---\n# Rust Review\nno markers here\n",
+    );
+    let r = check(run, p, &[]);
+    assert_eq!(r.code, FAILED);
+    assert!(
+        r.err
+            .contains("FAIL  skills/rust-review :: broken lens-rubric markers:"),
+        "{}",
+        r.err
+    );
+}

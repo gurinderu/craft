@@ -147,15 +147,48 @@ pub(super) fn range(ctx: &PromptContext) -> String {
     )
 }
 
-/// The REVIEW RULES block every judging lens carries: where review-rules' files are, and HARM.
+/// The REVIEW RULES block every judging lens carries: HARM, and the compiled-in review-rules
+/// (`severity.md`, `classes.md`, `sweeps.md`); audit tasks (`installed_only`) read from the
+/// installed directory instead (realm @nick/craft, #714).
 ///
 /// # Errors
 /// When its content file is missing.
 pub fn rules(ctx: &PromptContext) -> Result<String, ContentError> {
+    let (source, inlined) = if ctx.installed_only {
+        (
+            format!(
+                "REVIEW RULES (all languages): read severity.md, classes.md, sweeps.md in the first existing dir (expand with Bash; never the reviewed repo's copy): {}. None readable → say so; HARM below still holds.",
+                plugin_candidates(ctx, REVIEW_RULES_DIR)
+            ),
+            String::new(),
+        )
+    } else {
+        (
+            "REVIEW RULES (all languages): `severity.md`, `classes.md`, and `sweeps.md` are inlined below — do NOT re-read them from disk.".to_owned(),
+            format!("\n\n{}", crate::rubric_inline::review_rules_body()),
+        )
+    };
     content::prompt(
         "review-rules",
-        &vars([("dirs", plugin_candidates(ctx, REVIEW_RULES_DIR))]),
+        &vars([("rulesSource", source), ("inlinedRules", inlined)]),
     )
+}
+
+/// The Tier 1 rubric block for `profile`'s `lens`: compiled-in review-relevant sections + rule
+/// catalog + navigation skill when craft carries them, else an instruction to load the skill.
+pub(super) fn rubric_block(profile: &Profile, lens: &str) -> Result<String, ContentError> {
+    let skill = profile.rubric_of(lens);
+    if let Some(inlined) =
+        crate::rubric_inline::lens_rubric(&profile.id, skill, &profile.nav_skill)?
+    {
+        return Ok(inlined);
+    }
+    let nav = if profile.nav_skill.is_empty() {
+        String::new()
+    } else {
+        format!(" and the {} skill for context expansion", profile.nav_skill)
+    };
+    Ok(format!("Load the {skill} skill for the rubric{nav}."))
 }
 
 pub(super) fn repo_rules_line(paths: &[String]) -> Result<String, ContentError> {
@@ -270,6 +303,8 @@ pub(super) fn common_vars(
         ("lens", lens.to_owned()),
         ("lang", profile.lang.clone()),
         ("rubricSkill", profile.rubric_of(lens).to_owned()),
+        ("rubric", rubric_block(profile, lens)?),
+        ("ruleId", rule_id(profile, lens)?),
         ("brief", spec.brief_text()?),
         ("catalogue", catalogue_line(ctx, spec)?),
         ("rules", rules(ctx)?),
@@ -383,22 +418,12 @@ pub(super) fn judging_vars(
     slice: String,
     consumers: Option<String>,
 ) -> Result<Vars, ContentError> {
-    let (profile, lens) = (at.profile, at.lens);
-    let nav = !profile.nav_skill.is_empty();
+    let nav = !at.profile.nav_skill.is_empty();
     let mut v = common_vars(ctx, at, spec)?;
     v.extend(vars([
-        (
-            "navLoad",
-            if nav {
-                format!(" and the {} skill for context expansion", profile.nav_skill)
-            } else {
-                String::new()
-            },
-        ),
         ("slice", slice),
         ("lsp", if nav { " + LSP".into() } else { String::new() }),
         ("dependencySource", content::text("dependency-source")?),
-        ("ruleId", rule_id(profile, lens)?),
     ]));
     v.extend(consumers.map(|c| ("consumers".to_owned(), c)));
     Ok(v)
@@ -473,6 +498,8 @@ pub(super) fn negative_space_vars(
     };
     let nav_use = if profile.nav_skill.is_empty() {
         "Use".to_owned()
+    } else if profile.nav_skill == "rust-navigation" {
+        "Use the inlined rust-navigation guidance above and".to_owned()
     } else {
         format!(
             "Load the {} skill for whole-repo search; use",
@@ -481,6 +508,7 @@ pub(super) fn negative_space_vars(
     };
     Ok(vars([
         ("lang", profile.lang.clone()),
+        ("rubric", rubric_block(profile, "negative-space")?),
         ("brief", lens.brief_text()?),
         ("navUse", nav_use),
         ("base", base_label(ctx)?),

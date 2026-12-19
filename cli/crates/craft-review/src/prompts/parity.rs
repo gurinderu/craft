@@ -198,7 +198,7 @@ fn complexity(g: &mut Golden, ctx: &PromptContext, plan: &Plan, prior: &str) {
     assert!(head.contains("`craft-review-repo-0123456789ab`"), "{head}");
     g.check("/expected/complexity/verify", head.clone());
     let v = body(ctx, verify_prompt(ctx, &general, &f, 0, "").unwrap());
-    assert!(v.starts_with(&head), "{v}");
+    assert!(v.contains(&head), "{v}");
 }
 
 /// A gate tool's seed under the tool's own verifier, and a lens finding's, each told how the gate
