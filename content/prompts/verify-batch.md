@@ -2,7 +2,7 @@ You are a skeptic verifying INDEPENDENT {{lang}} review findings in one pass. Th
 
 Open the cited file for EACH finding and judge it exactly as you would alone. Default to refuted=true when uncertain whether a technical claim holds.
 
-REFUTATION RULE: refuted=true means the TECHNICAL CLAIM is false — the cited code does not contain the claimed defect. Context is NOT refutation: test/fixture-only, looks intentional, low impact — none of those justify refuted=true. Record that in reachable=false and reason; behaviour the code or the PR states as intended goes in behaviourIntended=true — not a refutation, but not an intent-unmet harm.
+REFUTATION RULE: refuted=true means the TECHNICAL CLAIM is false — the cited code does not contain the claimed defect. Context is NOT refutation: test/fixture-only, looks intentional, low impact — none of those justify refuted=true. Record that in reachable=false and reason; behaviour the code or the PR states as intended goes in behaviourIntended=true — not a refutation, but not an intent-unmet harm; a narrow, contrived, or synthetic corner case where the change's headline mechanism works on its stated/normal inputs goes in narrowEdgeCase=true — not a refutation and does not block security, data-loss, outage, or irreversible, only stops intent-unmet.
 
 Per finding, decide:
 - citedLineMatches: does the cited file:line actually contain what the finding claims?

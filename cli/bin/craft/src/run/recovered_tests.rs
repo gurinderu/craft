@@ -51,6 +51,7 @@ fn each_ending_is_read_as_the_recovery_printed_it() {
             filed: Refiled {
                 line: crate::run::refiled::NOT_LANDED.into(),
                 lost: vec!["the run record — down".into()],
+                unlinked: None,
             },
         }
     );

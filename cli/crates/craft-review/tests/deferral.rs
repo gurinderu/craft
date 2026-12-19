@@ -84,7 +84,7 @@ fn merged() -> (tempfile::TempDir, String) {
 
 fn confirmed() -> Value {
     json!({"verdicts": [{"index": 0, "refuted": false, "citedLineMatches": true, "reachable": true,
-        "premiseSupported": true, "behaviourIntended": false, "testStrengthOnly": false, "harmSupported": false,
+        "premiseSupported": true, "behaviourIntended": false, "narrowEdgeCase": false, "testStrengthOnly": false, "harmSupported": false,
         "confirmedHarmLevel": "none", "reason": "seen"}]})
 }
 

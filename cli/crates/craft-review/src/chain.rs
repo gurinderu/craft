@@ -14,6 +14,11 @@ use crate::ledger::LedgerRow;
 
 /// The round record's format; a record of another format is not read as a round.
 const ROUND_VERSION: u32 = 1;
+/// The format of an incomplete round's record: a binary that knows only [`ROUND_VERSION`] skips
+/// it, as it skips any version it does not know, and builds on an older round rather than read it
+/// as a finished round that closed what it judged (realm @nick/craft, node #982). This binary
+/// reads both.
+const INCOMPLETE_VERSION: u32 = 2;
 
 /// The round record of a finished run.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -44,6 +49,19 @@ pub struct RoundRecord {
     /// change, as a record written before it reads.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub scope: String,
+    /// The run ended INCOMPLETE — stopped before its verdict — and left this link with what it had,
+    /// so the next round builds on it rather than on an older one (realm @nick/craft, node #982).
+    /// Absent, false, in a finished run's record and one written before it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub incomplete: bool,
+    /// In an incomplete round's record, the commit its lenses read from: the next round reads
+    /// again from here. Empty when it read the whole branch, or in a finished run's record.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub from: String,
+    /// In an incomplete re-scan's record, the prior commit carry-checks compare against when
+    /// [`Self::from`] is empty or narrower than the prior round's base. Empty otherwise.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub carry_from: String,
     /// What the round's lenses read ([`crate::read`]), which a later round's shadow compares its
     /// own reads with. Absent in a record written before it, which reads as a round that filed
     /// none.
@@ -92,6 +110,12 @@ pub fn now_ms() -> u64 {
 pub struct Prior {
     pub dir: PathBuf,
     pub record: RoundRecord,
+    /// Found by a `fresh` delta whose base is the head of a round of this branch: the run continues
+    /// the branch's chain from this, its newest round, rather than start its own.
+    pub joined: bool,
+    /// That delta's base, when it is not this round's head: an earlier round's, from which the run
+    /// reads, so nothing it asked to read is left out.
+    pub asked_from: Option<String>,
 }
 
 /// Why a run starts a chain of its own instead of building on a prior round.
@@ -136,7 +160,7 @@ fn read_record(dir: &Path) -> Option<RoundRecord> {
     let text = std::fs::read_to_string(record_path(dir)).ok()?;
     serde_json::from_str::<RoundRecord>(&text)
         .ok()
-        .filter(|r| r.version == ROUND_VERSION)
+        .filter(|r| [ROUND_VERSION, INCOMPLETE_VERSION].contains(&r.version))
 }
 
 /// The chain a round belongs to: its repository, its branch and the scope it reviewed (`""`, the
@@ -152,37 +176,73 @@ pub struct Key<'a> {
 /// `HEAD`; a rebase or a force-push leaves an older chain behind.
 #[must_use]
 pub fn newest(runs: &Path, cwd: &Path, key: Key<'_>) -> Option<Prior> {
+    newest_where(runs, cwd, key, |_| true)
+}
+
+/// The newest round of the chain `key` on `HEAD`'s history that `keep` keeps.
+fn newest_where(
+    runs: &Path,
+    cwd: &Path,
+    key: Key<'_>,
+    keep: impl Fn(&RoundRecord) -> bool,
+) -> Option<Prior> {
     let entries = std::fs::read_dir(runs).ok()?;
     entries
         .filter_map(Result::ok)
         .map(|e| e.path())
         .filter_map(|dir| Some((read_record(&dir)?, dir)))
         .filter(|(r, _)| r.repo == key.repo && r.branch == key.branch && r.scope == key.scope)
+        .filter(|(r, _)| keep(r))
         .filter(|(r, _)| git::is_ancestor(cwd, &r.head))
         .max_by_key(|(r, _)| r.order())
-        .map(|(record, dir)| Prior { dir, record })
+        .map(|(record, dir)| Prior {
+            dir,
+            record,
+            joined: false,
+            asked_from: None,
+        })
 }
 
-/// The prior round of `cwd`'s branch under `runs`, or why there is none.
+/// The prior round of `cwd`'s branch under `runs`, or why there is none. A `fresh` run starts a
+/// chain of its own — unless it is a delta whose base is the head of a round of this branch
+/// (`delta_from`, that base as a commit): it continues the branch's chain from its newest round,
+/// so the findings the chain left open are judged again rather than dropped, and reads from that
+/// base when it is an earlier round's (realm @nick/craft, node #982).
 ///
 /// # Errors
-/// [`Unchained`] when `fresh`, on a detached `HEAD`, or when no round qualifies.
+/// [`Unchained`] when `fresh` (and no round of the branch has the delta's base for its head), on a
+/// detached `HEAD`, or when no round qualifies.
 pub fn locate(
     runs: &Path,
     cwd: &Path,
     (repo, branch, scope): (&str, Option<&str>, &str),
     fresh: bool,
+    delta_from: Option<&str>,
 ) -> Result<Prior, Unchained> {
-    if fresh {
-        return Err(Unchained::Fresh);
-    }
-    let branch = branch.ok_or(Unchained::NoBranch)?;
-    let key = Key {
+    let key = |branch| Key {
         repo,
         branch,
         scope,
     };
-    let prior = newest(runs, cwd, key).ok_or(Unchained::NoPriorRound)?;
+    if fresh {
+        let (Some(branch), Some(from)) = (branch, delta_from.filter(|f| !f.is_empty())) else {
+            return Err(Unchained::Fresh);
+        };
+        let anchored = |r: &RoundRecord| r.head == from && !r.restart;
+        newest_where(runs, cwd, key(branch), anchored).ok_or(Unchained::Fresh)?;
+        // The newest round that reviewed, past any marker a red-gated fresh run left after it:
+        // the anchored round is one, so there always is one to continue.
+        let newest = newest_where(runs, cwd, key(branch), |r| !r.restart);
+        let newest = newest.ok_or(Unchained::Fresh)?;
+        let asked_from = Some(from.to_owned()).filter(|f| *f != newest.record.head);
+        return Ok(Prior {
+            joined: true,
+            asked_from,
+            ..newest
+        });
+    }
+    let branch = branch.ok_or(Unchained::NoBranch)?;
+    let prior = newest(runs, cwd, key(branch)).ok_or(Unchained::NoPriorRound)?;
     if prior.record.restart {
         return Err(Unchained::Restarted);
     }
@@ -196,13 +256,59 @@ pub fn periodic_rescan(round: u32, full_every: u32) -> bool {
     full_every >= 1 && round.is_multiple_of(full_every)
 }
 
-/// Writes the round record into `dir`.
+/// Monotonic counter so concurrent writers in one process never pick the same temporary name.
+static TMP_SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+/// Writes `body` to `path` atomically through a unique temporary file in `dir`, cleaning up the
+/// temporary file on error so lockless readers never observe truncated JSON.
+fn atomic_write(dir: &Path, path: &Path, body: &[u8]) -> std::io::Result<()> {
+    use std::io::Write;
+    let pid = std::process::id();
+    for _ in 0..60 {
+        let n = TMP_SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let tmp = dir.join(format!(".round.json.tmp.{pid}.{n}"));
+        match std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&tmp)
+        {
+            Ok(mut f) => {
+                let done = f.write_all(body).and_then(|()| f.flush()).and_then(|()| {
+                    drop(f);
+                    std::fs::rename(&tmp, path)
+                });
+                if done.is_err() {
+                    drop(std::fs::remove_file(&tmp));
+                }
+                return done;
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {}
+            Err(e) => return Err(e),
+        }
+    }
+    Err(std::io::Error::new(
+        std::io::ErrorKind::AlreadyExists,
+        "could not allocate temporary file for round.json",
+    ))
+}
+
+/// Writes the round record into `dir` atomically.
 ///
 /// # Errors
 /// When it cannot be encoded or written.
 pub fn file_record(dir: &Path, record: &RoundRecord) -> std::io::Result<()> {
-    let text = serde_json::to_string_pretty(record).map_err(std::io::Error::other)?;
-    std::fs::write(record_path(dir), format!("{text}\n"))
+    let version = if record.incomplete {
+        INCOMPLETE_VERSION
+    } else {
+        ROUND_VERSION
+    };
+    let record = RoundRecord {
+        version,
+        ..record.clone()
+    };
+    let text = serde_json::to_string_pretty(&record).map_err(std::io::Error::other)?;
+    let body = format!("{text}\n");
+    atomic_write(dir, &record_path(dir), body.as_bytes())
 }
 
 /// A record of this format.
@@ -225,13 +331,45 @@ pub fn record(
         ledger,
         restart: false,
         scope: String::new(),
+        incomplete: false,
+        from: String::new(),
+        carry_from: String::new(),
         read: None,
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::periodic_rescan;
+    use super::{ROUND_VERSION, RoundRecord, file_record, periodic_rescan, read_record, record};
+
+    /// The version `dir`'s record was written at, and whether a binary that reads only the finished
+    /// format — 0.67.0's `read_record` — would take it as a round.
+    fn as_written(dir: &std::path::Path) -> (u64, bool) {
+        let text = std::fs::read_to_string(super::record_path(dir)).unwrap();
+        let raw: serde_json::Value = serde_json::from_str(&text).unwrap();
+        let old = serde_json::from_str::<RoundRecord>(&text)
+            .ok()
+            .filter(|r| r.version == ROUND_VERSION);
+        (raw["version"].as_u64().unwrap(), old.is_some())
+    }
+
+    /// A finished round's link is written at the format every binary reads; an incomplete one's at
+    /// the next, which a binary knowing only the first skips; this binary reads both.
+    #[test]
+    fn an_incomplete_link_is_a_format_older_binaries_skip_and_this_one_reads() {
+        let (done, cut) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+        let finished = record("/r", "b", "h", 1, Vec::new());
+        file_record(done.path(), &finished).unwrap();
+        let incomplete = RoundRecord {
+            incomplete: true,
+            ..finished
+        };
+        file_record(cut.path(), &incomplete).unwrap();
+        assert_eq!(as_written(done.path()), (1, true));
+        assert_eq!(as_written(cut.path()), (2, false));
+        assert!(read_record(done.path()).is_some_and(|r| !r.incomplete));
+        assert!(read_record(cut.path()).is_some_and(|r| r.incomplete));
+    }
 
     #[test]
     fn every_nth_round_rescans_and_zero_never_does() {
@@ -240,5 +378,89 @@ mod tests {
         assert!(periodic_rescan(6, 3));
         assert!(periodic_rescan(2, 1));
         assert!(!periodic_rescan(3, 0));
+    }
+
+    #[test]
+    fn file_record_writes_atomically_and_cleans_up_temp_files() {
+        let dir = tempfile::tempdir().unwrap();
+        let first = record("/r", "b", "h1", 1, Vec::new());
+        file_record(dir.path(), &first).unwrap();
+        let second = record("/r", "b", "h2", 2, Vec::new());
+        file_record(dir.path(), &second).unwrap();
+        assert_eq!(read_record(dir.path()).unwrap().head, "h2");
+        let entries: Vec<String> = std::fs::read_dir(dir.path())
+            .unwrap()
+            .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+            .collect();
+        assert_eq!(
+            entries,
+            ["round.json"],
+            "no leftover tmp files: {entries:?}"
+        );
+        // On failure (round.json is a directory), the temp file is also cleaned up.
+        let blocked = tempfile::tempdir().unwrap();
+        std::fs::create_dir(super::record_path(blocked.path())).unwrap();
+        assert!(file_record(blocked.path(), &first).is_err());
+        let entries: Vec<String> = std::fs::read_dir(blocked.path())
+            .unwrap()
+            .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+            .collect();
+        assert_eq!(
+            entries,
+            ["round.json"],
+            "tmp file cleaned on error: {entries:?}"
+        );
+    }
+
+    #[test]
+    fn locate_refuses_restart_records_and_never_anchors_a_fresh_delta_on_one() {
+        let repo = tempfile::tempdir().unwrap();
+        let runs = tempfile::tempdir().unwrap();
+        let git = |args: &[&str]| {
+            let out = std::process::Command::new("git")
+                .arg("-C")
+                .arg(repo.path())
+                .args(args)
+                .env("GIT_AUTHOR_NAME", "t")
+                .env("GIT_AUTHOR_EMAIL", "t@example.com")
+                .env("GIT_COMMITTER_NAME", "t")
+                .env("GIT_COMMITTER_EMAIL", "t@example.com")
+                .output()
+                .unwrap();
+            assert!(out.status.success(), "git {args:?}");
+            String::from_utf8(out.stdout).unwrap().trim().to_owned()
+        };
+        git(&["init", "-q", "-b", "main"]);
+        std::fs::write(repo.path().join("a.rs"), "1\n").unwrap();
+        git(&["add", "."]);
+        git(&["commit", "-qm", "init"]);
+        let head = git(&["rev-parse", "HEAD"]);
+        let common = crate::git::common_dir(repo.path()).unwrap();
+        let r1 = runs.path().join("r1");
+        std::fs::create_dir(&r1).unwrap();
+        let mut rec = record(&common, "main", &head, 1, Vec::new());
+        rec.restart = true;
+        file_record(&r1, &rec).unwrap();
+        assert_eq!(
+            super::locate(
+                runs.path(),
+                repo.path(),
+                (&common, Some("main"), ""),
+                false,
+                None
+            ),
+            Err(super::Unchained::Restarted)
+        );
+        assert_eq!(
+            super::locate(
+                runs.path(),
+                repo.path(),
+                (&common, Some("main"), ""),
+                true,
+                Some(&head)
+            ),
+            Err(super::Unchained::Fresh),
+            "a fresh delta must not anchor on a restart: true record"
+        );
     }
 }

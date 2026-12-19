@@ -13,7 +13,7 @@ use std::time::Duration;
 
 use serde_json::Value;
 
-use crate::{AgentBackend, AgentError, AgentReply, AgentRequest, Spent, subprocess};
+use crate::{AgentBackend, AgentError, AgentReply, AgentRequest, Spent, proxy, subprocess};
 
 /// The tools a task needs: reading the change and its files, git through bash. No write or edit
 /// tool. Bash is not contained: pi has no sandbox.
@@ -107,35 +107,54 @@ impl AgentBackend for Pi {
             .await
             .map_err(|_elapsed| AgentError::TimedOut(self.timeout))??;
         let stdout = String::from_utf8_lossy(&output.stdout);
+        let stderr = || String::from_utf8_lossy(&output.stderr).trim().to_owned();
+        let quit = |said, own: Option<String>, spent| AgentError::Quit {
+            code: output.status.code(),
+            stderr: stderr(),
+            stdout: said,
+            errors: own.into_iter().collect(),
+            spent: Box::new(spent),
+        };
+        // A script can itself contain lines shaped like assistant events.
+        let outside = if output.status.success() {
+            proxy::reply(&stdout)
+        } else {
+            None
+        };
+        let stdout = outside.as_deref().unwrap_or(&stdout);
         // pi's own words only: the limit check reads them, and the stream quotes files. Its
         // error is its failed final message, or on a failed exit what it printed with no event;
         // never the agent's final text, which `words` falls back to (realm @nick/craft, node #889).
-        let failure = stream::failure(&stdout);
-        let own = failure.clone().or_else(|| {
-            (!output.status.success())
-                .then(|| stream::bare(&stdout))
-                .flatten()
-        });
+        let failure = stream::failure(stdout);
         // What its assistant messages spent, kept whether or not they answered.
-        let (usage, cost_usd) = stream::spend(&stdout);
+        let (usage, cost_usd) = stream::spend(stdout);
         let spent = Spent { usage, cost_usd };
-        let quit = |said: String| AgentError::Quit {
-            code: output.status.code(),
-            stderr: String::from_utf8_lossy(&output.stderr).trim().to_owned(),
-            stdout: said,
-            errors: own.iter().cloned().collect(),
-            spent: Box::new(spent),
-        };
         if !output.status.success() {
-            return Err(quit(stream::words(&stdout)));
+            let own = failure.or_else(|| stream::bare(stdout));
+            return Err(quit(stream::words(stdout), own, spent));
         }
         // In JSON mode pi exits 0 on a failed response; it stops the run as a failed exit would.
-        if let Some(said) = &failure {
-            return Err(quit(said.clone()));
+        if let Some(said) = failure {
+            return Err(quit(said.clone(), Some(said), spent));
         }
-        let (text, identity) = stream::read(&stdout);
+        let (text, identity) = stream::read(stdout, outside.is_some());
+        // A page in the decoded message is not visible on the wire.
+        let decoded = proxy::reply_text(&text);
+        let had_page = outside.is_some() || decoded.is_some();
+        let text = decoded.unwrap_or(text);
         let Some(answer) = answer::answer_of(&text) else {
-            return Err(subprocess::no_answer(&output, spent));
+            if !had_page {
+                return Err(subprocess::no_answer(&output, spent));
+            }
+            let words = text.trim_matches(proxy::space);
+            if words.is_empty() {
+                return Err(quit("a proxy returned a page".into(), None, spent));
+            }
+            return Err(AgentError::NoAnswer {
+                stderr: stderr(),
+                stdout: words.to_owned(),
+                spent,
+            });
         };
         Ok(AgentReply {
             structured: Some(Value::Object(answer)),

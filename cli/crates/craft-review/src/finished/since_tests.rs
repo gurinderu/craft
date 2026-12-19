@@ -3,7 +3,7 @@
 
 use serde_json::{Value, json};
 
-use super::since;
+use super::{base, since};
 use crate::git::Since;
 use crate::state::{RunState, STATE_VERSION};
 
@@ -47,4 +47,19 @@ fn a_chained_round_and_a_run_read_whole_publish_from_the_base_as_given() {
         &json!({"base": "given"}),
     );
     assert_eq!(since(&fell), Since::MergeBase("given"));
+}
+
+#[test]
+fn a_widened_delta_whose_chain_base_tracks_its_diff_base_publishes_the_widened_range() {
+    let mut widened = run(
+        &json!({"merge": "m", "parent": "p", "synthetic": S}),
+        &json!({"base": "earlier"}),
+    );
+    widened.diff.base = "earlier".into();
+    assert_eq!(base(&widened), "earlier");
+    assert_eq!(since(&widened), Since::Commit(S));
+
+    widened.diff.across = None;
+    assert_eq!(base(&widened), "earlier");
+    assert_eq!(since(&widened), Since::MergeBase("earlier"));
 }

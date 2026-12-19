@@ -154,7 +154,7 @@
         "missing",
         "weak-assertion"
       ],
-      "description": "tests lens only: `missing` — no test pins the behaviour, or one side of it (ingress, egress, read, write) has no test at all; `weak-assertion` — a test exists and still passes under the named regression (it asserts only a status or an annotation, a mock ignores the request body or fabricates the response); omit otherwise"
+      "description": "tests lens only: `missing` — only when no test exercises the changed behaviour at all, or a whole side of it (ingress, egress, read, write) has no test at all; `weak-assertion` — tests already cover the feature and only a specific branch, negative case, or variant lacks its own assertion, or a test exists and still passes under the named regression (it asserts only a status or an annotation, a mock ignores the request body or fabricates the response); omit otherwise"
     },
     "regression": {
       "type": "string",

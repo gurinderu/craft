@@ -41,7 +41,7 @@ pub(super) fn verify(findings: Vec<usize>) -> AuditKind {
 
 pub(super) fn vote(index: u64, refuted: bool) -> Value {
     json!({"index": index, "refuted": refuted, "citedLineMatches": true, "reachable": true,
-        "premiseSupported": true, "behaviourIntended": false, "testStrengthOnly": false, "harmSupported": true,
+        "premiseSupported": true, "behaviourIntended": false, "narrowEdgeCase": false, "testStrengthOnly": false, "harmSupported": true,
         "confirmedHarmLevel": "outage", "reason": "r"})
 }
 

@@ -229,6 +229,39 @@ pub fn has_commit(cwd: &Path, commit: &str) -> bool {
     !commit.starts_with('-') && verifies(cwd, commit)
 }
 
+/// The commit `rev` names, in full; `None` when it names none.
+#[must_use]
+pub fn commit_of(cwd: &Path, rev: &str) -> Option<String> {
+    if rev.starts_with('-') {
+        return None;
+    }
+    let spec = format!("{rev}^{{commit}}");
+    let sha = git(cwd, &["rev-parse", "--verify", "--quiet", &spec]).ok()?;
+    Some(sha.trim().to_owned()).filter(|s| !s.is_empty())
+}
+
+/// The full ref name `rev` resolves to (`git rev-parse --verify --quiet --symbolic-full-name <rev>`);
+/// `None` when `rev` is a raw commit, expression (`HEAD~1`), option-like, or cannot be resolved.
+#[must_use]
+pub fn symbolic_full_name(cwd: &Path, rev: &str) -> Option<String> {
+    if rev.is_empty() || rev.starts_with('-') {
+        return None;
+    }
+    let name = git(
+        cwd,
+        &[
+            "rev-parse",
+            "--verify",
+            "--quiet",
+            "--symbolic-full-name",
+            rev,
+        ],
+    )
+    .ok()?;
+    let name = name.trim();
+    (!name.is_empty()).then(|| name.to_owned())
+}
+
 /// The trunk: origin's default branch as [`default_base`] resolves it (`origin/HEAD` when it names
 /// a commit, else `origin/main`, else `origin/master`); `None` when none resolves.
 #[must_use]

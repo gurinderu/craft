@@ -4,8 +4,8 @@ use std::collections::BTreeSet;
 use std::path::Path;
 
 use super::branch::{self, Lookup};
-use super::{Chain, Fate, PriorFinding, PriorRun};
-use crate::chain::{self, Prior};
+use super::{Chain, Fate, PriorFinding};
+use crate::chain;
 use crate::error::Error;
 use crate::git::{self, Diff, GitError};
 use crate::ledger::LedgerRow;
@@ -18,6 +18,10 @@ use crate::step::StepError;
 /// without an adjudicator ([`quiet_deferrals`]) and the `covered` rows whose cover may be
 /// ([`super::covered::quiet`]).
 pub(super) fn take_ledger(chain: &mut Chain, ledger: Vec<LedgerRow>, quiet: &BTreeSet<usize>) {
+    let carry_checkable = chain
+        .prior
+        .as_ref()
+        .is_none_or(|p| !p.carry_from.is_uncheckable());
     for (i, row) in ledger.into_iter().enumerate() {
         let fate = match row.disposition.as_str() {
             "closed" => {
@@ -28,8 +32,10 @@ pub(super) fn take_ledger(chain: &mut Chain, ledger: Vec<LedgerRow>, quiet: &BTr
             // `carryUnverifiedPriors` does: nothing checked it, so there is nothing to adjudicate or
             // carry-check, and it is carried forward unverified.
             _ if row.tier == "unverified" => Fate::Unverified,
-            // Only the author's dismissals are carry-checked, as `isSettledPrior` settles them.
-            "rejected" | "justified" => Fate::Carried,
+            // Only the author's dismissals are carry-checked, as `isSettledPrior` settles them —
+            // unless the prior carry-check base was lost, in which case they fail closed and are
+            // adjudicated rather than silently retired against a newer head.
+            "rejected" | "justified" if carry_checkable => Fate::Carried,
             // A `deferred` row whose deferral is quiet — it names its question, it is not Critical or
             // High, and the code of its question's scope is unchanged since its anchor — is carried as
             // Known and deferred, as the engine's carry-check carries it; whether its question still
@@ -87,12 +93,26 @@ fn quiet_deferrals(cwd: &Path, ledger: &[LedgerRow]) -> BTreeSet<usize> {
         .collect()
 }
 
+/// How a run asks to join its branch's chain.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct Asked {
+    /// A new chain (`fresh`) — unless a `delta` from a round's head continues that round's.
+    pub fresh: bool,
+    /// Only the commits since `base` (`delta`).
+    pub delta: bool,
+    /// A parent engine launched the run, which stays out of the chain.
+    pub nested: bool,
+}
+
 /// The chain of the run about to start in `cwd`: its key, its round and the prior round it builds
 /// on under `runs`, unless `fresh` asks for a new chain or the run is `nested` (a parent engine
 /// launched it, so it stays out of the chain). `base` is the branch's own base, `scope` the
 /// directory of the change the run reviews (`None`, the whole change); on a detached `HEAD`,
 /// `lookup` asks gh for the pull request whose branch keys the chain ([`branch::resolve`]). With
-/// the chain comes a note for the report when a given pull request's head went unchecked.
+/// the chain comes a note for the report when a given pull request's head went unchecked. A
+/// `fresh` delta whose base is a round's head continues the branch's chain from its newest round,
+/// and a `fresh` run that starts its own names the open findings of the newest round it leaves
+/// behind (realm @nick/craft, node #982).
 ///
 /// # Errors
 /// When `cwd`'s git directory cannot be read, or a given pull request's head is not `HEAD`
@@ -100,12 +120,17 @@ fn quiet_deferrals(cwd: &Path, ledger: &[LedgerRow]) -> BTreeSet<usize> {
 pub fn begin(
     cwd: &Path,
     runs: &Path,
-    (fresh, nested): (bool, bool),
+    asked: Asked,
     full_every: u32,
     base: &str,
     scope: Option<&str>,
     lookup: Lookup<'_>,
 ) -> Result<(Chain, Option<String>), Error> {
+    let Asked {
+        fresh,
+        delta,
+        nested,
+    } = asked;
     // A nested run stays out of the chain, so gh is not asked for one.
     let gh = lookup.gh.filter(|_| !nested);
     let mut resolved = branch::resolve(cwd, &Lookup { gh, ..lookup }).map_err(StepError::PrHead)?;
@@ -130,51 +155,158 @@ pub fn begin(
     let found = if nested {
         Err(chain::Unchained::Nested)
     } else {
-        chain::locate(runs, cwd, key, fresh)
+        let from = delta.then(|| git::commit_of(cwd, base)).flatten();
+        chain::locate(runs, cwd, key, fresh, from.as_deref())
     };
     match found {
-        Err(why) => chain.unchained = Some(branch::unchained(why, &resolved)),
-        Ok(Prior { dir, record }) => {
-            chain.round = record.round.saturating_add(1);
-            if chain::periodic_rescan(chain.round, full_every) {
-                chain.rescan = Some(format!(
-                    "every {full_every}th round (fullEvery={full_every}) reviews the whole diff again, so a defect an earlier round missed in code no fix touched is found"
-                ));
+        Err(why) => {
+            if let (chain::Unchained::Fresh, Some(branch)) = (why, key.1) {
+                let key = chain::Key {
+                    repo: key.0,
+                    branch,
+                    scope: key.2,
+                };
+                if let Some((named, rows)) = super::dropped::of(runs, cwd, key) {
+                    chain.not_carried = Some(named);
+                    chain.dropped = rows;
+                }
             }
-            let mut quiet = quiet_deferrals(cwd, &record.ledger);
-            quiet.extend(super::covered::quiet(cwd, &record.head, &record.ledger));
-            chain.prior_read = record.read;
-            chain.prior = Some(PriorRun {
-                dir: dir.display().to_string(),
-                round: record.round,
-                head: record.head,
-            });
-            take_ledger(&mut chain, record.ledger, &quiet);
+            chain.unchained = Some(branch::unchained(why, &resolved));
         }
+        Ok(prior) => join::join(cwd, &mut chain, prior, full_every),
     }
     Ok((chain, resolved.note.take()))
 }
 
-/// What the run's lenses review: the branch's diff on a first review or a re-scan, else the fix
-/// commits since the prior round's head — the whole diff again when nothing changed since it.
-///
-/// # Errors
-/// When the diff from the prior head cannot be read.
-pub fn scope(cwd: &Path, chain: &mut Chain, branch: Diff) -> Result<(Diff, ReScope), GitError> {
-    let Some(prior) = chain.prior.as_ref() else {
-        return Ok((branch, ReScope::First));
+/// Folds `other` into `acc` via `git::merge_base`, so a fallback base never advances past an
+/// earlier commit. Propagates real git errors; returns `Ok(None)` when `acc` and `other` share no
+/// common ancestor (`git merge-base` exits with empty stderr).
+fn fold_base(cwd: &Path, acc: &str, other: &str) -> Result<Option<String>, GitError> {
+    if other.is_empty() || other == acc {
+        return Ok(Some(acc.to_owned()));
+    }
+    if acc.is_empty() {
+        return Ok(Some(other.to_owned()));
+    }
+    match git::merge_base(cwd, acc, other) {
+        Ok(mb) => Ok(Some(mb)),
+        Err(GitError::Failed { stderr, .. }) if stderr.is_empty() => Ok(None),
+        Err(e) => Err(e),
+    }
+}
+
+/// Folds `prior.read_from()` and any checkable `prior.carry_from()` into `start` for a no-trunk
+/// rescan fallback, returning `(fallback, unfolded)` where `unfolded` names any earlier commit
+/// that shared no common ancestor with `fallback`.
+fn fold_prior_bases(
+    cwd: &Path,
+    start: &str,
+    prior: Option<&super::PriorRun>,
+) -> Result<(String, Vec<String>), GitError> {
+    let mut fallback = start.to_owned();
+    let mut unfolded = Vec::new();
+    let Some(prior) = prior else {
+        return Ok((fallback, unfolded));
     };
-    if chain.rescan.is_some() {
-        return Ok((branch, ReScope::Rescan));
+    for candidate in [Some(prior.read_from()), prior.carry_from()]
+        .into_iter()
+        .flatten()
+    {
+        match fold_base(cwd, &fallback, candidate)? {
+            Some(mb) => fallback = mb,
+            None if !unfolded.iter().any(|c| c == candidate) => {
+                unfolded.push(candidate.to_owned());
+            }
+            None => {}
+        }
+    }
+    Ok((fallback, unfolded))
+}
+
+/// Reads the whole-branch diff for a re-scan: when the caller passed `--base <commit> --delta`,
+/// `branch` only holds that delta range, so the true branch diff is read against origin's default
+/// branch; if trunk cannot be resolved, falls back to `ReScope::Fixes` from the earliest of
+/// `branch.merge_base`, `prior.read_from()`, and `prior.carry_from()` with a note rather than
+/// falsely claiming the whole branch was read or dropping earlier unfinished commits.
+fn rescan_diff(
+    cwd: &Path,
+    chain: &mut Chain,
+    branch: Diff,
+    delta_base: bool,
+    cancel: &crate::cancel::Cancel,
+) -> Result<(Diff, ReScope, Option<String>), GitError> {
+    if !delta_base {
+        return Ok((branch, ReScope::Rescan, None));
     }
     let scope = Some(chain.scope.as_str()).filter(|s| !s.is_empty());
-    let delta = git::read_diff(cwd, Some(&prior.head), scope)?;
+    if let Some((trunk, _)) = git::trunk_point(cwd) {
+        let whole = git::warm::read_diff(cwd, Some(&trunk), scope, cancel)?;
+        chain.base.clone_from(&whole.base);
+        return Ok((whole, ReScope::Rescan, None));
+    }
+    let why = chain.rescan.take().unwrap_or_default();
+    let (fallback, unfolded) = fold_prior_bases(cwd, &branch.merge_base, chain.prior.as_ref())?;
+    let diff = if !fallback.is_empty() && fallback != branch.merge_base {
+        git::warm::read_diff(cwd, Some(&fallback), scope, cancel)?
+    } else {
+        branch
+    };
+    chain.base.clone_from(&diff.base);
+    if let Some(prior) = chain.prior.as_mut() {
+        if prior.carry_from.is_default() {
+            let prev_carry = prior.read_from().to_owned();
+            if !prev_carry.is_empty() && prev_carry != diff.merge_base {
+                prior.carry_from = super::CarryFrom::Commit(prev_carry);
+            }
+        }
+        prior.since.clone_from(&diff.merge_base);
+    }
+    let extra = if unfolded.is_empty() {
+        String::new()
+    } else {
+        format!(
+            "; earlier base(s) {} share no common ancestor with `{}` and could not be folded",
+            unfolded.join(", "),
+            diff.base
+        )
+    };
+    let note = format!(
+        "a whole-branch re-scan was called for ({why}), but origin has no default branch, so the lenses read from `{}` instead{extra}",
+        diff.base
+    );
+    Ok((diff, ReScope::Fixes, Some(note)))
+}
+
+/// What the run's lenses review: the branch's diff on a first review or a re-scan, else the fix
+/// commits since the prior round's head — the whole diff again when nothing changed since it.
+/// When `delta_base` is true (`--delta` with an explicit `--base`), a re-scan reads the true whole
+/// branch against origin's default branch rather than the delta range.
+///
+/// # Errors
+/// When the diff from the prior head or trunk cannot be read.
+pub fn scope(
+    cwd: &Path,
+    chain: &mut Chain,
+    branch: Diff,
+    delta_base: bool,
+    cancel: &crate::cancel::Cancel,
+) -> Result<(Diff, ReScope, Option<String>), GitError> {
+    let Some(prior) = chain.prior.as_ref() else {
+        return Ok((branch, ReScope::First, None));
+    };
+    if chain.rescan.is_some() {
+        return rescan_diff(cwd, chain, branch, delta_base, cancel);
+    }
+    let scope = Some(chain.scope.as_str()).filter(|s| !s.is_empty());
+    let delta = git::read_diff(cwd, Some(prior.read_from()), scope)?;
     if delta.files.is_empty() {
         chain.rescan = Some("nothing changed since the prior round's head, so there were no fix commits to review on their own".into());
-        return Ok((branch, ReScope::Rescan));
+        return rescan_diff(cwd, chain, branch, delta_base, cancel);
     }
-    Ok((delta, ReScope::Fixes))
+    Ok((delta, ReScope::Fixes, None))
 }
+
+mod join;
 
 #[cfg(test)]
 mod tests;

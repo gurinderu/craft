@@ -4,12 +4,21 @@ use serde_json::Value;
 
 use super::absorb::LEDGER_DUP;
 use super::{Chain, Fate};
+use crate::absorbed::RESOLVED;
 use crate::ledger::LedgerRow;
 use crate::report::Tier;
 
 /// How many tombstones a ledger keeps, the newest ones: a forgotten one only turns a regression
 /// into a plain new finding.
 pub(super) const TOMBSTONES_MAX: usize = 100;
+
+/// The note the adjudicator gave a prior it judged resolved, as its rationale carries it; `None`
+/// when it gave none.
+#[must_use]
+pub fn resolved_note(why: &str) -> Option<&str> {
+    let at = why.rfind(RESOLVED)?;
+    why.get(at + RESOLVED.len()..).filter(|n| !n.is_empty())
+}
 
 /// The ledger the run leaves for its next round, from its settled findings: every reported one
 /// open, the priors as they fared (a resolved one as a tombstone of this round), the carried
@@ -27,7 +36,10 @@ pub fn ledger(chain: &Chain, settled: &[Value]) -> Vec<LedgerRow> {
         match p.fate {
             Fate::Resolved => tombstones.push(LedgerRow {
                 disposition: "closed".into(),
-                why: format!("resolved in round {}", chain.round),
+                why: match resolved_note(&p.row.why) {
+                    Some(note) => format!("resolved in round {}: {note}", chain.round),
+                    None => format!("resolved in round {}", chain.round),
+                },
                 ..p.row.clone()
             }),
             Fate::Pending | Fate::StillOpen | Fate::Regressed | Fate::Unverified => {

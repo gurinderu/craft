@@ -126,7 +126,7 @@ fn a_weak_assertion_merged_with_a_gate_seed_keeps_its_test_gap_reading() {
 /// A shaped verifier vote confirming `f` at harm `level`, its regression `reachable` or not.
 fn vote(reachable: bool, level: &str) -> Value {
     json!({"refuted": false, "citedLineMatches": true, "reachable": reachable,
-           "premiseSupported": true, "behaviourIntended": false, "harmSupported": true,
+           "premiseSupported": true, "behaviourIntended": false, "narrowEdgeCase": false, "harmSupported": true,
            "confirmedHarmLevel": level, "reason": "r"})
 }
 
@@ -271,4 +271,180 @@ fn a_low_weak_assertion_is_routed_even_on_a_light_pass_and_raised_by_its_confirm
     for light in [true, false] {
         assert_eq!(route_in(&unnamed, light), Route::Skip, "light {light}");
     }
+}
+
+#[test]
+fn a_narrow_edge_case_blocks_intent_unmet_but_not_other_must_fix_harms() {
+    let intent = gap(
+        &json!({"source": "correctness", "testGap": null, "severity": "Medium",
+        "harmLevel": "intent-unmet"}),
+    );
+    let mut edge = vote(true, "intent-unmet");
+    edge["narrowEdgeCase"] = json!(true);
+    let kept = finalize(&tier_from_votes(&intent, &[Some(edge.clone()), Some(edge)]));
+    assert_eq!(kept["severity"], "Medium", "{kept}");
+    assert!(kept.get("harmVerified").is_none(), "{kept}");
+    // Explicit narrowEdgeCase: false allows intent-unmet to confirm and raise to High.
+    let normal = vote(true, "intent-unmet");
+    let confirmed_normal = finalize(&tier_from_votes(
+        &intent,
+        &[Some(normal.clone()), Some(normal)],
+    ));
+    assert_eq!(confirmed_normal["severity"], "High", "{confirmed_normal}");
+    assert_eq!(
+        confirmed_normal["harmVerified"], "intent-unmet",
+        "{confirmed_normal}"
+    );
+    for level in ["security", "data-loss", "outage", "irreversible"] {
+        let f = gap(
+            &json!({"source": "correctness", "testGap": null, "severity": "Medium",
+            "harmLevel": level}),
+        );
+        let mut v = vote(true, level);
+        v["narrowEdgeCase"] = json!(true);
+        let raised = finalize(&tier_from_votes(&f, &[Some(v.clone()), Some(v)]));
+        assert_eq!(raised["severity"], "High", "{level}: {raised}");
+        assert_eq!(raised["harmVerified"], level, "{level}: {raised}");
+    }
+}
+
+#[test]
+fn mixed_narrow_edge_case_panels_and_non_intent_claims_follow_strict_majority() {
+    let intent = gap(
+        &json!({"source": "correctness", "testGap": null, "severity": "Medium",
+        "harmLevel": "intent-unmet"}),
+    );
+    let normal = vote(true, "intent-unmet");
+    let mut edge = vote(true, "intent-unmet");
+    edge["narrowEdgeCase"] = json!(true);
+
+    // 2 false + 1 true: strict majority confirms intent-unmet and raises to High.
+    let two_false = finalize(&tier_from_votes(
+        &intent,
+        &[
+            Some(normal.clone()),
+            Some(normal.clone()),
+            Some(edge.clone()),
+        ],
+    ));
+    assert_eq!(two_false["severity"], "High", "{two_false}");
+    assert_eq!(two_false["harmVerified"], "intent-unmet", "{two_false}");
+
+    // 1 false + 2 true: majority marks narrowEdgeCase, blocking intent-unmet.
+    let two_true = finalize(&tier_from_votes(
+        &intent,
+        &[Some(normal), Some(edge.clone()), Some(edge.clone())],
+    ));
+    assert_eq!(two_true["severity"], "Medium", "{two_true}");
+    assert!(two_true.get("harmVerified").is_none(), "{two_true}");
+
+    // Cited repo-rule and operator-recovery still confirm with narrowEdgeCase: true.
+    let repo_rule = gap(
+        &json!({"source": "correctness", "testGap": null, "severity": "Medium",
+        "harmLevel": "repo-rule", "repoRule": {"file": "AGENTS.md", "text": "no panics"}}),
+    );
+    let mut rr_vote = vote(true, "repo-rule");
+    rr_vote["narrowEdgeCase"] = json!(true);
+    let rr = finalize(&tier_from_votes(
+        &repo_rule,
+        &[Some(rr_vote.clone()), Some(rr_vote)],
+    ));
+    assert_eq!(rr["severity"], "High", "{rr}");
+    assert_eq!(rr["harmVerified"], "repo-rule", "{rr}");
+
+    let op = gap(
+        &json!({"source": "correctness", "testGap": null, "severity": "High",
+        "harmLevel": "operator-recovery"}),
+    );
+    let mut op_vote = vote(true, "operator-recovery");
+    op_vote["narrowEdgeCase"] = json!(true);
+    let op_settled = finalize(&tier_from_votes(
+        &op,
+        &[Some(op_vote.clone()), Some(op_vote)],
+    ));
+    assert_eq!(op_settled["severity"], "Medium", "{op_settled}");
+    assert_eq!(
+        op_settled["harmVerified"], "operator-recovery",
+        "{op_settled}"
+    );
+
+    // Multi-claim finding: narrowEdgeCase blocks intent-unmet, falls through to operator-recovery.
+    let multi = gap(
+        &json!({"source": "correctness", "testGap": null, "severity": "High",
+        "harmLevel": "intent-unmet",
+        "harmClaims": [
+            {"harmLevel": "intent-unmet", "harm": "caller gets wrong value"},
+            {"harmLevel": "operator-recovery", "harm": "operator retries"}
+        ]}),
+    );
+    let multi_settled = finalize(&tier_from_votes(&multi, &[Some(edge.clone()), Some(edge)]));
+    assert_eq!(
+        multi_settled["harmVerified"], "operator-recovery",
+        "{multi_settled}"
+    );
+    assert_eq!(multi_settled["severity"], "Medium", "{multi_settled}");
+}
+
+#[test]
+fn a_missing_test_is_capped_at_medium_on_intent_unmet_but_raises_on_other_must_fix_harms() {
+    let med =
+        gap(&json!({"testGap": "missing", "severity": "Medium", "harmLevel": "intent-unmet"}));
+    let settled = finalize(&confirmed(&med, "intent-unmet"));
+    assert_eq!(settled["severity"], "Medium", "{settled}");
+    assert!(
+        !settled["why"].as_str().unwrap().contains("raised to High"),
+        "{settled}"
+    );
+    for from in ["Low", "Info"] {
+        let low =
+            gap(&json!({"testGap": "missing", "severity": from, "harmLevel": "intent-unmet"}));
+        let settled = finalize(&confirmed(&low, "intent-unmet"));
+        assert_eq!(settled["severity"], "Medium", "{from}: {settled}");
+        assert!(
+            settled["why"]
+                .as_str()
+                .unwrap()
+                .contains("a test gap held to should-fix on intent-unmet"),
+            "{from}: {settled}"
+        );
+    }
+    for high in ["High", "Critical"] {
+        let over =
+            gap(&json!({"testGap": "missing", "severity": high, "harmLevel": "intent-unmet"}));
+        let capped = cap(&over);
+        assert_eq!(capped["severity"], "Medium", "{high}: {capped}");
+        assert!(
+            capped["why"]
+                .as_str()
+                .unwrap()
+                .contains("a test gap on intent-unmet is at most Medium"),
+            "{high}: {capped}"
+        );
+    }
+    for level in ["security", "data-loss", "outage", "irreversible"] {
+        let f = gap(&json!({"testGap": "missing", "severity": "Medium", "harmLevel": level}));
+        let raised = finalize(&confirmed(&f, level));
+        assert_eq!(raised["severity"], "High", "{level}: {raised}");
+    }
+    // Merged with a code lens: no longer tests-only, so intent-unmet raises and keeps High.
+    let merged = gap(&json!({"testGap": "missing", "severity": "Medium",
+        "harmLevel": "intent-unmet", "sources": ["tests", "errors"]}));
+    assert_eq!(
+        finalize(&confirmed(&merged, "intent-unmet"))["severity"],
+        "High"
+    );
+    let merged_high = gap(&json!({"testGap": "missing", "severity": "High",
+        "harmLevel": "intent-unmet", "sources": ["tests", "errors"]}));
+    assert_eq!(cap(&merged_high)["severity"], "High");
+    // An unnamed weak assertion is not a missing test: raise() does not mark it as held_gap_intent.
+    let unnamed = gap(&json!({"testGap": "weak-assertion", "regression": "",
+        "severity": "Low", "harmLevel": "intent-unmet"}));
+    let raised = crate::harm::raise::raise(&unnamed, "intent-unmet");
+    assert!(
+        !raised["why"]
+            .as_str()
+            .unwrap()
+            .contains("a test gap held to should-fix on intent-unmet"),
+        "{raised}"
+    );
 }

@@ -40,7 +40,7 @@ if (lens && !fs.existsSync(process.env.FAKE_MARK)) {
 }
 if ((schema.required ?? []).includes('verdicts')) {
   answer.verdicts = [{ index: 0, refuted: false, citedLineMatches: true, reachable: true, premiseSupported: true,
-    behaviourIntended: false, testStrengthOnly: false, harmSupported: true, confirmedHarmLevel: 'outage', reason: 'x[1] on a short slice panics' }]
+    behaviourIntended: false, narrowEdgeCase: false, testStrengthOnly: false, harmSupported: true, confirmedHarmLevel: 'outage', reason: 'x[1] on a short slice panics' }]
 }
 fs.writeFileSync(at('-o'), JSON.stringify(answer))
 ";

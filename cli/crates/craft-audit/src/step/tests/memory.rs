@@ -105,7 +105,7 @@ fn verify(s: &Scratch, w: &Fake, step: &Value, refuted: bool) -> Value {
             .map(|(i, at)| {
                 json!({
                     "index": i, "refuted": refuted, "citedLineMatches": true, "reachable": true,
-                    "premiseSupported": true, "behaviourIntended": false, "testStrengthOnly": false, "harmSupported": true,
+                    "premiseSupported": true, "behaviourIntended": false, "narrowEdgeCase": false, "testStrengthOnly": false, "harmSupported": true,
                     "confirmedHarmLevel": pool[*at].finding["harmLevel"], "reason": "observed"
                 })
             })

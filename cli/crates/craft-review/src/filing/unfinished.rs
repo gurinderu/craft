@@ -54,11 +54,45 @@ impl StopCause {
     }
 }
 
-/// Files the INCOMPLETE record of the run in `run`, its `notRun` lines saying why it stopped; the
-/// lines of what did not land. `None` when the run files no telemetry, its segment's record was
-/// attempted already (the binary filed the run's end itself), or its segment is one a resume set a
-/// stopped part aside for and that took no step ([`set_aside`]).
+/// What filing a stopped run did: its INCOMPLETE record and its round link, apart.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Unfinished {
+    /// The lines of what did not land of the record; `None` when nothing was to be filed: the run
+    /// files no telemetry, its segment's record was attempted already (the binary filed the run's
+    /// end itself), or its segment is one a resume set a stopped part aside for and that took no
+    /// step ([`set_aside`]).
+    pub record: Option<Vec<String>>,
+    /// Why the round link of what the run has could not be left, so the branch's next round
+    /// building on an older one is said (realm @nick/craft, node #982); `None` when it was left or
+    /// there is none to leave.
+    pub unlinked: Option<String>,
+}
+
+/// Files the INCOMPLETE record of the run in `run`, its `notRun` lines saying why it stopped, and
+/// its round link, so the branch's next round builds on this one, telemetry or not.
+pub fn unfinished_apart(run: &Path, not_run: &[&str], w: &dyn Writer) -> Unfinished {
+    let unlinked = crate::rereview::interrupted::file_saved(run);
+    Unfinished {
+        record: record_stop(run, not_run, w),
+        unlinked,
+    }
+}
+
+/// [`unfinished_apart`] for a driver that only notes what did not land: the record's lines and the
+/// round link's; `None` when nothing was to be filed and nothing failed.
 pub fn unfinished(run: &Path, not_run: &[&str], w: &dyn Writer) -> Option<Vec<String>> {
+    let Unfinished { record, unlinked } = unfinished_apart(run, not_run, w);
+    match (record, unlinked) {
+        (Some(mut lost), unlinked) => {
+            lost.extend(unlinked);
+            Some(lost)
+        }
+        (None, unlinked) => unlinked.map(|line| vec![line]),
+    }
+}
+
+/// The INCOMPLETE record of [`unfinished`], `None` when there is none to file.
+fn record_stop(run: &Path, not_run: &[&str], w: &dyn Writer) -> Option<Vec<String>> {
     let mut filing = load(run)?;
     if filing.finished.is_some() || filing.record != Record::None {
         return None;

@@ -82,8 +82,7 @@ pub(super) fn across(
     diff: git::Diff,
     scope: Option<&str>,
 ) -> Result<git::Diff, git::GitError> {
-    let is_delta = re_review == ReScope::Fixes || (delta && re_review == ReScope::First);
-    if is_delta {
+    if re_review.is_delta(delta) {
         git::across::read(cwd, diff, scope)
     } else {
         Ok(diff)

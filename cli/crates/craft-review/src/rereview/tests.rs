@@ -26,6 +26,7 @@ fn chained(rows: Vec<LedgerRow>) -> Chain {
             dir: "/r1".into(),
             round: 1,
             head: "abc".into(),
+            ..PriorRun::default()
         }),
         ..Chain::default()
     };
@@ -375,7 +376,8 @@ fn the_ledger_carries_the_open_the_settled_and_the_tombstones() {
             ("a", "closed")
         ]
     );
-    assert_eq!(rows[4].why, "resolved in round 2");
+    // The adjudicator's note rides the tombstone (realm @nick/craft, node #982).
+    assert_eq!(rows[4].why, "resolved in round 2: n");
     c.tombstones = vec![row("t", "R", "closed", "confirmed"); TOMBSTONES_MAX + 5];
     let capped = ledger(&c, &[]);
     assert_eq!(
@@ -513,4 +515,38 @@ fn a_carry_check_or_a_red_team_that_reopens_a_prior_names_it_and_no_other() {
     };
     take_attacks(&mut c, &[attack(0, false), attack(1, true)]);
     assert_eq!(c.reopened, [1]);
+}
+
+#[test]
+fn a_resolved_tombstone_with_a_note_marks_regression_with_only_the_round_number() {
+    let mut c = chained(vec![row("fixed one", "R2", "closed", "confirmed")]);
+    c.tombstones[0].why = "resolved in round 4: fixed by adding guard".into();
+    let mut found = vec![settled("R2", 5, "High", "confirmed")];
+    absorb(&mut c, &mut found);
+    assert_eq!(
+        found[0]["why"],
+        json!("y REGRESSION: this exact defect was resolved in round 4 and has reappeared.")
+    );
+}
+
+#[test]
+fn carry_check_uses_prior_read_from_instead_of_head() {
+    let mut c = chained(vec![row("dismissed", "R1", "rejected", "confirmed")]);
+    let prior = c.prior.as_mut().unwrap();
+    prior.head = "head-after-incomplete".into();
+    prior.since = "earlier-read-from".into();
+    let ctx = crate::prompts::PromptContext::fixture("/r", "origin/main");
+    let profiles = crate::profile::Profile::all().unwrap();
+    let out = tasks(&ctx, &c, &profiles).unwrap();
+    assert_eq!(out.len(), 1);
+    assert!(
+        out[0].prompt.contains("earlier-read-from"),
+        "expected read_from in prompt: {}",
+        out[0].prompt
+    );
+    assert!(
+        !out[0].prompt.contains("head-after-incomplete"),
+        "must not skip changes before incomplete head: {}",
+        out[0].prompt
+    );
 }

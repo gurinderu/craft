@@ -97,7 +97,7 @@ fn one_incomplete_dimension_keeps_only_its_independently_verified_block() {
         assert_eq!(verify["phase"], "verify", "{verify}");
         let mut vote = json!({"verdicts": [{"index": 0, "refuted": vote_kind == "refute",
             "citedLineMatches": true, "reachable": true, "premiseSupported": true,
-            "behaviourIntended": false, "testStrengthOnly": false, "harmSupported": true,
+            "behaviourIntended": false, "narrowEdgeCase": false, "testStrengthOnly": false, "harmSupported": true,
             "confirmedHarmLevel": "outage", "reason": "independently reproduced"}]});
         if vote_kind == "unread" {
             vote["rubricRead"] = json!([]);

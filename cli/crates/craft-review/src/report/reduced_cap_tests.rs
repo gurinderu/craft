@@ -122,3 +122,12 @@ fn a_delta_round_over_nothing_reviewable_does_not_approve() {
     full.exit = s.exit;
     assert_eq!(verdict(&full), "Approve (nothing to review)");
 }
+
+#[test]
+fn a_rescan_is_not_capped_even_if_delta_flag_is_set_on_state() {
+    let mut s = run(&[], false, ReScope::Rescan);
+    s.delta = true;
+    let v = verdict(&s);
+    assert_eq!(v, "Approve");
+    assert_eq!(verdict_line(&s, &v), "Approve");
+}
