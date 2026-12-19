@@ -66,6 +66,8 @@ export interface Host {
   callerModel(sessionID: string): Promise<ModelRef | undefined>
   // The agents the runtime has, by id (2.x) or name (1.x).
   agents?(): Promise<string[]>
+  // The models the runtime lists as available (`providerID/modelID`), for sibling tier lookup.
+  models?(): Promise<readonly ModelRef[]>
 }
 
 // The tool call as the runtime hands it over: the session that called the tool, the signal that aborts the call, and

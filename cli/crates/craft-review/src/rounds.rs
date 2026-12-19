@@ -68,9 +68,9 @@ pub struct Rounds {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub consumers_unanswered: Vec<String>,
     /// The dispatches of the last round, each as `profile:lens` with its slice's key, whose answer
-    /// held a finding the pool lacked when the round began: the next round sends them again
-    /// ([`rerun`]; realm @nick/craft, node #625); `None` before the first round's answers, and in a
-    /// state written before it was kept, which reruns every lens.
+    /// held a Medium or higher finding the pool lacked when the round began: the next round sends
+    /// them again ([`rerun`]; realm @nick/craft, node #625); `None` before the first round's
+    /// answers, and in a state written before it was kept, which reruns every lens.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub rerun: Option<Vec<String>>,
     /// The lens tasks the rounds dispatched so far, and the first round's a later round may send
@@ -354,11 +354,15 @@ fn lens_task(
     Ok(task)
 }
 
-/// Records on `kept` that another lens filed the very same finding, as `noteExactCopy`, and the
-/// round the copy was raised in.
+/// Records on `kept` that another lens filed the very same finding, as `noteExactCopy`, the round
+/// the copy was raised in, and that the copy was a missing test.
 fn note_exact_copy(kept: &mut Value, copy: &Value) {
     let had = std::mem::take(kept);
     *kept = crate::dedup::with_rounds(had.clone(), &[&had, copy]);
+    // A missing test folded in as a copy keeps the finding out of the test-strength hold (node #986).
+    if let Some(obj) = kept.as_object_mut() {
+        crate::harm::test_strength::carry_missing(obj, &[&had, copy]);
+    }
     let src = |v: &Value| v.get("source").and_then(Value::as_str).map(str::to_owned);
     let Some(theirs) = src(copy).filter(|s| !s.is_empty()) else {
         return;
@@ -447,7 +451,7 @@ impl Rounds {
                 else {
                     continue;
                 };
-                if !before.contains(&key(f)) && !again.contains(k) {
+                if !before.contains(&key(f)) && rerun::warrants_rerun(f) && !again.contains(k) {
                     again.push(k.clone());
                 }
                 let f = pooled(f, profile, lens, *round);

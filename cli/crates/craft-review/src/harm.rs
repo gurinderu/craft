@@ -6,6 +6,7 @@
 mod floor;
 pub(crate) mod raise;
 mod test_gap;
+pub(crate) mod test_strength;
 
 pub(crate) use floor::{floor_note, raise_path_floor};
 #[cfg(test)]

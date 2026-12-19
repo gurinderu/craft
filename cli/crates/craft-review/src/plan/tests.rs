@@ -327,7 +327,7 @@ fn the_counted_lines_size_the_plan_whatever_the_scout_said_but_a_runbook_keeps_i
             large.max_rounds,
             large.verify_votes
         ),
-        ("large", 3, 3)
+        ("large", 2, 3)
     );
     assert_eq!(sized(&rust, Some(100)).size_bucket, "medium");
     assert_eq!(

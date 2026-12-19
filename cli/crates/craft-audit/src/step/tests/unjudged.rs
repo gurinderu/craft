@@ -10,7 +10,7 @@ use crate::step::{Said, report_path, status, submit, unverified_path};
 
 fn vote(index: u64) -> Value {
     json!({"index": index, "refuted": false, "citedLineMatches": true, "reachable": true,
-        "premiseSupported": true, "behaviourIntended": false, "harmSupported": true,
+        "premiseSupported": true, "behaviourIntended": false, "testStrengthOnly": false, "harmSupported": true,
         "confirmedHarmLevel": "outage", "reason": "seen"})
 }
 

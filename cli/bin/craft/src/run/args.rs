@@ -16,6 +16,7 @@ use crate::review::find_craft_root;
 fn host_env(kind: HostKind, what: &str) -> Option<String> {
     let host = match kind {
         HostKind::Codex => "CODEX",
+        HostKind::Agy => "AGY",
         HostKind::Pi => "PI",
         HostKind::OpenCode => "OPENCODE",
     };
@@ -66,6 +67,7 @@ fn thinking_of(
 fn host_with(args: &HostArgs, env: &dyn Fn(&str) -> Option<String>) -> Result<Host, String> {
     let (name, command) = match args.backend {
         HostKind::Codex => (r"^[\w.:/-]{1,80}$", "codex"),
+        HostKind::Agy => (r"^[a-zA-Z0-9][a-zA-Z0-9._:/-]{0,119}$", "agy"),
         HostKind::Pi => (r"^[\w.:/@*-]{1,120}$", "pi"),
         // `provider/model`, a `#variant` allowed (opencode 2.x).
         HostKind::OpenCode => (r"^[\w.@-]{1,60}/[\w.:/@#-]{1,120}$", "opencode"),

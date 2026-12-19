@@ -32,6 +32,7 @@ impl Recorder {
         })?;
         let backend = match backend {
             HostKind::Codex => "codex",
+            HostKind::Agy => "agy",
             HostKind::Pi => "pi",
             HostKind::OpenCode => "opencode",
         };

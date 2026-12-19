@@ -403,20 +403,20 @@ fn a_dead_check_is_a_hole_for_each_profile_it_carried() {
 fn only_the_profile_whose_files_held_something_new_is_sent_again() {
     let ctx = PromptContext::fixture("/work/repo", "main");
     let mut r = first_round();
-    let answer = json!({"lens": "money", "findings": [f("src/a.rs", "rust")]});
-    r.absorb(&[merged_of("money", 1, Some(answer))], &owners());
-    assert_eq!(r.rerun, Some(strings(&["rust:money"])));
+    let answer = json!({"lens": "correctness", "findings": [f("src/a.rs", "rust")]});
+    r.absorb(&[merged_of("correctness", 1, Some(answer))], &owners());
+    assert_eq!(r.rerun, Some(strings(&["rust:correctness"])));
     let (rust, general) = (Profile::rust().unwrap(), Profile::load("general").unwrap());
     assert!(
-        general.lens("money").unwrap().rounds.is_none(),
+        general.lens("correctness").unwrap().rounds.is_none(),
         "no limit holds it back"
     );
-    let (rp, gp) = (plan_of(&["money"]), plan_of(&["money"]));
+    let (rp, gp) = (plan_of(&["correctness"]), plan_of(&["correctness"]));
     let (rf, gf) = (strings(&RUST), strings(&YAML));
     let parts: [Part<'_>; 2] = [((&rust, &rp), &rf, &[]), ((&general, &gp), &gf, &[])];
     r.round = 2;
     let got = round_tasks(&ctx, &parts, &r).unwrap();
-    assert_eq!(checks(&got), ["rust money"]);
+    assert_eq!(checks(&got), ["rust correctness"]);
 }
 
 #[test]

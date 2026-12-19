@@ -7,6 +7,7 @@
 
 mod hint;
 
+use std::borrow::Cow;
 use std::sync::LazyLock;
 
 use craft_agent::pace::Refusal;
@@ -17,7 +18,7 @@ use regex::Regex;
 use super::HostKind;
 use super::host::Host;
 use super::limit::usage_limit_text;
-use super::provider::{balance_text, usage_cap_text};
+use super::provider::{balance_text, channels, status_line, usage_cap_text};
 
 pub(crate) use hint::retry_hint;
 
@@ -42,12 +43,14 @@ static RATE: LazyLock<Vec<Regex>> = LazyLock::new(|| {
     ])
 });
 
-/// The line of `text` that says a refusal for the request rate, plain as it reaches a terminal
-/// ([`plain`]) and cut to 200 characters; `None` when no line does.
-pub(crate) fn rate_text(text: &str) -> Option<String> {
+/// Match only the provider's words, but report the original plain line, cut to 200 characters.
+pub(super) fn provider_line(kind: HostKind, text: &str, patterns: &[Regex]) -> Option<String> {
     text.split(['\n', '\r'])
         .map(plain::line)
-        .find(|l| RATE.iter().any(|re| re.is_match(l)))
+        .find(|line| {
+            let words = provider_words(kind, line);
+            patterns.iter().any(|re| re.is_match(&words))
+        })
         .map(|l| l.chars().take(200).collect())
 }
 
@@ -86,11 +89,33 @@ fn codex_errors(stderr: &str) -> String {
         .join("\n")
 }
 
+/// Antigravity's own refusal before it contacts the provider (realm @nick/craft, node #994).
+pub(super) const AGY_SELECTION: &str = "invalid model selection (";
+
+/// An agy model name can itself spell a provider code (realm @nick/craft, node #1010).
+fn provider_words(kind: HostKind, text: &str) -> Cow<'_, str> {
+    static MODEL: LazyLock<Option<Regex>> = LazyLock::new(|| {
+        let name = r"[a-zA-Z0-9_.-]+(?:[:/][a-zA-Z0-9_.-]+)*";
+        let selection = regex::escape(AGY_SELECTION);
+        Regex::new(&format!(
+            r#"(^|[\s:])(?i:model) <{name}>|{selection}--model "{name}" --effort ""\): model {name} is not recognized"#
+        ))
+        .ok()
+    });
+    if kind != HostKind::Agy {
+        return Cow::Borrowed(text);
+    }
+    MODEL.as_ref().map_or(Cow::Borrowed(text), |re| {
+        re.replace_all(text, "${1}model <id>")
+    })
+}
+
 /// What the host itself said of a failed task, where a refusal is read — never the agent's prose
 /// or a tool's output, which quote the repository and can say "rate limit" of its code: opencode's
 /// error events; Codex's own rate errors; pi's error — its failed final message, or on a failed
 /// exit what it printed with no event (no turn ran), never the agent's final text, which its
-/// backend falls back to beside it — and its stderr; a delegated task's runtime error.
+/// backend falls back to beside it — and its stderr; agy's result.error and stderr;
+/// a delegated task's runtime error.
 pub(super) fn host_words(host: &Host, e: &AgentError) -> Option<String> {
     match (host.kind, e) {
         (_, AgentError::Failed { subtype }) => super::outcome::runtime_words(subtype),
@@ -99,17 +124,26 @@ pub(super) fn host_words(host: &Host, e: &AgentError) -> Option<String> {
             HostKind::Codex,
             AgentError::Quit { stderr, .. } | AgentError::NoAnswer { stderr, .. },
         ) => Some(codex_errors(stderr)),
-        (HostKind::Pi, AgentError::Quit { stderr, errors, .. }) => {
-            Some(format!("{}\n{stderr}", errors.join("\n")))
+        (HostKind::Pi | HostKind::Agy, _) => {
+            Some(channels(host.kind, e)?.collect::<Vec<_>>().join("\n"))
         }
-        (HostKind::Pi, AgentError::NoAnswer { stderr, .. }) => Some(stderr.clone()),
         _ => None,
+    }
+}
+
+/// For agy stdout is a copy of the failure or the agent's own text.
+/// Only errors and stderr speak for the host (realm @nick/craft, node #1010).
+pub(super) fn quit_text(kind: HostKind, stderr: &str, stdout: &str, errors: &[String]) -> String {
+    if kind == HostKind::Agy {
+        format!("{}\n{stderr}", errors.join("\n"))
+    } else {
+        format!("{stderr}\n{stdout}")
     }
 }
 
 /// All a failed task said, as the stop on the usage limit or a missing login reads it
 /// (`outcome::stops`): a failure that says either is never a refusal, or the stop would be lost.
-pub(super) fn whole(e: &AgentError) -> String {
+pub(super) fn whole(host: &Host, e: &AgentError) -> String {
     if let AgentError::Quit {
         stderr,
         stdout,
@@ -117,6 +151,9 @@ pub(super) fn whole(e: &AgentError) -> String {
         ..
     } = e
     {
+        if host.kind == HostKind::Agy {
+            return quit_text(host.kind, stderr, stdout, errors);
+        }
         format!("{}\n{stderr}\n{stdout}", errors.join("\n"))
     } else if let AgentError::Failed { subtype } = e {
         subtype.clone()
@@ -132,17 +169,18 @@ pub(super) fn whole(e: &AgentError) -> String {
 pub(crate) fn refusal_of(host: &Host, outcome: &Result<AgentReply, AgentError>) -> Option<Refusal> {
     let Err(e) = outcome else { return None };
     let words = host_words(host, e)?;
-    let all = whole(e);
+    let all = whole(host, e);
     if usage_limit_text(&all).is_some()
         || host.not_logged_in(&all).is_some()
-        || balance_text(&words).is_some()
-        || usage_cap_text(&words).is_some()
+        || balance_text(host, e, &words).is_some()
+        || usage_cap_text(host.kind, &words).is_some()
     {
         return None;
     }
     Some(Refusal {
-        said: rate_text(&words)?,
-        hint: retry_hint(&words),
+        said: status_line(host, e, |s| s == 429)
+            .or_else(|| provider_line(host.kind, &words, &RATE))?,
+        hint: retry_hint(&provider_words(host.kind, &words)),
     })
 }
 

@@ -8,18 +8,27 @@
 // from the checkout the plugin is linked from when the tool runs, as the work hook loads its modules: a plugin copy
 // without integrations/shared/ keeps its other tools.
 import type { Kind } from '../../shared/craft-run-events.mjs'
+import { stripInflatedVariant, tierSpec } from './caller-models.ts'
 import type { Host, ModelRef, ToolAnswer, ToolCall } from './host.ts'
 import { childCap, childTasks, taskAgents } from './review-children.ts'
 
 const hasModels = (words: string[]) => words.some(w => w === '--models' || w.startsWith('--models='))
 
-/** A model as the binary's `--models` names it: `provider/model`, its `#variant` kept. */
-const modelName = (m: ModelRef) => `${m.providerID}/${m.modelID}${m.variant ? `#${m.variant}` : ''}`
+const hasExplicitModels = (words: string[]) => hasModels(words) || Boolean(process.env['CRAFT_OPENCODE_MODELS']?.trim())
 
-/** The flags with the calling session's model added, unless they or the environment name the models. */
-function withCallerModel(forwarded: string[], caller: ModelRef | undefined): string[] {
-  const mapped = hasModels(forwarded) || Boolean(process.env['CRAFT_OPENCODE_MODELS'])
-  return caller && !mapped ? [...forwarded, '--models', modelName(caller)] : forwarded
+/** The flags with the calling session's tiered models added, unless they or the environment name the models. */
+function withCallerModel(forwarded: string[], caller: ModelRef | undefined, available: readonly ModelRef[]): string[] {
+  return caller && !hasExplicitModels(forwarded) ? [...forwarded, '--models', tierSpec(caller, available)] : forwarded
+}
+
+/** The runtime's available models for sibling lookup, empty when unavailable or unreadable. */
+async function availableModels(host: Host): Promise<readonly ModelRef[]> {
+  if (!host.models) return []
+  try {
+    return await host.models()
+  } catch {
+    return []
+  }
 }
 
 /** The calling session's model — none when there is no caller or it records none — or why it could not be read. */
@@ -62,14 +71,17 @@ export async function runOnBinary(host: Host, kind: Kind, call: ToolCall, prepar
   if ('answer' in prepared) return prepared.answer
   const { flags } = prepared
   const caller = await callerOf(host, call.sessionID)
+  const explicit = hasExplicitModels(flags)
+  const available = caller.model && !explicit ? await availableModels(host) : []
+  const fallback = !explicit && caller.model ? stripInflatedVariant(caller.model) : caller.model
   const outcome = await run.runCraft({
     kind,
     backend: 'opencode',
-    args: [...withCallerModel(flags, caller.model), '--agents', listed.agents.join(',')],
+    args: [...withCallerModel(flags, caller.model, available), '--agents', listed.agents.join(',')],
     cwd: host.directory,
     ...(call.signal ? { signal: call.signal } : {}),
     onProgress: p => call.progress?.(progressLine(p, kind)),
-    onTask: childTasks(host, call.sessionID, caller.model, childCap(flags), kind),
+    onTask: childTasks(host, call.sessionID, fallback, childCap(flags), kind),
   })
   const answer = inToolForm(answerText(outcome, kind), 'opencode')
   // The word the end is titled by: the review's verdict, the triage's or the audit's end.

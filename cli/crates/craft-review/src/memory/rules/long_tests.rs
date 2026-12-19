@@ -4,7 +4,7 @@
 
 use serde_json::{Value, json};
 
-use super::{Pairs, apply};
+use super::{Pairs, RuleScope, apply};
 use crate::memory::judge::{TITLE_MAX, judgeable};
 use crate::memory::{PriorDecision, RecordKind};
 
@@ -32,7 +32,7 @@ fn rule(id: &str, len: usize) -> PriorDecision {
 #[test]
 fn a_rule_title_past_two_hundred_chars_reaches_the_rule_judge_whole() {
     let fs = [finding()];
-    let p = Pairs::new(&fs, &[rule("rule-a", 300)], &[]);
+    let p = Pairs::new(&fs, &[rule("rule-a", 300)], &[], RuleScope::All);
     let asks = p.asks(&fs).unwrap();
     assert_eq!(asks.len(), 1);
     assert!(
@@ -44,7 +44,7 @@ fn a_rule_title_past_two_hundred_chars_reaches_the_rule_judge_whole() {
 #[test]
 fn a_rule_title_over_the_judges_bound_is_judged_by_none_and_its_finding_stays_named() {
     let fs = [finding()];
-    let p = Pairs::new(&fs, &[rule("rule-long", TITLE_MAX)], &[]);
+    let p = Pairs::new(&fs, &[rule("rule-long", TITLE_MAX)], &[], RuleScope::All);
     assert_eq!(p.sent(), 0);
     assert!(p.asks(&fs).unwrap().is_empty(), "no judge is handed it");
     let out = apply(fs.to_vec(), &p, &[], "why");
@@ -65,6 +65,7 @@ fn beside_a_rule_too_long_to_judge_a_short_one_is_still_judged() {
         &fs,
         &[rule("rule-long", TITLE_MAX), rule("rule-a", 30)],
         &[],
+        RuleScope::All,
     );
     assert_eq!(
         p.pairs(),
@@ -92,7 +93,7 @@ fn every_rule_too_long_to_judge_is_named_whatever_else_left_its_finding_unjudged
         rule("rule-long-1", TITLE_MAX),
         rule("rule-long-2", TITLE_MAX),
     ];
-    let p = Pairs::new(&fs, &rules, &[]);
+    let p = Pairs::new(&fs, &rules, &[], RuleScope::All);
     assert_eq!(p.sent(), 1);
     let out = apply(fs.to_vec(), &p, &[None], "why");
     assert_eq!(out.kept.len(), 1);

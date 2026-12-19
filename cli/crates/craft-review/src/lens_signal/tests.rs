@@ -50,6 +50,61 @@ fn money_words_fire_whole_never_inside_another_word() {
 }
 
 #[test]
+fn generic_programming_words_do_not_fire_money_while_financial_terms_do() {
+    for l in [
+        "    let total = items.len();",
+        "    let totals = sum_counts(&xs);",
+        "    let cost = edge.weight;",
+        "    let costs = vec![1, 2, 3];",
+        "    let settled = settle(run);",
+        "    fn settles(&self) -> bool { true }",
+        "    let orders = sort_orders(xs);",
+        "    bus.subscribe(handler);",
+        "    let subscribed = channel.is_active();",
+        "    let charge = battery.level();",
+        "    let charges = particle.charged();",
+        "    let transfer = copy_bytes(src, dst);",
+        "    let transferred = transfers.transferring();",
+        "    let ledger = chain.ledgers();",
+        "    let balance = tree.balances();",
+    ] {
+        assert!(fires(l).is_empty(), "should not trigger money: {l}");
+    }
+    for l in [
+        "    let price = item.price;",
+        "    let amount = tx.amount;",
+        "    let currency = Currency::USD;",
+        "    let cents = 199;",
+        "    let satoshi = 1000;",
+        "    let wei = 1_000_000;",
+        "    let lamport = 500;",
+        "    let invoice = create_invoice();",
+        "    let payment = record_payment();",
+        "    let payout = send_payout();",
+        "    let billing = plan.billing;",
+        "    let refund = issue_refund();",
+        "    let wallet = user.wallet;",
+        "    let checkout = start_checkout();",
+        "    let cart = session.cart;",
+        "    let purchase = log_purchase();",
+        "    let subscription = user.subscription;",
+        "    let donation = record_donation();",
+        "    let decimal = Decimal::ZERO;",
+        "    let money = Money::zero();",
+        "    let usd = 10; let eur = 9;",
+        "    let fee = calc_fee();",
+        "    let tax = calc_tax();",
+        "    let discount = apply_discount();",
+        "    let payroll = run_payroll();",
+        "    let escrow = hold_escrow();",
+        "    let stripe = StripeClient::new();",
+        "    let vat = calc_vat();",
+    ] {
+        assert_eq!(fires(l), ["money"], "should trigger money: {l}");
+    }
+}
+
+#[test]
 fn an_allocation_or_io_in_a_loop_body_fires_loop_io_only_near_its_opening() {
     let body = |gap: usize| {
         let mut text = vec!["    for x in xs {"];
@@ -224,7 +279,7 @@ fn a_source_file_with_no_text_or_missing_from_the_diff_leaves_its_part_unknown()
 fn a_real_change_marks_each_track_from_its_context_and_removals() {
     let t = tempfile::tempdir().unwrap();
     let looped = "fn a(xs: &[u8]) {\n    for x in xs {\n        let v = x.clone();\n        use_it(v);\n    }\n}\n";
-    let guarded = "export function f(n: number) {\n  if (balance < 0) {\n    throw new Error();\n  }\n  return n;\n}\n";
+    let guarded = "export function f(n: number) {\n  if (amount < 0) {\n    throw new Error();\n  }\n  return n;\n}\n";
     let diff = change(
         t.path(),
         &[("src/lib.rs", looped), ("web/app.ts", guarded)],
@@ -252,7 +307,7 @@ fn a_real_change_marks_each_track_from_its_context_and_removals() {
     assert_eq!(
         tracks[1].signals.as_deref(),
         Some(&["money".to_owned()][..]),
-        "a removed balance guard: no added or context line names money"
+        "a removed amount guard: no added or context line names money"
     );
 }
 

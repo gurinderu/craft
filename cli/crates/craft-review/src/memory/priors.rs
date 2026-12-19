@@ -119,8 +119,9 @@ impl Memory {
         self.refused.extend(out.refused);
     }
 
-    /// The rule judge's tasks over what the decisions left, none when no finding sits in a rule's
-    /// scope. The pairs they are asked about are kept for [`Memory::cover`].
+    /// The rule judge's tasks over what the decisions left (Medium+ only; Low/Info findings are
+    /// skipped here because they do not hold a verdict or merge), none when no Medium+ finding
+    /// sits in a rule's scope. The pairs they are asked about are kept for [`Memory::cover`].
     ///
     /// # Errors
     /// When its template or schema is missing.
@@ -131,14 +132,20 @@ impl Memory {
         focus: &[String],
     ) -> Result<Vec<Task>, ContentError> {
         let (judged, _) = against::split(pool(settled, chain));
-        let pairs = rules::Pairs::new(&judged, &self.decisions, focus);
+        let pairs = rules::Pairs::new(
+            &judged,
+            &self.decisions,
+            focus,
+            rules::RuleScope::MediumPlus,
+        );
         self.asked.ruled = Some(pairs.pairs().to_vec());
         pairs.tasks(&judged)
     }
 
-    /// Covers by the project rules what the decisions left, `answers` the rule judges' in their
-    /// tasks' order when they were asked, read against the pairs [`Memory::rule_tasks`] kept; a
-    /// covered prior leaves the chain's ledger for the memory's, as `covered`.
+    /// Covers by the project rules what the decisions left (Medium+ only), `answers` the rule
+    /// judges' in their tasks' order when they were asked, read against the pairs
+    /// [`Memory::rule_tasks`] kept; a covered prior leaves the chain's ledger for the memory's, as
+    /// `covered`.
     pub(crate) fn cover(
         &mut self,
         settled: &mut Vec<Value>,
@@ -151,7 +158,12 @@ impl Memory {
         if !self.decisions.iter().any(|d| d.kind == RecordKind::Rule) || judged.is_empty() {
             return;
         }
-        let mut pairs = rules::Pairs::new(&judged, &self.decisions, focus);
+        let mut pairs = rules::Pairs::new(
+            &judged,
+            &self.decisions,
+            focus,
+            rules::RuleScope::MediumPlus,
+        );
         if let Some(asked) = kept {
             pairs.asked(asked);
         }

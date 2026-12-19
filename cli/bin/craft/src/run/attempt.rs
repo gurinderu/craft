@@ -19,6 +19,7 @@ use super::task::Task;
 fn backend(host: &Host) -> &'static str {
     match host.kind {
         HostKind::Codex => "codex",
+        HostKind::Agy => "agy",
         HostKind::Pi => "pi",
         HostKind::OpenCode if host.delegate.is_some() => "opencode-delegated",
         HostKind::OpenCode => "opencode",
