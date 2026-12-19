@@ -472,6 +472,17 @@ async fn agy_accepts_recovered_missing_file_read_but_vetoes_denied_and_other_too
         agy.run(&request(dir)).await,
         Err(AgentError::NoAnswer { stderr, .. }) if stderr == "Tool requires approval"
     ));
+    let agy = host(
+        dir,
+        &format!(
+            "printf '%s\\n' 'Permission denied for read_file' >&2\nprintf '%s\\n' '{missing}' '{GOOD}'"
+        ),
+    );
+    assert!(matches!(
+        agy.run(&request(dir)).await,
+        Err(AgentError::NoAnswer { stderr, stdout, .. })
+            if stderr == "Tool requires approval" && stdout.is_empty()
+    ));
 
     // Permission-denied read_file, denied write_file, run_command error, and unknown tool errors still veto.
     for (tool_info, expected) in [

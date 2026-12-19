@@ -396,8 +396,8 @@ having no task. Unknown is `null` (or absent), never `0`.
   and `costUsd` as the host reported them, `got` (`answered`, `blocked`, `unanswered`, `abandoned`,
   `limit`, `login`, `gone`, or `refused` — refused for its request rate and asked again, a line of
   its own before its task's next), `atMs`. opencode's `run --format json` step spends and pi's assistant
-  messages are summed; agy uses only the final result's usage, subtracting cache reads from input and counting
-  thinking within output, with no dollar price; a task the OpenCode 2.x plugin ran as a child session (`--delegate`) carries
+  messages are summed; agy uses only the final result's usage, keeping uncached `input_tokens` separate from
+  `cache_read_tokens` and counting thinking within `output_tokens`, with no dollar price; a task the OpenCode 2.x plugin ran as a child session (`--delegate`) carries
   its child session's own totals in its reply line (`tokens {input, output, cache_read,
   cache_write}` and `cost_usd`, reasoning counted as output, every step and compaction counted; a
   task retried after a child that broke reports none). A process that gave no answer or failed after its

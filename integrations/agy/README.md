@@ -41,14 +41,15 @@ For a pinned MCP store, supply the records from the calling session as [launch.m
 ## Permissions
 
 The [headless CLI](https://antigravity.google/docs/cli/headless) can finish successfully even when a tool
-needed approval. Craft discards an answer on `denied_actions` in the result, a tool error, or an approval
-or denial notice on stderr. Check the reported tool if the run is incomplete. A triage task reads the report
-by path; for a report outside the workspace, allow `read_file(/absolute/path/to/report.md)` for that file in
-the [CLI permissions](https://antigravity.google/docs/permissions).
+needed approval. Craft discards an answer on `denied_actions` in the result, a tool error (other than a
+recovered missing-path `TOOL_ERROR` on `read_file`, `view_file` or `list_dir`), or an approval or denial
+notice on stderr. Check the reported tool if the run is incomplete. A triage task reads the report by path;
+for a report outside the workspace, allow `read_file(/absolute/path/to/report.md)` for that file in the
+[CLI permissions](https://antigravity.google/docs/permissions).
 
 Session settings request the default mode, a terminal sandbox with `command(*)` inside it, explicit access to
 installed rubrics, and explicit denials for file writes (`write_file(*)`), MCP (`mcp(*)`), network URL tools
-(`read_url(*)`, `execute_url(*)`, `download_url(*)`), and unsandboxed access (`unsandboxed(*)`). This does not make the shell read-only. The host can inherit local rules, credentials
-and plugins, and sandbox support varies. Run untrusted repositories in an isolated environment with
-`--no-gate`. Plugin installation, the missing-login prompt, and headless auto-denial were checked with
-`agy` 1.5.32.
+(`read_url(*)`, `execute_url(*)`, `download_url(*)`), and unsandboxed access (`unsandboxed(*)`). This does
+not make the shell read-only. The host can inherit local rules, credentials and plugins, and sandbox support
+varies. Run untrusted repositories in an isolated environment with `--no-gate`. Plugin installation, the
+missing-login prompt, and headless auto-denial were checked with `agy` 1.5.32.

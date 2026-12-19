@@ -28,7 +28,8 @@ For Google Antigravity CLI, `craft review|triage|audit run --backend agy` accept
 `CRAFT_AGY_CONCURRENCY`. Use the [installed wrapper](../integrations/agy/README.md) to select its rubrics
 or set `CRAFT_ROOT` to the installed plugin's `craft/` directory. Each attempt sends one user event via
 stdin, with a temporary schema file. A successful process must supply a successful result with an object
-in `structured_output`; a tool error or an approval or denial notice leaves the attempt unanswered.
+in `structured_output`; a tool error (other than a recovered missing-path `TOOL_ERROR` on `read_file`,
+`view_file` or `list_dir`) or an approval or denial notice leaves the attempt unanswered.
 
 ## A delta after merging the trunk
 
