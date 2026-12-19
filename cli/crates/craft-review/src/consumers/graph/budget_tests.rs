@@ -10,12 +10,13 @@ use crate::consumers::symbols::Symbol;
 use crate::gate::lines::Lines;
 use crate::gate::tests::exe;
 
-/// A graph whose every call is logged to `log` and answers no rows, ready until `left` from now.
+/// A graph whose every call is logged to `log` and answers no rows, its index read again as
+/// ready and the same, ready until `left` from now.
 fn ready(t: &std::path::Path, left: Duration) -> (Ready, std::path::PathBuf) {
     let tool = t.join("cbm");
     let log = t.join("calls");
     let script = format!(
-        "#!/bin/sh\necho \"$3 $4\" >> '{}'\necho '{{\"columns\":[],\"rows\":[]}}'\n",
+        "#!/bin/sh\necho \"$3 $4\" >> '{}'\ncase \"$3\" in\n index_status) echo '{{\"status\":\"ready\"}}';;\n *) echo '{{\"columns\":[],\"rows\":[]}}';;\nesac\n",
         log.display()
     );
     exe::write_executable(&tool, &script).unwrap();
@@ -24,6 +25,7 @@ fn ready(t: &std::path::Path, left: Duration) -> (Ready, std::path::PathBuf) {
         project: "p".into(),
         index: Index::default(),
         deadline: Instant::now() + left,
+        unsettled: false,
     };
     (r, log)
 }
@@ -94,12 +96,35 @@ fn with_one_the_callers_still_get_the_budget_above_the_floor() {
 #[test]
 fn a_metrics_read_the_budget_cut_short_says_the_budget_ran_out() {
     let t = tempfile::tempdir().unwrap();
-    let (r, _) = ready(t.path(), Duration::ZERO);
+    // Less than the share kept for reading the index again: the first file is not asked.
+    let (r, _) = ready(t.path(), Duration::from_secs(3));
     let why = graph_metrics(&r, &changed()).unwrap_err();
     assert!(matches!(why, GraphError::Spent { .. }), "{why}");
     assert!(
         why.to_string()
             .starts_with("the graph's budget ran out before"),
         "{why}"
+    );
+}
+
+#[test]
+fn a_time_cut_answer_is_kept_only_from_a_run_whose_index_was_ready_as_it_stood() {
+    let t = tempfile::tempdir().unwrap();
+    for (unsettled, kept) in [(false, true), (true, false)] {
+        let (mut r, _) = ready(t.path(), Duration::from_secs(3));
+        r.unsettled = unsettled;
+        let (answer, lasts) =
+            crate::consumers::answer::Answer::of(Ok(r), &found(), &changed(), true);
+        assert!(!answer.skipped.is_empty(), "{answer:?}");
+        assert_eq!(lasts, kept, "unsettled: {unsettled}");
+    }
+}
+
+#[test]
+fn the_walk_names_every_bound_a_kept_answer_follows_from() {
+    assert_eq!(
+        super::walk("cbm"),
+        "budget 90s, question 30s, recheck 5s, metrics floor 20s, 50 rows a symbol, 500 rows a \
+         file, 40 files"
     );
 }

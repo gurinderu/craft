@@ -191,6 +191,19 @@ fn a_consumers_list_built_otherwise_at_one_head_moves_the_brief_of_a_lens_it_bri
 }
 
 #[test]
+fn the_report_s_word_that_the_graph_s_answer_was_reused_leaves_the_brief_as_it_was() {
+    let with = |list: crate::consumers::Consumers| {
+        let mut c = ctx();
+        c.consumers = list;
+        LENSES.map(|l| digest(&c, l, &plan("i"), &rules("b1")))
+    };
+    let asked = cut_list("/runs/r1/consumers.json", "");
+    let mut reused = asked.clone();
+    reused.graph_reused = "not asked again: this head's answer was kept at 2026-01-01T00:00:00.000Z, and that answer was taken".into();
+    assert_eq!(with(asked), with(reused));
+}
+
+#[test]
 fn the_framing_and_the_scout_s_own_words_leave_the_brief_as_it_was() {
     let base = after(|_, _, _| {});
     let kept: [(&str, Change); 7] = [

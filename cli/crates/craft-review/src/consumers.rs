@@ -10,6 +10,7 @@
 
 use serde::{Deserialize, Serialize};
 
+mod answer;
 mod attrs;
 mod braces;
 pub mod cbm;
@@ -17,6 +18,7 @@ mod changed;
 mod fresh;
 mod gaps;
 mod graph;
+mod kept;
 mod list;
 mod make;
 mod names;
@@ -91,6 +93,10 @@ pub struct Consumers {
     /// Why the code graph was not one of them.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub graph_skipped: String,
+    /// The graph's answer taken as an earlier run of this head kept it, not asked again, and when
+    /// that run kept it (realm @nick/craft, node #89): the report's alone, never a lens's brief.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub graph_reused: String,
     /// Whether the binary brought the graph's index to this checkout, ready to ask: the consumers
     /// list's source, and the metrics lenses' gate (realm @nick/craft, node #529).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
