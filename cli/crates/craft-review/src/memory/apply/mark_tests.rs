@@ -51,6 +51,18 @@ fn a_reason_within_1200_is_shown_whole_and_a_longer_one_cut_within_it_the_cut_sa
 }
 
 #[test]
+fn multibyte_utf8_in_the_kept_prefix_is_counted_in_utf16_units() {
+    let room = 1200 - crate::js::len(REASON_CUT);
+    // é (2 UTF-8 bytes, 1 UTF-16 unit), 中 (3 UTF-8 bytes, 1 UTF-16 unit), 😀 (4 UTF-8 bytes, 2 UTF-16 units).
+    let prefix = format!("é中😀{}", "a".repeat(room - 4));
+    assert_eq!(crate::js::len(&prefix), room);
+    let over = format!("{prefix}{}", "b".repeat(400));
+    let shown = shown_reason(&over);
+    assert_eq!(crate::js::len(&shown), 1200);
+    assert_eq!(shown, format!("{prefix}{REASON_CUT}"));
+}
+
+#[test]
 fn a_finding_a_long_reason_sets_aside_carries_it_cut_in_its_mark_and_its_deferral() {
     let body = reason_of(1605);
     let shown = shown_reason(&body).into_owned();
