@@ -10,10 +10,7 @@ Per finding, decide:
 - refuted: is the technical claim itself false?
 - premiseSupported: name the one claim that, if false, makes the finding evaporate. If it lives outside the cited line, OPEN the claimed off-site evidence and check it shows that. false when the premise is off-site and the evidence is empty, wrong, or merely restates the cited line. Unsupported is NOT disproven — do not raise refuted for it. {{dependencySource}}
 - {{harmQuestion}}
-{{exclusions}}
-CHANGE CONTEXT:
-Diff base: {{base}}. Review diff with `git diff {{range}}`.{{sources}}
-
+{{exclusions}}{{changeContext}}
 BATCH ({{count}} findings):
 {{findings}}
 

@@ -453,6 +453,7 @@ mod tests {
             schema: None,
             allowed_tools: Vec::new(),
             cwd: PathBuf::from("."),
+            needs_skills: true,
         }
     }
 

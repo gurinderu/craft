@@ -19,9 +19,9 @@ use crate::{AgentBackend, AgentError, AgentReply, AgentRequest, Spent, subproces
 /// tool. Bash is not contained: pi has no sandbox.
 const TOOLS: &str = "read,bash,grep,find,ls";
 
-/// Prompts larger than this byte limit travel on piped stdin rather than as a CLI argv element,
+/// Prompts larger than this byte limit travel on piped stdin rather than as a CLI `argv` element,
 /// staying well clear of Linux's 128 KiB `MAX_ARG_STRLEN` (`E2BIG`) ceiling when rubrics are
-/// inlined (realm @nick/craft, node #1046).
+/// inlined (realm `@nick/craft`, node #1046).
 pub const ARGV_PROMPT_LIMIT: usize = 32 * 1024;
 
 /// Runs agents through `pi -p`.
@@ -162,6 +162,7 @@ mod tests {
             schema: None,
             allowed_tools: Vec::new(),
             cwd: PathBuf::from("/repo"),
+            needs_skills: true,
         };
         let argv = Pi::argv(&request);
         assert_eq!(
@@ -208,6 +209,7 @@ mod tests {
             schema: None,
             allowed_tools: Vec::new(),
             cwd: PathBuf::from("/repo"),
+            needs_skills: true,
         };
         let (argv, stdin) = Pi::invocation(&request);
         assert!(
@@ -217,21 +219,30 @@ mod tests {
         assert!(!argv.iter().any(|a| a == "--"));
         assert_eq!(stdin, huge.as_bytes());
 
-        // Right at the threshold stays in argv; one byte over moves to stdin.
+        // Above `32 + 1024` (kills `* -> +` mutant) and up to `32 * 1024` stays in argv; one byte
+        // over moves to stdin.
+        let mid = AgentRequest {
+            prompt: "a".repeat(32 + 1024 + 1),
+            ..request.clone()
+        };
+        let (argv_mid, stdin_mid) = Pi::invocation(&mid);
+        assert_eq!(stdin_mid, b"");
+        assert_eq!(argv_mid.last().map(String::len), Some(32 + 1024 + 1));
+
         let at_limit = AgentRequest {
-            prompt: "a".repeat(ARGV_PROMPT_LIMIT),
+            prompt: "a".repeat(32 * 1024),
             ..request.clone()
         };
         let (argv_at, stdin_at) = Pi::invocation(&at_limit);
-        assert!(stdin_at.is_empty());
-        assert_eq!(argv_at.last().map(String::len), Some(ARGV_PROMPT_LIMIT));
+        assert_eq!(stdin_at, b"");
+        assert_eq!(argv_at.last().map(String::len), Some(32 * 1024));
 
         let over_limit = AgentRequest {
-            prompt: "a".repeat(ARGV_PROMPT_LIMIT + 1),
+            prompt: "a".repeat(32 * 1024 + 1),
             ..request
         };
         let (argv_over, stdin_over) = Pi::invocation(&over_limit);
-        assert_eq!(stdin_over.len(), ARGV_PROMPT_LIMIT + 1);
+        assert_eq!(stdin_over.len(), 32 * 1024 + 1);
         assert!(!argv_over.iter().any(|a| a == "--"));
     }
 }

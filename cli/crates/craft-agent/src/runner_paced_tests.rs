@@ -138,6 +138,7 @@ fn req(label: String, model: Option<&str>) -> AgentRequest {
         schema: None,
         allowed_tools: Vec::new(),
         cwd: PathBuf::from("."),
+        needs_skills: true,
     }
 }
 

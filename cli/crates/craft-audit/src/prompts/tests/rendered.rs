@@ -15,6 +15,14 @@ fn a_verifier_prompt_judges_each_finding_of_its_batch_by_index() {
         p.contains("BATCH (2 findings):") && p.contains("(0..1)"),
         "{p}"
     );
+    assert!(
+        !p.contains("git diff --merge-base ''") && !p.contains("CHANGE CONTEXT:"),
+        "whole-project audit verifier must omit empty-base diff context: {p}"
+    );
+    assert!(
+        !p.contains("=== INLINED RUBRIC:"),
+        "installed_only audit verifier must never inline compiled-in rubrics: {p}"
+    );
     assert_eq!(verify_schema().unwrap()["required"], json!(["verdicts"]));
 }
 

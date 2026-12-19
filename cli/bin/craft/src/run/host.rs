@@ -121,8 +121,10 @@ impl Host {
         };
         let prompt = read(&task.prompt_file)?;
         let skills_dir = craft_review::prompts::plugin_path(root, "skills");
-        let needs_skills =
-            craft_review::prompts::skills::needs_external_skills(&prompt, Some(&skills_dir));
+        // Consumer extra lenses (`.claude/agents/<agent>.md`) may name craft skills in `body`, so
+        // always keep external skill access and the skill line when a consumer agent is present.
+        let needs_skills = task.consumer_agent.is_some()
+            || craft_review::prompts::skills::needs_external_skills(&prompt, Some(&skills_dir));
         let (prompt, schema, agent) = match self.kind {
             HostKind::Codex | HostKind::Agy => {
                 let schema: Value = serde_json::from_str(&read(&task.schema_file)?)
@@ -140,7 +142,11 @@ impl Host {
             }
             HostKind::Pi => {
                 let file = pi_prompt_file(task, &prompt, root)?;
-                (pi_message(body, task, &file, root), None, None)
+                (
+                    pi_message(body, task, &file, root, needs_skills),
+                    None,
+                    None,
+                )
             }
             HostKind::OpenCode => {
                 let mcp = mcp_recall(task, repo);
@@ -159,7 +165,7 @@ impl Host {
                     own_message(&prompt, &read(&task.schema_file)?, &skills, wave_nonce)
                 } else {
                     let file = pi_prompt_file(task, &prompt, root)?;
-                    pi_message(body, task, &file, root)
+                    pi_message(body, task, &file, root, needs_skills)
                 };
                 (message, None, Some(place.agent))
             }
@@ -174,6 +180,7 @@ impl Host {
             schema,
             allowed_tools: Vec::new(),
             cwd: repo.to_path_buf(),
+            needs_skills,
         })
     }
 }
@@ -221,17 +228,26 @@ pub(crate) fn prompt_copy(prompt_file: &Path) -> PathBuf {
 }
 
 /// The message a pi or opencode task is given: the agent's body, if any, then the task, which reads its prompt
-/// file and prints its answer in a `craft-answer` block, then where craft's skills are.
-pub(crate) fn pi_message(body: &str, task: &Task, prompt_file: &Path, root: &Path) -> String {
+/// file and prints its answer in a `craft-answer` block, then where craft's skills are when external
+/// (non-inlined) skills are needed.
+pub(crate) fn pi_message(
+    body: &str,
+    task: &Task,
+    prompt_file: &Path,
+    root: &Path,
+    needs_skills: bool,
+) -> String {
     let what = format!(
         "Read the file {} and do exactly what it says: it is your whole task — run no gate, give no verdict and write no run record of your own beyond what it asks. When done, print your answer as one JSON object at the end of your reply, in a fenced block of its own opened with ```craft-answer and closed with ```, matching the schema in {}; put nothing else in that block, and no example after it in one. Do not write or change any file.",
         prompt_file.display(),
         task.schema_file.display()
     );
-    spell_root(
-        &format!("{}\n\n{}", headed(body, &what), skill_line(root)),
-        root,
-    )
+    let message = if needs_skills {
+        format!("{}\n\n{}", headed(body, &what), skill_line(root))
+    } else {
+        headed(body, &what)
+    };
+    spell_root(&message, root)
 }
 
 /// What an opencode task on craft's own agent says when it is done.
@@ -269,6 +285,7 @@ fn own_message(prompt: &str, schema: &str, skills: &str, nonce: &str) -> String 
 
 /// A fresh random word for one parallel wave's block markers: the hash of the time under a
 /// randomly keyed hasher, each wave keyed anew, so no text written before the wave can name it.
+#[must_use]
 pub(crate) fn nonce() -> String {
     let mut h = RandomState::new().build_hasher();
     h.write_u128(

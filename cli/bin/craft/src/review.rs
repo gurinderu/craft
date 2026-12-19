@@ -134,6 +134,7 @@ async fn run_one<B: AgentBackend + 'static>(
         schema: spec.schema,
         allowed_tools: spec.allowed_tools,
         cwd,
+        needs_skills: true,
     };
     let stopped_with = Cell::new(INTERRUPTED);
     let batch = run_until(

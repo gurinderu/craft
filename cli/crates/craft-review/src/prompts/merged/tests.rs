@@ -97,6 +97,35 @@ fn a_rubric_every_member_shares_is_inlined_once_and_distinct_rubrics_join_cleanl
         merged_lens_prompt(&PromptContext::default(), &[at(&rust), at(&general)], None).unwrap();
     assert!(mixed.contains("\n=== INLINED RUBRIC: rust-review ===\n"));
     assert!(mixed.contains("\n=== INLINED RUBRIC: rust-navigation ===\n"));
+
+    // Merging `sql-queries` across rust (sql-review + rust-navigation) and general (sql-review)
+    // must emit the shared `sql-review` block once rather than duplicating it.
+    let sql_at = |profile| LensIn {
+        profile,
+        lens: "sql-queries",
+        plan: &plan,
+        pathspec: "",
+        prior: "none yet",
+    };
+    let sql_merged = merged_lens_prompt(
+        &PromptContext::default(),
+        &[sql_at(&rust), sql_at(&general)],
+        None,
+    )
+    .unwrap();
+    assert_eq!(
+        sql_merged
+            .matches("=== INLINED RUBRIC: sql-review ===")
+            .count(),
+        1,
+        "shared sql-review rubric must be deduplicated across merged profiles"
+    );
+    assert_eq!(
+        sql_merged
+            .matches("=== INLINED RUBRIC: rust-navigation ===")
+            .count(),
+        1,
+    );
     merged_lens_prompt(&PromptContext::default(), &[], None).unwrap_err();
 }
 

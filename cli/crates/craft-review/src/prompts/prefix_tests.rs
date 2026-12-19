@@ -291,4 +291,121 @@ fn parallel_merged_lenses_and_adjudicators_share_their_prefixes() {
     assert!(adj_prefix.contains("METHOD:"));
     assert!(adj_prefix.contains("=== INLINED RUBRIC: rust-review ==="));
     assert!(adj_prefix.contains("FINDING: ["));
+
+    // Adjudicator for `"review-rules"` (general / non-Rust/Nix/SQL profiles) inlines severity,
+    // classes, and sweeps alongside SKILL.md so it is self-contained without disk reads.
+    let adj_gen = adjudicate_prompt(&ctx, &row1, "review-rules").unwrap();
+    assert!(adj_gen.contains("=== INLINED RUBRIC: review-rules ==="));
+    assert!(adj_gen.contains("# Severity"), "missing severity.md");
+    assert!(
+        adj_gen.contains("CONV") && adj_gen.contains("LIFE"),
+        "missing classes.md"
+    );
+    assert!(
+        adj_gen.contains("sibling sweep") || adj_gen.contains("Sibling sweep"),
+        "missing sweeps.md"
+    );
+    assert_eq!(skills::block(&ctx, &adj_gen), "");
+}
+
+#[test]
+fn installed_only_disables_all_inlining_and_uses_disk_load_instructions() {
+    let mut ctx = ctx_with_consumers();
+    ctx.installed_only = true;
+    let rust = Profile::load("rust").unwrap();
+    let plan = plan();
+    let pathspec = rust.pathspec(&[]);
+
+    let lp = lens_prompt(
+        &ctx,
+        &LensIn {
+            profile: &rust,
+            lens: "correctness",
+            plan: &plan,
+            pathspec: &pathspec,
+            prior: "none yet",
+        },
+    )
+    .unwrap();
+    assert!(!lp.contains("=== INLINED RUBRIC:"), "{lp}");
+    assert!(lp.contains("Load the rust-review skill for the rubric and the rust-navigation skill"));
+    assert!(lp.contains("from the rust-review skill's rules.md"));
+    assert!(lp.contains("before judging, read each rubric file the SKILL FILES block"));
+    assert!(!lp.contains("do NOT re-read them from disk"));
+
+    let neg = lens_prompt(
+        &ctx,
+        &LensIn {
+            profile: &rust,
+            lens: "negative-space",
+            plan: &plan,
+            pathspec: &pathspec,
+            prior: "none yet",
+        },
+    )
+    .unwrap();
+    assert!(!neg.contains("=== INLINED RUBRIC:"), "{neg}");
+    assert!(neg.contains("Load the rust-navigation skill for whole-repo search; use"));
+
+    let f = json!({
+        "severity": "High", "title": "t", "file": "src/a.rs", "line": 1,
+        "why": "w", "source": "correctness"
+    });
+    let vp = verify_prompt(&ctx, &rust, &f, 0, "").unwrap();
+    assert!(!vp.contains("=== INLINED RUBRIC:"), "{vp}");
+
+    let mut audit_ctx = ctx.clone();
+    audit_ctx.base = String::new();
+    let bvp = batch_verify_prompt(&audit_ctx, &rust, &[&f]).unwrap();
+    assert!(!bvp.contains("=== INLINED RUBRIC:"), "{bvp}");
+    assert!(!bvp.contains("CHANGE CONTEXT:"), "{bvp}");
+    assert!(!bvp.contains("git diff --merge-base ''"), "{bvp}");
+
+    let row = LedgerRow {
+        severity: "High".into(),
+        title: "t".into(),
+        file: "src/a.rs".into(),
+        line: 1,
+        ..LedgerRow::default()
+    };
+    let ap = adjudicate_prompt(&ctx, &row, "rust-review").unwrap();
+    assert!(!ap.contains("=== INLINED RUBRIC:"), "{ap}");
+    assert!(ap.contains("Load the rust-review skill for the rubric."));
+}
+
+#[test]
+fn unknown_fp_rules_and_nav_skill_fall_back_to_disk_load_instead_of_dropping() {
+    let ctx = ctx_with_consumers();
+    let mut custom = Profile::load("rust").unwrap();
+    custom.nav_skill = "custom-navigation".into();
+    custom.fp_rules = "custom-fp.md".into();
+    let plan = plan();
+    let pathspec = custom.pathspec(&[]);
+
+    let lp = lens_prompt(
+        &ctx,
+        &LensIn {
+            profile: &custom,
+            lens: "correctness",
+            plan: &plan,
+            pathspec: &pathspec,
+            prior: "none yet",
+        },
+    )
+    .unwrap();
+    assert!(lp.contains("=== INLINED RUBRIC: rust-review ==="));
+    assert!(
+        lp.contains("Load the custom-navigation skill for context expansion."),
+        "unknown nav_skill must fall back to disk load: {lp}"
+    );
+
+    let f = json!({
+        "severity": "High", "title": "t", "file": "src/a.rs", "line": 1,
+        "why": "w", "source": "correctness"
+    });
+    let vp = verify_prompt(&ctx, &custom, &f, 0, "").unwrap();
+    assert!(
+        vp.contains("Load the rust-review skill's `custom-fp.md`."),
+        "unknown fp_rules must fall back to disk load: {vp}"
+    );
 }

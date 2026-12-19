@@ -110,7 +110,7 @@ pub fn lens_prompt(
             ("files", listed.join("\n")),
             ("lsp", if nav { " + LSP".into() } else { String::new() }),
             ("dependencySource", content::text("dependency-source")?),
-            ("ruleId", prompts::rule_id(profile, &lens.id)?),
+            ("ruleId", prompts::rule_id(ctx, profile, &lens.id)?),
             ("alreadyFound", already_found(seeds)?),
         ]),
     )?;

@@ -105,6 +105,7 @@ async fn the_ask_reaches_the_host_exactly_as_a_task_s_run_does() {
         schema: None,
         allowed_tools: Vec::new(),
         cwd: repo.clone(),
+        needs_skills: true,
     };
     let _ran = Via::tasks(&oc, &root, &repo).opencode().run(&request).await;
     let lines = calls(dir.path());

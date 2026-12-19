@@ -147,9 +147,9 @@ pub(super) fn range(ctx: &PromptContext) -> String {
     )
 }
 
-/// The REVIEW RULES block every judging lens carries: HARM, and the compiled-in review-rules
+/// The REVIEW RULES block every judging lens carries: HARM, and the compiled-in `review-rules`
 /// (`severity.md`, `classes.md`, `sweeps.md`); audit tasks (`installed_only`) read from the
-/// installed directory instead (realm @nick/craft, #714).
+/// installed directory instead (realm `@nick/craft`, #714).
 ///
 /// # Errors
 /// When its content file is missing.
@@ -174,21 +174,46 @@ pub fn rules(ctx: &PromptContext) -> Result<String, ContentError> {
     )
 }
 
-/// The Tier 1 rubric block for `profile`'s `lens`: compiled-in review-relevant sections + rule
-/// catalog + navigation skill when craft carries them, else an instruction to load the skill.
-pub(super) fn rubric_block(profile: &Profile, lens: &str) -> Result<String, ContentError> {
+/// The Tier 1 rubric block for `profile`'s `lens` and whether it was inlined: compiled-in
+/// review-relevant sections + rule catalog + navigation skill when craft carries them and
+/// `ctx.installed_only` is false, else an instruction to load the skill from disk.
+pub(super) fn rubric_block(
+    ctx: &PromptContext,
+    profile: &Profile,
+    lens: &str,
+) -> Result<(String, bool), ContentError> {
     let skill = profile.rubric_of(lens);
-    if let Some(inlined) =
-        crate::rubric_inline::lens_rubric(&profile.id, skill, &profile.nav_skill)?
+    if !ctx.installed_only
+        && let Some(mut inlined) =
+            crate::rubric_inline::lens_rubric(&profile.id, skill, &profile.nav_skill)?
     {
-        return Ok(inlined);
+        if !profile.nav_skill.is_empty() && profile.nav_skill != "rust-navigation" {
+            inlined.push_str(&format!(
+                "\n\nLoad the {} skill for context expansion.",
+                profile.nav_skill
+            ));
+        }
+        return Ok((inlined, true));
     }
     let nav = if profile.nav_skill.is_empty() {
         String::new()
     } else {
         format!(" and the {} skill for context expansion", profile.nav_skill)
     };
-    Ok(format!("Load the {skill} skill for the rubric{nav}."))
+    Ok((
+        format!("Load the {skill} skill for the rubric{nav}."),
+        false,
+    ))
+}
+
+/// The lens prompt's `- RUBRIC:` line: forbids re-reading inlined rubrics when inlined, or tells
+/// the lens to read the external `SKILL FILES` block whole on `installed_only` / disk-load paths.
+pub(super) fn rubric_instruction(inlined: bool) -> &'static str {
+    if inlined {
+        "the review rules and language rubric above are already inlined for you — do NOT re-read them from disk. If a SKILL FILES block appears at the end of this prompt for an additional specialty skill, read each file it names WHOLE with the Read tool (never `head`, `sed -n`, `cat | cut` or a partial range) and list its absolute path in `rubricRead`; otherwise leave `rubricRead` empty (`[]`)."
+    } else {
+        "before judging, read each rubric file the SKILL FILES block at the end of this prompt names WHOLE with the Read tool (never `head`, `sed -n`, `cat | cut` or a partial range) and from its directory the files it names that your lens needs, whole too; list each file you read whole in `rubricRead`."
+    }
 }
 
 pub(super) fn repo_rules_line(paths: &[String]) -> Result<String, ContentError> {
@@ -227,7 +252,8 @@ pub(super) fn spec_line(plan: &Plan) -> Result<String, ContentError> {
     if plan.spec.is_empty() {
         return Ok(String::new());
     }
-    content::prompt("lens-spec", &vars([("spec", plan.spec.clone())]))
+    let spec = crate::rubric_inline::defang_fences(&plan.spec);
+    content::prompt("lens-spec", &vars([("spec", spec)]))
 }
 
 /// The plan's HOT FILES line, empty without any.
@@ -299,12 +325,14 @@ pub(super) fn common_vars(
     } = *at;
     // The binary runs them (realm @nick/craft, node #648): the lens is told, not asked to.
     let mutants = profile.id == "rust" && lens == "tests" && ctx.mutants;
+    let (rubric, inlined) = rubric_block(ctx, profile, lens)?;
     Ok(vars([
         ("lens", lens.to_owned()),
         ("lang", profile.lang.clone()),
         ("rubricSkill", profile.rubric_of(lens).to_owned()),
-        ("rubric", rubric_block(profile, lens)?),
-        ("ruleId", rule_id(profile, lens)?),
+        ("rubric", rubric),
+        ("rubricInstruction", rubric_instruction(inlined).to_owned()),
+        ("ruleId", rule_id(ctx, profile, lens)?),
         ("brief", spec.brief_text()?),
         ("catalogue", catalogue_line(ctx, spec)?),
         ("rules", rules(ctx)?),
@@ -460,17 +488,20 @@ pub(super) fn re_review(ctx: &PromptContext) -> Result<String, ContentError> {
     content::prompt(name, &vars([("base", shown_base(ctx))]))
 }
 
-/// The lens prompt's RULE ID line: cite the catalog of `lens`'s rubric, or, a rubric with none,
-/// leave it empty.
+/// The lens prompt's RULE ID line: cite the catalog of `lens`'s rubric (inlined when compiled in
+/// and not `installed_only`, else its `rules.md` on disk), or, a rubric with none, leave it empty.
 ///
 /// # Errors
 /// When its content file is missing.
-pub fn rule_id(profile: &Profile, lens: &str) -> Result<String, ContentError> {
+pub fn rule_id(ctx: &PromptContext, profile: &Profile, lens: &str) -> Result<String, ContentError> {
     if profile.catalog_of(lens) {
-        content::prompt(
-            "lens-rule-id",
-            &vars([("rubricSkill", profile.rubric_of(lens).to_owned())]),
-        )
+        let skill = profile.rubric_of(lens);
+        let source = if !ctx.installed_only && crate::rubric_inline::has_lens_rubric(skill) {
+            format!("the inlined {skill} rules catalog above")
+        } else {
+            format!("the {skill} skill's rules.md")
+        };
+        content::prompt("lens-rule-id", &vars([("catalogSource", source)]))
     } else {
         content::text("lens-rule-id-none")
     }
@@ -491,14 +522,13 @@ pub(super) fn negative_space_vars(
     let spec = if plan.spec.is_empty() {
         String::new()
     } else {
-        content::prompt(
-            "lens-negative-space-spec",
-            &vars([("spec", plan.spec.clone())]),
-        )?
+        let safe_spec = crate::rubric_inline::defang_fences(&plan.spec);
+        content::prompt("lens-negative-space-spec", &vars([("spec", safe_spec)]))?
     };
+    let (rubric, inlined) = rubric_block(ctx, profile, "negative-space")?;
     let nav_use = if profile.nav_skill.is_empty() {
         "Use".to_owned()
-    } else if profile.nav_skill == "rust-navigation" {
+    } else if !ctx.installed_only && inlined && profile.nav_skill == "rust-navigation" {
         "Use the inlined rust-navigation guidance above and".to_owned()
     } else {
         format!(
@@ -508,7 +538,7 @@ pub(super) fn negative_space_vars(
     };
     Ok(vars([
         ("lang", profile.lang.clone()),
-        ("rubric", rubric_block(profile, "negative-space")?),
+        ("rubric", rubric),
         ("brief", lens.brief_text()?),
         ("navUse", nav_use),
         ("base", base_label(ctx)?),

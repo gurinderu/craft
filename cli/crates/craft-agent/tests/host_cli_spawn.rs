@@ -31,6 +31,7 @@ fn request(cwd: &Path) -> AgentRequest {
         ),
         allowed_tools: Vec::new(),
         cwd: cwd.to_path_buf(),
+        needs_skills: true,
     }
 }
 
@@ -123,6 +124,32 @@ printf 'Done.\n```craft-answer\n{"a": "y"}\n```\n'"#;
     assert_eq!(
         std::fs::read_to_string(dir.path().join("prompt.txt")).unwrap(),
         "the prompt"
+    );
+}
+
+#[tokio::test]
+async fn pi_streams_large_prompt_over_stdin_without_deadlocking_on_large_output() {
+    let dir = tempfile::tempdir().unwrap();
+    // Write >75 KiB to stderr BEFORE reading stdin (>80 KiB): sequential stdin-write-then-wait
+    // deadlocks against the 64 KiB Linux pipe buffer, while concurrent feed + drain finishes fast.
+    let body = r#"dd if=/dev/zero bs=1024 count=80 2>/dev/null | tr '\0' 'e' >&2
+cat > stdin.txt
+printf 'Done.\n```craft-answer\n{"a": "big"}\n```\n'"#;
+    let large_prompt = "prompt-line-payload\n".repeat(4500); // > 80 KiB (> ARGV_PROMPT_LIMIT and > 64 KiB pipe)
+    assert!(large_prompt.len() > 80 * 1024);
+    let mut req = request(dir.path());
+    req.prompt.clone_from(&large_prompt);
+    let reply = tokio::time::timeout(
+        Duration::from_secs(5),
+        pi(script(dir.path(), "pi-big", body).unwrap()).run(&req),
+    )
+    .await
+    .expect("large piped stdin + large stderr must not deadlock")
+    .unwrap();
+    assert_eq!(reply.structured, Some(json!({"a": "big"})));
+    assert_eq!(
+        std::fs::read_to_string(dir.path().join("stdin.txt")).unwrap(),
+        large_prompt
     );
 }
 

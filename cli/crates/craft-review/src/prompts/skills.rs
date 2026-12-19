@@ -58,15 +58,13 @@ pub fn named_skills() -> Result<Vec<String>, crate::content::ContentError> {
     Ok(known(&crate::profile::Profile::all()?))
 }
 
-/// The skill names `prompt` mentions outside inlined rubric blocks, each once, in appearance order.
-#[must_use]
-pub fn mentioned(prompt: &str) -> Vec<String> {
+/// The skill names `text` mentions, without stripping any blocks, each once, in appearance order.
+fn mentioned_raw(text: &str) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
     let Some(re) = NAMED.as_ref() else {
         return out;
     };
-    let visible = crate::rubric_inline::strip_inlined_blocks(prompt);
-    for c in re.captures_iter(&visible) {
+    for c in re.captures_iter(text) {
         let name = c[1].to_ascii_lowercase();
         if !out.contains(&name) {
             out.push(name);
@@ -75,8 +73,16 @@ pub fn mentioned(prompt: &str) -> Vec<String> {
     out
 }
 
-/// Whether `prompt` needs external skill files from disk (false when craft inlined its rubrics
-/// and no `SKILL FILES:` block or plugin skills path remains).
+/// The skill names `prompt` mentions outside trusted-prefix inlined rubric blocks, each once, in
+/// appearance order.
+#[must_use]
+pub fn mentioned(prompt: &str) -> Vec<String> {
+    let visible = crate::rubric_inline::strip_inlined_blocks(prompt);
+    mentioned_raw(&visible)
+}
+
+/// Whether `prompt` needs external skill files from disk (false when craft inlined its rubrics in
+/// the trusted prefix and no `SKILL FILES:` block or plugin skills path remains).
 #[must_use]
 pub fn needs_external_skills(prompt: &str, skills_dir: Option<&Path>) -> bool {
     if crate::rubric_inline::inlined_skills(prompt).is_empty() {
@@ -115,17 +121,22 @@ fn resolve(ctx: &PromptContext, prompt: &str) -> (Vec<(String, PathBuf)>, Vec<St
 }
 
 /// [`resolve`], a name the root lacks kept as missing only when the plugin has its directory or
-/// `known` holds it.
+/// `known` holds it. When `ctx.installed_only` is set (`craft-audit`, realm @nick/craft, #714),
+/// nothing is stripped or excluded as inlined.
 fn resolve_known(
     ctx: &PromptContext,
     prompt: &str,
     known: &[String],
 ) -> (Vec<(String, PathBuf)>, Vec<String>) {
-    let inlined = crate::rubric_inline::inlined_skills(prompt);
-    let names: Vec<String> = mentioned(prompt)
-        .into_iter()
-        .filter(|name| !inlined.iter().any(|s| s == name))
-        .collect();
+    let names: Vec<String> = if ctx.installed_only {
+        mentioned_raw(prompt)
+    } else {
+        let inlined = crate::rubric_inline::inlined_skills(prompt);
+        mentioned(prompt)
+            .into_iter()
+            .filter(|name| !inlined.iter().any(|s| s == name))
+            .collect()
+    };
     // A root that holds no skills at all is as good as none: every name is left without a file.
     let Some(root) = root(ctx).filter(|r| holds_skills(r)) else {
         return (Vec::new(), names);

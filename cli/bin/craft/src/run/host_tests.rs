@@ -451,3 +451,93 @@ fn parallel_opencode_wave_tasks_share_prefix_through_tiers_0_1_2_and_omit_skill_
         "each wave gets its own fresh nonce"
     );
 }
+
+#[test]
+fn all_hosts_honor_needs_skills_for_inlined_external_catalogue_and_consumer_agents() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = Path::new("/plugin");
+    let inlined_prompt = "=== INLINED RUBRIC: review-rules ===\nrules\n=== END INLINED RUBRIC: review-rules ===\n\nCHANGE CONTEXT:\nDiff base: `main`.";
+    let with_catalogue = format!(
+        "{inlined_prompt}\nRACE CATALOGUE: `/plugin/skills/distributed-races/catalogue.md`"
+    );
+    let with_skill_files = format!(
+        "{inlined_prompt}\n\nSKILL FILES:\n- `rust-unsafe`: `/plugin/skills/rust-unsafe/SKILL.md`"
+    );
+
+    let mut oc_own = host(HostKind::OpenCode);
+    oc_own.agents = Some(vec!["review-task".into(), "rust-reviewer".into()]);
+    let oc_task = host(HostKind::OpenCode);
+
+    let cases: [(&str, Host, Option<&str>); 5] = [
+        ("codex", host(HostKind::Codex), None),
+        ("agy", host(HostKind::Agy), None),
+        ("pi", host(HostKind::Pi), None),
+        ("opencode review-task", oc_task, None),
+        ("opencode own", oc_own, Some("rust-reviewer")),
+    ];
+
+    for (name, h, agent_type) in cases {
+        // 1. All rubrics inlined, no external skill/catalogue, no consumer agent -> omits skill_line & needs_skills=false.
+        let mut t = task(dir.path(), inlined_prompt);
+        t.agent_type = agent_type.map(str::to_owned);
+        let r = h.request(&t, "BUILT-IN BODY", (root, dir.path())).unwrap();
+        assert!(!r.needs_skills, "{name}: expected needs_skills=false");
+        assert!(
+            !r.prompt.contains("read it from there."),
+            "{name}: all-inlined task must omit skill_line: {}",
+            r.prompt
+        );
+
+        // 2. External catalogue path without `SKILL FILES:` -> keeps skill_line & needs_skills=true.
+        let mut t_cat = task(dir.path(), &with_catalogue);
+        t_cat.agent_type = agent_type.map(str::to_owned);
+        let r_cat = h
+            .request(&t_cat, "BUILT-IN BODY", (root, dir.path()))
+            .unwrap();
+        assert!(
+            r_cat.needs_skills,
+            "{name}: catalogue path requires needs_skills=true"
+        );
+        assert!(
+            r_cat.prompt.contains("read it from there."),
+            "{name}: catalogue path must retain skill_line: {}",
+            r_cat.prompt
+        );
+
+        // 3. External specialty skill (`SKILL FILES:`) -> keeps skill_line & needs_skills=true.
+        let mut t_sf = task(dir.path(), &with_skill_files);
+        t_sf.agent_type = agent_type.map(str::to_owned);
+        let r_sf = h
+            .request(&t_sf, "BUILT-IN BODY", (root, dir.path()))
+            .unwrap();
+        assert!(
+            r_sf.needs_skills,
+            "{name}: SKILL FILES requires needs_skills=true"
+        );
+        assert!(
+            r_sf.prompt.contains("read it from there."),
+            "{name}: SKILL FILES must retain skill_line: {}",
+            r_sf.prompt
+        );
+
+        // 4. Consumer agent (`consumer_agent = Some(...)`) even with all-inlined prompt -> keeps skill_line & needs_skills=true.
+        let mut t_consumer = task(dir.path(), inlined_prompt);
+        t_consumer.consumer_agent = Some("project-reviewer".into());
+        let r_consumer = h
+            .request(
+                &t_consumer,
+                "Load the rust-security skill.",
+                (root, dir.path()),
+            )
+            .unwrap();
+        assert!(
+            r_consumer.needs_skills,
+            "{name}: consumer agent must always set needs_skills=true"
+        );
+        assert!(
+            r_consumer.prompt.contains("read it from there."),
+            "{name}: consumer agent must retain skill_line: {}",
+            r_consumer.prompt
+        );
+    }
+}

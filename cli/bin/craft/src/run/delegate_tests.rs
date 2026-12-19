@@ -25,6 +25,7 @@ fn request(id: &str) -> AgentRequest {
         schema: None,
         allowed_tools: Vec::new(),
         cwd: PathBuf::from("/repo"),
+        needs_skills: true,
     }
 }
 

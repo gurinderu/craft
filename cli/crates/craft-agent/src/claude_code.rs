@@ -112,6 +112,7 @@ mod tests {
             schema: Some(json!({"type": "object"})),
             allowed_tools: vec!["Read".into(), "Bash(git *)".into()],
             cwd: PathBuf::from("."),
+            needs_skills: true,
         }
     }
 

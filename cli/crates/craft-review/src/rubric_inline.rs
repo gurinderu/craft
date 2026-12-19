@@ -49,12 +49,33 @@ const REVIEW_RULES_FP: &str = skill_file!("review-rules/fp-rules.md");
 const REVIEW_RULES_RUNBOOKS: &str = skill_file!("review-rules/runbooks.md");
 const RUST_REVIEW_SKILL: &str = skill_file!("rust-review/SKILL.md");
 const RUST_REVIEW_RULES: &str = skill_file!("rust-review/rules.md");
+const RUST_REVIEW_API_DESIGN: &str = skill_file!("rust-review/api-design.md");
 const RUST_REVIEW_FP: &str = skill_file!("rust-review/fp-rules.md");
 const RUST_NAV_SKILL: &str = skill_file!("rust-navigation/SKILL.md");
 const NIX_REVIEW_SKILL: &str = skill_file!("nix-review/SKILL.md");
 const NIX_REVIEW_RULES: &str = skill_file!("nix-review/rules.md");
 const SQL_REVIEW_SKILL: &str = skill_file!("sql-review/SKILL.md");
 const SQL_REVIEW_RULES: &str = skill_file!("sql-review/rules.md");
+
+/// Section headers that begin untrusted repository, diff, finding or per-task content: craft
+/// never emits an inlined rubric block at or after any of these lines, so fence parsing stops
+/// before them.
+const UNTRUSTED_BOUNDARIES: [&str; 14] = [
+    "CHANGE CONTEXT:",
+    "STATED SPEC",
+    "FINDING: [",
+    "FINDINGS:",
+    "BATCH (",
+    "CONSUMERS:",
+    "ALREADY-FOUND",
+    "ASSIGNED LENS:",
+    "SLICE:",
+    "FILES (",
+    "REPO RULES ",
+    "SKILL FILES:",
+    "3. Questions the lenses left open",
+    "Scope:",
+];
 
 /// Extracts all `<!-- lens-rubric:start -->` … `<!-- lens-rubric:end -->` slices from `raw`.
 ///
@@ -136,6 +157,15 @@ pub fn review_rules_body() -> String {
     fence("review-rules", &combined)
 }
 
+/// Whether craft compiles in a Tier 1 lens rubric for `rubric_skill`.
+#[must_use]
+pub fn has_lens_rubric(rubric_skill: &str) -> bool {
+    matches!(
+        rubric_skill,
+        "rust-review" | "nix-review" | "sql-review" | "review-rules"
+    )
+}
+
 /// Tier 1 inlined lens rubric for `(profile_id, rubric_skill, nav_skill)`; `None` when the rubric
 /// skill is not compiled in (caller falls back to external `SKILL FILES` loading).
 ///
@@ -151,7 +181,11 @@ pub fn lens_rubric(
             let core = extract_marked(RUST_REVIEW_SKILL, "rust-review")?;
             fence(
                 "rust-review",
-                &format!("{core}\n\n{}", RUST_REVIEW_RULES.trim()),
+                &format!(
+                    "{core}\n\n{}\n\n{}",
+                    RUST_REVIEW_RULES.trim(),
+                    RUST_REVIEW_API_DESIGN.trim(),
+                ),
             )
         }
         "nix-review" => {
@@ -186,6 +220,26 @@ pub fn lens_rubric(
     Ok(Some(blocks.join("\n\n")))
 }
 
+/// Inlined rubric for an adjudicator judging a prior finding under `rubric_skill`. Unlike a lens
+/// prompt, `adjudicate.md` carries no separate `{{rules}}` block, so `"review-rules"` includes
+/// `severity.md`, `classes.md`, and `sweeps.md` alongside `SKILL.md`.
+///
+/// # Errors
+/// When a marked `SKILL.md` fails marker extraction.
+pub fn adjudicate_rubric(rubric_skill: &str) -> Result<Option<String>, ContentError> {
+    if rubric_skill == "review-rules" {
+        let body = format!(
+            "{}\n\n{}\n\n{}\n\n{}",
+            strip_frontmatter(REVIEW_RULES_SKILL),
+            REVIEW_RULES_SEVERITY.trim(),
+            REVIEW_RULES_CLASSES.trim(),
+            REVIEW_RULES_SWEEPS.trim(),
+        );
+        return Ok(Some(fence("review-rules", &body)));
+    }
+    lens_rubric("", rubric_skill, "")
+}
+
 /// Tier 0 shared verifier false-positive rules (`review-rules/fp-rules.md`).
 #[must_use]
 pub fn verify_shared_fp_rules() -> String {
@@ -210,11 +264,44 @@ fn open_name(line: &str) -> Option<&str> {
     KNOWN_INLINED.contains(&name).then_some(name)
 }
 
-/// The known rubric names properly fenced in `prompt`, in appearance order, each once.
+/// Splits `prompt` into `(trusted_prefix, rest)` at the earliest line beginning an untrusted or
+/// per-task section. Craft emits all inlined rubric blocks strictly inside `trusted_prefix`.
+#[must_use]
+pub fn trusted_rubric_prefix(prompt: &str) -> (&str, &str) {
+    let mut offset = 0;
+    for chunk in prompt.split_inclusive('\n') {
+        let line = chunk.trim_end_matches(['\r', '\n']);
+        if UNTRUSTED_BOUNDARIES.iter().any(|b| line.starts_with(b)) {
+            return (
+                prompt.get(..offset).unwrap_or_default(),
+                prompt.get(offset..).unwrap_or_default(),
+            );
+        }
+        offset += chunk.len();
+    }
+    (prompt, "")
+}
+
+/// Neutralizes spoofed `=== INLINED RUBRIC: ... ===` / `=== END INLINED RUBRIC: ... ===` markers
+/// in untrusted prompt fields (such as `plan.spec` commit messages) so repository text cannot
+/// visually mimic or close a rubric fence.
+#[must_use]
+pub fn defang_fences(text: &str) -> String {
+    if !text.contains("INLINED RUBRIC:") {
+        return text.to_owned();
+    }
+    text.replace(INLINED_OPEN_PREFIX, "[INLINED RUBRIC: ")
+        .replace(INLINED_CLOSE_PREFIX, "[END INLINED RUBRIC: ")
+}
+
+/// The known rubric names properly fenced in the trusted prefix of `prompt`, in appearance order,
+/// each once. Text in untrusted sections (commit messages, consumers, findings, prose, memory) is
+/// never scanned.
 #[must_use]
 pub fn inlined_skills(prompt: &str) -> Vec<String> {
+    let (prefix, _) = trusted_rubric_prefix(prompt);
     let mut out = Vec::new();
-    let lines: Vec<&str> = prompt.lines().collect();
+    let lines: Vec<&str> = prefix.lines().collect();
     let mut i = 0;
     while let Some(&line) = lines.get(i) {
         if let Some(name) = open_name(line) {
@@ -235,11 +322,13 @@ pub fn inlined_skills(prompt: &str) -> Vec<String> {
     out
 }
 
-/// `prompt` with every properly fenced known inlined rubric block removed, so external skill
-/// scanners only inspect non-inlined prompt text.
+/// `prompt` with every properly fenced known inlined rubric block in its trusted prefix removed,
+/// leaving everything at and after the untrusted section boundary verbatim so spoofed fences in
+/// repository text can never swallow `SLICE:` or any later section.
 #[must_use]
 pub fn strip_inlined_blocks(prompt: &str) -> String {
-    let lines: Vec<&str> = prompt.lines().collect();
+    let (prefix, rest) = trusted_rubric_prefix(prompt);
+    let lines: Vec<&str> = prefix.lines().collect();
     let mut kept = Vec::with_capacity(lines.len());
     let mut i = 0;
     while let Some(&line) = lines.get(i) {
@@ -256,7 +345,65 @@ pub fn strip_inlined_blocks(prompt: &str) -> String {
         kept.push(line);
         i += 1;
     }
-    kept.join("\n")
+    let head = kept.join("\n");
+    if rest.is_empty() {
+        head
+    } else if head.is_empty() {
+        rest.to_owned()
+    } else {
+        format!("{head}\n{rest}")
+    }
+}
+
+/// Splits a rubric value (one or more fenced inlined blocks or disk-load paragraphs) into
+/// individual blocks and joins distinct blocks across `values` in appearance order so merged
+/// profiles sharing a rubric (e.g. `sql-queries` across `rust` + `general`) emit each block once.
+#[must_use]
+pub fn merge_blocks(values: &[&str]) -> String {
+    let mut seen: Vec<String> = Vec::new();
+    for value in values {
+        for block in split_blocks(value) {
+            if !block.is_empty() && !seen.contains(&block) {
+                seen.push(block);
+            }
+        }
+    }
+    seen.join("\n\n")
+}
+
+fn split_blocks(text: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    let lines: Vec<&str> = text.lines().collect();
+    let mut i = 0;
+    let mut plain: Vec<&str> = Vec::new();
+    let flush = |plain: &mut Vec<&str>, out: &mut Vec<String>| {
+        let joined = plain.join("\n");
+        let trimmed = joined.trim();
+        if !trimmed.is_empty() {
+            out.push(trimmed.to_owned());
+        }
+        plain.clear();
+    };
+    while let Some(&line) = lines.get(i) {
+        if let Some(name) = open_name(line) {
+            let close = format!("{INLINED_CLOSE_PREFIX}{name}{FENCE_SUFFIX}");
+            if let Some(rel) = lines
+                .get(i + 1..)
+                .and_then(|tail| tail.iter().position(|l| *l == close))
+            {
+                flush(&mut plain, &mut out);
+                if let Some(slice) = lines.get(i..=i + rel + 1) {
+                    out.push(slice.join("\n"));
+                }
+                i += rel + 2;
+                continue;
+            }
+        }
+        plain.push(line);
+        i += 1;
+    }
+    flush(&mut plain, &mut out);
+    out
 }
 
 #[cfg(test)]

@@ -6,7 +6,7 @@ RUBRIC ({{lang}}):
 
 INSTRUCTIONS:
 - Review ONLY your assigned lens slice below; ignore everything else (other lenses cover it).
-- RUBRIC: the review rules and language rubric above are already inlined for you — do NOT re-read them from disk. If a SKILL FILES block appears at the end of this prompt for an additional specialty skill, read each file it names WHOLE with the Read tool (never `head`, `sed -n`, `cat | cut` or a partial range) and list its absolute path in `rubricRead`; otherwise leave `rubricRead` empty (`[]`).
+- RUBRIC: {{rubricInstruction}}
 - CONFIDENCE: report everything you suspect, located. Do NOT self-censor borderline findings — verification happens downstream; each still names its harm, and its severity is the one that harm allows. Each finding needs file:line (use file:"" line:0 only when truly not locatable).
 - Return {lens, findings[], questions[], setAside[]}. Observability: the review workflow records this run — do NOT write your own record.
 

@@ -123,7 +123,7 @@ fn start(exe: &Path, repo: &Path, run: &Path, root: Option<&Path>) -> (String, V
 }
 
 #[test]
-fn a_fetched_binary_given_the_root_names_the_real_review_rules() {
+fn a_fetched_binary_given_the_root_names_the_real_catalogue_paths() {
     let tmp = tempfile::tempdir().unwrap();
     let (code, root) = (tmp.path().join("repo"), tmp.path().join("plugin"));
     std::fs::create_dir_all(&code).unwrap();

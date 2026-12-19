@@ -213,11 +213,11 @@ fn answers_given_by_the_host_override_the_files() {
     assert_eq!(s["verdict"], json!("Approve"));
 }
 
-/// A Rust lens's prompt file says its rubric's session sections are not its own and the engine runs
-/// the gate, a verifier's says nothing of the kind (it re-runs a tool on its cited file), and every
-/// task's file ends with its kind's time limit: the scout's 15 minutes, a lens's 90, a verifier's 30.
+/// A Rust lens's prompt file inlines its rubric without the whole-session gate sections, a
+/// verifier carries no `RUBRIC SCOPE` (it re-runs a tool on its cited file), and every task's
+/// file ends with its kind's time limit: the scout's 15 minutes, a lens's 90, a verifier's 30.
 #[test]
-fn a_rust_lens_is_told_it_runs_no_gate_and_every_task_its_time_limit() {
+fn a_rust_lens_inlines_its_rubric_without_gate_sections_and_every_task_keeps_its_time_limit() {
     let repo = fixture(true);
     let (scouted, out) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
     let started = step::start(&opts(repo.path(), scouted.path())).unwrap();

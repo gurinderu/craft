@@ -80,7 +80,7 @@ pub(crate) fn prepare(tasks: &[Task], ctx: &RoundCtx<'_>) -> Prepared {
 }
 
 /// Where a task's prompt body comes from: craft's own agent on the host (`own`), else the Claude
-/// Code agent's body the message carries, or none (`bare`), as [`super::host::Host::request`]
+/// Code agent's body the message carries, or none (`bare`), as [`super::host::Host::request_with_nonce`]
 /// writes it.
 fn body_source(own: bool, rubric: &Rubric) -> String {
     if own {

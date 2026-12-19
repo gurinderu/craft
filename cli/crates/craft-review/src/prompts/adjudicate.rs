@@ -141,8 +141,12 @@ pub fn adjudicate_prompt(
 ) -> Result<String, ContentError> {
     let field = |s: &str| flatten(Some(&Value::String(s.to_owned())));
     let or = |s: String, empty: &str| if s.is_empty() { empty.to_owned() } else { s };
-    let rubric = crate::rubric_inline::lens_rubric("", rubric_skill, "")?
-        .unwrap_or_else(|| format!("Load the {rubric_skill} skill for the rubric."));
+    let rubric = if ctx.installed_only {
+        format!("Load the {rubric_skill} skill for the rubric.")
+    } else {
+        crate::rubric_inline::adjudicate_rubric(rubric_skill)?
+            .unwrap_or_else(|| format!("Load the {rubric_skill} skill for the rubric."))
+    };
     let body = content::prompt(
         "adjudicate",
         &vars([

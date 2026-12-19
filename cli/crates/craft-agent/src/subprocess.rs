@@ -42,12 +42,15 @@ fn start(spawn: Spawn<'_>) -> Result<Child, AgentError> {
     })
 }
 
-/// Runs the subprocess to its exit. Dropping the future (a timeout, a stop) stops its group.
+/// Runs the subprocess to its exit, feeding stdin concurrently with draining stdout and stderr so
+/// large stdin payloads cannot deadlock against a child writing output while reading stdin.
+/// Dropping the future (a timeout, a stop) stops its group.
 pub(crate) async fn output(spawn: Spawn<'_>) -> Result<Output, AgentError> {
     let mut child = start(spawn)?;
     let _group = GroupGuard::new(child.id());
-    feed(child.stdin.take(), spawn.stdin).await?;
-    Ok(child.wait_with_output().await?)
+    let stdin = child.stdin.take();
+    let ((), out) = tokio::try_join!(feed(stdin, spawn.stdin), child.wait_with_output())?;
+    Ok(out)
 }
 
 enum CollectError {

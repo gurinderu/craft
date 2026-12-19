@@ -1,6 +1,6 @@
 //! The placeholders of one check over several profiles' lens (realm @nick/craft, node #845): each
 //! member's values as one — the same value once, what differs said for each language's files —,
-//! the rubric and navigation skills of its first line, and the plan's lines.
+//! the merged rubric blocks, and the plan's lines.
 
 use super::super::lens::{hot_line, intent_line, repo_rules_line, spec_line};
 use crate::content::{ContentError, Vars};
@@ -51,7 +51,13 @@ pub(super) fn one_value(key: &str, langs: &[&str], values: &[&str]) -> String {
             .unwrap_or(first)
             .to_owned(),
         "design" => joined(values.iter().copied(), "\n"),
-        "rubric" => joined(values.iter().copied(), "\n\n"),
+        "rubric" => crate::rubric_inline::merge_blocks(values),
+        "rubricInstruction" => values
+            .iter()
+            .find(|v| v.contains("before judging, read each rubric file"))
+            .copied()
+            .unwrap_or(first)
+            .to_owned(),
         "rubricSkill" => joined(values.iter().copied(), " or "),
         "newSurface" | "shapeUses" => langs
             .iter()
