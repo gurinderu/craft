@@ -147,12 +147,16 @@ fn same_line_status_and_html_openings_are_read_as_raw_output() {
         assert_eq!(reply(&input), None, "{head:?}");
         assert!(answer_of(&input).is_some(), "{head:?}");
     }
-    // Prose after a leading bang-prefixed comment (closed or unclosed) and
+    // Prose after a leading bang-prefixed comment (closed or unclosed),
+    // commented-out HTTP framing inside a leading closed comment, and
     // non-standalone inner comments do not open as a page.
     for head in [
         "<!-- a\n403<!--!> b -->\nLine 3:\n<html>",
         "<!-- a\n<!--!> b\n<html>",
         "<!-- a\nx<!--!> b --><html>",
+        "<!-- a\nx<!--!> b -->\n<html>",
+        "<!--\nHTTP/1.1 502 Bad Gateway\n\nx<!--!> b --><html>",
+        "<!--\nHTTP/1.1 502 Bad Gateway\n\n-->\nLine 3:\n<html>",
     ] {
         let input = format!("{head}{body}");
         assert_eq!(reply(&input), None, "{head:?}");

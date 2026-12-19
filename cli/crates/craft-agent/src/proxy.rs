@@ -123,7 +123,8 @@ fn opens_after(lower: &str, at: usize) -> bool {
             .is_some_and(|open| opening_status(line.split_at(open).0))
 }
 
-// The first line past leading blanks, BOMs and complete comments.
+// Checks the opening line at offset 0 and after each leading complete comment
+// (including speculative inner `<!--!>` / `<!---!>` closures).
 fn opens_as_page(message: &str) -> bool {
     let lower = message.to_ascii_lowercase();
     scan::opens_past_comments(&lower, opens_after)

@@ -89,18 +89,31 @@ impl Body {
 }
 
 fn header_lines(before: &str) -> Range<usize> {
+    let last_closer = super::scan::last_closer(before);
     let mut headers = Headers::Empty;
+    let mut in_comment = false;
     let mut rest = before;
     while rest.contains(['\r', '\n']) {
-        let (line, next) = next_line(rest);
-        let line = line.trim_matches(space);
+        let at = before.len() - rest.len();
+        let (raw, next) = next_line(rest);
+        let line_end = at + raw.len();
+        let started_in_comment = in_comment;
+        in_comment = super::scan::comment_state(raw, in_comment);
+        if (started_in_comment && last_closer.is_some_and(|c| c >= at))
+            || (in_comment && last_closer.is_some_and(|c| c >= line_end))
+        {
+            headers = Headers::Empty;
+            rest = next;
+            continue;
+        }
+        let line = raw.trim_matches(space);
         // Once the body opens even a status on the opener's line is body text.
         if let Headers::Http(start) | Headers::Confirmed(start) = headers
             && line.is_empty()
         {
-            return start..before.len() - rest.len();
+            return start..at;
         }
-        headers = headers.push(line, before.len() - rest.len());
+        headers = headers.push(line, at);
         rest = next;
     }
     let prefix = rest.trim_matches(space);

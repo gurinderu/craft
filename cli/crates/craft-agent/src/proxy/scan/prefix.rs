@@ -18,6 +18,34 @@ fn bang_prefix(body: &str) -> Option<usize> {
         .or_else(|| body.starts_with("-!>").then_some(7))
 }
 
+/// Advances raw HTML5 lexical comment state across `rest`.
+pub(in crate::proxy) fn comment_state(mut rest: &str, mut in_comment: bool) -> bool {
+    while let Some(ch) = rest.chars().next() {
+        if let Some(body) = rest.strip_prefix("<!--") {
+            let len = if let Some(len) = abrupt_end(body) {
+                in_comment = false;
+                len
+            } else if let Some(len) = bang_prefix(body) {
+                in_comment = !in_comment;
+                len
+            } else {
+                in_comment = true;
+                4
+            };
+            rest = rest.split_at(len).1;
+        } else if rest.starts_with("-->") {
+            in_comment = false;
+            rest = rest.split_at(3).1;
+        } else if rest.starts_with("--!>") {
+            in_comment = false;
+            rest = rest.split_at(4).1;
+        } else {
+            rest = rest.split_at(ch.len_utf8()).1;
+        }
+    }
+    in_comment
+}
+
 // Tracks whether the current line's slice up to the cursor is standalone
 // (empty, a bare 3-digit status with optional `:`, or an HTTP status line
 // without `{` or `"`) in O(1) without rescanning back to the line start.
@@ -82,10 +110,15 @@ impl Line {
 pub(in crate::proxy) struct Prefix {
     cursor: usize,
     line_start: usize,
-    // Forward HTML5 comment currently open from a valid start (shields markup
-    // and blocks commented-out headers from opening `body`).
+    // Raw HTML5 lexical comment state (true inside any `<!--`, prose-prefixed
+    // or standalone) so commented-out headers and inner `<!--!>` are classified
+    // by the real HTML5 comment boundary.
+    in_comment: bool,
+    // Whether the current line started inside a closed HTML5 comment.
+    line_in_comment: bool,
+    // Forward HTML5 comment currently open from a valid start (shields markup).
     real_open: Option<usize>,
-    // Inner `<!--!>` / `<!---!>` comment that closed an outer `real_open`:
+    // Inner `<!--!>` / `<!---!>` comment that closed an outer `in_comment`:
     // recovers a standalone comment chain when closed, without shielding
     // subsequent standalone markup or headers.
     spec_open: Option<usize>,
@@ -99,6 +132,8 @@ impl Prefix {
         Self {
             cursor: from,
             line_start: from,
+            in_comment: false,
+            line_in_comment: false,
             real_open: None,
             spec_open: None,
             chain: None,
@@ -149,15 +184,19 @@ impl Prefix {
                 self.close_comment(4);
             } else if matches!(ch, '\r' | '\n') {
                 let len = if rest.starts_with("\r\n") { 2 } else { 1 };
-                let in_closed =
-                    self.real_open.is_some() && last_closer.is_some_and(|c| c >= self.cursor);
-                if !in_closed || self.body.open() {
-                    let finished = lower.get(self.line_start..self.cursor).unwrap_or_default();
-                    self.body = self.body.push(finished);
-                }
+                let closed_ahead = last_closer.is_some_and(|c| c >= self.cursor);
+                let line_commented = self.line_in_comment || (self.in_comment && closed_ahead);
+                let finished = if line_commented {
+                    "<!--"
+                } else {
+                    lower.get(self.line_start..self.cursor).unwrap_or_default()
+                };
+                self.body = self.body.push(finished);
                 self.line = EMPTY_LINE;
                 self.cursor += len;
                 self.line_start = self.cursor;
+                self.line_in_comment =
+                    self.in_comment && last_closer.is_some_and(|c| c >= self.cursor);
             } else {
                 if !space(ch) {
                     self.chain = None;
@@ -181,23 +220,25 @@ impl Prefix {
             self.chain = earlier(earlier(self.real_open, self.spec_open), eff);
             self.real_open = None;
             self.spec_open = None;
+            self.in_comment = false;
             len
         } else if let Some(len) = bang_prefix(body) {
-            if self.real_open.is_some() {
+            if self.in_comment {
                 self.chain = earlier(self.real_open, self.spec_open);
                 self.real_open = None;
                 self.spec_open = eff;
+                self.in_comment = false;
             } else {
                 self.chain = self.spec_open;
                 self.real_open = eff;
                 self.spec_open = None;
+                self.in_comment = true;
             }
             len
         } else {
-            if self.real_open.is_none() {
-                self.real_open = eff;
-            }
+            self.real_open = earlier(self.real_open, eff);
             self.chain = None;
+            self.in_comment = true;
             4
         };
         self.line.push_token(start, start + len);
@@ -209,6 +250,7 @@ impl Prefix {
         self.chain = earlier(self.real_open, self.spec_open);
         self.real_open = None;
         self.spec_open = None;
+        self.in_comment = false;
         self.line.push_token(start, start + len);
         self.cursor = start + len;
     }

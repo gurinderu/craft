@@ -100,6 +100,11 @@ fn prefix_automaton_matches_reference_oracle_across_comment_and_status_combinati
 
 #[test]
 fn bang_prefixed_inner_comments_and_chains_keep_the_earliest_standalone_prefix() {
+    let chained = "<!--\n<!--!>x\n<!--!><!-- -->";
+    assert_eq!(
+        scan::Prefix::new(0).boundary(chained, chained.len(), None),
+        Some(5)
+    );
     for (input, kept) in [
         (
             "403<!-- a\n403<!--!> b --><html>inside</html>",
@@ -118,41 +123,20 @@ fn bang_prefixed_inner_comments_and_chains_keep_the_earliest_standalone_prefix()
             "403<!-- a\n",
         ),
         (
+            "403<!-- a\n403<!--!> b\n403<!--!><!-- c --><html>inside</html>",
+            "403<!-- a\n",
+        ),
+        (
+            "403<!-- a\n403<!--!> b\n403<!--!><!-- c <!--><html>inside</html>",
+            "403<!-- a\n",
+        ),
+        (
             "403<!-- a\n403<!--!> b <html> --> <!--\n<html> -->\n<html>inside</html>",
             "403<!-- a\n",
         ),
         (
             "403<!-- a\n403<!--!> b <!-- <html> --><html>inside</html>",
             "403<!-- a\n",
-        ),
-        (
-            "HTTP/1.1 502\n\n<!-- a\n<!--!> b <html> --><html>inside</html>\n429",
-            "429",
-        ),
-        (
-            "HTTP/1.1 502\r\nContent-Type: text/html\r\n\r\n{blocked} <!-- <html> --><html>inside</html>\r\n429",
-            "429",
-        ),
-        (
-            "<!-- a\n<!--!>\nHTTP/1.1 502 Bad Gateway\nSet-Cookie: sid=secret\nContent-Type: text/html\n\n<html>\n<!-- footer -->\n</html>\n429",
-            "<!-- a\n<!--!>\n429",
-        ),
-        (
-            "<!-- a -->\n<!-- unclosed\n<html>inside</html>\n429",
-            "<!-- a -->\n<!-- unclosed\n429",
-        ),
-        (
-            "<!-- a --><html>first</html>\nkeep\n<!-- unclosed\n<html>second</html>\n429",
-            "keep\n<!-- unclosed\n429",
-        ),
-        ("<!-- a\n<html> --!>\n<html>inside</html>\n429", "429"),
-        (
-            "<html><script>\n<!--\n</script></html>\n<!-- gw --><html>second</html>\n429",
-            "429",
-        ),
-        (
-            "<html><script>\n403<!--\n</script></html>\n403<!-- gw --><html>second</html>\n429",
-            "429",
         ),
         ("x<!-- a\n403<!--!> b --><html>inside</html>", "x<!-- a\n"),
         ("x<!-- a\n403<!---!> b --><html>inside</html>", "x<!-- a\n"),
@@ -182,9 +166,91 @@ fn bang_prefixed_inner_comments_and_chains_keep_the_earliest_standalone_prefix()
         "HTTP/1.1 <!-- a -->502<html>inside</html>",
         "HTTP/1.1 \u{feff}502<html>inside</html>",
         "HTTP/1.1 502 <html<!-- <html> -->\n429",
+    ] {
+        assert_eq!(reply(input), None, "{input:?}");
+    }
+}
+
+#[test]
+fn commented_out_headers_and_unclosed_comments_preserve_framing_boundaries() {
+    for (input, kept) in [
+        (
+            "HTTP/1.1 502\n\n<!-- a\n<!--!> b <html> --><html>inside</html>\n429",
+            "429",
+        ),
+        (
+            "HTTP/1.1 502\r\nContent-Type: text/html\r\n\r\n{blocked} <!-- <html> --><html>inside</html>\r\n429",
+            "429",
+        ),
+        (
+            "HTTP/1.1 502 Bad Gateway\nContent-Type: text/html\n\n{blocked} <!-- b --> x <html>inside</html>\n429",
+            "429",
+        ),
+        (
+            "<!-- a\n<!--!>\nHTTP/1.1 502 Bad Gateway\nContent-Type: text/html\n\n{blocked} <!-- b --> x <html>inside</html>\n429",
+            "<!-- a\n<!--!>\n429",
+        ),
+        (
+            "<!-- a\n<!--!>\nHTTP/1.1 502 Bad Gateway\nSet-Cookie: sid=secret\nContent-Type: text/html\n\n<html>\n<!-- footer -->\n</html>\n429",
+            "<!-- a\n<!--!>\n429",
+        ),
+        (
+            "<!-- a\n<!--!>\nHTTP/1.1 502 Bad Gateway\nContent-Type: text/html\n\n{blocked} <html>inside</html>\n429",
+            "<!-- a\n<!--!>\n429",
+        ),
+        (
+            "Prose <!-- a\n<!--!>\nHTTP/1.1 502 Bad Gateway\nSet-Cookie: sid=secret\nContent-Type: text/html\n\n<html>\n<!-- footer -->\n</html>\n429",
+            "Prose <!-- a\n<!--!>\n429",
+        ),
+        (
+            "<!-- a -->\n<!-- unclosed\n<html>inside</html>\n429",
+            "<!-- a -->\n<!-- unclosed\n429",
+        ),
+        (
+            "<!-- a -->\n<!-- unclosed\nHTTP/1.1 502 Bad Gateway\nContent-Type: text/html\n\n{blocked} <html>inside</html>\n429",
+            "<!-- a -->\n<!-- unclosed\n429",
+        ),
+        (
+            "<!-- unclosed\nHTTP/1.1 502 Bad Gateway\nContent-Type: text/html\n\n{blocked} <html>inside</html>\n429",
+            "<!-- unclosed\n429",
+        ),
+        (
+            "<!-- a --><html>first</html>\nkeep\n<!-- unclosed\n<html>second</html>\n429",
+            "keep\n<!-- unclosed\n429",
+        ),
+        ("<!-- a\n<html> --!>\n<html>inside</html>\n429", "429"),
+        ("<!--!>\n<html> -->\n<html>inside</html>\n429", "429"),
+        ("<!---!>\n<html> -->\n<html>inside</html>\n429", "429"),
+        (
+            "<!--\nHTTP/1.1 502 Bad Gateway\n\n-->\n{\"type\":\"message_end\",\"text\":\"ok\"}\n<html>proxy error</html>",
+            "<!--\nHTTP/1.1 502 Bad Gateway\n\n-->\n{\"type\":\"message_end\",\"text\":\"ok\"}\n",
+        ),
+        (
+            "<!--\nHTTP/1.1 502 Bad Gateway -->\n\n{\"type\":\"message_end\",\"text\":\"ok\"}\n<html>proxy error</html>",
+            "<!--\nHTTP/1.1 502 Bad Gateway -->\n\n{\"type\":\"message_end\",\"text\":\"ok\"}\n",
+        ),
+        (
+            "<html><script>\n<!--\n</script></html>\n<!-- gw --><html>second</html>\n429",
+            "429",
+        ),
+        (
+            "<html><script>\n403<!--\n</script></html>\n403<!-- gw --><html>second</html>\n429",
+            "429",
+        ),
+    ] {
+        assert_eq!(clean(input), kept, "{input:?}");
+    }
+    for input in [
         "<!-- a\n<html> --!>\n429",
         "<!--\nHTTP/1.1 502 Bad Gateway\n\n--> {\"type\":\"message_end\",\"text\":\"<html>source</html>\"}",
         "<!--\nHTTP/1.1 502 Bad Gateway\n\nx<!--!> b --><html>",
+        "<!--!>\nHTTP/1.1 502 Bad Gateway\n\n--> {\"type\":\"message_end\",\"text\":\"<html>source</html>\"}",
+        "<!---!>\nHTTP/1.1 502 Bad Gateway\n\n--> {\"type\":\"message_end\",\"text\":\"<html>source</html>\"}",
+        "Note: <!--\nHTTP/1.1 502 Bad Gateway\n\n--> {\"type\":\"message_end\",\"text\":\"<html>source</html>\"}",
+        "<!--\nHTTP/1.1 502 Bad Gateway -->\n\n{\"type\":\"message_end\",\"text\":\"<html>source</html>\"}",
+        "<!--\nContent-Type: text/html -->\n\n{\"type\":\"message_end\",\"text\":\"<html>source</html>\"}",
+        "<!--\nContent-Type: text/html <!-->\n\n{\"type\":\"message_end\",\"text\":\"<html>source</html>\"}",
+        "502 Bad Gateway\n<!--\nprose\nX-Foo: bar -->\n\n{\"type\":\"message_end\",\"text\":\"<html>source</html>\"}",
     ] {
         assert_eq!(reply(input), None, "{input:?}");
     }
