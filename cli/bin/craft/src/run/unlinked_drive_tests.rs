@@ -54,8 +54,70 @@ async fn a_recovered_stop_says_its_link_was_not_left_and_loses_no_record() {
         &bench.path("run"),
         "",
         "",
-        &json!({"filed": true, "lost": [lost]}),
+        &json!({"filed": true, "lost": [], "unlinked": lost}),
     ));
+    let answer = bench.drive(&fake).await;
+    let text = &answer.text;
+    assert!(!answer.finished, "{text}");
+    assert!(
+        text.contains(&format!(
+            "⚠️ {NOT_LEFT}: disk full: the branch's next round builds on an older round."
+        )),
+        "{text}"
+    );
+    assert!(!text.contains("Telemetry lost"), "{text}");
+}
+
+/// A refused submit on a recovery-marked run surfaces `Refiled::unlinked` apart from Telemetry lost.
+#[tokio::test]
+async fn a_refused_submit_says_its_link_was_not_left_apart_from_telemetry() {
+    struct RefusingUnlinked(Fake);
+    impl Protocol for RefusingUnlinked {
+        type Life = super::super::protocol::Review;
+        fn start(&self, cancel: &Cancel) -> Result<Value> {
+            self.0.start(cancel)
+        }
+        fn submit(&self, run: &Path, _: &Said) -> Stepped<Value> {
+            Err(anyhow::Error::new(crate::run::refiled::Refusal {
+                refused: crate::observed::fence::Refused(run.to_owned()),
+                filed: crate::run::refiled::Refiled {
+                    line: crate::run::refiled::FILED_NOW.into(),
+                    lost: Vec::new(),
+                    unlinked: Some(format!("{NOT_LEFT}: read-only")),
+                },
+            })
+            .into())
+        }
+        fn recover(&self, _: &Path, _: &Seen<'_>, _: Option<Held>) -> Result<Value> {
+            bail!("not asked")
+        }
+        fn comment(&self, _: &Path) -> Result<Value> {
+            bail!("not asked")
+        }
+        fn unfinished(&self, _: &Path, _: &[&str]) -> Option<Vec<String>> {
+            None
+        }
+    }
+    let bench = Bench::new(HostKind::Codex);
+    let fake = RefusingUnlinked(bench.fake(vec![Spec("a", "do a", None)]));
+    let answer = bench.drive(&fake).await;
+    let text = &answer.text;
+    assert!(!answer.finished, "{text}");
+    assert!(
+        text.contains(&format!(
+            "⚠️ {NOT_LEFT}: read-only: the branch's next round builds on an older round."
+        )),
+        "{text}"
+    );
+    assert!(!text.contains("Telemetry lost"), "{text}");
+}
+
+/// A signalled review stop surfaces `unlinked` apart from Telemetry lost.
+#[tokio::test]
+async fn a_signalled_review_says_its_link_was_not_left_apart_from_telemetry() {
+    let mut bench = Bench::new(HostKind::Codex);
+    bench.stop_after = Some((Duration::from_millis(20), 130));
+    let fake = Unlinked(bench.fake(vec![Spec("a", "SLEEP 5", None)]));
     let answer = bench.drive(&fake).await;
     let text = &answer.text;
     assert!(!answer.finished, "{text}");

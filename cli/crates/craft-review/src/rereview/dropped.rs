@@ -82,3 +82,70 @@ pub(super) fn of(runs: &Path, cwd: &Path, key: Key<'_>) -> Option<(NotCarried, V
     };
     Some((named, open.into_iter().cloned().collect()))
 }
+
+#[cfg(test)]
+mod tests {
+    use std::path::Path;
+    use std::process::Command;
+
+    use super::*;
+
+    fn git(dir: &Path, args: &[&str]) -> String {
+        let out = Command::new("git")
+            .arg("-C")
+            .arg(dir)
+            .args(args)
+            .env("GIT_AUTHOR_NAME", "t")
+            .env("GIT_AUTHOR_EMAIL", "t@example.com")
+            .env("GIT_COMMITTER_NAME", "t")
+            .env("GIT_COMMITTER_EMAIL", "t@example.com")
+            .output()
+            .unwrap();
+        assert!(out.status.success(), "git {args:?}");
+        String::from_utf8(out.stdout).unwrap().trim().to_owned()
+    }
+
+    #[test]
+    fn dropped_of_counts_only_open_dispositions() {
+        let repo = tempfile::tempdir().unwrap();
+        let runs = tempfile::tempdir().unwrap();
+        git(repo.path(), &["init", "-q", "-b", "main"]);
+        std::fs::write(repo.path().join("a.rs"), "fn f() {}\n").unwrap();
+        git(repo.path(), &["add", "."]);
+        git(repo.path(), &["commit", "-qm", "init"]);
+        let head = git(repo.path(), &["rev-parse", "HEAD"]);
+        let common = crate::git::common_dir(repo.path()).unwrap();
+        let row = |title: &str, disposition: &str, severity: &str| LedgerRow {
+            file: "a.rs".into(),
+            line: 1,
+            severity: severity.into(),
+            tier: "confirmed".into(),
+            disposition: disposition.into(),
+            title: title.into(),
+            ..LedgerRow::default()
+        };
+        let ledger = vec![
+            row("open-high", "open", "High"),
+            row("open-low", "open", "Low"),
+            row("closed", "closed", "High"),
+            row("rejected", "rejected", "High"),
+            row("justified", "justified", "High"),
+            row("deferred", "deferred", "Medium"),
+            row("covered", "covered", "High"),
+        ];
+        let r1 = runs.path().join("r1");
+        std::fs::create_dir(&r1).unwrap();
+        chain::file_record(&r1, &chain::record(&common, "main", &head, 1, ledger)).unwrap();
+        let key = Key {
+            repo: &common,
+            branch: "main",
+            scope: "",
+        };
+        let (named, rows) = of(runs.path(), repo.path(), key).unwrap();
+        assert_eq!(named.open, 2);
+        assert_eq!(named.severe.len(), 1);
+        assert_eq!(named.severe[0].title, "open-high");
+        let titles: Vec<&str> = rows.iter().map(|r| r.title.as_str()).collect();
+        assert_eq!(titles, ["open-high", "open-low"]);
+    }
+}

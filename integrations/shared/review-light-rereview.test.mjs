@@ -99,3 +99,28 @@ test("step 7 passes the recalled records to Codex's and pi's re-review when the 
   assert.match(others, /`--recall-degraded=<why>`/)
   assert.ok(others.indexOf('--no-recall') < others.indexOf('Only when that run cannot start or fails'))
 })
+
+// Every host's review command/skill/tool description keeps chained light re-review parity (no --fresh
+// beside --delta, clarifying how fresh interacts with any non-restart review round).
+test('OpenCode command, Claude Code entry, Rust wiring and pi extension stay aligned on chained light re-review', () => {
+  const read = (/** @type {string} */ rel) => fs.readFileSync(new URL(rel, import.meta.url), 'utf8')
+
+  const opencode = read('../opencode/commands/craft-review.md')
+  assert.match(opencode, /--base <the commit the review was made on>\s+--delta --full-every 0 --depth light --extra-lenses off/)
+  assert.match(opencode, /chained to the branch's newest earlier round \(no\s+`--fresh`\)/)
+  assert.doesNotMatch(opencode, /--fresh\s+--delta/)
+
+  const claudeCode = read('../../skills/craft/claude-code.md')
+  assert.match(claudeCode, /head of any non-restart review round of this branch on `HEAD`'s history/)
+  assert.match(claudeCode, /\{ base: <that review's commit>, delta: true, fullEvery: 0, depth: 'light' \}/)
+  assert.match(claudeCode, /with no `fresh`/)
+
+  const rustWiring = read('../../skills/addressing-findings/rust.md')
+  assert.match(rustWiring, /\{ base: <the commit the review was made on>,\s+delta: true, fullEvery: 0, depth: 'light', extraLenses: \[\] \}/)
+  assert.match(rustWiring, /chained to the branch's last `craft:review` round/)
+  assert.doesNotMatch(rustWiring, /fresh: true|--fresh/)
+
+  const piExt = read('../pi/pi-extension.mjs')
+  assert.match(piExt, /--base <commit> --delta --full-every 0` \(re-review of fix commits, chained to the branch's last round\)/)
+  assert.doesNotMatch(piExt, /--fresh\s+--delta/)
+})

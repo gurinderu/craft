@@ -63,7 +63,7 @@ fn an_incomplete_round_closes_no_prior_and_keeps_what_it_settled() {
         json!({"file": "src/a.rs", "title": "refuted", "severity": "Medium", "tier": "refuted"}),
         json!({"file": "src/lib.rs", "line": 0, "title": "reverified", "severity": "High", "tier": "unverified"}),
     ];
-    let rows: Vec<(String, String)> = ledger(&chain, &settled, &[])
+    let rows: Vec<(String, String)> = ledger(&chain, &settled, &[], false)
         .into_iter()
         .map(|r| (r.title, r.disposition))
         .collect();
@@ -91,7 +91,7 @@ fn a_reopened_resolved_prior_drops_its_adjudicators_note() {
         priors: vec![p],
         ..Chain::default()
     };
-    let rows = ledger(&chain, &[], &[]);
+    let rows = ledger(&chain, &[], &[], false);
     assert_eq!(rows[0].why, "it breaks");
 }
 
@@ -108,7 +108,7 @@ fn a_dropped_finding_the_memory_set_aside_is_left_to_its_row() {
         ..Chain::default()
     };
     let aside = [json!({"file": "src/a.rs", "title": "undocumented"})];
-    assert_eq!(ledger(&chain, &[], &aside), Vec::<LedgerRow>::new());
+    assert_eq!(ledger(&chain, &[], &aside, false), Vec::<LedgerRow>::new());
 }
 
 /// A dropped finding found again in its own words is this round's, though its line moved; another
@@ -129,15 +129,15 @@ fn a_dropped_finding_is_found_again_by_its_words_never_its_rule_or_old_line() {
     };
     let moved = json!({"file": "src/a.rs", "line": 40, "ruleId": "R", "title": "f returns one not zero", "tier": "confirmed"});
     assert_eq!(
-        ledger(&chain, &[moved], &[]).len(),
+        ledger(&chain, &[moved], &[], false).len(),
         1,
         "the settled one alone"
     );
     let other = json!({"file": "src/a.rs", "line": 40, "ruleId": "R", "title": "an unwrap on the read", "tier": "confirmed"});
-    assert_eq!(ledger(&chain, &[other], &[]).len(), 2, "both");
+    assert_eq!(ledger(&chain, &[other], &[], false).len(), 2, "both");
     let on_its_line = json!({"file": "src/a.rs", "line": 3, "ruleId": "R", "title": "an unwrap on the read", "tier": "confirmed"});
     assert_eq!(
-        ledger(&chain, &[on_its_line], &[]).len(),
+        ledger(&chain, &[on_its_line], &[], false).len(),
         2,
         "both, by a stale line"
     );
@@ -163,12 +163,172 @@ fn a_dropped_tool_finding_is_not_found_again_by_another_lint_of_the_tool() {
     };
     let other_lint = json!({"file": "src/a.rs", "line": 3, "ruleId": "R", "source": "clippy",
         "toolRule": "clippy::expect_used", "title": "called expect on a Result value", "tier": "confirmed"});
-    assert_eq!(ledger(&chain, &[other_lint], &[]).len(), 2, "both");
+    assert_eq!(ledger(&chain, &[other_lint], &[], false).len(), 2, "both");
     let same_lint = json!({"file": "src/a.rs", "line": 7, "ruleId": "R", "source": "clippy",
         "toolRule": "clippy::unwrap_used", "title": "called unwrap on a Result value", "tier": "confirmed"});
     assert_eq!(
-        ledger(&chain, &[same_lint], &[]).len(),
+        ledger(&chain, &[same_lint], &[], false).len(),
         1,
         "the same lint's, found again"
     );
+}
+
+#[test]
+fn a_dropped_finding_is_not_superseded_by_an_unverified_or_refuted_finding() {
+    let dropped = LedgerRow {
+        file: "src/a.rs".into(),
+        line: 3,
+        severity: "High".into(),
+        tier: "confirmed".into(),
+        title: "missing bounds check".into(),
+        disposition: "open".into(),
+        ..LedgerRow::default()
+    };
+    let chain = Chain {
+        dropped: vec![dropped],
+        ..Chain::default()
+    };
+    let unverified = json!({
+        "file": "src/a.rs", "line": 3, "severity": "High",
+        "title": "missing bounds check", "tier": "unverified"
+    });
+    let rows = ledger(&chain, &[unverified], &[], false);
+    assert!(
+        rows.iter()
+            .any(|r| r.title == "missing bounds check" && r.tier == "confirmed"),
+        "unverified finding must not downgrade confirmed dropped row: {rows:?}"
+    );
+    let refuted = json!({
+        "file": "src/a.rs", "line": 3, "severity": "High",
+        "title": "missing bounds check", "tier": "refuted"
+    });
+    let rows = ledger(&chain, &[refuted], &[], false);
+    assert!(
+        rows.iter()
+            .any(|r| r.title == "missing bounds check" && r.tier == "confirmed"),
+        "refuted finding must not delete dropped row: {rows:?}"
+    );
+}
+
+#[test]
+fn file_saved_ignores_not_found_and_reports_corrupt_state_as_unlinked() {
+    let empty = tempfile::tempdir().unwrap();
+    assert_eq!(super::file_saved(empty.path()), None);
+    std::fs::write(empty.path().join("state.json"), "{not-valid-json").unwrap();
+    let err = super::file_saved(empty.path());
+    assert!(
+        err.as_deref()
+            .is_some_and(|s| s.starts_with(super::NOT_LEFT)),
+        "expected unlinked error for corrupt state, got {err:?}"
+    );
+}
+
+#[test]
+fn a_red_gated_run_files_no_incomplete_round_link() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut run: crate::state::RunState = serde_json::from_value(json!({
+        "version": crate::state::STATE_VERSION,
+        "context": {"repo": dir.path(), "base": "origin/main", "spec": "", "craftRoot": null, "craftVersion": null},
+        "diff": {"base": "origin/main", "mergeBase": "abc", "head": "def", "dirty": false, "files": [], "stat": "", "log": ""},
+        "tracks": [], "light": false, "phase": "scout", "tasks": [],
+        "rounds": {"round": 1, "pool": [], "yields": [], "expected": [], "returned": [], "failures": {}},
+        "findings": [], "settled": [], "notes": [], "notRun": [],
+        "chain": {"repo": "/r", "branch": "feat", "round": 2}
+    }))
+    .unwrap();
+    run.gate.tracks.push(crate::gate::Track {
+        profile: "rust".into(),
+        status: crate::gate::Status::Fail,
+        failed_checks: vec!["clippy".into()],
+        ..crate::gate::Track::default()
+    });
+    assert!(run.gate.exit().is_some());
+    super::file(dir.path(), &run).unwrap();
+    assert!(
+        !crate::chain::record_path(dir.path()).exists(),
+        "red-gated run must not leave an incomplete round.json"
+    );
+}
+
+#[test]
+fn a_post_verification_stop_with_empty_settled_does_not_resurrect_findings() {
+    let dir = tempfile::tempdir().unwrap();
+    for phase in ["critic", "critic-lenses", "match", "rules"] {
+        let sub = dir.path().join(phase);
+        std::fs::create_dir_all(&sub).unwrap();
+        let run: crate::state::RunState = serde_json::from_value(json!({
+            "version": crate::state::STATE_VERSION,
+            "context": {"repo": sub, "base": "origin/main", "spec": "", "craftRoot": null, "craftVersion": null},
+            "diff": {"base": "origin/main", "mergeBase": "abc", "head": "def", "dirty": false, "files": ["src/a.rs"], "stat": "", "log": ""},
+            "tracks": [], "light": false, "phase": phase, "tasks": [],
+            "rounds": {"round": 1, "pool": [{"file": "src/a.rs", "line": 1, "severity": "High", "title": "absorbed"}], "yields": [], "expected": [], "returned": [], "failures": {}},
+            "findings": [{"file": "src/a.rs", "line": 1, "severity": "High", "title": "absorbed"}],
+            "settled": [], "notes": [], "notRun": [],
+            "chain": {"repo": "/r", "branch": "feat", "round": 2}
+        }))
+        .unwrap();
+        super::file(&sub, &run).unwrap();
+        let text = std::fs::read_to_string(crate::chain::record_path(&sub)).unwrap();
+        let link: serde_json::Value = serde_json::from_str(&text).unwrap();
+        assert_eq!(
+            link["ledger"].as_array().unwrap().len(),
+            0,
+            "phase {phase} must not resurrect absorbed findings: {link}"
+        );
+    }
+}
+
+#[test]
+fn a_reopened_reverify_prior_keeps_its_skipped_tier_before_verification_finishes() {
+    let dir = tempfile::tempdir().unwrap();
+    let run: crate::state::RunState = serde_json::from_value(json!({
+        "version": crate::state::STATE_VERSION,
+        "context": {"repo": dir.path(), "base": "origin/main", "spec": "", "craftRoot": null, "craftVersion": null},
+        "diff": {"base": "origin/main", "mergeBase": "abc", "head": "def", "dirty": false, "files": ["src/a.rs"], "stat": "", "log": ""},
+        "tracks": [], "light": false, "phase": "verify", "tasks": [],
+        "rounds": {"round": 1, "pool": [], "yields": [], "expected": [], "returned": [], "failures": {}},
+        "findings": [{"file": "src/a.rs", "line": 5, "severity": "High", "title": "reopened skipped"}],
+        "settled": [], "notes": [], "notRun": [],
+        "chain": {
+            "repo": "/r", "branch": "feat", "round": 2,
+            "priors": [{
+                "row": {
+                    "file": "src/a.rs", "line": 5, "severity": "High",
+                    "tier": "skipped", "disposition": "open", "title": "reopened skipped"
+                },
+                "fate": "reverify"
+            }]
+        }
+    }))
+    .unwrap();
+    super::file(dir.path(), &run).unwrap();
+    let text = std::fs::read_to_string(crate::chain::record_path(dir.path())).unwrap();
+    let link: serde_json::Value = serde_json::from_str(&text).unwrap();
+    let rows = link["ledger"].as_array().unwrap();
+    assert_eq!(
+        rows.len(),
+        1,
+        "expected single preserved skipped row: {rows:?}"
+    );
+    assert_eq!(rows[0]["tier"], json!("skipped"), "{rows:?}");
+    assert_eq!(rows[0]["disposition"], json!("open"), "{rows:?}");
+}
+
+#[test]
+fn an_incomplete_link_preserves_the_runs_path_scope() {
+    let dir = tempfile::tempdir().unwrap();
+    let run: crate::state::RunState = serde_json::from_value(json!({
+        "version": crate::state::STATE_VERSION,
+        "context": {"repo": dir.path(), "base": "origin/main", "spec": "", "craftRoot": null, "craftVersion": null},
+        "diff": {"base": "origin/main", "mergeBase": "abc", "head": "def", "dirty": false, "files": [], "stat": "", "log": ""},
+        "tracks": [], "light": false, "phase": "lenses", "tasks": [],
+        "rounds": {"round": 1, "pool": [], "yields": [], "expected": [], "returned": [], "failures": {}},
+        "findings": [], "settled": [], "notes": [], "notRun": [],
+        "chain": {"repo": "/r", "branch": "feat", "scope": "crates/api", "round": 1}
+    }))
+    .unwrap();
+    super::file(dir.path(), &run).unwrap();
+    let text = std::fs::read_to_string(crate::chain::record_path(dir.path())).unwrap();
+    let link: serde_json::Value = serde_json::from_str(&text).unwrap();
+    assert_eq!(link["scope"], json!("crates/api"), "{link}");
 }

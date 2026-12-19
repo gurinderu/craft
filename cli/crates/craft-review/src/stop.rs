@@ -225,19 +225,27 @@ pub(crate) fn step(dir: &Path, run: &RunState) -> Result<Value, Error> {
     let mut shown = run.clone();
     shown.not_run.push(line.clone());
     crate::verify::stood(&mut shown);
+    // The branch's next round builds on this one, not on an older round (realm @nick/craft, node
+    // #982). A failure here is noted rather than returned as Err, because `state.json` is already
+    // committed and failing now would skip `noted::forget` and telemetry filing.
+    let unlinked = crate::rereview::interrupted::file(dir, run)
+        .err()
+        .map(|e| format!("{}: {e}", crate::rereview::interrupted::NOT_LEFT));
+    if let Some(why) = &unlinked {
+        shown.notes.push(format!(
+            "{why}: the branch's next round builds on an older round"
+        ));
+    }
     let verdict = report::verdict(&shown);
     report::write(dir, &shown, &verdict)?;
-    // The branch's next round builds on this one, not on an older round (realm @nick/craft, node
-    // #982).
-    crate::rereview::interrupted::file(dir, run).map_err(|source| {
-        let path = crate::chain::record_path(dir);
-        crate::step::StepError::NoReport { path, source }
-    })?;
     let mut done = finished::step(dir, &shown, &verdict);
     if let Some(obj) = done.as_object_mut() {
         obj.insert("line".into(), json!(format!("{verdict} — {line}")));
         obj.insert("stopped".into(), json!(stop));
         obj.insert("resume".into(), json!(resume(dir, run)));
+        if let Some(why) = unlinked {
+            obj.insert("unlinked".into(), json!(why));
+        }
     }
     Ok(done)
 }

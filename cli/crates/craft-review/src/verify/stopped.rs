@@ -23,7 +23,12 @@ const STOPPED: &str = "the run stopped before verification finished";
 /// stopped before the dedup — after the first pass's settled findings when the critic's pass
 /// stopped, and notes it: a stop in the lens rounds always, even with nothing found yet.
 pub(crate) fn stood(run: &mut RunState) {
-    if !run.settled.is_empty() {
+    if !run.settled.is_empty()
+        || !matches!(
+            run.phase,
+            Phase::Lenses | Phase::Seam | Phase::Dedup | Phase::Verify
+        )
+    {
         return;
     }
     let settled: Vec<Value> = if run.phase == Phase::Verify {

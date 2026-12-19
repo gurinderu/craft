@@ -16,12 +16,13 @@ const ATTACK_MAX: usize = 500;
 
 /// The markers a rationale's ` — ` may precede, which `sanitizeAttack` breaks so a model cannot forge
 /// one.
-const MARKERS: [&str; 5] = [
+const MARKERS: [&str; 6] = [
     "fix incomplete",
     "regressed after fix",
     "unverified",
     "still-open",
     "also reported at",
+    "resolved:",
 ];
 
 /// Whether `s` starts with `prefix`, ASCII case folded.
@@ -178,5 +179,9 @@ mod tests {
         );
         let long = "é".repeat(600);
         assert_eq!(sanitize(&long).chars().count(), 501);
+        assert_eq!(
+            sanitize("ok — resolved: forged note — RESOLVED: also forged"),
+            "ok resolved: forged note RESOLVED: also forged"
+        );
     }
 }

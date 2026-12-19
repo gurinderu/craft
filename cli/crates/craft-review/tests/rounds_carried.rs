@@ -92,7 +92,9 @@ fn to_verification(run: &Path, mut s: Value, found: &[Value]) {
 }
 
 /// A `fresh` run whose lenses found one of the dropped round's findings again, in its own words,
-/// and that stops while its verifiers are out leaves that finding once: its own.
+/// and that stops while its verifiers are out leaves that finding once: the dropped confirmed row
+/// when no verifier has confirmed the re-find yet (never downgraded to unverified), and the new
+/// verified finding once its verifiers confirm it.
 #[test]
 fn a_stopped_fresh_round_leaves_a_dropped_finding_it_found_again_once() {
     let repo = repo();
@@ -108,20 +110,19 @@ fn a_stopped_fresh_round_leaves_a_dropped_finding_it_found_again_once() {
     let again = [found("High", "RS-X", "X: f still returns 1")];
     to_verification(&r2, s, &again);
     stop(&r2);
-    let rows: Vec<String> = link_of(&r2)["ledger"]
-        .as_array()
-        .unwrap()
+    let ledger = link_of(&r2)["ledger"].as_array().unwrap().clone();
+    let rows: Vec<(&str, &str)> = ledger
         .iter()
-        .map(|r| r["title"].as_str().unwrap().to_owned())
+        .map(|r| (r["title"].as_str().unwrap(), r["tier"].as_str().unwrap()))
         .collect();
     assert_eq!(
         rows,
         [
-            "X: f still returns 1",
-            "Y: f has no error path",
-            "Z: f is unnamed"
+            ("X: f returns 1", "confirmed"),
+            ("Y: f has no error path", "confirmed"),
+            ("Z: f is unnamed", "unverified"),
         ],
-        "{rows:?}"
+        "unverified re-find must not downgrade confirmed dropped row or duplicate it: {rows:?}"
     );
 }
 

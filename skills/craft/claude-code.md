@@ -35,7 +35,7 @@ plugin root, for working on craft itself.
 | `repo` | The absolute path of the checkout to review; default this session's. |
 | `base` | Where the diff starts; default its merge-base with origin's default branch. |
 | `depth` | `full` (default) or `light`, the default of a `delta` round: the diff-scoped lenses, one round, Medium and above verified. |
-| `fresh` | `true` starts a new chain of rounds, and its report names the open findings of the branch's newest review it did not carry — but a `delta` whose `base` is that review's head continues its chain. Without it a run builds on the branch's newest earlier review: it reads only the commits since that review's head and judges again each finding it left open. |
+| `fresh` | `true` starts a new chain of rounds, and its report names the open findings of the branch's newest review it did not carry — unless it is a `delta` whose `base` is the head of any non-restart review round of this branch on `HEAD`'s history, which continues the chain from its newest round instead (reading from `base` when it is an earlier round's). Without `fresh` a run builds on the branch's newest earlier review: it reads only the commits since that review's head and judges again each finding it left open. |
 | `delta` | `true`: only the fix commits since `base`, an earlier review's commit; a clean round is Warning, never Approve. |
 | `fullEvery` | Every N-th round reads the whole diff again; `0` never; default 3. |
 | `path` | Only the change under this directory or file. |

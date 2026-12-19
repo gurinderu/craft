@@ -128,3 +128,41 @@ fn a_deferred_row_is_carried_as_deferred_by_its_place_among_the_quiet() {
     assert_eq!(fates, [Fate::Pending, Fate::Deferred]);
     assert_eq!(c.tombstones.len(), 1);
 }
+
+#[test]
+fn since_for_a_finished_prior_never_skips_commits_when_asked_from_is_ahead_or_diverged() {
+    let (t, one) = repo();
+    let d = t.path();
+    let two = git(d, "2026-05-05T12:00:00+0000", &["rev-parse", "HEAD"]);
+    // Linear history: one -> two -> three. Finished prior has head=one, asked_from=two (ahead!).
+    std::fs::write(d.join("src/lib.rs"), "3\n").unwrap();
+    git(d, "2026-05-06T12:00:00+0000", &["commit", "-qam", "three"]);
+    let finished_at_one = crate::chain::record("/r", "main", &one, 1, Vec::new());
+    let start = super::join::since(d, &finished_at_one, Some(&two)).unwrap();
+    assert_eq!(
+        start, one,
+        "asked_from ahead of finished prior head must not skip record.head..asked_from"
+    );
+    // Diverged history: branch off `one`, commit `side`, merge `side` into `main`.
+    git(
+        d,
+        "2026-05-06T12:00:00+0000",
+        &["checkout", "-qb", "side", &one],
+    );
+    std::fs::write(d.join("src/side.rs"), "s\n").unwrap();
+    git(d, "2026-05-06T12:00:00+0000", &["add", "."]);
+    git(d, "2026-05-06T12:00:00+0000", &["commit", "-qm", "side"]);
+    let side = git(d, "2026-05-06T12:00:00+0000", &["rev-parse", "HEAD"]);
+    git(d, "2026-05-06T12:00:00+0000", &["checkout", "-q", "main"]);
+    git(
+        d,
+        "2026-05-07T12:00:00+0000",
+        &["merge", "-q", "--no-ff", "-m", "merge side", &side],
+    );
+    let finished_at_side = crate::chain::record("/r", "main", &side, 2, Vec::new());
+    let start = super::join::since(d, &finished_at_side, Some(&two)).unwrap();
+    assert_eq!(
+        start, one,
+        "diverged finished prior head and asked_from must meet at their merge-base"
+    );
+}

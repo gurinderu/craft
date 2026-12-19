@@ -15,11 +15,12 @@ use super::absorb::LEDGER_DUP;
 use super::{Chain, Fate};
 use crate::absorbed::without_resolved;
 use crate::chain;
+use crate::critic::Stage;
 use crate::git;
 use crate::ledger::{LedgerRow, matches_prior};
 use crate::prompts::ReScope;
 use crate::report::Tier;
-use crate::state::{Phase, RunState};
+use crate::state::{Phase, RunState, StateError};
 
 /// How a round link that could not be left is said, before why.
 pub const NOT_LEFT: &str = "the round link of this run was not left";
@@ -46,26 +47,72 @@ fn found_again(f: &Value, host: &Value) -> bool {
     !crate::tool::distinct(f, host) && matches_prior(f, host)
 }
 
+/// Whether `f` is a verified finding actually written into the ledger (`Confirmed` or `Suspected`,
+/// not a duplicate already tracked on an unverified prior).
+fn verified_written(f: &Value) -> bool {
+    matches!(Tier::of(f), Tier::Confirmed | Tier::Suspected)
+        && f.get(LEDGER_DUP) != Some(&Value::Bool(true))
+}
+
+/// Whether `host` is already represented by a verified finding in `settled` or a record in `aside`.
+fn superseded(settled: &[Value], aside: &[Value], host: &Value) -> bool {
+    settled
+        .iter()
+        .filter(|f| verified_written(f))
+        .chain(aside)
+        .any(|f| found_again(f, host))
+}
+
 /// The ledger an incomplete round leaves: each prior once, as it came in — open unless its
 /// author's word set it aside, a resolved one without the note of a round that did not finish —,
 /// the carried tombstones, the findings its verifiers settled, and the open findings of the round a
-/// new chain dropped that it did not find again ([`found_again`]); [`file`] adds what its memory set aside. A prior
-/// the memory set aside is the memory's row, and one sent to the verifiers is this round's finding,
-/// as a finished round leaves them ([`super::ledger`]).
-fn ledger(chain: &Chain, settled: &[Value], aside: &[Value]) -> Vec<LedgerRow> {
+/// new chain dropped that it did not verify again ([`found_again`]); [`file`] adds what its memory
+/// set aside. When `verifying` is true (stopped before the first verification pass finished),
+/// reopened `Fate::Reverify` priors keep their `tier: "skipped"` rows unless already verified or
+/// set aside, rather than turning into permanent `unverified` rows.
+fn ledger(chain: &Chain, settled: &[Value], aside: &[Value], verifying: bool) -> Vec<LedgerRow> {
+    let preserved: Vec<usize> = if verifying {
+        chain
+            .priors
+            .iter()
+            .enumerate()
+            .filter(|(_, p)| {
+                p.fate == Fate::Reverify && !superseded(settled, aside, &p.row.finding())
+            })
+            .map(|(i, _)| i)
+            .collect()
+    } else {
+        Vec::new()
+    };
+    let kept_dropped: Vec<&LedgerRow> = chain
+        .dropped
+        .iter()
+        .filter(|d| !superseded(settled, aside, &d.finding()))
+        .collect();
     let mut rows: Vec<LedgerRow> = settled
         .iter()
         .filter(|f| Tier::of(f) != Tier::Refuted)
         .filter(|f| f.get(LEDGER_DUP) != Some(&Value::Bool(true)))
+        .filter(|f| {
+            Tier::of(f) != Tier::Unverified
+                || (!preserved
+                    .iter()
+                    .filter_map(|&i| chain.priors.get(i))
+                    .any(|p| found_again(f, &p.row.finding()))
+                    && !kept_dropped.iter().any(|d| found_again(f, &d.finding())))
+        })
         .map(LedgerRow::open)
         .collect();
-    for p in &chain.priors {
+    for (i, p) in chain.priors.iter().enumerate() {
         match p.fate {
             Fate::Carried | Fate::Retired | Fate::Deferred | Fate::Covered => {
                 rows.push(p.row.clone());
             }
-            // Its finding went to this round's findings when it was reopened: settled from them,
-            // merged by the dedup, or set aside by the memory, as a finished round leaves it.
+            Fate::Reverify if preserved.contains(&i) => rows.push(LedgerRow {
+                disposition: "open".into(),
+                why: without_resolved(&p.row.why).to_owned(),
+                ..p.row.clone()
+            }),
             Fate::SetAside | Fate::Reverify => {}
             Fate::Pending
             | Fate::Resolved
@@ -78,17 +125,8 @@ fn ledger(chain: &Chain, settled: &[Value], aside: &[Value]) -> Vec<LedgerRow> {
             }),
         }
     }
-    // A dropped finding this round found again, or its memory set aside, is this round's.
-    rows.extend(
-        chain
-            .dropped
-            .iter()
-            .filter(|d| {
-                let host = d.finding();
-                !settled.iter().chain(aside).any(|f| found_again(f, &host))
-            })
-            .cloned(),
-    );
+    // A dropped finding this round verified again, or its memory set aside, is this round's.
+    rows.extend(kept_dropped.into_iter().cloned());
     rows.extend(chain.tombstones.iter().cloned());
     rows
 }
@@ -106,9 +144,25 @@ fn read_from(run: &RunState) -> String {
         .unwrap_or_default()
 }
 
+/// Preserves the prior carry-check base when `from` is empty (a re-scan) or differs from it, so
+/// the next round's carry-checks never skip changes before an incomplete re-scan stopped.
+fn carry_from(run: &RunState, from: &str) -> String {
+    let Some(prior) = &run.chain.prior else {
+        return String::new();
+    };
+    let Some(commit) = git::commit_of(Path::new(&run.context.repo), prior.carry_from()) else {
+        return String::new();
+    };
+    if from == commit {
+        String::new()
+    } else {
+        commit
+    }
+}
+
 /// Files the incomplete round link of the run `run` in `dir`; nothing for a run on no branch, a
-/// nested one or a finished one — whose own link, if it files one, stands (a run its red gate ended
-/// is finished at its start). Every caller holds the run's lock, so a finish cannot land between.
+/// nested one, a red-gated one (no lens read its head), or a finished one — whose own link, if it
+/// files one, stands. Every caller holds the run's lock, so a finish cannot land between.
 ///
 /// # Errors
 /// When the link cannot be written.
@@ -117,7 +171,7 @@ pub fn file(dir: &Path, run: &RunState) -> std::io::Result<()> {
     let Some(branch) = c.branch.as_ref().filter(|_| !c.nested) else {
         return Ok(());
     };
-    if run.phase == Phase::Done {
+    if run.phase == Phase::Done || run.gate.exit().is_some() {
         return Ok(());
     }
     // The findings as the INCOMPLETE report shows them: what its verifiers judged and what its
@@ -125,26 +179,38 @@ pub fn file(dir: &Path, run: &RunState) -> std::io::Result<()> {
     let mut shown = run.clone();
     crate::verify::stood(&mut shown);
     // And what its memory set aside — a finding it settled and a record then took out of
-    // `settled` —, as a finished round's ledger carries it: the memory's row alone, though a stop
-    // after the memory emptied `settled` settles it again from the round's findings.
+    // `settled` —, as a finished round's ledger carries it: the memory's row alone.
     let aside = shown.memory.set_aside.clone();
     shown.settled.retain(|f| !holds(&aside, f));
-    let mut rows = ledger(c, &shown.settled, &aside);
+    let verifying = matches!(
+        run.phase,
+        Phase::Lenses | Phase::Seam | Phase::Dedup | Phase::Verify
+    ) && run.critic.stage == Stage::Before;
+    let mut rows = ledger(c, &shown.settled, &aside, verifying);
     rows.extend(shown.memory.ledger_rows());
     let mut record = chain::record(&c.repo, branch, &run.diff.head, c.round, rows);
     record.scope.clone_from(&c.scope);
     record.started_at_ms = c.started_at_ms;
     record.incomplete = true;
     record.from = read_from(run);
+    record.carry_from = carry_from(run, &record.from);
     chain::file_record(dir, &record)
 }
 
 /// Files the incomplete round link of the run in `dir` from its saved state: why not, when the
-/// link could not be written. A state this binary cannot load holds no chain to link, and says so
-/// through the filing that reads it.
+/// link could not be written or an existing state could not be loaded. Only a missing state file
+/// (`NotFound`) means there is no run to link.
 #[must_use]
 pub fn file_saved(dir: &Path) -> Option<String> {
-    let run = crate::state::load(dir).ok()?;
+    let run = match crate::state::load(dir) {
+        Ok(run) => run,
+        Err(StateError::Unreadable { source, .. })
+            if source.kind() == std::io::ErrorKind::NotFound =>
+        {
+            return None;
+        }
+        Err(e) => return Some(format!("{NOT_LEFT}: {e}")),
+    };
     file(dir, &run).err().map(|e| format!("{NOT_LEFT}: {e}"))
 }
 

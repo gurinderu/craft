@@ -172,25 +172,64 @@ pub fn begin(
     Ok((chain, resolved.note.take()))
 }
 
+/// Reads the whole-branch diff for a re-scan: when the caller passed `--base <commit> --delta`,
+/// `branch` only holds that delta range, so the true branch diff is read against origin's default
+/// branch; if trunk cannot be resolved, falls back to `branch` as `ReScope::Fixes` with a note
+/// rather than falsely claiming the whole branch was read.
+fn rescan_diff(
+    cwd: &Path,
+    chain: &mut Chain,
+    branch: Diff,
+    delta_base: bool,
+    cancel: &crate::cancel::Cancel,
+) -> Result<(Diff, ReScope, Option<String>), GitError> {
+    if !delta_base {
+        return Ok((branch, ReScope::Rescan, None));
+    }
+    let scope = Some(chain.scope.as_str()).filter(|s| !s.is_empty());
+    if let Some((trunk, _)) = git::trunk_point(cwd) {
+        let whole = git::warm::read_diff(cwd, Some(&trunk), scope, cancel)?;
+        chain.base.clone_from(&whole.base);
+        return Ok((whole, ReScope::Rescan, None));
+    }
+    let why = chain.rescan.take().unwrap_or_default();
+    if let Some(prior) = chain.prior.as_mut() {
+        prior.since.clone_from(&branch.merge_base);
+    }
+    let note = format!(
+        "a whole-branch re-scan was called for ({why}), but origin has no default branch, so the lenses read from `{}` instead",
+        branch.base
+    );
+    Ok((branch, ReScope::Fixes, Some(note)))
+}
+
 /// What the run's lenses review: the branch's diff on a first review or a re-scan, else the fix
 /// commits since the prior round's head — the whole diff again when nothing changed since it.
+/// When `delta_base` is true (`--delta` with an explicit `--base`), a re-scan reads the true whole
+/// branch against origin's default branch rather than the delta range.
 ///
 /// # Errors
-/// When the diff from the prior head cannot be read.
-pub fn scope(cwd: &Path, chain: &mut Chain, branch: Diff) -> Result<(Diff, ReScope), GitError> {
+/// When the diff from the prior head or trunk cannot be read.
+pub fn scope(
+    cwd: &Path,
+    chain: &mut Chain,
+    branch: Diff,
+    delta_base: bool,
+    cancel: &crate::cancel::Cancel,
+) -> Result<(Diff, ReScope, Option<String>), GitError> {
     let Some(prior) = chain.prior.as_ref() else {
-        return Ok((branch, ReScope::First));
+        return Ok((branch, ReScope::First, None));
     };
     if chain.rescan.is_some() {
-        return Ok((branch, ReScope::Rescan));
+        return rescan_diff(cwd, chain, branch, delta_base, cancel);
     }
     let scope = Some(chain.scope.as_str()).filter(|s| !s.is_empty());
     let delta = git::read_diff(cwd, Some(prior.read_from()), scope)?;
     if delta.files.is_empty() {
         chain.rescan = Some("nothing changed since the prior round's head, so there were no fix commits to review on their own".into());
-        return Ok((branch, ReScope::Rescan));
+        return rescan_diff(cwd, chain, branch, delta_base, cancel);
     }
-    Ok((delta, ReScope::Fixes))
+    Ok((delta, ReScope::Fixes, None))
 }
 
 mod join;

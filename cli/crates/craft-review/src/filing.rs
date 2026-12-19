@@ -45,7 +45,7 @@ use std::path::Path;
 
 use serde_json::Value;
 
-pub use again::{Again, unfinished_again};
+pub use again::{Again, unfinished_again, unfinished_again_apart};
 pub use kept::{Ctx, Filing, Record, Told, state_path};
 use kept::{load, save};
 pub use resume::{Host, resuming};

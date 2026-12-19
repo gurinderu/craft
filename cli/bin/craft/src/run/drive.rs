@@ -412,7 +412,10 @@ async fn rounds<P: Protocol>(
                     // The recovery that marked the run may not have filed its stop: the refusing
                     // submit filed it again, once, under the same hold.
                     for line in &refusal.filed.lost {
-                        r.lost.note_line(line.clone(), &|l| d.log(l));
+                        r.note_filed(line.clone(), &|l| d.log(l));
+                    }
+                    if let Some(line) = &refusal.filed.unlinked {
+                        r.note_filed(line.clone(), &|l| d.log(l));
                     }
                     return Ending::Refused(refusal.to_string(), refusal.filed.line.clone());
                 }

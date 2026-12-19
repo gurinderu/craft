@@ -12,13 +12,14 @@ use crate::rereview::{Chain, PriorRun};
 const INCOMPLETE_WHOLE: &str =
     "the prior round ended INCOMPLETE over the whole branch, so the whole diff is read again";
 /// Why the whole diff is read again when the two starts share no merge-base git could find.
-const NO_MEETING: &str = "git found no merge-base of where the prior INCOMPLETE round started and the base this delta asked for, so the whole diff is read again rather than leave either range out";
+const NO_MEETING: &str = "git found no merge-base of where the prior round read from and the base this delta asked for, so the whole diff is read again rather than leave either range out";
 
 /// Where this run's lenses start when not at the prior round's head: an incomplete prior's own
 /// start, so what it never finished is read again, and the base a `fresh` delta asked for, so
-/// nothing it asked to read is left out — where the two meet when both stand. `Ok("")` when
-/// neither does; why the whole diff is read again when no start can be trusted.
-fn since(
+/// nothing it asked to read is left out — where the two meet when both stand, and never past a
+/// finished prior's own head. `Ok("")` when neither does; why the whole diff is read again when no
+/// start can be trusted.
+pub(super) fn since(
     cwd: &Path,
     record: &RoundRecord,
     asked_from: Option<&str>,
@@ -35,7 +36,8 @@ fn since(
     let asked = asked_from.filter(|a| on(a));
     match (unfinished, asked) {
         (Some(a), Some(b)) => git::merge_base(cwd, a, b).or(Err(NO_MEETING)),
-        (Some(c), None) | (None, Some(c)) => Ok(c.to_owned()),
+        (Some(c), None) => Ok(c.to_owned()),
+        (None, Some(b)) => git::merge_base(cwd, &record.head, b).or(Err(NO_MEETING)),
         (None, None) => Ok(String::new()),
     }
 }
@@ -58,10 +60,24 @@ pub(super) fn join(cwd: &Path, chain: &mut Chain, prior: Prior, full_every: u32)
         chain.rescan.get_or_insert_with(|| why.into());
         String::new()
     });
+    let carry_from = if record.incomplete && git::is_ancestor(cwd, &record.carry_from) {
+        record.carry_from
+    } else {
+        String::new()
+    };
+    let covered_base = if record.incomplete {
+        if since.is_empty() {
+            carry_from.as_str()
+        } else {
+            since.as_str()
+        }
+    } else {
+        record.head.as_str()
+    };
     let mut quiet = quiet_deferrals(cwd, &record.ledger);
     quiet.extend(super::super::covered::quiet(
         cwd,
-        &record.head,
+        covered_base,
         &record.ledger,
     ));
     chain.prior_read = record.read;
@@ -72,6 +88,7 @@ pub(super) fn join(cwd: &Path, chain: &mut Chain, prior: Prior, full_every: u32)
         joined,
         incomplete: record.incomplete,
         since,
+        carry_from,
     });
     take_ledger(chain, record.ledger, &quiet);
 }

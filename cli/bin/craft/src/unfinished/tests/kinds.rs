@@ -88,7 +88,7 @@ fn a_stopped_review_files_its_segment_once_through_its_own_filing() {
         tempfile::tempdir().unwrap(),
         tempfile::tempdir().unwrap(),
     );
-    std::fs::write(dir.path().join("state.json"), "{}").unwrap();
+    crate::run::marked_tests::review(dir.path(), repo.path());
     let w = store_of(store.path());
     let ctx = craft_review::filing::Ctx {
         repo: repo.path().display().to_string(),

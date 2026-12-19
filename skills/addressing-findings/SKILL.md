@@ -74,13 +74,13 @@ not one of them: it is the main session's (→ "Who triages").
                `git merge-base --is-ancestor <that commit> HEAD`; if it fails (a rebase, a
                force-push, the commit missing), say so and ask the human — the full PR review only on
                their word. Then check `git rev-list --merges <that commit>..HEAD`; if it lists a
-               merge (trunk or another branch merged in since the review), the diff from that commit
-               carries the merged code too, not the fix commits only: say so and ask the human: the
-               whole PR (`base: <trunk>`, `fullEvery: 1`: still chained, its lenses read the whole
-               diff again), or the fix commits named, or a base after the merge.
-               Both checks come first on every host. In Claude Code run the `craft:review` workflow,
-               on a diff in any language (each file under its profile), with
-               `{ base: <that commit>, delta: true, fullEvery: 0, depth: 'light', extraLenses: [] }`
+               merge (trunk or another branch merged in since the review), the diff from that commit carries the
+               merged code too, not the fix commits only: say so and ask the human: the whole PR
+               (`base: <trunk>`, `fullEvery: 1`: still chained, lenses read the whole diff without `delta`),
+               or the fix commits named, or a post-merge base (with any non-restart review round on the branch,
+               a chained delta still reads from its head; starting a new chain with `fresh` at a post-merge base
+               drops its open findings and names them unjudged). Both checks come first on every host. In Claude
+               Code run the `craft:review` workflow, on a diff in any language (each file under its profile), with `{ base: <that commit>, delta: true, fullEvery: 0, depth: 'light', extraLenses: [] }`
                — no `fresh`: when the branch has an earlier `craft:review` round on its history the
                run chains to the newest one, reads the commits since that round's head and judges
                again every finding that round left open (a `fresh` run would drop them, and its

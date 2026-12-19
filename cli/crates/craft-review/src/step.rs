@@ -120,35 +120,29 @@ pub fn start(opts: &StartOptions) -> Result<Value, Error> {
     )?;
     chain.worktree = laid.map(|l| l.line);
     let pr_note = chain.worktree.clone().into_iter().chain(pr_note);
-    let spec = branch_diff.log.chars().take(SPEC_MAX).collect();
-    // The memory is recalled for the branch's paths, not only those a re-review's fix commits touch.
-    let (recall_paths, recall_base) = (branch_diff.files.clone(), branch_diff.base.clone());
-    let (diff, re_review) = rereview::scope(&cwd, &mut chain, branch_diff)?;
+    let resolved = resolve_scope(&cwd, &mut chain, branch_diff, opts)?;
+    let (diff, re_review) = (resolved.diff, resolved.re_review);
     let shadow = crate::read::shadow::of_chain(&mut chain, opts.full_every, &diff, re_review);
     refuse_delta_over_branch(&cwd, opts.delta, re_review, &diff)?;
     let diff = open::across(&cwd, (opts.delta, re_review), diff, scope.as_deref())?;
-    let repo = cwd.display().to_string();
     let (tracks, uncovered, runbooks) = tracks_of(&cwd, &diff, &profiles);
-    let context = PromptContext {
-        prose: prose_of(&tracks, &profiles),
-        top: top_below(&cwd, &repo),
-        repo,
-        base: diff.base.clone(),
-        spec,
-        craft_root: opts.craft_root.clone(),
-        craft_version: opts.craft_version.clone(),
-        re_review,
-        strict: opts.strict,
-        graph_project: crate::complexity::project(&cwd.display().to_string()).unwrap_or_default(),
-        scope,
-        across: diff.across.clone(),
-        ..PromptContext::default()
-    };
+    let context = build_context(
+        &cwd,
+        (&diff, &tracks, &profiles),
+        (resolved.spec, re_review, scope),
+        opts,
+    );
     let capped = capped_of(&diff, &tracks, runbooks.unread);
     let fell_back = open::across_note(&diff);
     let (optional, unknown) = crate::optional::request(opts.optional.as_deref(), &profiles);
     let notes =
         crate::optional::unknown_note(opts.optional.as_deref().unwrap_or(""), &unknown, &profiles);
+    let degraded = runbooks
+        .notes
+        .into_iter()
+        .chain(fell_back)
+        .chain(resolved.note)
+        .collect();
     let mut run = RunState {
         version: STATE_VERSION,
         tasks: Vec::new(),
@@ -167,7 +161,7 @@ pub fn start(opts: &StartOptions) -> Result<Value, Error> {
         notes: notes.into_iter().chain(pr_note).collect(),
         not_run: Vec::new(),
         capped,
-        degraded: runbooks.notes.into_iter().chain(fell_back).collect(),
+        degraded,
         skills_unresolved: Vec::new(),
         verdict: None,
         exit: None,
@@ -202,10 +196,77 @@ pub fn start(opts: &StartOptions) -> Result<Value, Error> {
         &mut run,
         &profiles,
         opts.recall,
-        (&recall_paths, &recall_base),
+        (&resolved.recall_paths, &resolved.recall_base),
     )?;
     run.tasks.extend(adjudicators);
     first_step(dir, &mut run)
+}
+
+/// Builds the [`PromptContext`] for a new run.
+fn build_context(
+    cwd: &Path,
+    (diff, tracks, profiles): (&crate::git::Diff, &[Track], &[Profile]),
+    (spec, re_review, scope): (String, ReScope, Option<String>),
+    opts: &StartOptions,
+) -> PromptContext {
+    let repo = cwd.display().to_string();
+    PromptContext {
+        prose: prose_of(tracks, profiles),
+        top: top_below(cwd, &repo),
+        repo,
+        base: diff.base.clone(),
+        spec,
+        craft_root: opts.craft_root.clone(),
+        craft_version: opts.craft_version.clone(),
+        re_review,
+        strict: opts.strict,
+        graph_project: crate::complexity::project(&cwd.display().to_string()).unwrap_or_default(),
+        scope,
+        across: diff.across.clone(),
+        ..PromptContext::default()
+    }
+}
+
+/// The resolved review scope, spec text, memory recall inputs, and any re-scan fallback note.
+struct ResolvedScope {
+    diff: crate::git::Diff,
+    re_review: ReScope,
+    note: Option<String>,
+    spec: String,
+    recall_paths: Vec<String>,
+    recall_base: String,
+}
+
+/// Resolves the review diff scope (`First`, `Fixes`, or `Rescan`), keeping `spec` and memory
+/// recall paths aligned with the whole branch on a re-scan.
+fn resolve_scope(
+    cwd: &Path,
+    chain: &mut rereview::Chain,
+    branch_diff: crate::git::Diff,
+    opts: &StartOptions,
+) -> Result<ResolvedScope, Error> {
+    let mut spec: String = branch_diff.log.chars().take(SPEC_MAX).collect();
+    let (mut recall_paths, mut recall_base) = (branch_diff.files.clone(), branch_diff.base.clone());
+    let (diff, re_review, note) = rereview::scope(
+        cwd,
+        chain,
+        branch_diff,
+        opts.delta && opts.base.is_some(),
+        &opts.cancel,
+    )?;
+    if re_review == ReScope::Rescan {
+        spec = diff.log.chars().take(SPEC_MAX).collect();
+        recall_paths.clone_from(&diff.files);
+        recall_base.clone_from(&diff.base);
+    }
+    Ok(ResolvedScope {
+        diff,
+        re_review,
+        note,
+        spec,
+        recall_paths,
+        recall_base,
+    })
 }
 
 /// The scouts of a run going on to its lenses — none for one that ends at once —, and the recall

@@ -58,6 +58,10 @@ pub struct RoundRecord {
     /// again from here. Empty when it read the whole branch, or in a finished run's record.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub from: String,
+    /// In an incomplete re-scan's record, the prior commit carry-checks compare against when
+    /// [`Self::from`] is empty or narrower than the prior round's base. Empty otherwise.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub carry_from: String,
     /// What the round's lenses read ([`crate::read`]), which a later round's shadow compares its
     /// own reads with. Absent in a record written before it, which reads as a round that filed
     /// none.
@@ -252,7 +256,43 @@ pub fn periodic_rescan(round: u32, full_every: u32) -> bool {
     full_every >= 1 && round.is_multiple_of(full_every)
 }
 
-/// Writes the round record into `dir`.
+/// Monotonic counter so concurrent writers in one process never pick the same temporary name.
+static TMP_SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+/// Writes `body` to `path` atomically through a unique temporary file in `dir`, cleaning up the
+/// temporary file on error so lockless readers never observe truncated JSON.
+fn atomic_write(dir: &Path, path: &Path, body: &[u8]) -> std::io::Result<()> {
+    use std::io::Write;
+    let pid = std::process::id();
+    for _ in 0..60 {
+        let n = TMP_SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let tmp = dir.join(format!(".round.json.tmp.{pid}.{n}"));
+        match std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&tmp)
+        {
+            Ok(mut f) => {
+                let done = f.write_all(body).and_then(|()| f.flush()).and_then(|()| {
+                    drop(f);
+                    std::fs::rename(&tmp, path)
+                });
+                if done.is_err() {
+                    drop(std::fs::remove_file(&tmp));
+                }
+                return done;
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {}
+            Err(e) => return Err(e),
+        }
+    }
+    Err(std::io::Error::new(
+        std::io::ErrorKind::AlreadyExists,
+        "could not allocate temporary file for round.json",
+    ))
+}
+
+/// Writes the round record into `dir` atomically.
 ///
 /// # Errors
 /// When it cannot be encoded or written.
@@ -267,7 +307,8 @@ pub fn file_record(dir: &Path, record: &RoundRecord) -> std::io::Result<()> {
         ..record.clone()
     };
     let text = serde_json::to_string_pretty(&record).map_err(std::io::Error::other)?;
-    std::fs::write(record_path(dir), format!("{text}\n"))
+    let body = format!("{text}\n");
+    atomic_write(dir, &record_path(dir), body.as_bytes())
 }
 
 /// A record of this format.
@@ -292,6 +333,7 @@ pub fn record(
         scope: String::new(),
         incomplete: false,
         from: String::new(),
+        carry_from: String::new(),
         read: None,
     }
 }
@@ -336,5 +378,89 @@ mod tests {
         assert!(periodic_rescan(6, 3));
         assert!(periodic_rescan(2, 1));
         assert!(!periodic_rescan(3, 0));
+    }
+
+    #[test]
+    fn file_record_writes_atomically_and_cleans_up_temp_files() {
+        let dir = tempfile::tempdir().unwrap();
+        let first = record("/r", "b", "h1", 1, Vec::new());
+        file_record(dir.path(), &first).unwrap();
+        let second = record("/r", "b", "h2", 2, Vec::new());
+        file_record(dir.path(), &second).unwrap();
+        assert_eq!(read_record(dir.path()).unwrap().head, "h2");
+        let entries: Vec<String> = std::fs::read_dir(dir.path())
+            .unwrap()
+            .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+            .collect();
+        assert_eq!(
+            entries,
+            ["round.json"],
+            "no leftover tmp files: {entries:?}"
+        );
+        // On failure (round.json is a directory), the temp file is also cleaned up.
+        let blocked = tempfile::tempdir().unwrap();
+        std::fs::create_dir(super::record_path(blocked.path())).unwrap();
+        assert!(file_record(blocked.path(), &first).is_err());
+        let entries: Vec<String> = std::fs::read_dir(blocked.path())
+            .unwrap()
+            .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+            .collect();
+        assert_eq!(
+            entries,
+            ["round.json"],
+            "tmp file cleaned on error: {entries:?}"
+        );
+    }
+
+    #[test]
+    fn locate_refuses_restart_records_and_never_anchors_a_fresh_delta_on_one() {
+        let repo = tempfile::tempdir().unwrap();
+        let runs = tempfile::tempdir().unwrap();
+        let git = |args: &[&str]| {
+            let out = std::process::Command::new("git")
+                .arg("-C")
+                .arg(repo.path())
+                .args(args)
+                .env("GIT_AUTHOR_NAME", "t")
+                .env("GIT_AUTHOR_EMAIL", "t@example.com")
+                .env("GIT_COMMITTER_NAME", "t")
+                .env("GIT_COMMITTER_EMAIL", "t@example.com")
+                .output()
+                .unwrap();
+            assert!(out.status.success(), "git {args:?}");
+            String::from_utf8(out.stdout).unwrap().trim().to_owned()
+        };
+        git(&["init", "-q", "-b", "main"]);
+        std::fs::write(repo.path().join("a.rs"), "1\n").unwrap();
+        git(&["add", "."]);
+        git(&["commit", "-qm", "init"]);
+        let head = git(&["rev-parse", "HEAD"]);
+        let common = crate::git::common_dir(repo.path()).unwrap();
+        let r1 = runs.path().join("r1");
+        std::fs::create_dir(&r1).unwrap();
+        let mut rec = record(&common, "main", &head, 1, Vec::new());
+        rec.restart = true;
+        file_record(&r1, &rec).unwrap();
+        assert_eq!(
+            super::locate(
+                runs.path(),
+                repo.path(),
+                (&common, Some("main"), ""),
+                false,
+                None
+            ),
+            Err(super::Unchained::Restarted)
+        );
+        assert_eq!(
+            super::locate(
+                runs.path(),
+                repo.path(),
+                (&common, Some("main"), ""),
+                true,
+                Some(&head)
+            ),
+            Err(super::Unchained::Fresh),
+            "a fresh delta must not anchor on a restart: true record"
+        );
     }
 }

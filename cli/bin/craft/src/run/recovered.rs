@@ -126,6 +126,9 @@ pub(crate) fn note_lost<P>(d: &Driver<'_, P>, filed: &Refiled, r: &mut Running) 
     for line in &filed.lost {
         r.note_filed(line.clone(), &|l| d.log(l));
     }
+    if let Some(line) = &filed.unlinked {
+        r.note_filed(line.clone(), &|l| d.log(l));
+    }
 }
 
 #[cfg(test)]

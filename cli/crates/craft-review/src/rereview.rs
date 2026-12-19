@@ -112,6 +112,9 @@ pub struct PriorRun {
     /// incomplete round's lenses read from, so what it never finished is read again.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub since: String,
+    /// Where carry-checks compare against when an incomplete re-scan preserved an earlier base.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub carry_from: String,
 }
 
 impl PriorRun {
@@ -122,6 +125,17 @@ impl PriorRun {
             &self.head
         } else {
             &self.since
+        }
+    }
+
+    /// The commit carry-checks compare against: [`Self::carry_from`] when preserved across an
+    /// incomplete re-scan, else [`Self::read_from`].
+    #[must_use]
+    pub fn carry_from(&self) -> &str {
+        if self.carry_from.is_empty() {
+            self.read_from()
+        } else {
+            &self.carry_from
         }
     }
 }

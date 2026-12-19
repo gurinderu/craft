@@ -35,7 +35,7 @@ pub(super) fn tasks(ctx: &PromptContext, chain: &Chain) -> Result<Vec<Task>, Con
                 crate::plain::visible(&p.row.file),
                 p.row.line
             ),
-            prompts::carry_prompt(ctx, &p.row, &prior.head)?,
+            prompts::carry_prompt(ctx, &p.row, prior.carry_from())?,
             Model::Sonnet,
             content::schema("changed")?,
             TaskKind::CarryCheck { prior: i },

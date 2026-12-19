@@ -58,26 +58,28 @@ fn kept(kind: Kind, dir: &Path) -> Result<Kept> {
     })
 }
 
-/// What filing the stopped review in `dir` did: its record — filed, or why none was — and beside
-/// it, among the lines of what did not land, a round link that could not be left, which is never
-/// read as the record's own failure (realm @nick/craft, node #982).
+/// What filing the stopped review in `dir` did: its record — filed, or why none was — and, in its
+/// own `unlinked` field apart from telemetry `lost`, a round link that could not be left, so no
+/// driver reports a round-link failure as lost telemetry (realm @nick/craft, node #982).
 fn review_filed(dir: &Path, not_run: &[String], w: &dyn Writer) -> Value {
     let lines: Vec<&str> = not_run.iter().map(String::as_str).collect();
     let apart = craft_review::filing::unfinished_apart(dir, &lines, w);
-    let mut lost = apart.record.clone().unwrap_or_default();
-    lost.extend(apart.unlinked);
-    match apart.record {
-        Some(record) => said(record.is_empty(), "", &lost, ""),
+    let mut answer = match apart.record {
+        Some(record) => said(record.is_empty(), "", &record, ""),
         None if craft_review::filing::stands_aside(dir) => {
-            said(false, "", &lost, craft_review::filing::SET_ASIDE)
+            said(false, "", &[], craft_review::filing::SET_ASIDE)
         }
         None => said(
             false,
             "",
-            &lost,
+            &[],
             "the run files no record, or its record was filed already",
         ),
+    };
+    if let (Some(unlinked), Some(o)) = (apart.unlinked, answer.as_object_mut()) {
+        o.insert("unlinked".into(), serde_json::json!(unlinked));
     }
+    answer
 }
 
 /// Files the record of the run in `dir`, `not_run` saying why it stopped.

@@ -130,3 +130,37 @@ test('a filing another process held the run from is said not filed now, never an
     ],
   ])
 })
+
+test('a round-link failure in unlinked is noted apart and never reported as lost telemetry', async () => {
+  /** @type {Array<[string, string, boolean]>} */
+  const losses = []
+  /** @type {string[]} */
+  const unlinked = []
+  const answer = {
+    filed: true,
+    lost: [],
+    unlinked: 'the round link of this run was not left: disk full',
+  }
+  await fileUnfinished(
+    async () => ({ stdout: JSON.stringify(answer), exitCode: 0 }),
+    (...loss) => losses.push(loss),
+    "'/craft'",
+    'review',
+    stopped,
+    line => unlinked.push(line),
+  )
+  assert.deepEqual(losses, [])
+  assert.deepEqual(unlinked, ['the round link of this run was not left: disk full'])
+
+  /** @type {Array<[string, string, boolean]>} */
+  const recoveredLosses = []
+  /** @type {string[]} */
+  const recoveredUnlinked = []
+  filedBy(
+    (...loss) => recoveredLosses.push(loss),
+    answer,
+    line => recoveredUnlinked.push(line),
+  )
+  assert.deepEqual(recoveredLosses, [])
+  assert.deepEqual(recoveredUnlinked, ['the round link of this run was not left: disk full'])
+})

@@ -54,13 +54,15 @@ fn a_link_not_left_is_said_beside_a_review_that_files_no_record() {
         json!("the run files no record, or its record was filed already"),
         "{got}"
     );
-    let lost = got["lost"].as_array().unwrap();
-    assert_eq!(lost.len(), 1, "{got}");
+    assert_eq!(
+        got["lost"],
+        json!([]),
+        "round-link failure must not be placed in telemetry lost: {got}"
+    );
     assert!(
-        lost[0]
+        got["unlinked"]
             .as_str()
-            .unwrap()
-            .starts_with("the round link of this run was not left: "),
+            .is_some_and(|s| s.starts_with("the round link of this run was not left: ")),
         "{got}"
     );
 }

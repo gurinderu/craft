@@ -49,9 +49,10 @@ export function unfinishedCommand(bin, kind, u) {
 }
 
 /**
- * The binary's `{filed, lost, why?, pending?}`, or null when `stdout` is not that: `pending` the intent the run's own
- * record waits in, retained over a conflicting record, `why` where and the store's remedy.
- * @param {string} stdout @returns {{ filed: boolean, lost: string[], waitsIn: string, why: string } | null}
+ * The binary's `{filed, lost, why?, pending?, unlinked?}`, or null when `stdout` is not that: `pending` the intent
+ * the run's own record waits in, retained over a conflicting record, `why` where and the store's remedy, `unlinked`
+ * a round link that could not be left (apart from telemetry losses).
+ * @param {string} stdout @returns {{ filed: boolean, lost: string[], waitsIn: string, why: string, unlinked: string } | null}
  */
 function filedOf(stdout) {
   /** @type {unknown} */
@@ -64,7 +65,7 @@ function filedOf(stdout) {
   return filedIn(v)
 }
 
-/** `v` as filedOf reads it. @param {unknown} v @returns {{ filed: boolean, lost: string[], waitsIn: string, why: string } | null} */
+/** `v` as filedOf reads it. @param {unknown} v @returns {{ filed: boolean, lost: string[], waitsIn: string, why: string, unlinked: string } | null} */
 function filedIn(v) {
   if (!isObject(v) || typeof v['filed'] !== 'boolean') return null
   /** @type {unknown} */
@@ -73,7 +74,8 @@ function filedIn(v) {
   const why = typeof v['why'] === 'string' ? v['why'].trim() : ''
   if (!v['filed'] && !lost.length && !why) return null
   const waitsIn = typeof v['pending'] === 'string' ? v['pending'].trim() : ''
-  return { filed: v['filed'], lost, waitsIn, why }
+  const unlinked = typeof v['unlinked'] === 'string' ? v['unlinked'].trim() : ''
+  return { filed: v['filed'], lost, waitsIn, why, unlinked }
 }
 
 /** @param {unknown} value @returns {value is string[]} */
@@ -90,11 +92,12 @@ function lossOf(line) {
 }
 
 /**
- * Files `u` through the binary `bin` in a service step; each write that did not land noted by `noteLoss`.
+ * Files `u` through the binary `bin` in a service step; each write that did not land noted by `noteLoss`, and a round
+ * link that could not be left noted apart by `noteUnlinked`.
  * @param {Serve} serve @param {(what: string, why: string, landed: boolean) => void} noteLoss
- * @param {string} bin @param {string} kind @param {Unfinished} u @returns {Promise<void>}
+ * @param {string} bin @param {string} kind @param {Unfinished} u @param {(line: string) => void} [noteUnlinked] @returns {Promise<void>}
  */
-export async function fileUnfinished(serve, noteLoss, bin, kind, u) {
+export async function fileUnfinished(serve, noteLoss, bin, kind, u, noteUnlinked) {
   const cmd = unfinishedCommand(bin, kind, u)
   /** @type {unknown} */
   let got
@@ -121,23 +124,26 @@ export async function fileUnfinished(serve, noteLoss, bin, kind, u) {
     noteLoss('the run record', 'error' in out ? out.error : `the binary's answer was not {filed, lost}: ${JSON.stringify(out.stdout.slice(0, 120))}`, false)
     return
   }
-  noteFiled(noteLoss, said)
+  noteFiled(noteLoss, said, noteUnlinked)
 }
 
 /**
  * What a filing the binary did itself says (`craft <kind> recover`'s `filed`), each write that did not land noted by
- * `noteLoss`; an answer off its form is said lost.
- * @param {(what: string, why: string, landed: boolean) => void} noteLoss @param {unknown} filed @returns {void}
+ * `noteLoss` and a round link not left noted apart by `noteUnlinked`; an answer off its form is said lost.
+ * @param {(what: string, why: string, landed: boolean) => void} noteLoss @param {unknown} filed
+ * @param {(line: string) => void} [noteUnlinked] @returns {void}
  */
-export function filedBy(noteLoss, filed) {
+export function filedBy(noteLoss, filed, noteUnlinked) {
   const said = filedIn(filed)
-  if (said) noteFiled(noteLoss, said)
+  if (said) noteFiled(noteLoss, said, noteUnlinked)
   else noteLoss('the run record', `the binary's answer was not {filed, lost}: ${JSON.stringify(filed).slice(0, 120)}`, false)
 }
 
-/** @param {(what: string, why: string, landed: boolean) => void} noteLoss @param {{ lost: string[], waitsIn: string, why: string }} said */
-function noteFiled(noteLoss, said) {
+/** @param {(what: string, why: string, landed: boolean) => void} noteLoss @param {{ lost: string[], waitsIn: string, why: string, unlinked: string }} said @param {(line: string) => void} [noteUnlinked] */
+function noteFiled(noteLoss, said, noteUnlinked) {
   for (const line of said.lost) noteLoss(...lossOf(line))
   // Neither landed nor lost: said, with where it waits and how to let it land, never read as a loss.
   if (said.waitsIn) noteLoss(RECORD_WAITS, said.why, true)
+  // A round link that could not be left is noted apart, never as lost telemetry.
+  if (said.unlinked && noteUnlinked) noteUnlinked(said.unlinked)
 }

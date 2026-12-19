@@ -155,6 +155,13 @@ pub(crate) fn reviewed<P: Protocol>(d: &Driver<'_, P>, ending: Ending, r: &mut R
     let run = r.run.as_ref().map(|p| p.display().to_string());
     match ending {
         Ending::Finished(step) => {
+            if let Some(line) = step
+                .get("unlinked")
+                .and_then(Value::as_str)
+                .filter(|s| !s.is_empty())
+            {
+                r.note_filed(line.to_owned(), &log);
+            }
             let cut = cut_short(text(&step, "verdict"));
             let said = if cut || r.all_died {
                 said_section(&r.said, &r.blocked)
@@ -164,7 +171,7 @@ pub(crate) fn reviewed<P: Protocol>(d: &Driver<'_, P>, ending: Ending, r: &mut R
             let again = (d.again)(text(&step, "run"));
             let notes = r.lost.settled(&step, &again, &log);
             Answer {
-                text: with_notes(&finished_answer(&step, &again), &[said, notes]),
+                text: with_notes(&finished_answer(&step, &again), &[said, unlinked(r), notes]),
                 finished: !cut,
                 step: Some(step),
                 run,
@@ -222,6 +229,7 @@ fn held<P: Protocol>(
                 hint,
                 record,
                 said_section(&r.said, &r.blocked),
+                unlinked(r),
                 r.lost.section(),
             ],
         ),
