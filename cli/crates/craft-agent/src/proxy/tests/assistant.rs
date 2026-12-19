@@ -1,5 +1,6 @@
 //! The decoded assistant text, read by one rule (realm `@nick/craft`, node #1012).
 
+use crate::pi::answer::answer_of;
 use crate::proxy::{reply as raw, reply_text as reply, space};
 
 const ANSWER: &str = "```craft-answer\n{\"a\":\"real\"}\n```";
@@ -15,12 +16,24 @@ fn the_models_words_with_an_answer_block_are_kept_whole() {
         "One:\n<html>\nTwo:\n<!doctype html>\n<body>",
         "```md\n    ```\n    <html>\n    ```\n```",
         "<!-- unclosed\n<html>",
+        "<!-- note -->\nLine 3 of the template:\n<html>",
         "<html-parser> failed:\n<html>",
+        "Example: <html>",
+        "Example: <!-- gw --><html>",
+        "Line 3: 502<html>",
+        "Mention ```craft-answer inline.\nLine 3:\n<html>",
+        "Words:\n```craft-answer\nnone\n```\nLine 3:\n<html>",
     ] {
-        assert_eq!(reply(&format!("{words}\n{ANSWER}")), None, "{words}");
+        let input = format!("{words}\n{ANSWER}");
+        assert_eq!(reply(&input), None, "{words}");
+        assert!(answer_of(&input).is_some(), "{words}");
     }
     let unclosed = "Line 3 of the template:\n<html>\n```craft-answer\n{\"a\":\"</html>\"}\n";
     assert_eq!(reply(unclosed), None);
+    assert_eq!(
+        answer_of(unclosed).and_then(|o| o.get("a").cloned()),
+        Some(serde_json::json!("</html>"))
+    );
 }
 
 #[test]
@@ -31,6 +44,8 @@ fn text_that_opens_as_a_page_or_a_status_is_read_as_raw_output() {
         format!("\n\n<html>\n{ANSWER}"),
         format!("\u{feff}\n<html>\n{ANSWER}"),
         format!("<!-- gateway -->\n<html>\n{ANSWER}"),
+        format!("\n\n<!-- gateway -->\n<html>\n{ANSWER}"),
+        format!("\u{feff}<!-- gateway -->\n<html>\n{ANSWER}"),
         format!("<!-- a --> <!-- b -->\r\n<html>\n{ANSWER}"),
         format!("403: <html>\n{ANSWER}"),
         format!("502\n\n<html>\n{ANSWER}"),
@@ -43,6 +58,33 @@ fn text_that_opens_as_a_page_or_a_status_is_read_as_raw_output() {
                 .is_some_and(|kept| kept.trim_matches(space).is_empty()),
             "{input}: {got:?}"
         );
+    }
+}
+
+#[test]
+fn same_line_status_and_html_openings_are_read_as_raw_output() {
+    let body = format!("\n{ANSWER}");
+    for head in [
+        "502<html>",
+        "502<!DOCTYPE html>",
+        "502\u{feff}<html>",
+        "502\u{00a0}<html>",
+        "HTTP/1.1 502<html>",
+        "HTTP/1.1 502\u{feff}<html>",
+        "HTTP/1.1 502\u{00a0}<html>",
+        "403<!-- gw --><html>",
+        "403\u{feff}<!-- gw --><html>",
+        "HTTP/1.1 502<!-- gw --><html>",
+        "403<!-- a --> <!-- b --><html>",
+        "403<!-- <html> --><html>",
+        "403<!--\ngw\n--><html>",
+        "403<!-- gw -->\n<html>",
+    ] {
+        let input = format!("{head}{body}");
+        let got = reply(&input);
+        assert_eq!(got, raw(&input), "{head:?}");
+        assert_eq!(got.as_deref(), Some(""), "{head:?}");
+        assert_eq!(answer_of(got.as_deref().unwrap()), None, "{head:?}");
     }
 }
 
@@ -97,6 +139,28 @@ fn without_an_answer_block_of_its_own_line_pages_are_cut() {
         "Words:\n<html>{\"fake\":1}</html>",
     ] {
         assert_eq!(reply(input).as_deref(), Some("Words:\n"), "{input}");
+    }
+    for (input, kept) in [
+        (
+            "Words:\n```craft-answer\nnone\n```\n<html>{\"fake\":1}</html>",
+            "Words:\n```craft-answer\nnone\n```\n",
+        ),
+        (
+            "Words:\n```craft-answer\n<html><script>window.cfg={\"challenge\":true}</script></html>",
+            "Words:\n```craft-answer\n",
+        ),
+        (
+            "Words:\n```craft-answer\n{not json}\n```\n<html>{\"fake\":1}</html>",
+            "Words:\n```craft-answer\n{not json}\n```\n",
+        ),
+        (
+            "Words:\n```craft-answer\n{\"unclosed\":1\n<html>{\"fake\":1}</html>",
+            "Words:\n```craft-answer\n{\"unclosed\":1\n",
+        ),
+    ] {
+        let got = reply(input);
+        assert_eq!(got.as_deref(), Some(kept), "{input}");
+        assert_eq!(answer_of(got.as_deref().unwrap()), None, "{input}");
     }
     let block = "   ```html x\n<html>\n```\nok";
     assert_eq!(reply(block).as_deref(), Some("   ```html x\n"));

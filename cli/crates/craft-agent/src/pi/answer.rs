@@ -11,11 +11,11 @@
 use serde_json::{Map, Value};
 
 /// The fence the answer is printed in.
-pub(crate) const OPENER: &str = "```craft-answer";
+const OPENER: &str = "```craft-answer";
 
 /// What follows an opener at `at` that stands at a line start with only blanks after it on
 /// its line; `None` when it does not.
-pub(crate) fn opener_body(out: &str, at: usize) -> Option<&str> {
+fn opener_body(out: &str, at: usize) -> Option<&str> {
     let line_start = at == 0 || out.get(..at).is_some_and(|b| b.ends_with('\n'));
     let (tail, body) = out.get(at + OPENER.len()..)?.split_once('\n')?;
     (line_start && tail.trim().is_empty()).then_some(body)
@@ -28,7 +28,7 @@ pub fn answer_of(out: &str) -> Option<Map<String, Value>> {
 }
 
 /// The object in the last `craft-answer` block that holds one.
-fn fenced(out: &str) -> Option<Map<String, Value>> {
+pub(crate) fn fenced(out: &str) -> Option<Map<String, Value>> {
     let mut found = None;
     for (at, _) in out.match_indices(OPENER) {
         let Some(body) = opener_body(out, at) else {

@@ -6,7 +6,7 @@ mod scan;
 #[cfg(test)]
 mod tests;
 
-use crate::pi::answer::{OPENER, opener_body};
+use crate::pi::answer;
 use scan::Scan;
 
 pub(crate) fn space(c: char) -> bool {
@@ -88,13 +88,18 @@ pub(crate) fn reply(message: &str) -> Option<String> {
 
 /// As [`reply`], for the model's decoded message (realm `@nick/craft`, node #1012):
 /// text that opens as a page or a status line is read as raw output; otherwise
-/// an answer block of its own line leaves the model's words unfiltered.
+/// a valid `craft-answer` block leaves the model's words unfiltered.
 pub(crate) fn reply_text(message: &str) -> Option<String> {
-    if opens_as_page(message) || !answered(message) {
+    if opens_as_page(message) || answer::fenced(message).is_none() {
         reply(message)
     } else {
         None
     }
+}
+
+fn opening_status(text: &str) -> bool {
+    let trimmed = text.trim_end_matches(space);
+    status(trimmed) || http_status(trimmed)
 }
 
 // The first line past leading blanks, BOMs and complete comments.
@@ -102,14 +107,11 @@ fn opens_as_page(message: &str) -> bool {
     let lower = message.to_ascii_lowercase();
     let rest = lower.split_at(scan::comments(&lower)).1;
     let (line, _) = next_line(rest.trim_start_matches(space));
-    let trimmed = line.trim_end_matches(space);
-    document(line) == Some(0) || status(trimmed) || http_status(trimmed)
-}
-
-fn answered(message: &str) -> bool {
-    message
-        .match_indices(OPENER)
-        .any(|(at, _)| opener_body(message, at).is_some())
+    opening_status(line)
+        || document(line).is_some_and(|at| at == 0 || opening_status(line.split_at(at).0))
+        || line
+            .find("<!--")
+            .is_some_and(|at| opening_status(line.split_at(at).0))
 }
 
 fn filtered(

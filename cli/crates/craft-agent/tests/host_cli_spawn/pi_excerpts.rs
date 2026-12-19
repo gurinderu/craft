@@ -23,6 +23,7 @@ async fn an_html_excerpt_before_the_answer_keeps_it() {
         ("Line 3 of the template:\n<html>", "</html>"),
         ("One:\n<html>\nTwo:\n<!doctype html>\n<body>", "real"),
         ("Error: line 3 lacks a lang attribute:\n<html>", "real"),
+        ("Example: <html>", "real"),
         // Fence pairs inside the model's own code block change nothing.
         ("```md\n    ```\n    <html>\n    ```\n```", "real"),
     ] {
@@ -68,9 +69,21 @@ async fn a_status_or_a_page_first_supplies_no_answer() {
         "HTTP/1.1 502 Bad Gateway\nContent-Type: text/html\nerror: upstream\n",
         "HTTP/1.1 502 Bad Gateway\nerror: upstream\nContent-Type: text/html\n",
         "\u{feff}\n",
+        "\u{feff}<!-- gateway -->",
     ] {
         let got = structured(&format!("{head}{page}")).await;
         assert!(got.is_err_and(|e| !e.contains("fake")), "{head}");
+    }
+    let inline = "\n```craft-answer\n{\"fake\":1}\n```";
+    for head in [
+        "502<html>",
+        "502\u{feff}<html>",
+        "HTTP/1.1 502<html>",
+        "403<!-- gw --><html>",
+        "HTTP/1.1 502<!-- gw --><html>",
+    ] {
+        let got = structured(&format!("{head}{inline}")).await;
+        assert!(got.is_err_and(|e| !e.contains("fake")), "{head:?}");
     }
 }
 
@@ -81,6 +94,16 @@ async fn a_page_after_words_without_an_answer_block_is_still_cut() {
         matches!(&result, Err(AgentError::NoAnswer { stdout, .. }) if stdout == "Words."),
         "{result:?}"
     );
+    for text in [
+        "Words:\n```craft-answer\nnone\n```\n<html>{\"fake\":1}</html>",
+        "Words:\n```craft-answer\n<html><script>window.cfg={\"challenge\":true}</script></html>",
+    ] {
+        let result = pi_printing(&pi_message(text)).await;
+        assert!(
+            matches!(&result, Err(AgentError::NoAnswer { stdout, .. }) if !stdout.contains("fake") && !stdout.contains("challenge")),
+            "{text}: {result:?}"
+        );
+    }
 }
 
 // Accepted risk (realm `@nick/craft`, node #1012): a proxy page after words
