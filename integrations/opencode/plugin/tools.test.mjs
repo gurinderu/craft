@@ -291,20 +291,92 @@ test('the review hands the binary the agents listed and runs each task as a chil
   assert.ok(review)
   assert.match(review.description, /each task runs as a child session of this session/, line)
   assert.doesNotMatch(review.description, /opencode run` on/, line)
-  const host = listing(['build', 'review-task'], { providerID: 'p', modelID: 'm', variant: 'high' })
+  const host = listing(['build', 'review-task'], { providerID: 'p', modelID: 'm', variant: 'medium' })
   await review.run(host, { args: '--base main' }, { sessionID: 'ses_caller' })
   assert.equal(
     fs.readFileSync(argv, 'utf8').trim(),
-    'review run --backend opencode --events json --delegate --base main --models p/m#high --agents build,review-task',
-    `${line}: the caller's model goes to the binary with its variant`,
+    'review run --backend opencode --events json --delegate --base main --models p/m#medium --agents build,review-task',
+    `${line}: the caller's model goes to the binary with its non-inflated variant`,
   )
   const [child] = host.asked
   assert.ok(child, line)
   assert.equal(child.parentID, 'ses_caller', line)
   assert.equal(child.agent, 'review-task', line)
   assert.match(child.prompt, /^WORKING DIRECTORY: this task reviews the repository at the absolute path "\/wt"/, line)
-  assert.deepEqual(child.model, { providerID: 'p', modelID: 'm', variant: 'high' }, `${line}: a task naming no model runs on the caller's`)
+  assert.deepEqual(child.model, { providerID: 'p', modelID: 'm', variant: 'medium' }, `${line}: a task naming no model runs on the caller's`)
   assert.equal(fs.readFileSync(path.join(path.dirname(argv), 'reply'), 'utf8').trim(), JSON.stringify({ key: 1, text: 'done' }), line)
+})
+
+test('a Claude Opus #high caller derives tiered --models from verified provider siblings without #high; explicit --models or env wins verbatim', async () => {
+  const argv = delegatingBinary()
+  const review = TOOLS.find(t => t.name === 'review')
+  assert.ok(review)
+  const available = [
+    { providerID: 'meridian', modelID: 'claude-opus-5-5' },
+    { providerID: 'meridian', modelID: 'claude-sonnet-5-5' },
+    { providerID: 'meridian', modelID: 'claude-haiku-5-5' },
+  ]
+  const opusHost = {
+    ...listing(['review-task'], { providerID: 'meridian', modelID: 'claude-opus-5-5', variant: 'high' }),
+    models: () => Promise.resolve(available),
+  }
+  await review.run(opusHost, { args: '--base main' }, { sessionID: 'ses_caller' })
+  assert.equal(
+    fs.readFileSync(argv, 'utf8').trim(),
+    'review run --backend opencode --events json --delegate --base main --models opus=meridian/claude-opus-5-5,sonnet=meridian/claude-sonnet-5-5,haiku=meridian/claude-haiku-5-5 --agents review-task',
+  )
+  assert.deepEqual(opusHost.asked[0]?.model, { providerID: 'meridian', modelID: 'claude-opus-5-5' }, 'inflated #high is stripped from fallback too')
+
+  // Non-Claude caller with #high strips #high and never invents sibling tiers.
+  const gptHost = {
+    ...listing(['review-task'], { providerID: 'openai', modelID: 'gpt-6', variant: 'high' }),
+    models: () => Promise.resolve(available),
+  }
+  await review.run(gptHost, { args: '--base main' }, { sessionID: 'ses_caller' })
+  assert.equal(
+    fs.readFileSync(argv, 'utf8').trim(),
+    'review run --backend opencode --events json --delegate --base main --models openai/gpt-6 --agents review-task',
+  )
+
+  // Explicit --models preserves #high verbatim and skips model listing.
+  let listed = 0
+  const explicitHost = {
+    ...opusHost,
+    models: () => {
+      listed++
+      return Promise.resolve(available)
+    },
+  }
+  await review.run(explicitHost, { args: '--models meridian/claude-opus-5-5#high' }, { sessionID: 'ses_caller' })
+  assert.equal(
+    fs.readFileSync(argv, 'utf8').trim(),
+    'review run --backend opencode --events json --delegate --models meridian/claude-opus-5-5#high --agents review-task',
+  )
+  assert.equal(listed, 0)
+
+  // Explicit CRAFT_OPENCODE_MODELS keeps caller derivation off the flags too.
+  process.env['CRAFT_OPENCODE_MODELS'] = 'meridian/claude-opus-5-5#high'
+  await review.run(explicitHost, { args: '--base main' }, { sessionID: 'ses_caller' })
+  assert.equal(fs.readFileSync(argv, 'utf8').trim(), 'review run --backend opencode --events json --delegate --base main --agents review-task')
+  assert.equal(listed, 0)
+
+  // Whitespace-only CRAFT_OPENCODE_MODELS is treated as unset, matching models.rs and turn-budget.ts.
+  process.env['CRAFT_OPENCODE_MODELS'] = '   '
+  await review.run(explicitHost, { args: '--base main' }, { sessionID: 'ses_caller' })
+  assert.equal(
+    fs.readFileSync(argv, 'utf8').trim(),
+    'review run --backend opencode --events json --delegate --base main --models opus=meridian/claude-opus-5-5,sonnet=meridian/claude-sonnet-5-5,haiku=meridian/claude-haiku-5-5 --agents review-task',
+  )
+  assert.equal(listed, 1)
+
+  // A failing host.models() never breaks the run; falls back safely to caller without #high.
+  delete process.env['CRAFT_OPENCODE_MODELS']
+  const brokenModels = { ...opusHost, models: () => Promise.reject(new Error('model list down')) }
+  await review.run(brokenModels, { args: '--base main' }, { sessionID: 'ses_caller' })
+  assert.equal(
+    fs.readFileSync(argv, 'utf8').trim(),
+    'review run --backend opencode --events json --delegate --base main --models meridian/claude-opus-5-5 --agents review-task',
+  )
 })
 
 test('the review refuses before anything runs when the agents cannot be listed or lack review-task', async () => {
