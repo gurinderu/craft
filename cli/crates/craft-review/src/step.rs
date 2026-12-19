@@ -228,25 +228,29 @@ fn build_context(
     }
 }
 
-/// The spec text and memory recall inputs, refreshed from the final post-`open::across` diff
-/// whenever a re-scan or widened delta moved the review start before `branch_diff`.
-struct RecallInputs {
-    spec: String,
-    paths: Vec<String>,
-    base: String,
-    refresh: bool,
+/// How `spec` and memory recall inputs are derived once `open::across` has run: either kept from
+/// the pre-scope whole-branch `branch_diff`, or derived from the final post-`open::across` `diff`.
+enum RecallInputs {
+    Kept {
+        spec: String,
+        paths: Vec<String>,
+        base: String,
+    },
+    FromDiff,
 }
 
 impl RecallInputs {
-    /// Returns `(spec, recall_paths, recall_base)`, refreshing from `diff` after `open::across`
-    /// has stripped any merged trunk commits when the review scope widened past `branch_diff`.
-    fn finalize(mut self, diff: &crate::git::Diff) -> (String, Vec<String>, String) {
-        if self.refresh {
-            self.spec = diff.log.chars().take(SPEC_MAX).collect();
-            self.paths.clone_from(&diff.files);
-            self.base.clone_from(&diff.base);
+    /// Returns `(spec, recall_paths, recall_base)`, deriving from `diff` after `open::across` has
+    /// stripped any merged trunk commits whenever the review scope takes its inputs from `diff`.
+    fn finalize(self, diff: &crate::git::Diff) -> (String, Vec<String>, String) {
+        match self {
+            Self::Kept { spec, paths, base } => (spec, paths, base),
+            Self::FromDiff => (
+                diff.log.chars().take(SPEC_MAX).collect(),
+                diff.files.clone(),
+                diff.base.clone(),
+            ),
         }
-        (self.spec, self.paths, self.base)
     }
 }
 
@@ -258,39 +262,65 @@ struct ResolvedScope {
     recall: RecallInputs,
 }
 
+/// Whether `rev` names a branch ref other than `HEAD` (e.g. `origin/main`, `origin/release`,
+/// `main`), meaning `--base <rev>` targets a whole branch rather than a narrow delta commit.
+fn is_other_branch_ref(cwd: &Path, rev: &str) -> bool {
+    if rev == "HEAD" {
+        return false;
+    }
+    let Some(full) = crate::git::symbolic_full_name(cwd, rev) else {
+        return false;
+    };
+    let is_branch = full.starts_with("refs/heads/") || full.starts_with("refs/remotes/");
+    is_branch && crate::git::symbolic_full_name(cwd, "HEAD").as_deref() != Some(full.as_str())
+}
+
+/// Whether `merge_base` sits at or before where `HEAD` leaves origin's default branch.
+fn at_or_before_trunk(cwd: &Path, merge_base: &str) -> bool {
+    !merge_base.is_empty()
+        && crate::git::trunk_point(cwd)
+            .is_some_and(|(_, point)| crate::git::holds(cwd, &point, merge_base))
+}
+
 /// Resolves the review diff scope (`First`, `Fixes`, or `Rescan`), keeping `chain.base`, `spec`,
-/// and memory recall paths aligned with the reviewed diff on a re-scan or a `--delta --base`
-/// `Fixes` round whose diff is not a strict sub-range of `branch_diff`. A whole-branch `Fixes`
-/// round (without `--delta --base`) always keeps its branch-wide `chain.base`, `spec`, and recall.
+/// and memory recall paths aligned with the post-`open::across` reviewed diff on `First`,
+/// `Rescan`, and narrow `--delta --base <commit>` `Fixes` rounds. Whole-branch `Fixes` rounds
+/// (default base, non-`--delta`, or `--delta --base` pointing at a target branch / trunk) keep
+/// their branch-wide `chain.base`, `spec`, and memory recall.
 fn resolve_scope(
     cwd: &Path,
     chain: &mut rereview::Chain,
     branch_diff: crate::git::Diff,
     opts: &StartOptions,
 ) -> Result<ResolvedScope, Error> {
-    let spec: String = branch_diff.log.chars().take(SPEC_MAX).collect();
-    let (paths, base) = (branch_diff.files.clone(), branch_diff.base.clone());
-    let branch_base = branch_diff.merge_base.clone();
     let delta_base = opts.delta && opts.base.is_some();
+    let narrow_delta = delta_base
+        && !is_other_branch_ref(cwd, &branch_diff.base)
+        && !at_or_before_trunk(cwd, &branch_diff.merge_base);
+    let kept = RecallInputs::Kept {
+        spec: branch_diff.log.chars().take(SPEC_MAX).collect(),
+        paths: branch_diff.files.clone(),
+        base: branch_diff.base.clone(),
+    };
     let (diff, re_review, note) =
         rereview::scope(cwd, chain, branch_diff, delta_base, &opts.cancel)?;
-    let delta_fixes = delta_base && re_review == ReScope::Fixes;
-    if delta_fixes {
+    let from_diff = match re_review {
+        ReScope::First | ReScope::Rescan => true,
+        ReScope::Fixes => narrow_delta,
+    };
+    if re_review == ReScope::Fixes && narrow_delta {
         chain.base.clone_from(&diff.base);
     }
-    let covers_outside_branch = delta_fixes
-        && (diff.merge_base == branch_base
-            || !crate::git::holds(cwd, &diff.merge_base, &branch_base));
+    let recall = if from_diff {
+        RecallInputs::FromDiff
+    } else {
+        kept
+    };
     Ok(ResolvedScope {
         diff,
         re_review,
         note,
-        recall: RecallInputs {
-            spec,
-            paths,
-            base,
-            refresh: re_review == ReScope::Rescan || covers_outside_branch,
-        },
+        recall,
     })
 }
 

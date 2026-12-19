@@ -133,15 +133,19 @@ fn ledger(chain: &Chain, settled: &[Value], aside: &[Value], verifying: bool) ->
 
 /// The commit the run's lenses read from, as the run recorded it when it started: the fix commits'
 /// start of a re-review, the merge-base of a first `delta` round; empty when they read the whole
-/// branch. Never a ref resolved again now, which may have moved since.
+/// branch. Never a ref resolved again now, which may have moved since. If `run.context.repo` is
+/// unavailable (e.g. a deleted PR worktree), keeps the recorded commit verbatim rather than
+/// erasing it so the next round can still resolve it or fail closed.
 fn read_from(run: &RunState) -> String {
     let from = match run.context.re_review {
         ReScope::Fixes => run.chain.prior.as_ref().map(|p| p.read_from().to_owned()),
         ReScope::First if run.delta => Some(run.diff.merge_base.clone()),
         ReScope::First | ReScope::Rescan => None,
     };
-    from.and_then(|f| git::commit_of(Path::new(&run.context.repo), &f))
-        .unwrap_or_default()
+    let Some(f) = from.filter(|f| !f.is_empty()) else {
+        return String::new();
+    };
+    git::commit_of(Path::new(&run.context.repo), &f).unwrap_or(f)
 }
 
 /// Preserves the prior carry-check base when `from` is empty (a re-scan) or differs from it, so

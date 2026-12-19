@@ -393,4 +393,23 @@ fn carry_from_preserves_commit_even_when_repo_is_gone_and_omits_uncheckable() {
         None,
         "CarryFrom::Uncheckable must omit carryFrom so next round also fails closed: {link_uncheckable}"
     );
+
+    // `read_from` must also preserve the recorded commit SHA when `run.context.repo` is gone.
+    let sub_fixes = dir.path().join("fixes-missing-repo");
+    std::fs::create_dir_all(&sub_fixes).unwrap();
+    let mut run_fixes = make_run(crate::rereview::CarryFrom::Commit(preserved.into()));
+    run_fixes.context.re_review = crate::prompts::ReScope::Fixes;
+    run_fixes.chain.prior.as_mut().unwrap().since =
+        "3333333333333333333333333333333333333333".into();
+    super::file(&sub_fixes, &run_fixes).unwrap();
+    let link_fixes: serde_json::Value = serde_json::from_str(
+        &std::fs::read_to_string(crate::chain::record_path(&sub_fixes)).unwrap(),
+    )
+    .unwrap();
+    assert_eq!(
+        link_fixes["from"],
+        json!("3333333333333333333333333333333333333333"),
+        "read_from must preserve prior.read_from() when the original worktree is gone: {link_fixes}"
+    );
+    assert_eq!(link_fixes["carryFrom"], json!(preserved), "{link_fixes}");
 }

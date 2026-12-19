@@ -196,20 +196,19 @@ fn fold_base(cwd: &Path, acc: &str, other: &str) -> Result<Option<String>, GitEr
 }
 
 /// Folds `prior.read_from()` and any checkable `prior.carry_from()` into `start` for a no-trunk
-/// rescan fallback, returning `(fallback, prev_carry, unfolded)` where `unfolded` names any
-/// earlier commit that shared no common ancestor with `fallback`.
+/// rescan fallback, returning `(fallback, unfolded)` where `unfolded` names any earlier commit
+/// that shared no common ancestor with `fallback`.
 fn fold_prior_bases(
     cwd: &Path,
     start: &str,
     prior: Option<&super::PriorRun>,
-) -> Result<(String, Option<String>, Vec<String>), GitError> {
+) -> Result<(String, Vec<String>), GitError> {
     let mut fallback = start.to_owned();
     let mut unfolded = Vec::new();
     let Some(prior) = prior else {
-        return Ok((fallback, None, unfolded));
+        return Ok((fallback, unfolded));
     };
-    let prev_carry = prior.carry_from().map(str::to_owned);
-    for candidate in [Some(prior.read_from()), prev_carry.as_deref()]
+    for candidate in [Some(prior.read_from()), prior.carry_from()]
         .into_iter()
         .flatten()
     {
@@ -221,7 +220,7 @@ fn fold_prior_bases(
             None => {}
         }
     }
-    Ok((fallback, prev_carry, unfolded))
+    Ok((fallback, unfolded))
 }
 
 /// Reads the whole-branch diff for a re-scan: when the caller passed `--base <commit> --delta`,
@@ -246,8 +245,7 @@ fn rescan_diff(
         return Ok((whole, ReScope::Rescan, None));
     }
     let why = chain.rescan.take().unwrap_or_default();
-    let (fallback, prev_carry, unfolded) =
-        fold_prior_bases(cwd, &branch.merge_base, chain.prior.as_ref())?;
+    let (fallback, unfolded) = fold_prior_bases(cwd, &branch.merge_base, chain.prior.as_ref())?;
     let diff = if !fallback.is_empty() && fallback != branch.merge_base {
         git::warm::read_diff(cwd, Some(&fallback), scope, cancel)?
     } else {
@@ -255,12 +253,11 @@ fn rescan_diff(
     };
     chain.base.clone_from(&diff.base);
     if let Some(prior) = chain.prior.as_mut() {
-        if prior.carry_from.is_default()
-            && let Some(carry) = prev_carry
-            && !carry.is_empty()
-            && carry != diff.merge_base
-        {
-            prior.carry_from = super::CarryFrom::Commit(carry);
+        if prior.carry_from.is_default() {
+            let prev_carry = prior.read_from().to_owned();
+            if !prev_carry.is_empty() && prev_carry != diff.merge_base {
+                prior.carry_from = super::CarryFrom::Commit(prev_carry);
+            }
         }
         prior.since.clone_from(&diff.merge_base);
     }

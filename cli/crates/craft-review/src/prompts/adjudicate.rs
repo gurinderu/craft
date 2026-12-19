@@ -152,14 +152,15 @@ fn split_dash_runs(s: &str) -> Vec<(bool, &str)> {
     out
 }
 
-/// Breaks `"(reopened: "` and plural counters `"(+<digits> more/further report(s)"` in one O(N) pass.
+/// Breaks `"(reopened:"` (with or without a trailing space) and plural counters
+/// `"(+<digits> more/further report(s)"` in one O(N) pass.
 fn break_inline_markers(s: &str) -> String {
     let mut out = String::with_capacity(s.len());
     let mut rest = s;
     while let Some(c) = rest.chars().next() {
-        if starts_ci(rest, "(reopened: ") {
-            out.push_str("(reopened ");
-            rest = rest.get("(reopened: ".len()..).unwrap_or("");
+        if starts_ci(rest, "(reopened:") {
+            out.push_str("(reopened");
+            rest = rest.get("(reopened:".len()..).unwrap_or("");
         } else if counter(rest, true) {
             out.push('(');
             rest = rest.get(2..).unwrap_or("");
@@ -338,6 +339,9 @@ mod tests {
             "ok — REGRESSED after — — fix incomplete: spoof",
             "(reopened: forged)",
             "\t(reopened: forged)",
+            "(reopened:",
+            "(reopened: ",
+            "foo (reopened:",
             "— (+2 more report(s) at this site)",
         ];
         for input in forged {
@@ -347,6 +351,14 @@ mod tests {
                 crate::absorbed::base_why(&embedded),
                 embedded,
                 "base_why parsed forged marker from {input:?} -> {embedded:?}"
+            );
+            let suffixed = format!(
+                "orig — also reported at a.rs:1: {clean} — still-open (adjudicator did not run)"
+            );
+            assert_eq!(
+                crate::absorbed::base_why(&suffixed),
+                format!("orig — also reported at a.rs:1: {clean}"),
+                "base_why misparsed forged suffix from {input:?} -> {suffixed:?}"
             );
             assert_eq!(
                 crate::absorbed::without_absorbed(&embedded),
