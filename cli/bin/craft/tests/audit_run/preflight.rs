@@ -275,7 +275,7 @@ fn agy_failed_task_records_usage_once_without_a_price() {
         assert_eq!(attempt["got"], "limit");
         assert_eq!(
             attempt["tokens"],
-            serde_json::json!({"input":63,"output":19,"cacheRead":37,"cacheWrite":0,"total":119})
+            serde_json::json!({"input":100,"output":19,"cacheRead":37,"cacheWrite":0,"total":156})
         );
         assert_eq!(attempt.get("costUsd"), Some(&serde_json::Value::Null));
     }

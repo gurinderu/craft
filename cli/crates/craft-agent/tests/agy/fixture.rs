@@ -469,7 +469,7 @@ async fn agy_quit_keeps_usage_once_without_a_price() {
         assert_eq!(
             spent.usage,
             Some(Usage {
-                input: 2302,
+                input: 10415,
                 output: 657,
                 cache_read: 8113,
                 cache_write: 0,

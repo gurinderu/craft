@@ -17,6 +17,7 @@ fn usage(raw: &Value) -> Option<Usage> {
         .get("cache_read_tokens")
         .map_or(Some(0), Value::as_u64)?;
     let total = input.checked_add(output)?;
+    total.checked_add(cache_read)?;
     if raw
         .get("total_tokens")
         .is_some_and(|v| v.as_u64() != Some(total))
@@ -24,7 +25,7 @@ fn usage(raw: &Value) -> Option<Usage> {
         return None;
     }
     Some(Usage {
-        input: input.checked_sub(cache_read)?,
+        input,
         output,
         cache_read,
         cache_write: 0,
@@ -54,7 +55,7 @@ fn negation(word: &str) -> bool {
     matches!(word, "never" | "cannot" | "isn" | "wasn" | "must")
 }
 
-pub(super) fn question_target(head: &str) -> Option<&str> {
+fn question_target(head: &str) -> Option<&str> {
     let prompt = head
         .rsplit(|c: char| !name_char(c) && !c.is_whitespace())
         .next()
@@ -236,7 +237,7 @@ fn without_http_prefix(line: &str) -> &str {
     if is_http { rest } else { line }
 }
 
-pub(super) fn status_reason(line: &str) -> Option<&str> {
+fn status_reason(line: &str) -> Option<&str> {
     let message = without_http_prefix(line).trim_start();
     let (code, rest) = message.split_once([' ', '\t', ':'])?;
     (code.len() == 3 && code.bytes().all(|c| c.is_ascii_digit())).then(|| rest.trim_start())
@@ -433,6 +434,7 @@ fn status_reason_accepts_numeric_http_versions_and_rejects_malformed_ones() {
     assert_eq!(status_reason("403: Forbidden"), Some("Forbidden"));
     for bad in [
         "HTTP/ 403 Forbidden",
+        "http/ 403 Forbidden",
         "HTTP/2. 403 Forbidden",
         "HTTP/.2 403 Forbidden",
         "HTTP/2a 403 Forbidden",
@@ -456,6 +458,94 @@ fn host_diagnostic_preserves_http_2_0_and_not_signed_in() {
     assert!(!host_diagnostic(
         "403 Forbidden: Not signed in private-marker"
     ));
+}
+
+#[test]
+fn usage_handles_agy_1_5_32_uncached_input_thinking_and_multiturn_cache_read() {
+    // Observed on agy 1.5.32: input_tokens excludes cache_read_tokens,
+    // output_tokens includes thinking_tokens, total_tokens == input + output.
+    let two_turn = serde_json::json!({
+        "input_tokens": 16789,
+        "output_tokens": 149,
+        "thinking_tokens": 108,
+        "cache_read_tokens": 12211,
+        "total_tokens": 16938
+    });
+    assert_eq!(
+        usage(&two_turn),
+        Some(Usage {
+            input: 16789,
+            output: 149,
+            cache_read: 12211,
+            cache_write: 0,
+        })
+    );
+    let multi_turn = serde_json::json!({
+        "input_tokens": 2375,
+        "output_tokens": 8,
+        "thinking_tokens": 6,
+        "cache_read_tokens": 12211,
+        "total_tokens": 2383
+    });
+    assert_eq!(
+        usage(&multi_turn),
+        Some(Usage {
+            input: 2375,
+            output: 8,
+            cache_read: 12211,
+            cache_write: 0,
+        })
+    );
+    let overflow = serde_json::json!({
+        "input_tokens": u64::MAX - 1,
+        "output_tokens": 1,
+        "cache_read_tokens": 1,
+        "total_tokens": u64::MAX
+    });
+    assert_eq!(usage(&overflow), None);
+}
+
+#[test]
+fn benign_missing_read_allows_only_missing_path_read_errors() {
+    for (name, message) in [
+        ("read_file", "file does not exist"),
+        ("read_file", "  File does not exist\n"),
+        ("view_file", "no such file or directory"),
+        ("list_dir", "directory does not exist"),
+    ] {
+        let info = serde_json::json!({
+            "name": name,
+            "error": {"type": "TOOL_ERROR", "message": message}
+        });
+        assert!(benign_missing_read(&info), "{name}: {message}");
+    }
+    for info in [
+        serde_json::json!({
+            "name": "read_file",
+            "error": {"type": "TOOL_ERROR", "message": "permission check failed for read_file: Permission denied"}
+        }),
+        serde_json::json!({
+            "name": "read_file",
+            "error": {"type": "PERMISSION_DENIED", "message": "file does not exist"}
+        }),
+        serde_json::json!({
+            "name": "read_file",
+            "error": "file does not exist"
+        }),
+        serde_json::json!({
+            "name": "write_file",
+            "error": {"type": "TOOL_ERROR", "message": "file does not exist"}
+        }),
+        serde_json::json!({
+            "name": "run_command",
+            "error": {"type": "TOOL_ERROR", "message": "file does not exist"}
+        }),
+        serde_json::json!({
+            "error": {"type": "TOOL_ERROR", "message": "file does not exist"}
+        }),
+    ] {
+        assert!(!benign_missing_read(&info), "{info}");
+    }
 }
 
 fn permission(word: &str) -> bool {
@@ -554,6 +644,26 @@ fn refusal(line: &str, subject: bool) -> bool {
     (negated && granted) || (subject && pending)
 }
 
+fn benign_missing_read(info: &Value) -> bool {
+    let Some("read_file" | "view_file" | "list_dir") = info.get("name").and_then(Value::as_str)
+    else {
+        return false;
+    };
+    let Some(error) = info.get("error").and_then(Value::as_object) else {
+        return false;
+    };
+    let Some("TOOL_ERROR") = error.get("type").and_then(Value::as_str) else {
+        return false;
+    };
+    let Some(message) = error.get("message").and_then(Value::as_str) else {
+        return false;
+    };
+    matches!(
+        message.trim().to_ascii_lowercase().as_str(),
+        "file does not exist" | "directory does not exist" | "no such file or directory"
+    )
+}
+
 fn tool_error(info: &Value) -> String {
     let name = info
         .get("name")
@@ -596,6 +706,7 @@ impl Stream {
             {
                 if let Some(info) = event.pointer("/step_update/tool_info")
                     && info.get("error").is_some_and(|e| !e.is_null())
+                    && !benign_missing_read(info)
                 {
                     self.tool_error.get_or_insert_with(|| tool_error(info));
                 }

@@ -31,7 +31,7 @@ echo 'working in shallow checkout' >&2"#;
     assert_eq!(
         reply.usage,
         Some(Usage {
-            input: 2302,
+            input: 10415,
             output: 657,
             cache_read: 8113,
             cache_write: 0
@@ -111,7 +111,7 @@ async fn agy_rejects_bad_streams_and_refusals_even_with_a_plausible_answer() {
             matches!(result, Err(AgentError::NoAnswer { .. })),
             "{bad}: {result:?}"
         );
-        assert_eq!(Spent::of(&result).usage.unwrap().total(), Some(11072));
+        assert_eq!(Spent::of(&result).usage.unwrap().total(), Some(19185));
     }
     for late in [
         "{\"event\":\"init\"}",
@@ -161,7 +161,7 @@ async fn agy_rejects_failed_processes_and_unknown_spend_stays_unknown() {
     let agy = host(tmp.path(), &format!("echo '{GOOD}'\nexit 1"));
     assert!(matches!(agy.run(&req).await, Err(AgentError::Quit { .. })));
     for wrong in [
-        GOOD.replace("8113", "20000"),
+        GOOD.replace("8113", &u64::MAX.to_string()),
         GOOD.replace("11072", "1"),
         GOOD.replace("usage", "other"),
     ] {
@@ -187,7 +187,9 @@ async fn agy_distinguishes_omitted_usage_counts_from_invalid_ones() {
     };
     for (field, value, expected) in [
         ("total_tokens", json!(8), known(7, 0)),
-        ("cache_read_tokens", json!(2), known(5, 2)),
+        ("cache_read_tokens", json!(2), known(7, 2)),
+        ("cache_read_tokens", json!(20), known(7, 20)),
+        ("cache_read_tokens", json!(u64::MAX), None),
         ("input_tokens", json!("7"), None),
         ("output_tokens", json!("1"), None),
         ("cache_read_tokens", json!("2"), None),
@@ -321,9 +323,9 @@ async fn agy_aborts_on_login_prompt_variants_and_skips_proxy_pages() {
     for script in [
         "trap '' TERM\nprintf 'Waiting for authentication (timeout 60s)...\\n' >&2\nexec sleep 60",
         "trap '' TERM\nprintf '\\357\\273\\277Authentication required. Please visit the URL to log in:\\n' >&2\nexec sleep 60",
-        "trap '' TERM\nprintf 'loading\\rAuthentication required. Please visit the URL to log in:\\n' >&2\nexec sleep 60",
+        "trap '' TERM\nprintf '\\n  \\r\\nAuthentication required. Please visit the URL to log in:\\n' >&2\nexec sleep 60",
+        "trap '' TERM\nprintf 'Authentication required. Please visit the URL to log in:\\r' >&2\nexec sleep 60",
         "trap '' TERM\nprintf 'Auth' >&2; sleep 0.05; printf 'entication required. Please visit the URL to log in:\\n' >&2\nexec sleep 60",
-        "trap '' TERM\nprintf '<html>proxy</html>\\nAuthentication required. Please visit the URL to log in:\\n' >&2\nexec sleep 60",
     ] {
         let mut agy = host(dir, script);
         agy.timeout = Duration::from_secs(30);
@@ -336,10 +338,21 @@ async fn agy_aborts_on_login_prompt_variants_and_skips_proxy_pages() {
             "{script}: {reply:?}"
         );
     }
-    let page = "<html>\nAuthentication required. Please visit the URL to log in:\n</html>";
-    let agy = host(dir, &format!("printf '%s\\n' '{page}' >&2\necho '{GOOD}'"));
-    let reply = agy.run(&request(dir)).await.unwrap();
-    assert_eq!(reply.structured, Some(json!({"a":"ok"})));
+    for diagnostic in [
+        "<html>\nAuthentication required. Please visit the URL to log in:\n</html>",
+        "403 <html>\nAuthentication required. Please visit the URL to log in:\n</html>",
+        "<?xml version=\"1.0\"?>\nAuthentication required. Please visit the URL to log in:",
+        "<!-- note -->\n<br>\nAuthentication required. Please visit the URL to log in:",
+        "<script>\nAuthentication required. Please visit the URL to log in:\n</script>",
+        "loading\rAuthentication required. Please visit the URL to log in:",
+    ] {
+        let agy = host(
+            dir,
+            &format!("printf '%s\\n' '{diagnostic}' >&2\necho '{GOOD}'"),
+        );
+        let reply = agy.run(&request(dir)).await.unwrap();
+        assert_eq!(reply.structured, Some(json!({"a":"ok"})), "{diagnostic}");
+    }
 }
 
 #[tokio::test]
@@ -395,7 +408,7 @@ async fn agy_vetoes_success_when_result_reports_denied_actions() {
                 if stderr == "Tool requires approval" && stdout.is_empty()),
             "{denied}: {reply:?}"
         );
-        assert_eq!(Spent::of(&reply).usage.unwrap().total(), Some(11072));
+        assert_eq!(Spent::of(&reply).usage.unwrap().total(), Some(19185));
     }
     for empty in [json!(null), json!([])] {
         let mut event: Value = serde_json::from_str(GOOD).unwrap();
@@ -428,4 +441,78 @@ async fn agy_redacts_jetski_auto_denied_stderr_on_success_and_quit() {
             if stderr == "Tool requires approval" && stdout.is_empty() && errors.is_empty()),
         "quit redaction: {reply:?}"
     );
+}
+
+#[tokio::test]
+async fn agy_accepts_recovered_missing_file_read_but_vetoes_denied_and_other_tool_errors() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    let missing = json!({
+        "event": "step_update",
+        "step_update": {
+            "state": "ERROR",
+            "step_type": "tool",
+            "tool_name": "read_file",
+            "tool_info": {
+                "name": "read_file",
+                "parameters": {"Path": "/repo/nonexistent.txt"},
+                "error": {"type": "TOOL_ERROR", "message": "file does not exist"}
+            }
+        }
+    });
+    let agy = host(dir, &format!("printf '%s\\n' '{missing}' '{GOOD}'"));
+    let reply = agy.run(&request(dir)).await.unwrap();
+    assert_eq!(reply.structured, Some(json!({"a":"ok"})));
+
+    // Missing-file read followed by denied_actions or stderr approval notice still vetoes.
+    let mut with_denied: Value = serde_json::from_str(GOOD).unwrap();
+    with_denied["result"]["denied_actions"] = json!([{"action": "write_file"}]);
+    let agy = host(dir, &format!("printf '%s\\n' '{missing}' '{with_denied}'"));
+    assert!(matches!(
+        agy.run(&request(dir)).await,
+        Err(AgentError::NoAnswer { stderr, .. }) if stderr == "Tool requires approval"
+    ));
+
+    // Permission-denied read_file, denied write_file, run_command error, and unknown tool errors still veto.
+    for (tool_info, expected) in [
+        (
+            json!({
+                "name": "read_file",
+                "error": {"type": "TOOL_ERROR", "message": "permission check failed for read_file \"/etc/hosts\": Permission denied"}
+            }),
+            "agy reported a tool error: read_file",
+        ),
+        (
+            json!({
+                "name": "write_file",
+                "error": {"type": "TOOL_ERROR", "message": "permission check failed for write_file \"/tmp/out.txt\": Permission denied for write_file(/tmp/out.txt). Matches user-configured deny rule."}
+            }),
+            "agy reported a tool error: write_file",
+        ),
+        (
+            json!({
+                "name": "run_command",
+                "error": {"type": "TOOL_ERROR", "message": "file does not exist"}
+            }),
+            "agy reported a tool error: run_command",
+        ),
+        (
+            json!({
+                "error": {"type": "TOOL_ERROR", "message": "file does not exist"}
+            }),
+            "agy reported a tool error",
+        ),
+    ] {
+        let step = json!({
+            "event": "step_update",
+            "step_update": {"tool_info": tool_info}
+        });
+        let agy = host(dir, &format!("printf '%s\\n' '{step}' '{GOOD}'"));
+        let reply = agy.run(&request(dir)).await;
+        assert!(
+            matches!(&reply, Err(AgentError::NoAnswer { stderr, stdout, .. })
+                if stderr == expected && stdout.is_empty()),
+            "{step}: {reply:?}"
+        );
+    }
 }

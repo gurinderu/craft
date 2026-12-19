@@ -236,7 +236,7 @@ fn agy_reaches_verification_but_never_approves_a_soft_denial() {
     for entry in attempts {
         assert_eq!(entry["backend"], "agy");
         assert_eq!(entry["got"], "unanswered");
-        assert_eq!(entry["tokens"]["total"], 110);
+        assert_eq!(entry["tokens"]["total"], 185);
         assert!(entry["costUsd"].is_null());
     }
 }

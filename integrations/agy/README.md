@@ -46,10 +46,9 @@ or denial notice on stderr. Check the reported tool if the run is incomplete. A 
 by path; for a report outside the workspace, allow `read_file(/absolute/path/to/report.md)` for that file in
 the [CLI permissions](https://antigravity.google/docs/permissions).
 
-Session settings request default mode, command review, a terminal sandbox, `command(*)` inside that sandbox,
-explicit access to installed rubrics, and explicit denials for file writes (`write_file(*)`), MCP (`mcp(*)`),
-network URL tools (`read_url(*)`, `execute_url(*)`, `download_url(*)`), and unsandboxed access
-(`unsandboxed(*)`). This does not make the shell read-only. The host can inherit local rules, credentials
+Session settings request the default mode, a terminal sandbox with `command(*)` inside it, explicit access to
+installed rubrics, and explicit denials for file writes (`write_file(*)`), MCP (`mcp(*)`), network URL tools
+(`read_url(*)`, `execute_url(*)`, `download_url(*)`), and unsandboxed access (`unsandboxed(*)`). This does not make the shell read-only. The host can inherit local rules, credentials
 and plugins, and sandbox support varies. Run untrusted repositories in an isolated environment with
 `--no-gate`. Plugin installation, the missing-login prompt, and headless auto-denial were checked with
 `agy` 1.5.32.

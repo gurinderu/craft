@@ -204,3 +204,31 @@ fn run_sh_ignores_cdpath_when_invoked_by_relative_path() {
         )
     );
 }
+
+#[test]
+fn run_sh_handles_leading_dash_relative_directory() {
+    let tmp = tempfile::tempdir().unwrap();
+    let parent = tmp.path().canonicalize().unwrap();
+    let root = parent.join("-craft-dir");
+    assert!(package(&checkout(), &root));
+    let bin = parent.join("print-root");
+    common::write_executable(&bin, "#!/bin/sh\nprintf '%s\\0' \"$CRAFT_ROOT\" \"$@\"\n").unwrap();
+    let out = Command::new("sh")
+        .args(["--", "-craft-dir/run.sh", "review", "--no-recall"])
+        .current_dir(&parent)
+        .env("CRAFT_BIN", &bin)
+        .output()
+        .unwrap();
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert_eq!(
+        String::from_utf8(out.stdout).unwrap(),
+        format!(
+            "{}\0review\0run\0--backend\0agy\0--no-recall\0",
+            root.join("craft").display()
+        )
+    );
+}
