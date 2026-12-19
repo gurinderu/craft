@@ -64,6 +64,12 @@ pub(in crate::memory) fn shows_title_whole(title: &str) -> bool {
     crate::plain::line(title).chars().count() <= TITLE_MAX
 }
 
+/// Whether a lens is shown `reason` whole: a lens sets nothing aside on a record whose ground it
+/// saw cut, since the cut may lose a condition that narrows it (realm @nick/craft, node #987).
+pub(in crate::memory) fn shows_reason_whole(reason: &str) -> bool {
+    crate::plain::line(reason).chars().count() <= REASON_MAX
+}
+
 /// `s` plain on one line ([`crate::plain::line`], realm @nick/craft, node #858), at most `max`
 /// characters.
 fn line(s: &str, max: usize) -> String {
