@@ -10,7 +10,6 @@ use std::path::Path;
 
 use serde_json::{Value, json};
 
-use crate::prompts::ReScope;
 use crate::report::{self, Tier};
 use crate::state::{self, RunState};
 use crate::telemetry;
@@ -58,8 +57,7 @@ pub(crate) fn step(dir: &Path, run: &RunState, verdict: &str) -> Value {
 /// and a stopped run's record name too: a run stopped and resumed files a record per part, each
 /// saying the round it stood in, not a first review's.
 pub(crate) fn name_chain(step: &mut Value, run: &RunState) {
-    let delta = run.context.re_review == ReScope::Fixes
-        || (run.delta && run.context.re_review != ReScope::Rescan);
+    let delta = run.context.re_review.is_delta(run.delta);
     let chain = json!({
         "round": run.chain.round.max(1), "lensScope": if delta { "delta" } else { "full" },
         "head": run.diff.head, "base": base(run), "path": run.context.scope,

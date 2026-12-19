@@ -260,3 +260,180 @@ fn covered_base_invalidates_covered_priors_across_incomplete_rounds_including_ca
         "covered_base must use carry_from when since is empty on an incomplete rescan"
     );
 }
+
+fn covered_and_dismissed_rows() -> Vec<LedgerRow> {
+    vec![
+        LedgerRow {
+            file: "src/lib.rs".into(),
+            line: 1,
+            severity: "Medium".into(),
+            tier: "confirmed".into(),
+            disposition: "covered".into(),
+            title: "rule hit".into(),
+            covered_by: "rule-0000000001".into(),
+            rule_basis: "basis-hash".into(),
+            ..LedgerRow::default()
+        },
+        LedgerRow {
+            file: "src/lib.rs".into(),
+            line: 1,
+            severity: "High".into(),
+            tier: "confirmed".into(),
+            disposition: "rejected".into(),
+            title: "author rejected".into(),
+            ..LedgerRow::default()
+        },
+        LedgerRow {
+            file: "src/lib.rs".into(),
+            line: 1,
+            severity: "Medium".into(),
+            tier: "confirmed".into(),
+            disposition: "justified".into(),
+            title: "author justified".into(),
+            ..LedgerRow::default()
+        },
+    ]
+}
+
+#[test]
+fn lost_carry_from_fails_closed_for_covered_and_dismissed_priors() {
+    let (t, c1) = repo();
+    let d = t.path();
+    let ts = "2026-05-06T12:00:00+0000";
+    let head = git(d, ts, &["rev-parse", "HEAD"]);
+
+    // Create an orphan commit that is NOT an ancestor of `main` (simulates a history rewrite).
+    git(d, ts, &["checkout", "--orphan", "rewritten"]);
+    std::fs::write(d.join("src/orphan.rs"), "o\n").unwrap();
+    git(d, ts, &["add", "."]);
+    git(d, ts, &["commit", "-qm", "orphan"]);
+    let lost = git(d, ts, &["rev-parse", "HEAD"]);
+    git(d, ts, &["checkout", "-q", "main"]);
+
+    // Case 1: incomplete rescan whose `carry_from` is no longer an ancestor.
+    let mut rec = crate::chain::record("/r", "main", &head, 2, covered_and_dismissed_rows());
+    rec.incomplete = true;
+    rec.from = String::new();
+    rec.carry_from = lost.clone();
+    let mut chain = Chain::default();
+    super::join::join(
+        d,
+        &mut chain,
+        crate::chain::Prior {
+            dir: d.join("r2"),
+            record: rec,
+            joined: false,
+            asked_from: None,
+        },
+        0,
+    );
+    let prior = chain.prior.as_ref().unwrap();
+    assert_eq!(prior.carry_from, crate::rereview::CarryFrom::Uncheckable);
+    assert_eq!(prior.carry_from(), None);
+    assert_eq!(
+        chain.priors.iter().map(|p| p.fate).collect::<Vec<_>>(),
+        [Fate::Pending, Fate::Pending, Fate::Pending],
+        "lost carry_from must fail closed for covered, rejected, and justified priors"
+    );
+    let ctx = crate::prompts::PromptContext::fixture(d.to_str().unwrap(), &c1);
+    let profiles = crate::profile::Profile::all().unwrap();
+    let tasks = crate::rereview::tasks(&ctx, &chain, &profiles).unwrap();
+    assert!(
+        tasks
+            .iter()
+            .all(|t| matches!(t.kind, crate::state::TaskKind::Adjudicate { .. })),
+        "lost carry_from must adjudicate rather than emit carry-checks against record.head: {tasks:?}"
+    );
+
+    // Case 2: incomplete delta whose `from` (the implicit carry base) is no longer an ancestor.
+    let mut rec_from = crate::chain::record("/r", "main", &head, 2, covered_and_dismissed_rows());
+    rec_from.incomplete = true;
+    rec_from.from = lost;
+    rec_from.carry_from = String::new();
+    let mut chain_from = Chain::default();
+    super::join::join(
+        d,
+        &mut chain_from,
+        crate::chain::Prior {
+            dir: d.join("r2b"),
+            record: rec_from,
+            joined: false,
+            asked_from: None,
+        },
+        0,
+    );
+    assert_eq!(
+        chain_from.prior.as_ref().unwrap().carry_from,
+        crate::rereview::CarryFrom::Uncheckable
+    );
+    assert_eq!(
+        chain_from.priors.iter().map(|p| p.fate).collect::<Vec<_>>(),
+        [Fate::Pending, Fate::Pending, Fate::Pending],
+        "lost incomplete `from` must also fail closed for dismissed and covered priors"
+    );
+}
+
+#[test]
+fn fold_base_propagates_git_errors_and_notes_unrelated_histories() {
+    let (t, c1) = repo();
+    let d = t.path();
+    let ts = "2026-05-06T12:00:00+0000";
+
+    // Option-like ref and unknown object must propagate as Err rather than silently returning acc.
+    assert!(matches!(
+        super::fold_base(d, &c1, "--bad"),
+        Err(crate::git::GitError::NotACommit { .. })
+    ));
+    assert!(matches!(
+        super::fold_base(d, &c1, "0000000000000000000000000000000000000000"),
+        Err(crate::git::GitError::Failed { .. })
+    ));
+    let non_git = tempfile::tempdir().unwrap();
+    super::fold_base(non_git.path(), &c1, "HEAD").unwrap_err();
+
+    // Unrelated histories merged into HEAD: fold_base returns Ok(None) and rescan_diff notes it.
+    git(d, ts, &["checkout", "--orphan", "unrelated"]);
+    git(d, ts, &["rm", "-rfq", "."]);
+    std::fs::create_dir_all(d.join("src")).unwrap();
+    std::fs::write(d.join("src/unrelated.rs"), "pub fn u() {}\n").unwrap();
+    git(d, ts, &["add", "."]);
+    git(d, ts, &["commit", "-qm", "unrelated root"]);
+    let u1 = git(d, ts, &["rev-parse", "HEAD"]);
+    git(d, ts, &["checkout", "-q", "main"]);
+    git(
+        d,
+        ts,
+        &[
+            "merge",
+            "-q",
+            "--allow-unrelated-histories",
+            "-m",
+            "merge unrelated",
+            &u1,
+        ],
+    );
+    git(d, ts, &["update-ref", "-d", "refs/remotes/origin/main"]);
+
+    assert_eq!(super::fold_base(d, &c1, &u1).unwrap(), None);
+
+    let branch = crate::git::read_diff(d, Some(&c1), None).unwrap();
+    let mut chain = Chain {
+        base: branch.base.clone(),
+        rescan: Some("forced".into()),
+        prior: Some(crate::rereview::PriorRun {
+            head: u1.clone(),
+            since: u1.clone(),
+            ..crate::rereview::PriorRun::default()
+        }),
+        ..Chain::default()
+    };
+    let cancel = crate::cancel::Cancel::default();
+    let (diff, scope, note) = super::rescan_diff(d, &mut chain, branch, true, &cancel).unwrap();
+    assert_eq!(scope, crate::prompts::ReScope::Fixes);
+    assert_eq!(chain.base, diff.base);
+    let note = note.expect("expected degraded note on no-trunk fallback");
+    assert!(
+        note.contains(&u1) && note.contains("no common ancestor"),
+        "expected unrelated base note: {note}"
+    );
+}

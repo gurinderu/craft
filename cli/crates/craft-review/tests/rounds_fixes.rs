@@ -351,6 +351,10 @@ fn resolve_scope_refreshes_spec_and_memory_recall_when_fixes_prior_precedes_delt
         .expect("memory-recall task must run for C1..C2 even when --base == HEAD");
     assert_contains_all(&prompt_of(recall3), &["- src/other.rs"]);
     assert_eq!(state3.diff.base, c1);
+    assert_eq!(
+        state3.chain.base, c1,
+        "widened delta must update chain.base to match diff.base"
+    );
 
     // Case 2: commit C3 on src/lib.rs, then --base C2 --delta at HEAD == C3.
     commit_msg(
@@ -385,6 +389,12 @@ fn resolve_scope_refreshes_spec_and_memory_recall_when_fixes_prior_precedes_delt
         .expect("memory-recall task");
     assert_contains_all(&prompt_of(recall4), &["- src/lib.rs", "- src/other.rs"]);
     assert_eq!(state4.diff.base, c1);
+    assert_eq!(
+        state4.chain.base, c1,
+        "widened delta must update chain.base to match diff.base"
+    );
+    let done4 = drive_clean_with_recall(&r4, s4);
+    assert_eq!(done4["base"], json!(c1), "{done4}");
 }
 
 /// When `rescan_diff` cannot resolve `origin` default branch on `--base H2 --delta`, it folds
@@ -438,11 +448,13 @@ fn rescan_without_trunk_preserves_prior_since_over_unfinished_commits() {
     );
     assert!(state3.delta, "no-trunk fallback must remain a delta run");
     assert_eq!(state3.diff.merge_base, h1);
+    assert_eq!(state3.chain.base, h1);
     assert_eq!(state3.diff.files, ["src/lib.rs", "src/other.rs"]);
     assert_eq!(state3.chain.prior.as_ref().unwrap().read_from(), h1);
     let degraded = state3.degraded.join("\n");
     assert_contains_all(&degraded, &["origin has no default branch", &h1]);
     let done3 = drive(&r3, step3, &[]);
+    assert_eq!(done3["base"], json!(h1), "{done3}");
     assert_eq!(done3["lensScope"], json!("delta"), "{done3}");
     assert_eq!(done3["verdict"], json!("Warning"), "{done3}");
 }
@@ -499,8 +511,12 @@ fn rescan_without_trunk_preserves_prior_carry_from_over_unfinished_commits() {
         craft_review::prompts::ReScope::Fixes
     );
     assert_eq!(state3.diff.merge_base, c1);
+    assert_eq!(state3.chain.base, c1);
     assert_eq!(state3.diff.files, ["src/lib.rs", "src/other.rs"]);
-    assert_eq!(state3.chain.prior.as_ref().unwrap().carry_from(), c1);
+    assert_eq!(
+        state3.chain.prior.as_ref().unwrap().carry_from(),
+        Some(c1.as_str())
+    );
     let carry = step3["tasks"]
         .as_array()
         .unwrap()
@@ -510,4 +526,214 @@ fn rescan_without_trunk_preserves_prior_carry_from_over_unfinished_commits() {
     let carry_prompt = prompt_of(carry);
     assert_contains_all(&carry_prompt, &[&c1]);
     assert!(!carry_prompt.contains(&c2), "{carry_prompt}");
+}
+
+/// Advances `origin/main` with a new commit touching `file` and merges it into the current branch.
+#[expect(clippy::unwrap_used, reason = "test helper fails loudly")]
+fn merge_trunk_commit(repo: &std::path::Path, file: &str, text: &str, msg: &str) {
+    let branch = craft_review::git::branch(repo).unwrap();
+    common::git(repo, &["checkout", "-q", "--detach", "origin/main"]);
+    std::fs::write(repo.join(file), text).unwrap();
+    common::git(repo, &["add", "."]);
+    common::git(repo, &["commit", "-qm", msg]);
+    common::git(repo, &["update-ref", "refs/remotes/origin/main", "HEAD"]);
+    common::git(repo, &["checkout", "-q", &branch]);
+    common::git(
+        repo,
+        &["merge", "-q", "--no-ff", "-m", "merge main", "origin/main"],
+    );
+}
+
+/// Normal linear `ReScope::Fixes` (where `diff.merge_base` is newer than `branch_base`) and
+/// post-`origin/main`-merge `ReScope::Fixes` (where `diff.merge_base` and `branch_base` are
+/// incomparable) must NOT widen — both preserve whole-branch `spec`, `recall_paths`, `recall_base`,
+/// and `chain.base` (`origin/main`).
+#[test]
+fn resolve_scope_does_not_widen_on_linear_or_post_trunk_merge_fixes() {
+    let repo = repo();
+    let runs = tempfile::tempdir().unwrap();
+    // Round 1 finishes at c1 (touches src/lib.rs with msg "feat: add f, which never fails").
+    let r1 = runs.path().join("r1");
+    let s1 = step::start(&at(repo.path(), runs.path(), "r1")).unwrap();
+    drive(&r1, s1, &[]);
+
+    // Case 1: linear ReScope::Fixes — c2 touches only src/other.rs.
+    commit_msg(
+        repo.path(),
+        "src/other.rs",
+        "pub fn g() -> u8 { 2 }\n",
+        "fix: add g in c2",
+    );
+    let r2 = runs.path().join("r2");
+    let s2 = step::start(&StartOptions {
+        recall: true,
+        ..at(repo.path(), runs.path(), "r2")
+    })
+    .unwrap();
+    let state2 = craft_review::state::load(&r2).unwrap();
+    assert_eq!(
+        state2.context.re_review,
+        craft_review::prompts::ReScope::Fixes
+    );
+    assert_eq!(state2.diff.files, ["src/other.rs"]);
+    assert_eq!(state2.chain.base, "origin/main");
+    assert_contains_all(
+        &state2.context.spec,
+        &["feat: add f, which never fails", "fix: add g in c2"],
+    );
+    let recall2 = s2["tasks"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|t| t["id"] == json!("memory-recall"))
+        .expect("memory-recall task");
+    assert_contains_all(&prompt_of(recall2), &["- src/lib.rs", "- src/other.rs"]);
+    let done2 = drive_clean_with_recall(&r2, s2);
+    assert_eq!(done2["base"], json!("origin/main"), "{done2}");
+
+    // Case 2: merge a newer origin/main into the branch, then commit c3 on src/other.rs.
+    // Now diff.merge_base (c2) and branch_base (new origin/main) are incomparable.
+    merge_trunk_commit(
+        repo.path(),
+        "src/trunk_only.rs",
+        "pub fn t() {}\n",
+        "chore: trunk advance",
+    );
+    commit_msg(
+        repo.path(),
+        "src/other.rs",
+        "pub fn g() -> u8 { 3 }\n",
+        "fix: update g in c3",
+    );
+    let r3 = runs.path().join("r3");
+    let s3 = step::start(&StartOptions {
+        recall: true,
+        ..at(repo.path(), runs.path(), "r3")
+    })
+    .unwrap();
+    let state3 = craft_review::state::load(&r3).unwrap();
+    assert_eq!(
+        state3.context.re_review,
+        craft_review::prompts::ReScope::Fixes
+    );
+    assert_eq!(state3.diff.files, ["src/other.rs"]);
+    assert_eq!(
+        state3.chain.base, "origin/main",
+        "incomparable post-trunk-merge Fixes must keep chain.base == origin/main"
+    );
+    assert_contains_all(
+        &state3.context.spec,
+        &["feat: add f, which never fails", "fix: update g in c3"],
+    );
+    let recall3 = s3["tasks"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|t| t["id"] == json!("memory-recall"))
+        .expect("memory-recall task");
+    assert_contains_all(&prompt_of(recall3), &["- src/lib.rs", "- src/other.rs"]);
+    assert!(
+        !prompt_of(recall3).contains("src/trunk_only.rs"),
+        "post-trunk-merge recall must not include trunk-only files: {}",
+        prompt_of(recall3)
+    );
+    let done3 = drive_clean_with_recall(&r3, s3);
+    assert_eq!(done3["base"], json!("origin/main"), "{done3}");
+}
+
+/// When a widened `--delta` crosses a trunk merge, `open::across` strips unrelated trunk commits
+/// and files before `spec` and `memory-recall` are snapshotted, and `chain.base` tracks the
+/// widened diff base.
+#[test]
+fn widened_delta_across_trunk_merge_excludes_trunk_files_and_updates_chain_base() {
+    let repo = repo();
+    let runs = tempfile::tempdir().unwrap();
+    // Round 1 finishes at c1.
+    let r1 = runs.path().join("r1");
+    let s1 = step::start(&at(repo.path(), runs.path(), "r1")).unwrap();
+    let c1 = drive(&r1, s1, &[])["head"].as_str().unwrap().to_owned();
+
+    // Commit c2 changes src/other.rs; round 2 starts delta from c1 and stops incomplete at c2.
+    let c2 = commit_msg(
+        repo.path(),
+        "src/other.rs",
+        "pub fn g() -> u8 { 2 }\n",
+        "feat: branch work in c2",
+    );
+    let r2 = runs.path().join("r2");
+    step::start(&StartOptions {
+        base: Some(c1.clone()),
+        delta: true,
+        ..at(repo.path(), runs.path(), "r2")
+    })
+    .unwrap();
+    let w = craft_review::filing::StoreWriter::default();
+    craft_review::filing::unfinished(&r2, &["stopped"], &w);
+
+    // Merge an unrelated trunk commit, then add c3 on src/lib.rs.
+    merge_trunk_commit(
+        repo.path(),
+        "src/trunk_only.rs",
+        "pub fn t() {}\n",
+        "chore: unrelated trunk commit",
+    );
+    commit_msg(
+        repo.path(),
+        "src/lib.rs",
+        "pub fn f() -> u8 { 3 }\n",
+        "feat: branch work in c3",
+    );
+
+    // Round 3 asks for --base c2 --delta --recall, which widens back to c1 across the trunk merge.
+    let r3 = runs.path().join("r3");
+    let s3 = step::start(&StartOptions {
+        base: Some(c2),
+        delta: true,
+        recall: true,
+        ..at(repo.path(), runs.path(), "r3")
+    })
+    .unwrap();
+    let state3 = craft_review::state::load(&r3).unwrap();
+    assert_eq!(
+        state3.context.re_review,
+        craft_review::prompts::ReScope::Fixes
+    );
+    assert!(
+        state3
+            .diff
+            .across
+            .as_ref()
+            .is_some_and(|a| !a.synthetic.is_empty()),
+        "expected synthetic base across trunk merge: {:?}",
+        state3.diff.across
+    );
+    assert_eq!(state3.diff.base, c1);
+    assert_eq!(state3.chain.base, c1);
+    assert_eq!(state3.diff.files, ["src/lib.rs", "src/other.rs"]);
+    assert_contains_all(
+        &state3.context.spec,
+        &["feat: branch work in c2", "feat: branch work in c3"],
+    );
+    assert!(
+        !state3
+            .context
+            .spec
+            .contains("chore: unrelated trunk commit"),
+        "widened spec must not leak merged trunk commit: {}",
+        state3.context.spec
+    );
+    let recall3 = s3["tasks"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|t| t["id"] == json!("memory-recall"))
+        .expect("memory-recall task");
+    let recall_prompt = prompt_of(recall3);
+    assert_contains_all(&recall_prompt, &["- src/lib.rs", "- src/other.rs"]);
+    assert!(
+        !recall_prompt.contains("src/trunk_only.rs"),
+        "widened recall must not leak merged trunk files: {recall_prompt}"
+    );
+    let done3 = drive_clean_with_recall(&r3, s3);
+    assert_eq!(done3["base"], json!(c1), "{done3}");
 }

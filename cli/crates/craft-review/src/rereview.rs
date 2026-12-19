@@ -95,6 +95,34 @@ impl PriorFinding {
     }
 }
 
+/// Where carry-checks compare against when building on a prior round.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum CarryFrom {
+    /// Use the prior round's normal start ([`PriorRun::read_from`]).
+    #[default]
+    FollowRead,
+    /// Use a specific commit preserved across an incomplete re-scan.
+    Commit(String),
+    /// An incomplete prior recorded an earlier base that is no longer an ancestor of `HEAD`, so
+    /// dismissed and covered findings cannot be proven untouched (fail closed).
+    Uncheckable,
+}
+
+impl CarryFrom {
+    /// Whether this is the default [`Self::FollowRead`] variant (omitted in serialized state).
+    #[must_use]
+    pub const fn is_default(&self) -> bool {
+        matches!(self, Self::FollowRead)
+    }
+
+    /// Whether the carry-check base was lost and must fail closed.
+    #[must_use]
+    pub const fn is_uncheckable(&self) -> bool {
+        matches!(self, Self::Uncheckable)
+    }
+}
+
 /// The prior run a re-review builds on.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -112,9 +140,10 @@ pub struct PriorRun {
     /// incomplete round's lenses read from, so what it never finished is read again.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub since: String,
-    /// Where carry-checks compare against when an incomplete re-scan preserved an earlier base.
-    #[serde(default, skip_serializing_if = "String::is_empty")]
-    pub carry_from: String,
+    /// Where carry-checks compare against: [`CarryFrom::FollowRead`] by default, a preserved commit
+    /// across an incomplete re-scan, or [`CarryFrom::Uncheckable`] when a recorded base was lost.
+    #[serde(default, skip_serializing_if = "CarryFrom::is_default")]
+    pub carry_from: CarryFrom,
 }
 
 impl PriorRun {
@@ -128,14 +157,15 @@ impl PriorRun {
         }
     }
 
-    /// The commit carry-checks compare against: [`Self::carry_from`] when preserved across an
-    /// incomplete re-scan, else [`Self::read_from`].
+    /// The commit carry-checks compare against: the preserved commit when one was carried across
+    /// an incomplete re-scan, [`Self::read_from`] otherwise, or `None` when the prior recorded an
+    /// earlier base that is no longer an ancestor of `HEAD`.
     #[must_use]
-    pub fn carry_from(&self) -> &str {
-        if self.carry_from.is_empty() {
-            self.read_from()
-        } else {
-            &self.carry_from
+    pub fn carry_from(&self) -> Option<&str> {
+        match &self.carry_from {
+            CarryFrom::Commit(c) if !c.is_empty() => Some(c.as_str()),
+            CarryFrom::FollowRead | CarryFrom::Commit(_) => Some(self.read_from()),
+            CarryFrom::Uncheckable => None,
         }
     }
 }

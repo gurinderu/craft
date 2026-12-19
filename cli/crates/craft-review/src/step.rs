@@ -125,11 +125,12 @@ pub fn start(opts: &StartOptions) -> Result<Value, Error> {
     let shadow = crate::read::shadow::of_chain(&mut chain, opts.full_every, &diff, re_review);
     refuse_delta_over_branch(&cwd, opts.delta, re_review, &diff)?;
     let diff = open::across(&cwd, (opts.delta, re_review), diff, scope.as_deref())?;
+    let (spec, recall_paths, recall_base) = resolved.recall.finalize(&diff);
     let (tracks, uncovered, runbooks) = tracks_of(&cwd, &diff, &profiles);
     let context = build_context(
         &cwd,
         (&diff, &tracks, &profiles),
-        (resolved.spec, re_review, scope),
+        (spec, re_review, scope),
         opts,
     );
     let capped = capped_of(&diff, &tracks, runbooks.unread);
@@ -196,7 +197,7 @@ pub fn start(opts: &StartOptions) -> Result<Value, Error> {
         &mut run,
         &profiles,
         opts.recall,
-        (&resolved.recall_paths, &resolved.recall_base),
+        (&recall_paths, &recall_base),
     )?;
     run.tasks.extend(adjudicators);
     first_step(dir, &mut run)
@@ -227,27 +228,47 @@ fn build_context(
     }
 }
 
-/// The resolved review scope, spec text, memory recall inputs, and any re-scan fallback note.
+/// The spec text and memory recall inputs, refreshed from the final post-`open::across` diff
+/// whenever a re-scan or widened delta moved the review start before `branch_diff`.
+struct RecallInputs {
+    spec: String,
+    paths: Vec<String>,
+    base: String,
+    refresh: bool,
+}
+
+impl RecallInputs {
+    /// Returns `(spec, recall_paths, recall_base)`, refreshing from `diff` after `open::across`
+    /// has stripped any merged trunk commits when the review scope widened past `branch_diff`.
+    fn finalize(mut self, diff: &crate::git::Diff) -> (String, Vec<String>, String) {
+        if self.refresh {
+            self.spec = diff.log.chars().take(SPEC_MAX).collect();
+            self.paths.clone_from(&diff.files);
+            self.base.clone_from(&diff.base);
+        }
+        (self.spec, self.paths, self.base)
+    }
+}
+
+/// The resolved review scope, spec text / memory recall inputs, and any re-scan fallback note.
 struct ResolvedScope {
     diff: crate::git::Diff,
     re_review: ReScope,
     note: Option<String>,
-    spec: String,
-    recall_paths: Vec<String>,
-    recall_base: String,
+    recall: RecallInputs,
 }
 
-/// Resolves the review diff scope (`First`, `Fixes`, or `Rescan`), keeping `spec` and memory
-/// recall paths aligned with the wider diff whenever a re-scan or an earlier prior base widens
-/// past `branch_diff`.
+/// Resolves the review diff scope (`First`, `Fixes`, or `Rescan`), keeping `chain.base`, `spec`,
+/// and memory recall paths aligned with the wider diff whenever a re-scan or an earlier prior base
+/// widens past `branch_diff`.
 fn resolve_scope(
     cwd: &Path,
     chain: &mut rereview::Chain,
     branch_diff: crate::git::Diff,
     opts: &StartOptions,
 ) -> Result<ResolvedScope, Error> {
-    let mut spec: String = branch_diff.log.chars().take(SPEC_MAX).collect();
-    let (mut recall_paths, mut recall_base) = (branch_diff.files.clone(), branch_diff.base.clone());
+    let spec: String = branch_diff.log.chars().take(SPEC_MAX).collect();
+    let (paths, base) = (branch_diff.files.clone(), branch_diff.base.clone());
     let branch_base = branch_diff.merge_base.clone();
     let (diff, re_review, note) = rereview::scope(
         cwd,
@@ -258,19 +279,22 @@ fn resolve_scope(
     )?;
     let widened = re_review == ReScope::Fixes
         && diff.merge_base != branch_base
-        && !crate::git::holds(cwd, &diff.merge_base, &branch_base);
-    if re_review == ReScope::Rescan || widened {
-        spec = diff.log.chars().take(SPEC_MAX).collect();
-        recall_paths.clone_from(&diff.files);
-        recall_base.clone_from(&diff.base);
+        && !diff.merge_base.is_empty()
+        && !branch_base.is_empty()
+        && crate::git::holds(cwd, &branch_base, &diff.merge_base);
+    if widened {
+        chain.base.clone_from(&diff.base);
     }
     Ok(ResolvedScope {
         diff,
         re_review,
         note,
-        spec,
-        recall_paths,
-        recall_base,
+        recall: RecallInputs {
+            spec,
+            paths,
+            base,
+            refresh: re_review == ReScope::Rescan || widened,
+        },
     })
 }
 

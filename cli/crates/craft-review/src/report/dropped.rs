@@ -32,26 +32,24 @@ pub(super) fn unread_line(u: &Unread) -> String {
 }
 
 /// Whether a `Fate::Reverify` prior was closed during this round — either set aside by project
-/// memory or refuted by verification without a live settled finding taking its place.
+/// memory or refuted by verification — without a live settled finding taking its place.
 fn closed_reverify(state: &crate::state::RunState, p: &crate::rereview::PriorFinding) -> bool {
     let host = p.row.finding();
     let matches_host = |f: &serde_json::Value| {
         !crate::tool::distinct(f, &host) && crate::ledger::matches_prior(f, &host)
     };
-    if state.memory.set_aside.iter().any(matches_host) {
-        return true;
-    }
-    let refuted = state
-        .settled
-        .iter()
-        .filter(|f| crate::report::Tier::of(f) == crate::report::Tier::Refuted)
-        .any(matches_host);
+    let closed = state.memory.set_aside.iter().any(matches_host)
+        || state
+            .settled
+            .iter()
+            .filter(|f| crate::report::Tier::of(f) == crate::report::Tier::Refuted)
+            .any(matches_host);
     let live = state
         .settled
         .iter()
         .filter(|f| crate::report::Tier::of(f) != crate::report::Tier::Refuted)
         .any(matches_host);
-    refuted && !live
+    closed && !live
 }
 
 /// Whether `p` is still an open standing prior to list under "Earlier findings outside this delta".
@@ -159,17 +157,25 @@ mod tests {
             make("carried", Fate::Carried),
             make("refuted-reverify", Fate::Reverify),
             make("memory-set-aside-reverify", Fate::Reverify),
+            make("dual-live-conflict", Fate::Reverify),
             make("confirmed-reverify", Fate::Reverify),
         ];
         s.settled = vec![
             json!({"file": "src/lib.rs", "line": 1, "title": "refuted-reverify", "tier": "refuted"}),
+            json!({"file": "src/lib.rs", "line": 1, "title": "dual-live-conflict", "tier": "confirmed"}),
             json!({"file": "src/lib.rs", "line": 1, "title": "confirmed-reverify", "tier": "confirmed"}),
         ];
-        s.memory.set_aside =
-            vec![json!({"file": "src/lib.rs", "line": 1, "title": "memory-set-aside-reverify"})];
+        s.memory.set_aside = vec![
+            json!({"file": "src/lib.rs", "line": 1, "title": "memory-set-aside-reverify"}),
+            json!({"file": "src/lib.rs", "line": 1, "title": "dual-live-conflict"}),
+        ];
         let out = outside(&s);
         assert!(out.contains("still-open"), "{out}");
         assert!(out.contains("confirmed-reverify"), "{out}");
+        assert!(
+            out.contains("dual-live-conflict"),
+            "a live settled finding must keep a reverify prior standing even if another copy was set aside: {out}"
+        );
         for excluded in [
             "deferred",
             "covered",

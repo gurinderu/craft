@@ -6,7 +6,7 @@ use std::path::Path;
 use super::{quiet_deferrals, take_ledger};
 use crate::chain::{self, Prior, RoundRecord};
 use crate::git;
-use crate::rereview::{Chain, PriorRun};
+use crate::rereview::{CarryFrom, Chain, PriorRun};
 
 /// Why the whole diff is read again after an incomplete round that read the whole branch.
 const INCOMPLETE_WHOLE: &str =
@@ -42,27 +42,37 @@ pub(super) fn since(
     }
 }
 
+/// Resolves the carry-check base for `record`: [`CarryFrom::Uncheckable`] whenever an incomplete
+/// round recorded a `carry_from` (or non-empty `from`) that is no longer an ancestor of `HEAD`.
+fn resolve_carry_from(cwd: &Path, record: &RoundRecord) -> CarryFrom {
+    if !record.incomplete {
+        return CarryFrom::FollowRead;
+    }
+    if !record.carry_from.is_empty() {
+        return if git::is_ancestor(cwd, &record.carry_from) {
+            CarryFrom::Commit(record.carry_from.clone())
+        } else {
+            CarryFrom::Uncheckable
+        };
+    }
+    if !record.from.is_empty() && !git::is_ancestor(cwd, &record.from) {
+        return CarryFrom::Uncheckable;
+    }
+    CarryFrom::FollowRead
+}
+
 /// The base commit `covered::quiet` diffs against: the prior's head on a finished round, or the
-/// earliest of `since` and `carry_from` on an incomplete round (empty if `carry_from` was recorded
-/// but is no longer an ancestor, or if git finds no merge-base).
-fn covered_base(
-    cwd: &Path,
-    record: &RoundRecord,
-    since: &str,
-    carry_from: &str,
-    carry_missing: bool,
-) -> String {
+/// earliest of `since` and `carry_from` on an incomplete round (empty when `carry_from` is
+/// uncheckable or git finds no merge-base).
+fn covered_base(cwd: &Path, record: &RoundRecord, since: &str, carry_from: &CarryFrom) -> String {
     if !record.incomplete {
         return record.head.clone();
     }
-    if carry_missing {
-        return String::new();
-    }
-    match (since.is_empty(), carry_from.is_empty()) {
-        (true, true) => String::new(),
-        (false, true) => since.to_owned(),
-        (true, false) => carry_from.to_owned(),
-        (false, false) => git::merge_base(cwd, since, carry_from).unwrap_or_default(),
+    match carry_from {
+        CarryFrom::Uncheckable => String::new(),
+        CarryFrom::FollowRead => since.to_owned(),
+        CarryFrom::Commit(c) if since.is_empty() => c.clone(),
+        CarryFrom::Commit(c) => git::merge_base(cwd, since, c).unwrap_or_default(),
     }
 }
 
@@ -84,14 +94,8 @@ pub(super) fn join(cwd: &Path, chain: &mut Chain, prior: Prior, full_every: u32)
         chain.rescan.get_or_insert_with(|| why.into());
         String::new()
     });
-    let had_carry = !record.carry_from.is_empty();
-    let carry_from = if record.incomplete && git::is_ancestor(cwd, &record.carry_from) {
-        record.carry_from.clone()
-    } else {
-        String::new()
-    };
-    let carry_missing = record.incomplete && had_carry && carry_from.is_empty();
-    let base = covered_base(cwd, &record, &since, &carry_from, carry_missing);
+    let carry_from = resolve_carry_from(cwd, &record);
+    let base = covered_base(cwd, &record, &since, &carry_from);
     let mut quiet = quiet_deferrals(cwd, &record.ledger);
     quiet.extend(super::super::covered::quiet(cwd, &base, &record.ledger));
     chain.prior_read = record.read;

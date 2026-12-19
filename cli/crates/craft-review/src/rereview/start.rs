@@ -18,6 +18,10 @@ use crate::step::StepError;
 /// without an adjudicator ([`quiet_deferrals`]) and the `covered` rows whose cover may be
 /// ([`super::covered::quiet`]).
 pub(super) fn take_ledger(chain: &mut Chain, ledger: Vec<LedgerRow>, quiet: &BTreeSet<usize>) {
+    let carry_checkable = chain
+        .prior
+        .as_ref()
+        .is_none_or(|p| !p.carry_from.is_uncheckable());
     for (i, row) in ledger.into_iter().enumerate() {
         let fate = match row.disposition.as_str() {
             "closed" => {
@@ -28,8 +32,10 @@ pub(super) fn take_ledger(chain: &mut Chain, ledger: Vec<LedgerRow>, quiet: &BTr
             // `carryUnverifiedPriors` does: nothing checked it, so there is nothing to adjudicate or
             // carry-check, and it is carried forward unverified.
             _ if row.tier == "unverified" => Fate::Unverified,
-            // Only the author's dismissals are carry-checked, as `isSettledPrior` settles them.
-            "rejected" | "justified" => Fate::Carried,
+            // Only the author's dismissals are carry-checked, as `isSettledPrior` settles them —
+            // unless the prior carry-check base was lost, in which case they fail closed and are
+            // adjudicated rather than silently retired against a newer head.
+            "rejected" | "justified" if carry_checkable => Fate::Carried,
             // A `deferred` row whose deferral is quiet — it names its question, it is not Critical or
             // High, and the code of its question's scope is unchanged since its anchor — is carried as
             // Known and deferred, as the engine's carry-check carries it; whether its question still
@@ -173,15 +179,49 @@ pub fn begin(
 }
 
 /// Folds `other` into `acc` via `git::merge_base`, so a fallback base never advances past an
-/// earlier commit.
-fn fold_base(cwd: &Path, acc: &str, other: &str) -> String {
+/// earlier commit. Propagates real git errors; returns `Ok(None)` when `acc` and `other` share no
+/// common ancestor (`git merge-base` exits with empty stderr).
+fn fold_base(cwd: &Path, acc: &str, other: &str) -> Result<Option<String>, GitError> {
     if other.is_empty() || other == acc {
-        return acc.to_owned();
+        return Ok(Some(acc.to_owned()));
     }
     if acc.is_empty() {
-        return other.to_owned();
+        return Ok(Some(other.to_owned()));
     }
-    git::merge_base(cwd, acc, other).unwrap_or_else(|_| acc.to_owned())
+    match git::merge_base(cwd, acc, other) {
+        Ok(mb) => Ok(Some(mb)),
+        Err(GitError::Failed { stderr, .. }) if stderr.is_empty() => Ok(None),
+        Err(e) => Err(e),
+    }
+}
+
+/// Folds `prior.read_from()` and any checkable `prior.carry_from()` into `start` for a no-trunk
+/// rescan fallback, returning `(fallback, prev_carry, unfolded)` where `unfolded` names any
+/// earlier commit that shared no common ancestor with `fallback`.
+fn fold_prior_bases(
+    cwd: &Path,
+    start: &str,
+    prior: Option<&super::PriorRun>,
+) -> Result<(String, Option<String>, Vec<String>), GitError> {
+    let mut fallback = start.to_owned();
+    let mut unfolded = Vec::new();
+    let Some(prior) = prior else {
+        return Ok((fallback, None, unfolded));
+    };
+    let prev_carry = prior.carry_from().map(str::to_owned);
+    for candidate in [Some(prior.read_from()), prev_carry.as_deref()]
+        .into_iter()
+        .flatten()
+    {
+        match fold_base(cwd, &fallback, candidate)? {
+            Some(mb) => fallback = mb,
+            None if !unfolded.iter().any(|c| c == candidate) => {
+                unfolded.push(candidate.to_owned());
+            }
+            None => {}
+        }
+    }
+    Ok((fallback, prev_carry, unfolded))
 }
 
 /// Reads the whole-branch diff for a re-scan: when the caller passed `--base <commit> --delta`,
@@ -206,28 +246,35 @@ fn rescan_diff(
         return Ok((whole, ReScope::Rescan, None));
     }
     let why = chain.rescan.take().unwrap_or_default();
-    let mut fallback = branch.merge_base.clone();
-    let mut prev_carry = String::new();
-    if let Some(prior) = chain.prior.as_ref() {
-        let read_from = prior.read_from();
-        let carry_from = prior.carry_from();
-        carry_from.clone_into(&mut prev_carry);
-        fallback = fold_base(cwd, &fallback, read_from);
-        fallback = fold_base(cwd, &fallback, carry_from);
-    }
+    let (fallback, prev_carry, unfolded) =
+        fold_prior_bases(cwd, &branch.merge_base, chain.prior.as_ref())?;
     let diff = if !fallback.is_empty() && fallback != branch.merge_base {
         git::warm::read_diff(cwd, Some(&fallback), scope, cancel)?
     } else {
         branch
     };
+    chain.base.clone_from(&diff.base);
     if let Some(prior) = chain.prior.as_mut() {
-        if prior.carry_from.is_empty() && !prev_carry.is_empty() && prev_carry != diff.merge_base {
-            prior.carry_from = prev_carry;
+        if prior.carry_from.is_default()
+            && let Some(carry) = prev_carry
+            && !carry.is_empty()
+            && carry != diff.merge_base
+        {
+            prior.carry_from = super::CarryFrom::Commit(carry);
         }
         prior.since.clone_from(&diff.merge_base);
     }
+    let extra = if unfolded.is_empty() {
+        String::new()
+    } else {
+        format!(
+            "; earlier base(s) {} share no common ancestor with `{}` and could not be folded",
+            unfolded.join(", "),
+            diff.base
+        )
+    };
     let note = format!(
-        "a whole-branch re-scan was called for ({why}), but origin has no default branch, so the lenses read from `{}` instead",
+        "a whole-branch re-scan was called for ({why}), but origin has no default branch, so the lenses read from `{}` instead{extra}",
         diff.base
     );
     Ok((diff, ReScope::Fixes, Some(note)))
