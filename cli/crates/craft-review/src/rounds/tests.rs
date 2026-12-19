@@ -141,7 +141,7 @@ fn a_missing_test_folded_in_as_an_exact_copy_keeps_the_finding_out_of_the_hold()
         "the kept copy is the errors lens's"
     );
     let vote = json!({"refuted": false, "citedLineMatches": true, "reachable": true,
-        "premiseSupported": true, "behaviourIntended": false, "harmSupported": false,
+        "premiseSupported": true, "behaviourIntended": false, "narrowEdgeCase": false, "harmSupported": false,
         "confirmedHarmLevel": "none", "testStrengthOnly": true, "reason": "r"});
     let settled = crate::settle::finalize(&crate::settle::tier_from_votes(
         &r.pool[0],

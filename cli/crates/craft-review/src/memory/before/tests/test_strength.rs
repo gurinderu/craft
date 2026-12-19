@@ -39,7 +39,7 @@ fn reopened_and_settled(extra: &Value) -> Value {
     let (found, _) = rereview::reverify(&mut chain);
     assert_eq!(found.len(), 1, "reopened in round 2: {found:?}");
     let vote = json!({"refuted": false, "citedLineMatches": true, "reachable": true,
-        "premiseSupported": true, "behaviourIntended": false, "harmSupported": true,
+        "premiseSupported": true, "behaviourIntended": false, "narrowEdgeCase": false, "harmSupported": true,
         "confirmedHarmLevel": "intent-unmet", "testStrengthOnly": true, "reason": "r"});
     finalize(&tier_from_votes(
         &found[0],

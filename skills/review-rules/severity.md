@@ -65,15 +65,23 @@ Two refinements:
   the text mismatch and proposes the fix in the contract text. Name what happens in the running
   system, not what is written wrong.
 - **A missing test** is rated by the defect it would have caught. Name that defect and its harm,
-  and the finding takes that row; name none, and it is optional. A side of the behaviour with no
-  test at all (ingress pinned and egress not, read and not write) is a missing test for that side.
-- **A weak assertion is not a missing test.** It is a test that exists and still passes under a
-  named regression of the changed behaviour: it asserts only a status or an annotation, or a mock
-  ignores the request body or fabricates the response. It must name the regression it lets through. Its severity is the harm
-  of that regression in production, capped at should-fix — the test is the missing guard, not the
-  defect — so it is not optional by default and goes to a verifier. It names the production line
-  the regression breaks, and its reachability is judged there, not at the test. A regression of text or style
-  only stays optional; a weak assertion that names no regression is read as `none`.
+  and the finding takes that row — except on `intent-unmet`, where a test gap is capped at
+  should-fix (`Medium`), never must-fix (`High`), while `security`, `data-loss`, `outage` and
+  `irreversible` keep must-fix; name no defect, and it is optional. Label `testGap: "missing"` ONLY
+  when no test exercises the changed behaviour at all (or an entire side of it — ingress pinned and
+  egress not, read and not write — has no test at all). When tests already cover the feature and
+  only a specific branch, negative case or variant lacks its own assertion, report it as
+  `testGap: "weak-assertion"` (a coverage gap at correct code, eligible for `testStrengthOnly` →
+  held at Low).
+- **A weak assertion is not a missing test.** It is either tests already covering the feature where
+  only a specific branch, negative case or variant lacks its own assertion, or a test that exists
+  and still passes under a named regression of the changed behaviour: it asserts only a status or an
+  annotation, or a mock ignores the request body or fabricates the response. It must name the
+  regression it lets through. Its severity is the harm of that regression in production, capped at
+  should-fix — the test is the missing guard, not the defect — so it is not optional by default and
+  goes to a verifier. It names the production line the regression breaks, and its reachability is
+  judged there, not at the test. A regression of text or style only stays optional; a weak
+  assertion that names no regression is read as `none`.
 - **A test that cannot fail on the change's own promise is at least should-fix.** When the
   change's test passes against an implementation broken exactly the way the change promises not
   to break — it asserts only a message prefix, its fixture derives the expected value the same
@@ -100,8 +108,13 @@ Verification raises it when the verifier confirms a must-fix harm; synthesis nev
   when the code shows the harm at a level that holds, that level named in `confirmedHarmLevel` (`none`
   when none holds — a vote that names none confirms none). Behaviour the code or the PR states as
   intended (`behaviourIntended`) does not refute the finding, but it is a design question, not
-  `intent-unmet`: such a vote never confirms that level. The harm a panel confirms becomes the finding's harm, with its own
-  text: when it is must-fix the finding is raised to High, and when it is lesser the cap lowers the
+  `intent-unmet`: such a vote never confirms that level. Likewise, a narrow, contrived or synthetic
+  corner case where the change's headline mechanism works on its stated/normal inputs
+  (`narrowEdgeCase`) does not refute the finding and does not block `security`, `data-loss`,
+  `outage` or `irreversible`, but it is not `intent-unmet`: such a vote never confirms
+  `intent-unmet`. The harm a panel confirms becomes the finding's harm, with its own
+  text: when it is must-fix the finding is raised to High (except a test gap on `intent-unmet`,
+  which is held to Medium), and when it is lesser the cap lowers the
   finding by it. A rejected harm leaves the base copy's own claim (the copy whose severity the
   finding carries), never another copy's worse one. A finding lowered because the path is
   unreachable or test-only is never raised.
@@ -126,7 +139,9 @@ Verification raises it when the verifier confirms a must-fix harm; synthesis nev
   operator recovery or worse, is raised to should-fix before verification when the lens rated it
   lower, so a verifier reads it; a verified must-fix harm never raises it past should-fix, and the
   cap holds it there — whatever harm level it names, or none. A weak assertion that names no
-  regression is capped as `none`; a missing test keeps the harm level its lens named.
+  regression is capped as `none`; a missing test keeps the harm level its lens named, except on
+  `intent-unmet`, where a test gap is held to should-fix (`Medium`) by both the verified-harm raise
+  and the harm cap (`security`, `data-loss`, `outage` and `irreversible` still raise to `High`).
 - **A weak assertion's reachability is its regression's.** It cites a test, but names the
   production line the regression breaks; the verifier judges whether that regression reaches
   production, and the reachability demotion applies only when it does not.

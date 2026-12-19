@@ -92,7 +92,7 @@ pub fn run_in(
                 assert!(id.starts_with("verify-"), "{id}");
                 asked.verifiers.push_str(&prompt_of(&s["tasks"][i]));
                 if id.starts_with("verify-batch-") {
-                    json!({"verdicts": [{"index": 0, "refuted": false, "citedLineMatches": true, "reachable": true, "premiseSupported": true, "behaviourIntended": false, "testStrengthOnly": false, "harmSupported": false, "confirmedHarmLevel": "none", "reason": "seen"}]})
+                    json!({"verdicts": [{"index": 0, "refuted": false, "citedLineMatches": true, "reachable": true, "premiseSupported": true, "behaviourIntended": false, "narrowEdgeCase": false, "testStrengthOnly": false, "harmSupported": false, "confirmedHarmLevel": "none", "reason": "seen"}]})
                 } else {
                     verdict(false)
                 }

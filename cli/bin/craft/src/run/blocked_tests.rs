@@ -66,3 +66,31 @@ fn a_codex_agent_that_could_not_look_still_fails() {
         assert_eq!(blocked::reason(&answer).as_deref(), Some(want), "{answer}");
     }
 }
+
+#[test]
+fn narrow_edge_case_is_required_non_nullable_boolean_in_codex_strict_verdict_schemas() {
+    let single = strict(&content::schema("verdict").unwrap());
+    assert!(
+        single["required"]
+            .as_array()
+            .unwrap()
+            .contains(&json!("narrowEdgeCase"))
+    );
+    assert_eq!(
+        single["properties"]["narrowEdgeCase"]["type"],
+        json!("boolean")
+    );
+
+    let batch = strict(&content::schema("batch-verdict").unwrap());
+    let item = &batch["properties"]["verdicts"]["items"];
+    assert!(
+        item["required"]
+            .as_array()
+            .unwrap()
+            .contains(&json!("narrowEdgeCase"))
+    );
+    assert_eq!(
+        item["properties"]["narrowEdgeCase"]["type"],
+        json!("boolean")
+    );
+}

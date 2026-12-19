@@ -1,10 +1,10 @@
-//! The raise of a confirmed finding whose verified harm is must-fix, as `integrations/shared/harm-verify.mjs`
-//! decides it (realm @nick/craft, node #407): the verifier is shown the harms a finding claims and
-//! says which one the code shows.
+//! The raise of a confirmed finding whose verified harm is must-fix (realm @nick/craft,
+//! nodes #407, #1047): the verifier is shown the harms a finding claims and says which one the
+//! code shows.
 
 use serde_json::Value;
 
-use super::{REPO_RULE, ceiling, level_rank, note, rule_cited, text};
+use super::{INTENT_UNMET, REPO_RULE, ceiling, level_rank, note, rule_cited, text};
 
 /// A harm a finding claims: its level, and that claim's own harm text and cited rule.
 #[derive(Debug, Clone)]
@@ -110,14 +110,11 @@ fn must_fix(c: &Claim) -> bool {
 /// The answer that names no level: `none` (or, from an older answer, null or nothing) confirms none.
 const NO_LEVEL: &str = "none";
 
-/// The level behaviour stated as intended never confirms.
-const INTENT_UNMET: &str = "intent-unmet";
-
 /// The harm a panel confirmed on `f` (`panelHarm`): the worst claim a strict majority of the
 /// shaped votes support, a vote naming a claim (`confirmedHarmLevel`, when `harmSupported` is true)
-/// supporting it and every lesser one. Only a named level is confirmed, not an effect; and a vote
-/// that says the behaviour is intended (`behaviourIntended`) backs no `intent-unmet`, every other
-/// level as it names (realm @nick/craft, node #407).
+/// supporting it and every lesser one. Only a named level is confirmed, not an effect; a vote that
+/// says the behaviour is intended (`behaviourIntended`) or a narrow corner case (`narrowEdgeCase`)
+/// backs no `intent-unmet`, every other level as it names (realm @nick/craft, nodes #407, #1047).
 pub(crate) fn panel_harm(f: &Value, votes: &[&Value]) -> Option<String> {
     let cs = verifiable(f);
     if cs.is_empty() || votes.is_empty() {
@@ -128,10 +125,11 @@ pub(crate) fn panel_harm(f: &Value, votes: &[&Value]) -> Option<String> {
         .filter(|v| v.get("harmSupported").and_then(Value::as_bool) == Some(true))
         .filter_map(|v| {
             let named = text(v, "confirmedHarmLevel").filter(|n| *n != NO_LEVEL)?;
-            let intended = v.get("behaviourIntended").and_then(Value::as_bool) == Some(true);
+            let blocks_intent = v.get("behaviourIntended").and_then(Value::as_bool) == Some(true)
+                || v.get("narrowEdgeCase").and_then(Value::as_bool) == Some(true);
             cs.iter()
                 .any(|c| c.level == named)
-                .then(|| (level_rank(named), intended))
+                .then(|| (level_rank(named), blocks_intent))
         })
         .collect();
     let need = votes.len() / 2 + 1;
@@ -140,7 +138,9 @@ pub(crate) fn panel_harm(f: &Value, votes: &[&Value]) -> Option<String> {
             let rank = level_rank(&c.level);
             backed
                 .iter()
-                .filter(|(b, intended)| *b <= rank && !(*intended && c.level == INTENT_UNMET))
+                .filter(|(b, blocks_intent)| {
+                    *b <= rank && !(*blocks_intent && c.level == INTENT_UNMET)
+                })
                 .count()
                 >= need
         })
@@ -148,8 +148,9 @@ pub(crate) fn panel_harm(f: &Value, votes: &[&Value]) -> Option<String> {
 }
 
 /// A confirmed `f` after its harm `level` was verified: it shows that claim, and goes to High
-/// from Medium or below when that harm is must-fix — but a weak assertion, held to should-fix,
-/// goes to Medium from Low or Info (realm @nick/craft, nodes #527, #619).
+/// from Medium or below when that harm is must-fix — but a weak assertion, or any test gap on
+/// `intent-unmet`, is held to should-fix and goes to Medium from Low or Info (realm @nick/craft,
+/// nodes #527, #619, #1047).
 pub(crate) fn raise(f: &Value, level: &str) -> Value {
     let Some(claim) = verifiable(f).into_iter().find(|c| c.level == level) else {
         return f.clone();
@@ -165,18 +166,22 @@ pub(crate) fn raise(f: &Value, level: &str) -> Value {
         out.insert("repoRule".into(), r.clone());
     }
     let severity = text(f, "severity").unwrap_or("").to_owned();
-    let held = super::test_gap::is_weak(f);
+    let held_weak = super::test_gap::is_weak(f);
+    let held_gap_intent = super::test_gap::is_missing(f) && claim.level == INTENT_UNMET;
+    let held = held_weak || held_gap_intent;
     let to = match severity.as_str() {
         _ if !must_fix(&claim) => None,
         "Medium" | "Low" | "Info" if !held => Some("High"),
-        // Past the arm above, a Low or Info is a held weak assertion.
+        // Past the arm above, a Low or Info is a held test gap.
         "Low" | "Info" => Some(super::test_gap::WEAK_CEILING),
         _ => None,
     };
     if let Some(to) = to {
         out.insert("severity".into(), Value::String(to.into()));
-        let held = if held {
+        let held = if held_weak {
             ", a weak assertion held to should-fix"
+        } else if held_gap_intent {
+            ", a test gap held to should-fix on intent-unmet"
         } else {
             ""
         };

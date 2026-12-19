@@ -38,7 +38,7 @@ fn verifier(at: usize, refuted: bool) -> Task {
             findings: vec![at],
         },
         json!({"verdicts": [{"index": 0, "refuted": refuted, "citedLineMatches": true,
-            "reachable": true, "premiseSupported": !refuted, "behaviourIntended": false, "testStrengthOnly": false,
+            "reachable": true, "premiseSupported": !refuted, "behaviourIntended": false, "narrowEdgeCase": false, "testStrengthOnly": false,
             "harmSupported": !refuted, "confirmedHarmLevel": "outage", "reason": "r"}]}),
     )
 }

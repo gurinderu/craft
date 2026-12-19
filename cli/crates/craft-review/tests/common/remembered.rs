@@ -81,7 +81,7 @@ pub fn drive_with(
                     answers.insert(id, super::verdict(refute));
                     continue;
                 }
-                let v: Vec<Value> = (0..found.len().max(1)).map(|i| json!({"index": i, "refuted": refute, "citedLineMatches": true, "reachable": true, "premiseSupported": true, "behaviourIntended": false, "testStrengthOnly": false, "harmSupported": false, "confirmedHarmLevel": "none", "reason": "seen"})).collect();
+                let v: Vec<Value> = (0..found.len().max(1)).map(|i| json!({"index": i, "refuted": refute, "citedLineMatches": true, "reachable": true, "premiseSupported": true, "behaviourIntended": false, "narrowEdgeCase": false, "testStrengthOnly": false, "harmSupported": false, "confirmedHarmLevel": "none", "reason": "seen"})).collect();
                 json!({"verdicts": v})
             };
             answers.insert(id, a);

@@ -26,7 +26,7 @@ fn finding(extra: &Value) -> Value {
 /// when `strength`.
 fn vote(strength: bool, level: &str) -> Value {
     json!({"refuted": false, "citedLineMatches": true, "reachable": true,
-           "premiseSupported": true, "behaviourIntended": false, "harmSupported": true,
+           "premiseSupported": true, "behaviourIntended": false, "narrowEdgeCase": false, "harmSupported": true,
            "confirmedHarmLevel": level, "testStrengthOnly": strength, "reason": "r"})
 }
 
@@ -100,9 +100,15 @@ fn a_finding_its_verifiers_say_is_more_than_test_strength_keeps_its_severity() {
 
 #[test]
 fn a_missing_test_is_never_held_whatever_its_votes_say() {
-    let none = finding(&json!({"testGap": "missing",
+    let intent = finding(&json!({"testGap": "missing",
         "title": "the promised retry has no test at all"}));
-    let out = settled(&none, &both(true));
+    let out = settled(&intent, &both(true));
+    assert_eq!(out["severity"], "Medium", "{out}");
+    assert!(!why(&out).contains("held at Low"), "{out}");
+    let sec = finding(&json!({"testGap": "missing", "harmLevel": "security",
+        "title": "the authz boundary has no test at all"}));
+    let v = vote(true, "security");
+    let out = settled(&sec, &[Some(v.clone()), Some(v)]);
     assert_eq!(out["severity"], "High", "{out}");
     assert!(!why(&out).contains("held at Low"), "{out}");
 }
