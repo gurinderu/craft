@@ -7,7 +7,7 @@
 
 use serde_json::{Map, Value};
 
-use crate::harm;
+use crate::harm::{self, test_strength};
 
 /// Where a finding stands after verification.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -108,11 +108,20 @@ pub(crate) fn not_verified(f: &Value, why: &str) -> Value {
 
 /// `f` after its panel, the votes as they came back and `None` for one that died
 /// (`tierFromVotes`): off-schema votes are discarded before the arithmetic, and a discard is said.
+/// A standing finding a strict majority of its shaped votes judge test strength at correct code is
+/// marked so ([`test_strength`]); only the votes set that mark.
 #[must_use]
 pub fn tier_from_votes(f: &Value, votes: &[Option<Value>]) -> Value {
+    let f = &test_strength::unmarked(f);
     let live: Vec<&Value> = votes.iter().flatten().collect();
     let v: Vec<&Value> = live.iter().copied().filter(|x| shaped(x)).collect();
     let judged = decide(f, live.len(), &v);
+    let standing = matches!(Tier::of(&judged), Tier::Confirmed | Tier::Suspected);
+    let judged = if standing && test_strength::judged(&v) {
+        test_strength::marked(&judged)
+    } else {
+        judged
+    };
     let discarded = live.len() - v.len();
     if discarded == 0 {
         return judged;
@@ -216,7 +225,7 @@ fn reach_demoted(f: &Value) -> Value {
 }
 
 /// A settled finding as it is reported: the verified-harm raise, then the harm cap
-/// (`capByHarm(harmRaise(f))`).
+/// (`capByHarm(harmRaise(f))`), then the hold of a test-strength finding at correct code at Low.
 #[must_use]
 pub fn finalize(f: &Value) -> Value {
     finalize_in(f, false)
@@ -231,8 +240,10 @@ pub(crate) fn finalize_in(f: &Value, strict: bool) -> Value {
         .and_then(Value::as_str)
         .filter(|_| Tier::of(f) == Tier::Confirmed);
     let raised = level.map_or_else(|| f.clone(), |l| harm::raise::raise(f, l));
-    if strict && crate::strict::is_maintainability(&raised) {
-        return raised;
-    }
-    harm::cap(&raised)
+    let capped = if strict && crate::strict::is_maintainability(&raised) {
+        raised
+    } else {
+        harm::cap(&raised)
+    };
+    test_strength::hold(&capped)
 }

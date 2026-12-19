@@ -136,7 +136,7 @@ pub struct PlanInput<'a> {
 fn rigor(size: &str) -> (u32, u32) {
     match size {
         "small" => (1, 1),
-        "large" => (3, 3),
+        "large" => (2, 3),
         _ => (2, 1),
     }
 }

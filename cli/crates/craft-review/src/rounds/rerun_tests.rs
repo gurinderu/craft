@@ -113,6 +113,121 @@ fn a_dispatch_runs_again_only_on_a_finding_the_pool_lacked() {
     assert_eq!(r.rerun, y(&["rust:intent"]), "a pooled finding is not new");
 }
 
+fn dispatch_with(lens: &str, round: u32, findings: &[Value]) -> Task {
+    let mut t = dispatch(lens, round, None, &[]);
+    t.answer = Some(json!({"lens": lens, "findings": findings}));
+    t
+}
+
+#[test]
+fn low_and_info_findings_are_pooled_but_do_not_trigger_a_later_round() {
+    let rust = Profile::load("rust").unwrap();
+    let plan = plan_of(&["errors", "intent", "tests"]);
+    let mut r = Rounds {
+        round: 1,
+        ..Rounds::default()
+    };
+    let added = r.absorb(
+        &[
+            dispatch_with(
+                "errors",
+                1,
+                &[
+                    json!({"severity": "Low", "title": "minor nit", "file": "src/a.rs", "line": 1}),
+                    json!({"severity": "Info", "title": "fyi note", "file": "src/a.rs", "line": 2}),
+                ],
+            ),
+            dispatch_with(
+                "intent",
+                1,
+                &[json!({"severity": " low ", "title": "trimmed low", "file": "src/a.rs", "line": 3})],
+            ),
+            dispatch_with(
+                "tests",
+                1,
+                &[json!({"severity": "info", "title": "lowercase info", "file": "src/a.rs", "line": 4})],
+            ),
+        ],
+        &Owners::default(),
+    );
+    assert_eq!(
+        added["rust"], 4,
+        "Low and Info findings still enter the pool"
+    );
+    assert_eq!(r.pool.len(), 4);
+    assert_eq!(
+        r.rerun,
+        Some(Vec::new()),
+        "Low and Info findings never schedule a rerun"
+    );
+    assert!(
+        !r.goes_on(&rust, &plan, true),
+        "a profile with only Low/Info findings does not start round 2"
+    );
+}
+
+#[test]
+fn critical_high_and_medium_findings_trigger_a_later_round_only_when_new() {
+    let rust = Profile::load("rust").unwrap();
+    let plan = plan_of(&["errors", "intent", "tests", "correctness"]);
+    let mut r = Rounds {
+        round: 1,
+        ..Rounds::default()
+    };
+    r.absorb(
+        &[
+            dispatch_with(
+                "errors",
+                1,
+                &[json!({"severity": "Critical", "title": "crit", "file": "src/a.rs", "line": 1})],
+            ),
+            dispatch_with(
+                "intent",
+                1,
+                &[json!({"severity": "High", "title": "hi", "file": "src/a.rs", "line": 2})],
+            ),
+            dispatch_with(
+                "tests",
+                1,
+                &[
+                    json!({"severity": "Low", "title": "nit", "file": "src/a.rs", "line": 3}),
+                    json!({"severity": "Medium", "title": "med", "file": "src/a.rs", "line": 4}),
+                ],
+            ),
+            dispatch_with(
+                "correctness",
+                1,
+                &[json!({"severity": "Low", "title": "only low", "file": "src/a.rs", "line": 5})],
+            ),
+        ],
+        &Owners::default(),
+    );
+    assert_eq!(
+        r.rerun,
+        Some(vec![
+            "rust:errors".into(),
+            "rust:intent".into(),
+            "rust:tests".into(),
+        ])
+    );
+    assert!(r.goes_on(&rust, &plan, true));
+    // Round 2: re-reporting a pooled Critical plus a new Low does not trigger Round 3.
+    r.round = 2;
+    r.absorb(
+        &[dispatch_with(
+            "errors",
+            2,
+            &[
+                json!({"severity": "Critical", "title": "crit", "file": "src/a.rs", "line": 1}),
+                json!({"severity": "Low", "title": "new low", "file": "src/a.rs", "line": 9}),
+            ],
+        )],
+        &Owners::default(),
+    );
+    assert_eq!(r.rerun, Some(Vec::new()));
+    assert!(!r.goes_on(&rust, &plan, true));
+}
+
 #[test]
 fn a_later_round_sends_only_the_dispatches_that_yielded_slice_by_slice() {
     let ctx = PromptContext::fixture("/work/repo", "main");
@@ -443,8 +558,8 @@ fn a_profile_whose_only_new_finding_came_from_a_limited_lens_goes_no_further() {
     assert!(r.goes_on(&rust, &plan, true), "an unlimited lens goes on");
 }
 
-/// The limits #632 names, and none beyond them: Rust errors, concurrency and the Nix
-/// maintainability lens keep every round the plan allows.
+/// Low-ROI single-pass lenses are limited to one round, while core high-ROI lenses keep every
+/// round the plan allows.
 #[test]
 fn the_profiles_limit_the_low_yield_lenses_to_one_round() {
     let rounds = |p: &str, l: &str| {
@@ -457,16 +572,35 @@ fn the_profiles_limit_the_low_yield_lenses_to_one_round() {
     for (p, l) in [
         ("rust", "maintainability"),
         ("rust", "performance"),
+        ("rust", "compat"),
+        ("rust", "negative-space"),
+        ("rust", "invariants"),
+        ("rust", "safety"),
+        ("rust", "concurrency"),
+        ("rust", "money"),
         ("general", "maintainability"),
         ("general", "performance"),
         ("general", "errors"),
+        ("general", "compat"),
+        ("general", "negative-space"),
+        ("general", "invariants"),
+        ("general", "concurrency"),
+        ("general", "money"),
     ] {
         assert_eq!(rounds(p, l), Some(1), "{p}:{l}");
     }
     for (p, l) in [
+        ("rust", "correctness"),
+        ("rust", "security"),
+        ("rust", "tests"),
+        ("rust", "intent"),
+        ("rust", "failure-windows"),
+        ("rust", "reconciler"),
         ("rust", "errors"),
-        ("rust", "concurrency"),
-        ("general", "concurrency"),
+        ("general", "correctness"),
+        ("general", "security"),
+        ("general", "tests"),
+        ("general", "intent"),
         ("nix", "maintainability"),
     ] {
         assert_eq!(rounds(p, l), None, "{p}:{l}");
@@ -496,7 +630,18 @@ fn a_round_limit_of_zero_is_refused() {
 fn only_a_lens_a_later_round_may_send_again_is_resendable() {
     let rust = Profile::load("rust").unwrap();
     assert!(resendable(&rust, "errors"));
-    for lens in ["design", "complexity", "maintainability", "performance"] {
+    for lens in [
+        "design",
+        "complexity",
+        "maintainability",
+        "performance",
+        "compat",
+        "negative-space",
+        "invariants",
+        "safety",
+        "concurrency",
+        "money",
+    ] {
         assert!(!resendable(&rust, lens), "{lens}");
     }
 }

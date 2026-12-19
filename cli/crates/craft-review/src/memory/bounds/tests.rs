@@ -141,7 +141,7 @@ fn past_the_rule_judges_bound_the_findings_on_the_reviewed_paths_go_first() {
         ..PriorDecision::default()
     };
     let mut settled: Vec<Value> = (0..405)
-        .map(|k| finding(&format!("o{k}.rs"), "Low"))
+        .map(|k| finding(&format!("o{k}.rs"), "Medium"))
         .collect();
     settled.push(finding("a.rs", "Medium"));
     let mut m = Memory {

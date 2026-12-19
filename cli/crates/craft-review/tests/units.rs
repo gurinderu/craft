@@ -118,7 +118,7 @@ fn a_two_crate_change_is_sliced_judged_by_contract_and_seam_and_its_questions_de
         serde_json::from_str(&std::fs::read_to_string(run.join("state.json")).unwrap()).unwrap();
     assert_eq!(
         (&state["rounds"]["first"], &state["rounds"]["sent"]),
-        (&json!(16), &json!(19)),
+        (&json!(9), &json!(19)),
         "every lens dispatch spends the budget, the units' contracts do not; those a later round may send again make the default base (realm @nick/craft, node #634)"
     );
     let confined = task(&s, "lens-rust-errors-r1-s1");
