@@ -240,14 +240,24 @@ pub fn commit_of(cwd: &Path, rev: &str) -> Option<String> {
     Some(sha.trim().to_owned()).filter(|s| !s.is_empty())
 }
 
-/// The full ref name `rev` resolves to (`git rev-parse --symbolic-full-name <rev>`); `None` when
-/// `rev` is a raw commit, expression (`HEAD~1`), option-like, or cannot be resolved.
+/// The full ref name `rev` resolves to (`git rev-parse --verify --quiet --symbolic-full-name <rev>`);
+/// `None` when `rev` is a raw commit, expression (`HEAD~1`), option-like, or cannot be resolved.
 #[must_use]
 pub fn symbolic_full_name(cwd: &Path, rev: &str) -> Option<String> {
     if rev.is_empty() || rev.starts_with('-') {
         return None;
     }
-    let name = git(cwd, &["rev-parse", "--symbolic-full-name", rev]).ok()?;
+    let name = git(
+        cwd,
+        &[
+            "rev-parse",
+            "--verify",
+            "--quiet",
+            "--symbolic-full-name",
+            rev,
+        ],
+    )
+    .ok()?;
     let name = name.trim();
     (!name.is_empty()).then(|| name.to_owned())
 }

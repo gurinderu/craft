@@ -263,12 +263,9 @@ struct ResolvedScope {
 }
 
 /// Whether `full` (a `refs/heads/*` or `refs/remotes/*` ref name) names the current branch itself
-/// — either `HEAD`'s symbolic target, `refs/heads/<branch>`, `refs/remotes/<remote>/<branch>`, or
-/// `HEAD`'s configured `@{upstream}`.
+/// — either `HEAD`'s symbolic target, `refs/heads/<branch>`, or `refs/remotes/<remote>/<branch>`.
 fn is_current_branch(cwd: &Path, full: &str, branch: Option<&str>) -> bool {
-    if crate::git::symbolic_full_name(cwd, "HEAD").as_deref() == Some(full)
-        || crate::git::symbolic_full_name(cwd, "@{upstream}").as_deref() == Some(full)
-    {
+    if crate::git::symbolic_full_name(cwd, "HEAD").as_deref() == Some(full) {
         return true;
     }
     let Some(name) = branch else {

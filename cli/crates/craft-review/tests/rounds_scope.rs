@@ -207,16 +207,26 @@ fn first_and_narrower_fixes_delta_base_strip_merged_trunk_from_spec_and_recall()
     assert!(!recall_first_prompt.contains("src/trunk_only.rs"));
 }
 
-/// Sets up `origin/release` ahead of `origin/main`, branches `feat` off it, runs Round 1, then
-/// advances and merges `origin/release` and commits `src/other.rs` on `feat`.
+/// Sets up `target_ref` (`full_ref`) ahead of `origin/main`, branches `feat` tracking it, runs
+/// Round 1, then advances and merges `target_ref` and commits `src/other.rs` on `feat`.
 #[expect(clippy::unwrap_used, reason = "test helper fails loudly")]
-fn setup_release_branch(repo: &std::path::Path, runs: &std::path::Path) {
+fn setup_release_branch(
+    repo: &std::path::Path,
+    runs: &std::path::Path,
+    target_ref: &str,
+    full_ref: &str,
+) {
     common::git(repo, &["checkout", "-q", "--detach", "origin/main"]);
     std::fs::write(repo.join("src/release_base.rs"), "pub fn r0() {}\n").unwrap();
     common::git(repo, &["add", "."]);
     common::git(repo, &["commit", "-qm", "chore: release base"]);
-    common::git(repo, &["update-ref", "refs/remotes/origin/release", "HEAD"]);
-    common::git(repo, &["checkout", "-qb", "feat", "origin/release"]);
+    common::git(repo, &["update-ref", full_ref, "HEAD"]);
+    common::git(repo, &["checkout", "-qb", "feat", "--track", target_ref]);
+    assert_eq!(
+        craft_review::git::symbolic_full_name(repo, "@{upstream}").as_deref(),
+        Some(full_ref),
+        "feat must track {target_ref} so @{{upstream}} resolves to the target branch"
+    );
     commit_msg(
         repo,
         "src/lib.rs",
@@ -225,28 +235,21 @@ fn setup_release_branch(repo: &std::path::Path, runs: &std::path::Path) {
     );
     let r1 = runs.join("r1");
     let s1 = step::start(&StartOptions {
-        base: Some("origin/release".into()),
+        base: Some(target_ref.into()),
         ..at(repo, runs, "r1")
     })
     .unwrap();
     drive(&r1, s1, &[]);
 
-    common::git(repo, &["checkout", "-q", "--detach", "origin/release"]);
+    common::git(repo, &["checkout", "-q", "--detach", target_ref]);
     std::fs::write(repo.join("src/release_only.rs"), "pub fn r1() {}\n").unwrap();
     common::git(repo, &["add", "."]);
     common::git(repo, &["commit", "-qm", "chore: release D1"]);
-    common::git(repo, &["update-ref", "refs/remotes/origin/release", "HEAD"]);
+    common::git(repo, &["update-ref", full_ref, "HEAD"]);
     common::git(repo, &["checkout", "-q", "feat"]);
     common::git(
         repo,
-        &[
-            "merge",
-            "-q",
-            "--no-ff",
-            "-m",
-            "merge release",
-            "origin/release",
-        ],
+        &["merge", "-q", "--no-ff", "-m", "merge release", target_ref],
     );
     commit_msg(
         repo,
@@ -256,23 +259,24 @@ fn setup_release_branch(repo: &std::path::Path, runs: &std::path::Path) {
     );
 }
 
-/// A non-trunk target branch ref (`origin/release`) is recognized by `is_other_branch_ref` even
-/// though `at_or_before_trunk` is false: `Fixes` preserves whole-branch `origin/release` scope
-/// without leaking release commits, and `Rescan` keeps `origin/release` instead of hijacking to
-/// `origin/main`.
-#[test]
-fn non_trunk_target_branch_ref_keeps_whole_branch_scope_and_rescan_target() {
-    let repo = repo();
-    let runs = tempfile::tempdir().unwrap();
-    setup_release_branch(repo.path(), runs.path());
-
-    // Fixes with `--delta --base origin/release`: must keep `origin/release` and not leak D1.
-    let r2 = runs.path().join("r2");
+#[expect(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::indexing_slicing,
+    reason = "test helper fails loudly"
+)]
+fn assert_release_target_keeps_scope(
+    repo: &std::path::Path,
+    runs: &std::path::Path,
+    target_ref: &str,
+) {
+    // Fixes with `--delta --base <target_ref>`: must keep `<target_ref>` and not leak D1.
+    let r2 = runs.join("r2");
     let s2 = step::start(&StartOptions {
-        base: Some("origin/release".into()),
+        base: Some(target_ref.into()),
         delta: true,
         recall: true,
-        ..at(repo.path(), runs.path(), "r2")
+        ..at(repo, runs, "r2")
     })
     .unwrap();
     let state2 = craft_review::state::load(&r2).unwrap();
@@ -280,7 +284,7 @@ fn non_trunk_target_branch_ref_keeps_whole_branch_scope_and_rescan_target() {
         state2.context.re_review,
         craft_review::prompts::ReScope::Fixes
     );
-    assert_eq!(state2.chain.base, "origin/release");
+    assert_eq!(state2.chain.base, target_ref);
     assert_contains_all(
         &state2.context.spec,
         &["feat: branch commit 1", "fix: branch commit 2"],
@@ -295,13 +299,13 @@ fn non_trunk_target_branch_ref_keeps_whole_branch_scope_and_rescan_target() {
     assert_contains_all(&prompt_of(recall2), &["- src/lib.rs", "- src/other.rs"]);
     assert!(!prompt_of(recall2).contains("src/release_only.rs"));
 
-    // Rescan (`full_every: 2`) with `--delta --base origin/release`: must NOT hijack to origin/main.
-    let r2_rescan = runs.path().join("r2-rescan");
+    // Rescan (`full_every: 2`) with `--delta --base <target_ref>`: must NOT hijack to origin/main.
+    let r2_rescan = runs.join("r2-rescan");
     step::start(&StartOptions {
-        base: Some("origin/release".into()),
+        base: Some(target_ref.into()),
         delta: true,
         full_every: 2,
-        ..at(repo.path(), runs.path(), "r2-rescan")
+        ..at(repo, runs, "r2-rescan")
     })
     .unwrap();
     let state_rescan = craft_review::state::load(&r2_rescan).unwrap();
@@ -309,8 +313,8 @@ fn non_trunk_target_branch_ref_keeps_whole_branch_scope_and_rescan_target() {
         state_rescan.context.re_review,
         craft_review::prompts::ReScope::Rescan
     );
-    assert_eq!(state_rescan.diff.base, "origin/release");
-    assert_eq!(state_rescan.chain.base, "origin/release");
+    assert_eq!(state_rescan.diff.base, target_ref);
+    assert_eq!(state_rescan.chain.base, target_ref);
     assert!(
         !state_rescan
             .diff
@@ -318,6 +322,44 @@ fn non_trunk_target_branch_ref_keeps_whole_branch_scope_and_rescan_target() {
             .iter()
             .any(|f| f == "src/release_base.rs")
     );
+}
+
+/// A tracked non-trunk remote target branch (`origin/release`, where `feat`'s `@{upstream}` is
+/// `refs/remotes/origin/release`) is recognized by `is_other_branch_ref` even though
+/// `at_or_before_trunk` is false: `Fixes` preserves whole-branch `origin/release` scope without
+/// leaking release commits, and `Rescan` keeps `origin/release` instead of hijacking to
+/// `origin/main`.
+#[test]
+fn non_trunk_target_branch_ref_keeps_whole_branch_scope_and_rescan_target() {
+    let repo = repo();
+    let runs = tempfile::tempdir().unwrap();
+    common::git(
+        repo.path(),
+        &[
+            "remote",
+            "add",
+            "origin",
+            "https://example.invalid/repo.git",
+        ],
+    );
+    setup_release_branch(
+        repo.path(),
+        runs.path(),
+        "origin/release",
+        "refs/remotes/origin/release",
+    );
+    assert_release_target_keeps_scope(repo.path(), runs.path(), "origin/release");
+}
+
+/// A local non-current target branch (`refs/heads/release`) is recognized by `is_other_branch_ref`
+/// even when tracked as `@{upstream}`: `Fixes` preserves whole-branch `release` scope and `Rescan`
+/// keeps `release` instead of hijacking to `origin/main`.
+#[test]
+fn local_non_current_target_branch_keeps_whole_branch_scope_and_rescan_target() {
+    let repo = repo();
+    let runs = tempfile::tempdir().unwrap();
+    setup_release_branch(repo.path(), runs.path(), "release", "refs/heads/release");
+    assert_release_target_keeps_scope(repo.path(), runs.path(), "release");
 }
 
 /// Passing a raw 40-char trunk commit SHA to `--delta --base` on a chained `ReScope::Fixes` round
@@ -371,6 +413,77 @@ fn raw_trunk_commit_sha_keeps_whole_branch_scope_on_fixes() {
         .expect("memory-recall task");
     assert_contains_all(&prompt_of(recall2), &["- src/lib.rs", "- src/other.rs"]);
     assert!(!prompt_of(recall2).contains("src/trunk_only.rs"));
+}
+
+/// Passing a strict-ancestor trunk SHA (`<trunk_sha>~1`) to `--delta --base` pins
+/// `at_or_before_trunk`'s ancestor check (`holds`, not `==`) without `is_other_branch_ref`:
+/// both `Fixes` and `Rescan` keep whole-branch scope anchored at `<trunk_sha>~1`.
+#[test]
+fn strict_ancestor_trunk_sha_keeps_whole_branch_scope_on_fixes_and_rescan() {
+    let repo = repo();
+    let runs = tempfile::tempdir().unwrap();
+    let r1 = runs.path().join("r1");
+    let s1 = step::start(&at(repo.path(), runs.path(), "r1")).unwrap();
+    drive(&r1, s1, &[]);
+
+    merge_trunk_commit(
+        repo.path(),
+        "src/trunk_only.rs",
+        "pub fn t() {}\n",
+        "chore: trunk advance",
+    );
+    let trunk_sha = craft_review::git::commit_of(repo.path(), "origin/main").unwrap();
+    let ancestor_sha =
+        craft_review::git::commit_of(repo.path(), &format!("{trunk_sha}~1")).unwrap();
+    assert_ne!(ancestor_sha, trunk_sha);
+    commit_msg(
+        repo.path(),
+        "src/other.rs",
+        "pub fn g() -> u8 { 2 }\n",
+        "fix: add g",
+    );
+
+    let r2 = runs.path().join("r2");
+    let s2 = step::start(&StartOptions {
+        base: Some(ancestor_sha.clone()),
+        delta: true,
+        recall: true,
+        ..at(repo.path(), runs.path(), "r2")
+    })
+    .unwrap();
+    let state2 = craft_review::state::load(&r2).unwrap();
+    assert_eq!(
+        state2.context.re_review,
+        craft_review::prompts::ReScope::Fixes
+    );
+    assert_eq!(state2.chain.base, ancestor_sha);
+    assert_contains_all(
+        &state2.context.spec,
+        &["feat: add f, which never fails", "fix: add g"],
+    );
+    let recall2 = s2["tasks"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|t| t["id"] == json!("memory-recall"))
+        .expect("memory-recall task");
+    assert_contains_all(&prompt_of(recall2), &["- src/lib.rs", "- src/other.rs"]);
+
+    let r2_rescan = runs.path().join("r2-rescan");
+    step::start(&StartOptions {
+        base: Some(ancestor_sha.clone()),
+        delta: true,
+        full_every: 2,
+        ..at(repo.path(), runs.path(), "r2-rescan")
+    })
+    .unwrap();
+    let state_rescan = craft_review::state::load(&r2_rescan).unwrap();
+    assert_eq!(
+        state_rescan.context.re_review,
+        craft_review::prompts::ReScope::Rescan
+    );
+    assert_eq!(state_rescan.diff.base, ancestor_sha);
+    assert_eq!(state_rescan.chain.base, ancestor_sha);
 }
 
 /// Passing `HEAD`, the current branch name, `origin/<current-branch>`, or a checkpoint branch

@@ -209,5 +209,7 @@ fn symbolic_full_name_resolves_refs_and_returns_none_for_commits_expressions_and
     assert_eq!(symbolic_full_name(d, "HEAD~1"), None);
     assert_eq!(symbolic_full_name(d, ""), None);
     assert_eq!(symbolic_full_name(d, "nothing-here"), None);
+    assert_eq!(symbolic_full_name(d, "a"), None);
+    assert_eq!(symbolic_full_name(d, "main..origin/main"), None);
     assert_eq!(symbolic_full_name(d, "--all"), None);
 }
