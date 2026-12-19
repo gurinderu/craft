@@ -12,14 +12,19 @@
     reason = "the fixture helpers fail the test loudly, like the tests they serve"
 )]
 
+#[path = "plugin_layouts/agy.rs"]
+mod agy;
+#[cfg(unix)]
+#[path = "plugin_layouts/agy_package.rs"]
+mod agy_package;
 mod common;
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-/// A stand-in `codex exec`: the prompt appended to `FAKE_LOG`, and to `-o` the smallest value the
-/// `--output-schema` admits — null where it may be, else the first enum value or an empty one.
-const FAKE_CODEX: &str = r"#!/usr/bin/env node
+/// Stand-in `codex exec` and `agy`: append the prompt to `FAKE_LOG` and return a minimal
+/// schema-shaped answer in the output file or stream respectively.
+const SCHEMA_HOST: &str = r"#!/usr/bin/env node
 const fs = require('node:fs')
 const argv = process.argv.slice(2)
 const at = f => argv[argv.indexOf(f) + 1]
@@ -32,8 +37,24 @@ const fill = s => {
   if (t === 'object') return Object.fromEntries(Object.entries(s.properties ?? {}).map(([k, v]) => [k, fill(v)]))
   return { array: [], string: '', integer: s.minimum ?? 0, number: s.minimum ?? 0, boolean: false }[t] ?? null
 }
-fs.appendFileSync(process.env.FAKE_LOG, fs.readFileSync(0, 'utf8') + '\n')
-fs.writeFileSync(at('-o'), JSON.stringify(fill(JSON.parse(fs.readFileSync(at('--output-schema'), 'utf8')))))
+const input = fs.readFileSync(0, 'utf8')
+if (argv.includes('--input-format')) {
+  const prompt = JSON.parse(input).message.content
+  fs.appendFileSync(process.env.FAKE_LOG, prompt + '\n')
+  if (at('--model') !== 'gemini-test') process.exit(1)
+  const result = {status:'SUCCESS',response:'OK'}
+  if (argv.includes('--json-schema')) {
+    if (!prompt.includes('Keep the reviewed checkout read-only')) process.exit(1)
+    const schema = JSON.parse(fs.readFileSync(at('--json-schema'), 'utf8'))
+    const required = s => s.type === 'object' ? {...s, properties:Object.fromEntries(
+      (s.required ?? []).map(k => [k,required(s.properties[k])]))} : s
+    result.structured_output = fill(required(schema))
+  }
+  console.log(JSON.stringify({event:'result',result}))
+} else {
+  fs.appendFileSync(process.env.FAKE_LOG, input + '\n')
+  fs.writeFileSync(at('-o'), JSON.stringify(fill(JSON.parse(fs.readFileSync(at('--output-schema'), 'utf8')))))
+}
 ";
 
 fn checkout() -> PathBuf {
@@ -115,7 +136,7 @@ fn review(tmp: &Path, root: &Path) -> (String, String, PathBuf) {
     reviewed(&repo);
     std::fs::create_dir_all(&home).unwrap();
     let fake = tmp.join("codex");
-    common::write_executable(&fake, FAKE_CODEX).unwrap();
+    common::write_executable(&fake, SCHEMA_HOST).unwrap();
     let out = Command::new(env!("CARGO_BIN_EXE_craft"))
         .env("CRAFT_CODE_GRAPH", "")
         .args([
@@ -247,4 +268,55 @@ fn the_opencode_package_is_a_plugin_root_the_review_runs_over() {
     let manifest = std::fs::read_to_string(root.join("package.json")).unwrap();
     assert!(!manifest.contains("\"dependencies\""), "{manifest}");
     assert_reviewed(tmp.path(), &root);
+}
+
+#[test]
+fn agy_runs_the_packaged_review_after_the_source_package_is_gone() {
+    let tmp = tempfile::tempdir().unwrap();
+    let package = tmp.path().join("package");
+    let root = tmp.path().join("installed");
+    let made = Command::new("sh")
+        .arg(checkout().join("integrations/agy/package.sh"))
+        .arg(&package)
+        .status()
+        .unwrap();
+    assert!(made.success());
+    std::fs::rename(package, &root).unwrap();
+    let fake = tmp.path().join("agy");
+    common::write_executable(&fake, SCHEMA_HOST).unwrap();
+    let repo = tmp.path().join("repo");
+    let log = tmp.path().join("log");
+    reviewed(&repo);
+    let out = Command::new("sh")
+        .arg(root.join("run.sh"))
+        .args([
+            "review",
+            "--base",
+            "origin/main",
+            "--no-gate",
+            "--no-recall",
+            "--depth",
+            "light",
+        ])
+        .env("HOME", tmp.path())
+        .env("CRAFT_BIN", env!("CARGO_BIN_EXE_craft"))
+        .env("CRAFT_ROOT", "wrong")
+        .env("CRAFT_AGY_BIN", fake)
+        .env("CRAFT_AGY_MODELS", "gemini-test")
+        .env("CRAFT_CODE_GRAPH", "")
+        .env("FAKE_LOG", &log)
+        .current_dir(repo)
+        .output()
+        .unwrap();
+    let answer = String::from_utf8_lossy(&out.stdout);
+    assert!(
+        out.status.success() && answer.contains("Warning — a light round"),
+        "{answer} {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let prompts = std::fs::read_to_string(log).unwrap();
+    assert!(prompts.contains("Reply with the single word OK"));
+    let rubric = root.join("craft/skills/rust-review/SKILL.md");
+    assert!(rubric.is_file() && prompts.contains(rubric.to_str().unwrap()));
+    assert!(root.join("craft/agents/rust-reviewer.md").is_file());
 }

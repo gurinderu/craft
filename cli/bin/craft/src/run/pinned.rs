@@ -14,6 +14,7 @@ pub(crate) use craft_review::memory::pin::{ENV, Pinned, pinned, top};
 /// Why `host`'s recall task cannot reach an MCP store, `None` when it can.
 fn unreachable(host: &Host) -> Option<&'static str> {
     match host.kind {
+        HostKind::Agy => Some("agy tasks deny MCP tools"),
         HostKind::Pi => Some("pi runs each task with no MCP server"),
         HostKind::Codex => {
             Some("a `codex exec` task is not known to reach the session's MCP servers")

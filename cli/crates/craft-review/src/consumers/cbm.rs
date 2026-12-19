@@ -7,6 +7,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::{Duration, Instant};
 
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::cancel::Cancel;
@@ -29,6 +30,7 @@ pub use error::CbmError;
 pub(crate) use functions::ROWS_PER_FILE;
 pub use functions::{Function, Functions};
 pub use index::Index;
+pub(super) use lock::held as index_held;
 pub use lock::scratch_locks;
 
 pub use probe::{RECORD, answers, look, probe, roots_of, said};
@@ -45,7 +47,7 @@ pub(super) const ROWS_PER_SYMBOL: usize = 50;
 
 /// One caller the graph names: the called symbol, the file it is defined in, the calling
 /// function's file and line span, and the call's own line when the edge names one.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Caller {
     pub symbol: String,
     pub defined_in: String,
@@ -57,12 +59,16 @@ pub struct Caller {
 
 /// The graph's callers of a review's symbols, and the symbols whose callers were cut at
 /// [`ROWS_PER_SYMBOL`].
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Asked {
     pub callers: Vec<Caller>,
     pub truncated: Vec<String>,
     /// The symbols whose callers were not asked, each with why: `name (why)`.
     pub unasked: Vec<String>,
+    /// The failure after which the symbols left were not asked: whether the answer lasts is
+    /// decided by it, never kept with it.
+    #[serde(skip)]
+    pub failed: Option<CbmError>,
 }
 
 /// The graph's program, asked within a time bound.

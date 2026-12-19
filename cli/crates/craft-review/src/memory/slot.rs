@@ -20,6 +20,7 @@ mod pathspec;
 mod tests;
 
 pub use block::{lens_block, lens_shown};
+pub(in crate::memory) use block::{shows_reason_whole, shows_title_whole};
 pub(crate) use pathspec::shows;
 
 /// How the records' histories are read, in the repository their scope check ran in.

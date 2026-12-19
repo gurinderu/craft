@@ -34,3 +34,12 @@ pub enum CbmError {
     #[error("{0}")]
     Graph(String),
 }
+
+impl CbmError {
+    /// Whether it is the time running out — the budget's or one question's own limit — rather
+    /// than the program, its output or the graph failing.
+    #[must_use]
+    pub fn of_time(&self) -> bool {
+        matches!(self, Self::TimeBound | Self::Timeout(_))
+    }
+}

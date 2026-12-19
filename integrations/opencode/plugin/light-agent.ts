@@ -21,10 +21,12 @@
 // A request the hook cannot read costs the host nothing: its shape is left as it came, and a throw is caught and
 // said once per reason, never to the request (node #697). What this is worth is measured by the REALITY.md row's run
 // on each 2.x bump (node #699).
+import { SESSION_TITLES } from './child-run.ts'
 import { hasConsumerAgentFile, RUST_LENSES } from './lens-permissions.ts'
 import type { V2Context, V2ContextHookInput, V2Registration } from './opencode-v2.js'
 import { LOADED_RULES, isList, isRecord, oncePerReason, reasonOf, shippedBody, shippedTools } from './light-agent-shared.ts'
 import { RECALL_AGENT, TASK_AGENT } from './review-children.ts'
+import { applyTurnBudget } from './turn-budget.ts'
 import { wildcard } from './wildcard.ts'
 
 /** A section of the instructions part as 2.2.7 names it under `metadata.experimental.instructions` (node #698). */
@@ -178,25 +180,32 @@ function cutTools(tools: unknown, agent: string): void {
   for (const name of Object.keys(tools)) if (!offers(agent, name)) Reflect.deleteProperty(tools, name)
 }
 
+type RequestHook = 'context' | 'compaction' | 'generate'
+
 /**
  * Lighten one model request in place, when it is the review-task agent's or a Rust lens agent's: the instructions part
  * of `system` cut to the host's own sections or removed, the rule files and notices dropped from `messages`, `tools`
- * left the four. Every other agent's request — a name that only begins or ends like a light agent's among them — and
- * anything not shaped as recorded is left as it came (nodes #694, #695, #697, #714).
+ * left the four. On `context` requests for `review-task`, enforces soft/hard turn budgets (turn-budget.ts). Every other
+ * agent's request — a name that only begins or ends like a light agent's among them — and anything not shaped as
+ * recorded is left as it came (nodes #694, #695, #697, #714).
  */
-export function lighten(input: V2ContextHookInput, directory: string, packageLenses?: ReadonlySet<string>): void {
+export function lighten(input: V2ContextHookInput, directory: string, packageLenses?: ReadonlySet<string>, hook: RequestHook = 'context'): void {
   const request: unknown = input
   if (!isRecord(request) || !isLight(request['agent'], request['system'], directory, packageLenses)) return
   cutList(request['system'], part => trimPart(part) === 'removed')
   cutList(request['messages'], isNotice)
   cutTools(request['tools'], String(request['agent']))
+  if (hook === 'context' && request['agent'] === TASK_AGENT) {
+    const id = typeof request['sessionID'] === 'string' ? request['sessionID'] : undefined
+    applyTurnBudget(request, id ? SESSION_TITLES.get(id) : undefined)
+  }
 }
 
 /**
  * The 2.x hooks that carry a light agent's model requests — `review-task`'s, and the four Rust lens agents': a
  * step's own, the compaction's and a `generate` request's (node #697).
  */
-const REQUEST_HOOKS: readonly ['context', 'compaction', 'generate'] = ['context', 'compaction', 'generate']
+const REQUEST_HOOKS: readonly RequestHook[] = ['context', 'compaction', 'generate']
 
 /**
  * The 2.x plugin's hooks for the light agents: the same lightening on `context`, `compaction` and `generate`, disposed
@@ -215,7 +224,7 @@ export async function hookLightAgent(
       registrations.push(
         await ctx.session.hook(name, input => {
           try {
-            lighten(input, ctx.location.directory, packageLenses)
+            lighten(input, ctx.location.directory, packageLenses, name)
           } catch (e) {
             say(reasonOf(e))
           }

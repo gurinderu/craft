@@ -53,6 +53,16 @@ pub enum GraphError {
     NoNumbers,
     #[error("the graph's budget ran out before {what}")]
     Spent { what: &'static str },
+    /// The index could not be read again after `during`, so whether it moved meanwhile is unknown.
+    #[error(
+        "the index of {project} could not be read again after {during} ({why}), so whether \
+         another run moved it meanwhile is unknown: its answers are not used"
+    )]
+    Unchecked {
+        project: String,
+        during: &'static str,
+        why: CbmError,
+    },
     /// `during` the question asked, as "its callers were asked".
     #[error(
         "the index of {project} changed while {during} (another run indexed it): its answers are \

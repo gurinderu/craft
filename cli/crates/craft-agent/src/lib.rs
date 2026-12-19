@@ -6,6 +6,7 @@
 //! `opencode` CLI, one subprocess per agent; [`runner`] runs many, paced per model ([`pace`]);
 //! [`anthropic_api::AnthropicApi`] is a stub until the API backend lands.
 
+pub mod agy;
 pub mod anthropic_api;
 pub mod claude_code;
 pub mod codex;

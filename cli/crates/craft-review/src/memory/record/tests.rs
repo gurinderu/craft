@@ -72,20 +72,57 @@ fn a_scope_with_any_other_colon_is_still_refused() {
 
 #[test]
 fn a_fields_ceiling_counts_utf16_units_as_javascript_does() {
-    let titled = |title: String| {
+    let idd = |id: String| {
         let mut o = old();
-        o["title"] = json!(title);
+        o["id"] = json!(id);
         read(&o, "d")
     };
-    // 198 letters and one emoji: 200 UTF-16 units, the ceiling (202 bytes, 199 chars).
-    let at = format!("{}😀", "a".repeat(198));
-    assert_eq!(titled(at).map(|d| crate::js::len(&d.title)), Ok(200));
-    // One letter more: 201 units (200 chars), past it.
-    let over = format!("{}😀", "a".repeat(199));
-    let why = titled(over).unwrap_err();
+    // 78 letters and one emoji: 80 UTF-16 units, the ceiling (82 bytes, 79 chars).
+    let at = format!("{}😀", "a".repeat(78));
+    assert_eq!(idd(at).map(|d| crate::js::len(&d.id)), Ok(80));
+    // One letter more: 81 units (80 chars), past it.
+    let over = format!("{}😀", "a".repeat(79));
+    let why = idd(over).unwrap_err();
     assert!(
-        why.contains("title is 201 chars, over the 200-char ceiling"),
+        why.contains("id is 81 chars, over the 80-char ceiling"),
         "{why}"
+    );
+}
+
+#[test]
+fn a_scope_past_its_ceiling_is_refused() {
+    let mut o = old();
+    o["scope"] = json!(format!("src/{}", "a".repeat(297)));
+    let why = read(&o, "d").unwrap_err();
+    assert!(
+        why.contains("scope is 301 chars, over the 300-char ceiling"),
+        "{why}"
+    );
+}
+
+/// A record of a title over 200 chars (the lightmare one was 203) is applied, its whole title kept
+/// to match by and to derive its id from (realm @nick/craft, node #987).
+#[test]
+fn a_long_title_is_applied_whole_and_its_id_derived_from_all_of_it() {
+    let title = format!("{} unwrap may panic", "the handler's ".repeat(14));
+    assert!(crate::js::len(&title) > 200, "{}", crate::js::len(&title));
+    let record = json!({"kind": "decision", "title": title, "scope": "src/a.rs", "body": "ok here", "status": "active", "line": 10, "lens": "correctness"});
+    let p = parse(Some(&json!([record])), &[], &plain_label);
+    assert!(p.refused.is_empty(), "{:?}", p.refused);
+    let d = &p.decisions[0];
+    assert_eq!(d.title, title);
+    assert_eq!(d.id, memory_record_id("decision", &title, "src/a.rs"));
+    let f = json!({"file": "src/a.rs", "line": 11, "title": "x", "lens": "correctness"});
+    let answer = resolve(
+        &f,
+        &p.decisions,
+        &plan(&f, &p.decisions, &tried_order(&p.decisions)),
+        None,
+    );
+    assert_eq!(
+        answer.map(|m| m.at),
+        Some(0),
+        "the record answers the finding at its line"
     );
 }
 

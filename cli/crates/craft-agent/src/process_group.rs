@@ -40,6 +40,21 @@ impl GroupGuard {
                 .map(nix::unistd::Pid::from_raw),
         }
     }
+
+    /// Sends SIGKILL to the guarded group immediately and disarms the drop guard.
+    #[cfg_attr(
+        not(unix),
+        expect(
+            clippy::unused_self,
+            reason = "Windows relies on Child::start_kill without a Unix process group"
+        )
+    )]
+    pub(crate) fn kill_now(&mut self) {
+        #[cfg(unix)]
+        if let Some(pgid) = self.pgid.take() {
+            let _gone = nix::sys::signal::killpg(pgid, nix::sys::signal::Signal::SIGKILL);
+        }
+    }
 }
 
 /// Blocks until every group a guard has stopped on a grace thread is gone or has been sent SIGKILL:

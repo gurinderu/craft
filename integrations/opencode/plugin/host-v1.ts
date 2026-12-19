@@ -6,7 +6,7 @@ import type { Hooks, PluginInput } from '@opencode-ai/plugin'
 import { tool } from '@opencode-ai/plugin'
 import type { Part, TextPart } from '@opencode-ai/sdk'
 import type { Host, ToolSpec, WorkHook } from './host.ts'
-import { agentNames, lastModel } from './host-v1-read.ts'
+import { agentNames, lastModel, providerModels } from './host-v1-read.ts'
 import { runV1Child } from './host-v1-child.ts'
 import { runV1Tool, type V1Toast } from './host-v1-progress.ts'
 import { lightenSystem } from './light-agent-v1.ts'
@@ -18,6 +18,7 @@ type TextIn = { type: 'text'; text: string }
 export interface V1Client {
   tui?: V1Toast
   app: { agents(): Promise<unknown> }
+  config?: { providers?(): Promise<unknown> }
   session: {
     create(req: { body: { title: string; parentID?: string } }): Promise<unknown>
     messages(req: { path: { id: string } }): Promise<unknown>
@@ -41,6 +42,9 @@ export function v1Host(input: { client: V1Client; directory: string; worktree: s
     },
     async agents() {
       return agentNames(await client.app.agents())
+    },
+    async models() {
+      return client.config?.providers ? providerModels(await client.config.providers()) : []
     },
   }
 }

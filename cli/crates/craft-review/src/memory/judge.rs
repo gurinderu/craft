@@ -26,6 +26,10 @@ pub(super) use pairs::{match_pairs_json, rule_pairs_json};
 pub(super) const PAIRS_MAX: usize = 40;
 /// How much of a model's or a record's line enters a pair or a note.
 pub(super) const WHY_MAX: usize = 200;
+/// How much of a record's title enters a pair: all of a title within it, so a narrowing clause
+/// after a display's cut is judged too; a record whose title is longer is handed to no judge, and
+/// its pairs are named and set nothing aside (realm @nick/craft, node #987).
+pub(super) const TITLE_MAX: usize = 1200;
 /// How much of a finding's rationale enters a pair.
 const BODY_MAX: usize = 800;
 /// How many findings a note names before it counts the rest.
@@ -56,6 +60,13 @@ pub(super) fn clip(s: &str, max: usize) -> String {
         })
         .collect();
     format!("{cut}…")
+}
+
+/// Whether `d`'s title fits a judge's pair whole ([`TITLE_MAX`]), its whitespace collapsed as
+/// [`clip`] collapses it.
+pub(super) fn judgeable(d: &PriorDecision) -> bool {
+    let one = d.title.js_split_whitespace().collect::<Vec<_>>().join(" ");
+    crate::js::len(&one) <= TITLE_MAX
 }
 
 /// A finding's field clipped to [`WHY_MAX`].

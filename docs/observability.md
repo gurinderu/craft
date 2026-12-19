@@ -58,7 +58,7 @@ Claude Code Workflow driver currently contributes finished records only.
 
 ## Record schema (`schemaVersion: 1`)
 
-Common: `ts`, `runtime` (`"claude-code"` | `"codex"` | `"pi"` | `"opencode"`), `kind` (`workflow`|`agent`; `develop` for a cycle of the retired craft:develop skill, which no release files any more but `craft runs retro` still reads from older stores, and `retro` for the mark `craft runs retro-done` files when a craft:retro ends — neither a run, the session-start hook's retro offer counting a repository's runs anew from the newest `retro`), `name`, `project`, `commit`, `dirty`, `verdict`,
+Common: `ts`, `runtime` (`"claude-code"` | `"codex"` | `"pi"` | `"agy"` | `"opencode"`), `kind` (`workflow`|`agent`; `develop` for a cycle of the retired craft:develop skill, which no release files any more but `craft runs retro` still reads from older stores, and `retro` for the mark `craft runs retro-done` files when a craft:retro ends — neither a run, the session-start hook's retro offer counting a repository's runs anew from the newest `retro`), `name`, `project`, `commit`, `dirty`, `verdict`,
 `findings: {total, bySeverity:{Critical,High,Medium,Low,Info}}`, `nested`, `via`.
 A review run on a pull request adds `pr` (its number, a whole number up to 2^53-1) — the one given
 (`pr=`/`--pr`), or the one whose head a detached `HEAD` is — and, when that PR is a release-please
@@ -160,11 +160,11 @@ again before validation; `issues` the findings deferred to an issue as not the P
 (where the sift's records came from, as `review` records it); `notRun[]` lists requested sources that
 failed to gather. It has no `scout`/`dimensions`/`verification`/`outputTokens`.
 Native `craft triage run` keeps this record shape and uses `runtime` to name the starting host:
-`codex`, `pi` or `opencode`. Continuing a run keeps its recorded runtime, even with a different
+`codex`, `pi`, `agy` or `opencode`. Continuing a run keeps its recorded runtime, even with a different
 backend; the step commands and older state without that field keep `claude-code`.
 `craft audit` (with `start --record`) files one record named `audit` per finished pass, `kind:
 "workflow"`, `runtime: "claude-code"` (native `craft audit run` names its starting host instead —
-`codex`, `pi` or `opencode` —, which a continuation keeps even on another backend; older state
+`codex`, `pi`, `agy` or `opencode` —, which a continuation keeps even on another backend; older state
 without the field keeps `claude-code`): its `verdict` (Approve / Warning / Block, `INCOMPLETE` when a
 file went unread or a finding at Medium or above went unjudged; Block when the mechanical gate was red,
 Warning at best when it stayed unknown or a dimension did not run though it could, `INCOMPLETE` beside it then), `findings` (total and severity mix of the settled findings,
@@ -187,7 +187,7 @@ Records of the retired rust-review also carry `gate {status, provenance}` (alway
 (gate-fail path only); these summary-only extras are NOT carried into the `index.jsonl` projection.
 
 Records carry a `runtime` field — `"claude-code"` for the Claude Code workflows (and the agent
-lines of old stores), and `"codex"`, `"pi"` or `"opencode"` for native runs on those hosts.
+lines of old stores), and `"codex"`, `"pi"`, `"agy"` or `"opencode"` for native runs on those hosts.
 The legacy opencode adapter's records are a deterministic subset: `findings`
 is `null` (no structured findings), and there is no `outputTokens` (no token meter) — so
 `findingsTotal` is `null` in their index projection.
@@ -391,12 +391,13 @@ rewritten, one JSON object per line with a `type`; a run from before it has no f
 having no task. Unknown is `null` (or absent), never `0`.
 
 - `attempt` — one process a native driver (`craft <kind> run --backend …`) ran for a task: `id`,
-  `label`, `backend` (`opencode`, `opencode-delegated`, `codex`, `pi`), `tier`, the `model` asked
+  `label`, `backend` (`opencode`, `opencode-delegated`, `codex`, `pi`, `agy`), `tier`, the `model` asked
   for, the `models` the host said answered, `tokens {input, output, cacheRead, cacheWrite, total}`
   and `costUsd` as the host reported them, `got` (`answered`, `blocked`, `unanswered`, `abandoned`,
   `limit`, `login`, `gone`, or `refused` — refused for its request rate and asked again, a line of
   its own before its task's next), `atMs`. opencode's `run --format json` step spends and pi's assistant
-  messages are summed; a task the OpenCode 2.x plugin ran as a child session (`--delegate`) carries
+  messages are summed; agy uses only the final result's usage, keeping uncached `input_tokens` separate from
+  `cache_read_tokens` and counting thinking within `output_tokens`, with no dollar price; a task the OpenCode 2.x plugin ran as a child session (`--delegate`) carries
   its child session's own totals in its reply line (`tokens {input, output, cache_read,
   cache_write}` and `cost_usd`, reasoning counted as output, every step and compaction counted; a
   task retried after a child that broke reports none). A process that gave no answer or failed after its

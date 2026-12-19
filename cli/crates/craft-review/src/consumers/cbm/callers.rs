@@ -75,6 +75,7 @@ impl Cbm {
                 Err(why) if i == 0 => return Err(why),
                 Err(why) => {
                     out.unasked.extend(left(i, &why));
+                    out.failed = Some(why);
                     break;
                 }
             };
@@ -82,6 +83,7 @@ impl Cbm {
             out.record(name, one);
             if let Some(why) = failed {
                 out.unasked.extend(left(i + 1, &why));
+                out.failed = Some(why);
                 break;
             }
         }

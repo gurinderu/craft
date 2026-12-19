@@ -7,7 +7,7 @@ use serde_json::Value;
 use crate::js::text;
 use crate::memory::apply::{Scope, reraise_reason};
 use crate::memory::matching::{self, SURE_WINDOW};
-use crate::memory::slot::Slot;
+use crate::memory::slot::{Slot, shows_reason_whole, shows_title_whole};
 use crate::memory::{PriorDecision, RecordKind, against, rules};
 
 /// Why a set-aside goes back to verification, and whether that is a question for the owner.
@@ -109,6 +109,19 @@ fn handed<'a>(item: &Value, f: &Value, g: &Gates<'a>) -> Result<&'a PriorDecisio
 /// Whether the set-aside `item` of the finding `f` stands; else why it goes back to verification.
 pub(super) fn check(item: &Value, f: &Value, g: &Gates<'_>) -> Result<(), Back> {
     let d = handed(item, f, g)?;
+    if !shows_title_whole(&d.title) {
+        return Err(Back::because(format!(
+            "record {}'s title is longer than its lens was shown — a lens sets nothing aside on a title it saw cut; a judge reads it whole up to {} chars, and past that none is handed it",
+            d.id,
+            crate::memory::judge::TITLE_MAX
+        )));
+    }
+    if !shows_reason_whole(&d.reason) {
+        return Err(Back::because(format!(
+            "record {}'s reason is longer than its lens was shown — a lens sets nothing aside on a reason it saw cut; verification and the record's own matching decide it instead (no judge reads a record's reason)",
+            d.id
+        )));
+    }
     let holds = item.get("groundHolds").and_then(Value::as_bool) == Some(true);
     let at = text(item.get("groundCheckedAt"));
     if !holds || at.trim().is_empty() {

@@ -108,3 +108,21 @@ fn a_record_names_a_run_reached_through_a_link_and_dot_dot_by_where_it_leads() {
     let r = cli_record(&step, Obj::new(), &At::default());
     assert_eq!(r.get("cliRun"), Some(&Js::str(real.display().to_string())));
 }
+
+/// A run directory whose name holds an unpaired surrogate, which no path can carry, is filed as the
+/// step spelled it, never dropped; a run that is no string is filed as none.
+#[test]
+fn a_record_files_a_run_directory_no_path_can_carry_as_the_step_spelled_it() {
+    let step = parse(r#"{"verdict":"Approve","run":"/r/\ud800/1-1/"}"#).unwrap();
+    let step = step.as_obj().unwrap();
+    let r = cli_record(step, Obj::new(), &At::default());
+    assert_eq!(r.get("cliRun"), step.get("run"));
+    assert!(
+        r.get("cliRun").is_some_and(|v| v.as_str().is_none()),
+        "{r:?}"
+    );
+    assert_eq!(
+        record_of(r#"{"verdict":"Approve","run":7}"#).get("cliRun"),
+        Some(&Js::str(""))
+    );
+}
