@@ -109,6 +109,30 @@ fn bang_prefixed_inner_comments_and_chains_keep_the_earliest_standalone_prefix()
             "403<!-- a\n403<!---!> b --><html>inside</html>",
             "403<!-- a\n",
         ),
+        (
+            "403<!-- a\n403<!--!> b <html> --><html>inside</html>",
+            "403<!-- a\n",
+        ),
+        (
+            "403<!-- a\n403<!---!> b <html> --><html>inside</html>",
+            "403<!-- a\n",
+        ),
+        (
+            "403<!-- a\n403<!--!> b <html> --> <!--\n<html> -->\n<html>inside</html>",
+            "403<!-- a\n",
+        ),
+        (
+            "403<!-- a\n403<!--!> b <!-- <html> --><html>inside</html>",
+            "403<!-- a\n",
+        ),
+        (
+            "<html><script>\n<!--\n</script></html>\n<!-- gw --><html>second</html>\n429",
+            "429",
+        ),
+        (
+            "<html><script>\n403<!--\n</script></html>\n403<!-- gw --><html>second</html>\n429",
+            "429",
+        ),
         ("x<!-- a\n403<!--!> b --><html>inside</html>", "x<!-- a\n"),
         ("x<!-- a\n403<!---!> b --><html>inside</html>", "x<!-- a\n"),
         ("403<!-- a\n403<!--!> <!-- b --><html>inside</html>", ""),

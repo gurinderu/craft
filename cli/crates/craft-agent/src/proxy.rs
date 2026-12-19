@@ -38,14 +38,15 @@ fn next_line(input: &str) -> (&str, &str) {
     (line, tail)
 }
 
+fn is_document(tail: &str) -> bool {
+    tail.strip_prefix("<html")
+        .or_else(|| tail.strip_prefix("<!doctype"))
+        .is_some_and(|rest| rest.is_empty() || rest.starts_with(['>', '/', ' ', '\t', '\x0c']))
+}
+
 fn document(line: &str) -> Option<usize> {
-    line.match_indices('<').find_map(|(at, _)| {
-        let tail = line.split_at(at).1;
-        let rest = tail
-            .strip_prefix("<html")
-            .or_else(|| tail.strip_prefix("<!doctype"))?;
-        (rest.is_empty() || rest.starts_with(['>', '/', ' ', '\t', '\x0c'])).then_some(at)
-    })
+    line.match_indices('<')
+        .find_map(|(at, _)| is_document(line.split_at(at).1).then_some(at))
 }
 
 // Only a standalone page can interrupt a reply. Leave inline examples and
@@ -71,23 +72,25 @@ pub(crate) fn reply(message: &str) -> Option<String> {
             next_at = lower.len() - next.len();
         }
         let line = lower.get(at..line_end).unwrap_or_default();
-        if let Some(end) = scan.comments(at, line) {
-            at = end;
-            continue;
-        }
-        if let Some(open) = document(line)
-            && let Some(prefix) = scan.prefix(at + open)
-        {
-            headers::keep_before(&mut safe, message.split_at(scan.from).1, prefix);
-            let rest = markup::after(rest.split_at(open).1).unwrap_or_default();
-            at = lower.len() - rest.len();
-            // Give back the channel's LF the page's closing line consumed, or
-            // the retained text would run into the next line.
-            if !safe.is_empty() && !safe.ends_with('\n') && lower.split_at(at).0.ends_with('\n') {
-                safe.push('\n');
+        match scan.line_event(at, line) {
+            Some(scan::Event::Comments(end)) => {
+                at = end;
+                continue;
             }
-            scan.reset(at);
-            continue;
+            Some(scan::Event::Document(open, prefix)) => {
+                headers::keep_before(&mut safe, message.split_at(scan.from).1, prefix);
+                let rest = markup::after(rest.split_at(open).1).unwrap_or_default();
+                at = lower.len() - rest.len();
+                // Give back the channel's LF the page's closing line consumed, or
+                // the retained text would run into the next line.
+                if !safe.is_empty() && !safe.ends_with('\n') && lower.split_at(at).0.ends_with('\n')
+                {
+                    safe.push('\n');
+                }
+                scan.reset(at);
+                continue;
+            }
+            None => {}
         }
         at = next_at;
         scan.line = at;

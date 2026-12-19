@@ -3,7 +3,7 @@
 
 mod prefix;
 
-use super::{document, headers, markup::comment_end, next_line, space};
+use super::{headers, is_document, markup::comment_end, next_line, space};
 #[cfg(test)]
 pub(super) use prefix::Prefix;
 #[cfg(not(test))]
@@ -18,6 +18,11 @@ pub(super) fn comments(text: &str) -> usize {
         rest = after;
     }
     text.len() - rest.len()
+}
+
+pub(super) enum Event<'a> {
+    Comments(usize),
+    Document(usize, &'a str),
 }
 
 // Positions are offsets into the lowercased message.
@@ -79,19 +84,27 @@ impl<'a> Scan<'a> {
         self.body.open()
     }
 
-    /// Past the comments where a document may begin: a tag inside one opens
-    /// nothing, the opener after them does (realm `@nick/craft`, node #1012).
-    pub(super) fn comments(&mut self, at: usize, line: &str) -> Option<usize> {
-        let found = line.find("<!--")?;
-        let text = self.lower.split_at(at + found).1;
-        if self.unclosed
-            || document(line.split_at(found + 1).0).is_some()
-            || self.prefix(at + found).is_none()
-        {
-            return None;
+    /// The first comment run or document opener on `line` whose prefix is
+    /// valid: a tag inside a comment opens nothing, the opener after it does
+    /// (realm `@nick/craft`, node #1012).
+    pub(super) fn line_event(&mut self, at: usize, line: &str) -> Option<Event<'a>> {
+        for (pos, _) in line.match_indices('<') {
+            let tail = line.split_at(pos).1;
+            if tail.starts_with("<!--") {
+                if !self.unclosed && self.prefix(at + pos).is_some() {
+                    let end = comments(self.lower.split_at(at + pos).1);
+                    if end == 0 {
+                        self.unclosed = true;
+                    } else {
+                        return Some(Event::Comments(at + pos + end));
+                    }
+                }
+            } else if is_document(tail)
+                && let Some(prefix) = self.prefix(at + pos)
+            {
+                return Some(Event::Document(pos, prefix));
+            }
         }
-        let end = comments(text);
-        self.unclosed = end == 0;
-        (end > 0).then_some(at + found + end)
+        None
     }
 }

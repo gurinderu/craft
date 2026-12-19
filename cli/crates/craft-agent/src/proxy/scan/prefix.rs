@@ -102,6 +102,9 @@ impl Prefix {
 
     /// The earliest standalone prefix in `from..to` whose remainder up to `to`
     /// is complete HTML comments, or `to` itself if `from..to` is standalone.
+    ///
+    /// Callers must pass monotonically non-decreasing byte offsets `to` that do
+    /// not split a comment delimiter (such as `<` positions or end-of-buffer).
     pub(in crate::proxy) fn boundary(&mut self, lower: &str, to: usize) -> Option<usize> {
         self.advance(lower, to);
         self.chain

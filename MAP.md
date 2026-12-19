@@ -435,7 +435,7 @@ a header field from a diagnostic line, and `src/proxy/markup.rs` finds where the
 `src/proxy/markup/raw.rs` where raw text and a script's escaped states end and
 `src/proxy/markup/tag.rs` where a tag ends, a quote opening only an attribute value.
 `src/proxy/tests.rs` and its modules in `src/proxy/tests/` — `suffix.rs`, `boundary.rs`,
-`foreign.rs`, `framing.rs`, `script.rs`, `comment.rs` for every comment ending HTML knows and
+`foreign.rs`, `framing.rs`, `prefix.rs`, `script.rs`, `comment.rs` for every comment ending HTML knows and
 `assistant.rs` for `reply_text`'s page-or-answer rule — check those boundaries;
 `tests/host_cli_spawn/pi_documents.rs` and its `pi_bodies.rs` check replies, errors and spend
 through a stand-in pi process, its `pi_excerpts.rs` an answer after an HTML excerpt and a
