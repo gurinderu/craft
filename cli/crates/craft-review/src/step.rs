@@ -259,8 +259,9 @@ struct ResolvedScope {
 }
 
 /// Resolves the review diff scope (`First`, `Fixes`, or `Rescan`), keeping `chain.base`, `spec`,
-/// and memory recall paths aligned with the wider diff whenever a re-scan or an earlier prior base
-/// widens past `branch_diff`.
+/// and memory recall paths aligned with the reviewed diff on a re-scan or a `--delta --base`
+/// `Fixes` round whose diff is not a strict sub-range of `branch_diff`. A whole-branch `Fixes`
+/// round (without `--delta --base`) always keeps its branch-wide `chain.base`, `spec`, and recall.
 fn resolve_scope(
     cwd: &Path,
     chain: &mut rereview::Chain,
@@ -270,21 +271,16 @@ fn resolve_scope(
     let spec: String = branch_diff.log.chars().take(SPEC_MAX).collect();
     let (paths, base) = (branch_diff.files.clone(), branch_diff.base.clone());
     let branch_base = branch_diff.merge_base.clone();
-    let (diff, re_review, note) = rereview::scope(
-        cwd,
-        chain,
-        branch_diff,
-        opts.delta && opts.base.is_some(),
-        &opts.cancel,
-    )?;
-    let widened = re_review == ReScope::Fixes
-        && diff.merge_base != branch_base
-        && !diff.merge_base.is_empty()
-        && !branch_base.is_empty()
-        && crate::git::holds(cwd, &branch_base, &diff.merge_base);
-    if widened {
+    let delta_base = opts.delta && opts.base.is_some();
+    let (diff, re_review, note) =
+        rereview::scope(cwd, chain, branch_diff, delta_base, &opts.cancel)?;
+    let delta_fixes = delta_base && re_review == ReScope::Fixes;
+    if delta_fixes {
         chain.base.clone_from(&diff.base);
     }
+    let covers_outside_branch = delta_fixes
+        && (diff.merge_base == branch_base
+            || !crate::git::holds(cwd, &diff.merge_base, &branch_base));
     Ok(ResolvedScope {
         diff,
         re_review,
@@ -293,7 +289,7 @@ fn resolve_scope(
             spec,
             paths,
             base,
-            refresh: re_review == ReScope::Rescan || widened,
+            refresh: re_review == ReScope::Rescan || covers_outside_branch,
         },
     })
 }

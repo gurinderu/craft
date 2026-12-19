@@ -332,3 +332,65 @@ fn an_incomplete_link_preserves_the_runs_path_scope() {
     let link: serde_json::Value = serde_json::from_str(&text).unwrap();
     assert_eq!(link["scope"], json!("crates/api"), "{link}");
 }
+
+#[test]
+fn carry_from_preserves_commit_even_when_repo_is_gone_and_omits_uncheckable() {
+    let dir = tempfile::tempdir().unwrap();
+    let make_run = |carry: crate::rereview::CarryFrom| {
+        let mut run: crate::state::RunState = serde_json::from_value(json!({
+            "version": crate::state::STATE_VERSION,
+            "context": {
+                "repo": dir.path().join("deleted-worktree"),
+                "base": "origin/main",
+                "spec": "",
+                "craftRoot": null,
+                "craftVersion": null,
+                "reReview": "rescan"
+            },
+            "diff": {"base": "origin/main", "mergeBase": "abc", "head": "def", "dirty": false, "files": [], "stat": "", "log": ""},
+            "tracks": [], "light": false, "phase": "lenses", "tasks": [],
+            "rounds": {"round": 1, "pool": [], "yields": [], "expected": [], "returned": [], "failures": {}},
+            "findings": [], "settled": [], "notes": [], "notRun": [],
+            "chain": {"repo": "/r", "branch": "feat", "round": 3}
+        }))
+        .unwrap();
+        run.chain.prior = Some(crate::rereview::PriorRun {
+            dir: "/r2".into(),
+            round: 2,
+            head: "2222222222222222222222222222222222222222".into(),
+            incomplete: true,
+            carry_from: carry,
+            ..crate::rereview::PriorRun::default()
+        });
+        run
+    };
+
+    let preserved = "1111111111111111111111111111111111111111";
+    let sub_commit = dir.path().join("commit");
+    std::fs::create_dir_all(&sub_commit).unwrap();
+    let run_commit = make_run(crate::rereview::CarryFrom::Commit(preserved.into()));
+    super::file(&sub_commit, &run_commit).unwrap();
+    let link_commit: serde_json::Value = serde_json::from_str(
+        &std::fs::read_to_string(crate::chain::record_path(&sub_commit)).unwrap(),
+    )
+    .unwrap();
+    assert_eq!(
+        link_commit["carryFrom"],
+        json!(preserved),
+        "CarryFrom::Commit must be preserved even when the original worktree is gone: {link_commit}"
+    );
+
+    let sub_uncheckable = dir.path().join("uncheckable");
+    std::fs::create_dir_all(&sub_uncheckable).unwrap();
+    let run_uncheckable = make_run(crate::rereview::CarryFrom::Uncheckable);
+    super::file(&sub_uncheckable, &run_uncheckable).unwrap();
+    let link_uncheckable: serde_json::Value = serde_json::from_str(
+        &std::fs::read_to_string(crate::chain::record_path(&sub_uncheckable)).unwrap(),
+    )
+    .unwrap();
+    assert_eq!(
+        link_uncheckable.get("carryFrom"),
+        None,
+        "CarryFrom::Uncheckable must omit carryFrom so next round also fails closed: {link_uncheckable}"
+    );
+}

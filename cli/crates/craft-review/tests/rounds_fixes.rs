@@ -737,3 +737,183 @@ fn widened_delta_across_trunk_merge_excludes_trunk_files_and_updates_chain_base(
     let done3 = drive_clean_with_recall(&r3, s3);
     assert_eq!(done3["base"], json!(c1), "{done3}");
 }
+
+/// When a prior round's head `C1` was merged into `origin/main` as `M1 = merge(T1, C1)` and the
+/// branch fast-forwarded to `M1` before adding `C2`, a whole-branch re-review (no `--delta --base`)
+/// must NOT widen: it preserves `chain.base == "origin/main"` and clean whole-branch `spec` /
+/// `memory-recall` without leaking `T1`.
+#[test]
+fn whole_branch_fixes_after_prior_head_merged_into_trunk_does_not_leak_trunk() {
+    let repo = repo();
+    let runs = tempfile::tempdir().unwrap();
+    let r1 = runs.path().join("r1");
+    let s1 = step::start(&at(repo.path(), runs.path(), "r1")).unwrap();
+    let c1 = drive(&r1, s1, &[])["head"].as_str().unwrap().to_owned();
+
+    // Advance origin/main with unrelated T1, merge C1 into origin/main (T1 first parent, C1 second),
+    // then fast-forward our branch to origin/main and add C2.
+    let branch = craft_review::git::branch(repo.path()).unwrap();
+    common::git(repo.path(), &["checkout", "-q", "--detach", "origin/main"]);
+    std::fs::write(repo.path().join("src/trunk_only.rs"), "pub fn t() {}\n").unwrap();
+    common::git(repo.path(), &["add", "."]);
+    common::git(repo.path(), &["commit", "-qm", "chore: unrelated trunk T1"]);
+    common::git(
+        repo.path(),
+        &["merge", "-q", "--no-ff", "-m", "merge c1 into main", &c1],
+    );
+    common::git(
+        repo.path(),
+        &["update-ref", "refs/remotes/origin/main", "HEAD"],
+    );
+    common::git(repo.path(), &["checkout", "-q", &branch]);
+    common::git(repo.path(), &["merge", "-q", "--ff-only", "origin/main"]);
+    commit_msg(
+        repo.path(),
+        "src/other.rs",
+        "pub fn g() -> u8 { 9 }\n",
+        "feat: part 2 after merge",
+    );
+
+    let r2 = runs.path().join("r2");
+    let s2 = step::start(&StartOptions {
+        recall: true,
+        ..at(repo.path(), runs.path(), "r2")
+    })
+    .unwrap();
+    let state2 = craft_review::state::load(&r2).unwrap();
+    assert_eq!(
+        state2.context.re_review,
+        craft_review::prompts::ReScope::Fixes
+    );
+    assert_eq!(
+        state2.chain.base, "origin/main",
+        "whole-branch re-review must keep chain.base == origin/main"
+    );
+    assert!(
+        !state2.context.spec.contains("chore: unrelated trunk T1"),
+        "whole-branch spec must not leak trunk T1: {}",
+        state2.context.spec
+    );
+    let recall2 = s2["tasks"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|t| t["id"] == json!("memory-recall"))
+        .expect("memory-recall task");
+    assert!(
+        !prompt_of(recall2).contains("src/trunk_only.rs"),
+        "whole-branch recall must not leak trunk-only file: {}",
+        prompt_of(recall2)
+    );
+    let done2 = drive_clean_with_recall(&r2, s2);
+    assert_eq!(done2["base"], json!("origin/main"), "{done2}");
+}
+
+/// On `--delta --base <rev>` when `<rev>` is a short SHA matching `prior.read_from()` across a
+/// trunk merge, or an incomparable sibling commit merged into the branch, `chain.base` tracks
+/// `diff.base` (the canonical reviewed commit) and `spec` / `memory-recall` match the reviewed
+/// post-`open::across` diff.
+#[test]
+fn delta_base_fixes_aligns_chain_base_for_short_sha_and_incomparable_sibling() {
+    let repo = repo();
+    let runs = tempfile::tempdir().unwrap();
+    // Base commit A on branch (initial branch commit from repo()).
+    let a = craft_review::git::commit_of(repo.path(), "HEAD").unwrap();
+    // Commit B on branch; Round 1 finishes at B.
+    let b = commit_msg(
+        repo.path(),
+        "src/lib.rs",
+        "pub fn f() -> u8 { 2 }\n",
+        "feat: commit B",
+    );
+    let r1 = runs.path().join("r1");
+    let s1 = step::start(&at(repo.path(), runs.path(), "r1")).unwrap();
+    drive(&r1, s1, &[]);
+
+    // Sibling branch off A adds C touching src/other.rs; merge C into main branch.
+    let branch = craft_review::git::branch(repo.path()).unwrap();
+    common::git(repo.path(), &["checkout", "-qb", "sibling", &a]);
+    std::fs::write(repo.path().join("src/other.rs"), "pub fn g() -> u8 { 5 }\n").unwrap();
+    common::git(repo.path(), &["commit", "-qam", "feat: sibling commit C"]);
+    let c = craft_review::git::commit_of(repo.path(), "HEAD").unwrap();
+    common::git(repo.path(), &["checkout", "-q", &branch]);
+    common::git(
+        repo.path(),
+        &["merge", "-q", "--no-ff", "-m", "merge sibling", "sibling"],
+    );
+
+    // Case 1: --delta --base <C> where C and prior.read_from() (B) are incomparable siblings.
+    let r2 = runs.path().join("r2");
+    let s2 = step::start(&StartOptions {
+        base: Some(c),
+        delta: true,
+        recall: true,
+        ..at(repo.path(), runs.path(), "r2")
+    })
+    .unwrap();
+    let state2 = craft_review::state::load(&r2).unwrap();
+    assert_eq!(state2.diff.base, b);
+    assert_eq!(
+        state2.chain.base, b,
+        "incomparable --delta --base must align chain.base with diff.base"
+    );
+    assert_eq!(state2.diff.files, ["src/other.rs"]);
+    assert_contains_all(&state2.context.spec, &["feat: sibling commit C"]);
+    let recall2 = s2["tasks"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|t| t["id"] == json!("memory-recall"))
+        .expect("memory-recall task");
+    assert_contains_all(&prompt_of(recall2), &["- src/other.rs"]);
+    let done2 = drive_clean_with_recall(&r2, s2);
+    assert_eq!(done2["base"], json!(b), "{done2}");
+    let h2 = done2["head"].as_str().unwrap().to_owned();
+
+    // Case 2: merge trunk, add fix commit, and pass short SHA of h2 to --delta --base.
+    merge_trunk_commit(
+        repo.path(),
+        "src/trunk_only.rs",
+        "pub fn t() {}\n",
+        "chore: trunk commit",
+    );
+    commit_msg(
+        repo.path(),
+        "src/lib.rs",
+        "pub fn f() -> u8 { 4 }\n",
+        "fix: after trunk merge",
+    );
+    let short_h2: String = h2.chars().take(8).collect();
+    let r3 = runs.path().join("r3");
+    let s3 = step::start(&StartOptions {
+        base: Some(short_h2),
+        delta: true,
+        recall: true,
+        ..at(repo.path(), runs.path(), "r3")
+    })
+    .unwrap();
+    let state3 = craft_review::state::load(&r3).unwrap();
+    assert_eq!(state3.diff.base, h2);
+    assert_eq!(
+        state3.chain.base, h2,
+        "short-SHA --delta --base must normalize chain.base to match diff.base so synthetic across-merge base is kept"
+    );
+    assert!(
+        state3
+            .diff
+            .across
+            .as_ref()
+            .is_some_and(|a| !a.synthetic.is_empty()),
+        "expected synthetic base across trunk merge"
+    );
+    assert!(!state3.context.spec.contains("chore: trunk commit"));
+    let recall3 = s3["tasks"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|t| t["id"] == json!("memory-recall"))
+        .expect("memory-recall task");
+    assert!(!prompt_of(recall3).contains("src/trunk_only.rs"));
+    let done3 = drive_clean_with_recall(&r3, s3);
+    assert_eq!(done3["base"], json!(h2), "{done3}");
+}

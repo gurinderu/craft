@@ -145,19 +145,21 @@ fn read_from(run: &RunState) -> String {
 }
 
 /// Preserves the prior carry-check base when `from` is empty (a re-scan) or differs from it, so
-/// the next round's carry-checks never skip changes before an incomplete re-scan stopped.
+/// the next round's carry-checks never skip changes before an incomplete re-scan stopped. If
+/// `run.context.repo` is unavailable (e.g. a deleted PR worktree), keeps `base` verbatim rather
+/// than dropping it so the next round can still resolve it or fail closed if it was pruned.
 fn carry_from(run: &RunState, from: &str) -> String {
     let Some(base) = run
         .chain
         .prior
         .as_ref()
         .and_then(super::PriorRun::carry_from)
+        .filter(|b| !b.is_empty())
     else {
         return String::new();
     };
-    let Some(commit) = git::commit_of(Path::new(&run.context.repo), base) else {
-        return String::new();
-    };
+    let commit =
+        git::commit_of(Path::new(&run.context.repo), base).unwrap_or_else(|| base.to_owned());
     if from == commit {
         String::new()
     } else {
