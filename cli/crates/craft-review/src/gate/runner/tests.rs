@@ -2,6 +2,8 @@ use std::time::{Duration, Instant};
 
 use super::*;
 #[cfg(unix)]
+use crate::gate::tests::HANGS;
+#[cfg(unix)]
 use crate::gone::{gone, pid_written, zombie};
 
 fn runner(dir: &Path) -> Runner {
@@ -150,14 +152,16 @@ fn a_run_the_budget_never_let_start_names_the_budget_and_the_runs_that_spent_it(
     assert!(!d.path().join("out/0-sh.out").exists());
     r.deadline = Instant::now() + r.budget.max(longest + Duration::from_secs(1));
     assert!(matches!(
-        r.run(d.path(), "sh", &["-c", "while :; do :; done"]),
+        r.run(d.path(), "sh", &["-c", HANGS]),
         Ran::TimedOut(_)
     ));
     let Ran::NotStarted(why) = r.run(d.path(), "sh", &["-c", "true"]) else {
         panic!("started past the budget");
     };
     assert!(
-        why.starts_with("the gate's 1s time budget was spent by `sh -c while :; do :; done` ("),
+        why.starts_with(&format!(
+            "the gate's 1s time budget was spent by `sh -c {HANGS}` ("
+        )),
         "the longest first: {why}"
     );
     // Three named, the rest counted; each short run with the whole seconds it ran, no more than the

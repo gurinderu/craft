@@ -229,7 +229,7 @@ if [ -f '{log}/deaf' ]; then trap '' TERM; fi
 mkdir -p '{log}/live'; touch '{log}/live/'$$; ls '{log}/live' | wc -l >> '{log}/alive'
 case "$input" in
   *RATE-ALWAYS*) echo $$ >> '{log}/tries'; rm -f '{log}/live/'$$; echo 'ERROR: exceeded retry limit, last status: 429 Too Many Requests; retry after 0 s' >&2; exit 1;;
-  *RATE*) echo $$ >> '{log}/tries'; until mkdir '{log}/lock' 2>/dev/null; do sleep 0.01; done
+  *RATE*) echo $$ >> '{log}/tries'; l=0; until mkdir '{log}/lock' 2>/dev/null || [ $l -ge 6000 ]; do sleep 0.01; l=$((l+1)); done
     mkdir -p '{log}/held'; n=$(ls '{log}/held' | wc -l)
     if [ "$n" -ge "$(cat '{log}/cap')" ]; then echo $$ >> '{log}/refused'; rmdir '{log}/lock'; rm -f '{log}/live/'$$; echo 'ERROR: exceeded retry limit, last status: 429 Too Many Requests; retry after 0 s' >&2; exit 1; fi
     touch '{log}/held/'$$; seen=$(cat '{log}/refused' 2>/dev/null | wc -l); rmdir '{log}/lock'

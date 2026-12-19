@@ -11,7 +11,7 @@ use std::time::Duration;
 
 use serde_json::Value;
 
-use super::tests::{nix_track, package, repo, setup, tool};
+use super::tests::{HANGS, nix_track, package, repo, setup, tool};
 use super::{Gate, Status, Track as GateTrack, run, unknown};
 use crate::state::Track;
 
@@ -291,7 +291,7 @@ fn a_semgrep_that_answered_seeds_and_leaves_the_status_as_it_was() {
 
 #[test]
 fn a_semgrep_past_the_budget_leaves_the_rust_track_unknown() {
-    let gate = rust_gate(Some("while :; do :; done"), Duration::from_millis(500));
+    let gate = rust_gate(Some(HANGS), Duration::from_millis(500));
     let t = &gate.tracks[0];
     assert_eq!(t.status, Status::Unknown, "{t:?}");
     let why = unanswered(&gate);
