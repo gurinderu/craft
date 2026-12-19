@@ -246,13 +246,44 @@ fn commented_out_headers_and_unclosed_comments_preserve_framing_boundaries() {
         "<!--\nHTTP/1.1 502 Bad Gateway\n\nx<!--!> b --><html>",
         "<!--!>\nHTTP/1.1 502 Bad Gateway\n\n--> {\"type\":\"message_end\",\"text\":\"<html>source</html>\"}",
         "<!---!>\nHTTP/1.1 502 Bad Gateway\n\n--> {\"type\":\"message_end\",\"text\":\"<html>source</html>\"}",
-        "Note: <!--\nHTTP/1.1 502 Bad Gateway\n\n--> {\"type\":\"message_end\",\"text\":\"<html>source</html>\"}",
         "<!--\nHTTP/1.1 502 Bad Gateway -->\n\n{\"type\":\"message_end\",\"text\":\"<html>source</html>\"}",
         "<!--\nContent-Type: text/html -->\n\n{\"type\":\"message_end\",\"text\":\"<html>source</html>\"}",
         "<!--\nContent-Type: text/html <!-->\n\n{\"type\":\"message_end\",\"text\":\"<html>source</html>\"}",
         "502 Bad Gateway\n<!--\nprose\nX-Foo: bar -->\n\n{\"type\":\"message_end\",\"text\":\"<html>source</html>\"}",
     ] {
         assert_eq!(reply(input), None, "{input:?}");
+    }
+}
+
+#[test]
+fn prose_prefixed_comments_do_not_suppress_http_framing_or_headers() {
+    for (input, kept) in [
+        (
+            "{\"type\":\"delta\",\"text\":\"HTML comments start with <!--\"}\nHTTP/1.1 502 Bad Gateway\nSet-Cookie: sid=secret\nContent-Type: text/html\n\n{blocked} <html>\n<!-- cloudflare ray id -->\n</html>\n429",
+            "{\"type\":\"delta\",\"text\":\"HTML comments start with <!--\"}\n429",
+        ),
+        (
+            "{\"type\":\"delta\",\"text\":\"HTML comments start with <!--\"}\nHTTP/1.1 502 Bad Gateway\nSet-Cookie: sid=secret\nContent-Type: text/html\n\nError <!-- ray-id -->\n<html><body>502</body></html>\n429",
+            "{\"type\":\"delta\",\"text\":\"HTML comments start with <!--\"}\n429",
+        ),
+        (
+            "{\"type\":\"delta\",\"text\":\"HTML comments start with <!--\"}\nHTTP/1.1 502 Bad Gateway\nSet-Cookie: sid=secret\nContent-Type: text/html\n\nError <!-- ray-id -->\nproxy body\n<html><body>502</body></html>\n429",
+            "{\"type\":\"delta\",\"text\":\"HTML comments start with <!--\"}\n429",
+        ),
+        (
+            "{\"type\":\"delta\",\"text\":\"HTML comments start with <!--\"}\nHTTP/1.1 502 Bad Gateway\nSet-Cookie: sid=secret\nContent-Type: text/html\n\n{blocked} <html>\n</html>\n{\"type\":\"delta\",\"text\":\"and end with -->\"}",
+            "{\"type\":\"delta\",\"text\":\"HTML comments start with <!--\"}\n{\"type\":\"delta\",\"text\":\"and end with -->\"}",
+        ),
+        (
+            "X-Note: <!--\nSet-Cookie: sid=secret\nContent-Type: text/html\n\n{blocked} <html>\n<!-- ray-id -->\n</html>",
+            "",
+        ),
+        (
+            "X-Note: <!--\nSet-Cookie: sid=secret\nContent-Type: text/html\n\nError <!-- ray-id -->\nproxy body\n<html><body>502</body></html>\n429",
+            "429",
+        ),
+    ] {
+        assert_eq!(clean(input), kept, "{input:?}");
     }
 }
 

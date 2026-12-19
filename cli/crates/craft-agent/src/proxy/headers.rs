@@ -91,17 +91,13 @@ impl Body {
 fn header_lines(before: &str) -> Range<usize> {
     let last_closer = super::scan::last_closer(before);
     let mut headers = Headers::Empty;
-    let mut in_comment = false;
+    let mut tracker = super::scan::Prefix::new(0);
     let mut rest = before;
     while rest.contains(['\r', '\n']) {
         let at = before.len() - rest.len();
         let (raw, next) = next_line(rest);
-        let line_end = at + raw.len();
-        let started_in_comment = in_comment;
-        in_comment = super::scan::comment_state(raw, in_comment);
-        if (started_in_comment && last_closer.is_some_and(|c| c >= at))
-            || (in_comment && last_closer.is_some_and(|c| c >= line_end))
-        {
+        let next_at = before.len() - next.len();
+        if tracker.advance_line(before, next_at, last_closer) {
             headers = Headers::Empty;
             rest = next;
             continue;

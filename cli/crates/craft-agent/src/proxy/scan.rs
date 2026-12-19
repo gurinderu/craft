@@ -4,11 +4,7 @@
 mod prefix;
 
 use super::{markup::comment_end, space};
-#[cfg(test)]
 pub(super) use prefix::Prefix;
-#[cfg(not(test))]
-use prefix::Prefix;
-pub(super) use prefix::comment_state;
 
 /// The length of the complete comments that open `text`.
 #[cfg(test)]

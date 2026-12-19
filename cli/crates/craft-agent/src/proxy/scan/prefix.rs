@@ -18,34 +18,6 @@ fn bang_prefix(body: &str) -> Option<usize> {
         .or_else(|| body.starts_with("-!>").then_some(7))
 }
 
-/// Advances raw HTML5 lexical comment state across `rest`.
-pub(in crate::proxy) fn comment_state(mut rest: &str, mut in_comment: bool) -> bool {
-    while let Some(ch) = rest.chars().next() {
-        if let Some(body) = rest.strip_prefix("<!--") {
-            let len = if let Some(len) = abrupt_end(body) {
-                in_comment = false;
-                len
-            } else if let Some(len) = bang_prefix(body) {
-                in_comment = !in_comment;
-                len
-            } else {
-                in_comment = true;
-                4
-            };
-            rest = rest.split_at(len).1;
-        } else if rest.starts_with("-->") {
-            in_comment = false;
-            rest = rest.split_at(3).1;
-        } else if rest.starts_with("--!>") {
-            in_comment = false;
-            rest = rest.split_at(4).1;
-        } else {
-            rest = rest.split_at(ch.len_utf8()).1;
-        }
-    }
-    in_comment
-}
-
 // Tracks whether the current line's slice up to the cursor is standalone
 // (empty, a bare 3-digit status with optional `:`, or an HTTP status line
 // without `{` or `"`) in O(1) without rescanning back to the line start.
@@ -111,12 +83,17 @@ pub(in crate::proxy) struct Prefix {
     cursor: usize,
     line_start: usize,
     // Raw HTML5 lexical comment state (true inside any `<!--`, prose-prefixed
-    // or standalone) so commented-out headers and inner `<!--!>` are classified
-    // by the real HTML5 comment boundary.
+    // or standalone) so inner `<!--!>` / `<!---!>` classify as closing an
+    // outer comment rather than opening a shielding `real_open`.
     in_comment: bool,
-    // Whether the current line started inside a closed HTML5 comment.
+    // Whether the current line started inside a closed comment opened at a
+    // valid boundary (`real_open`).
     line_in_comment: bool,
-    // Forward HTML5 comment currently open from a valid start (shields markup).
+    // Whether the most recently finished line belonged to a closed `real_open`
+    // comment.
+    last_line_commented: bool,
+    // Forward HTML5 comment currently open from a valid start (shields markup
+    // and suppresses commented-out HTTP headers).
     real_open: Option<usize>,
     // Inner `<!--!>` / `<!---!>` comment that closed an outer `in_comment`:
     // recovers a standalone comment chain when closed, without shielding
@@ -134,6 +111,7 @@ impl Prefix {
             line_start: from,
             in_comment: false,
             line_in_comment: false,
+            last_line_commented: false,
             real_open: None,
             spec_open: None,
             chain: None,
@@ -172,6 +150,19 @@ impl Prefix {
         self.valid_start(lower).then_some(to)
     }
 
+    /// Advances through the line ending at `next_at` and reports whether that
+    /// line belonged to a closed comment opened at a valid boundary (`real_open`).
+    pub(in crate::proxy) fn advance_line(
+        &mut self,
+        lower: &str,
+        next_at: usize,
+        last_closer: Option<usize>,
+    ) -> bool {
+        self.last_line_commented = false;
+        self.advance(lower, next_at, last_closer);
+        self.last_line_commented
+    }
+
     pub(super) fn advance(&mut self, lower: &str, to: usize, last_closer: Option<usize>) {
         while let Some(rest) = lower.get(self.cursor..to)
             && let Some(ch) = rest.chars().next()
@@ -185,7 +176,9 @@ impl Prefix {
             } else if matches!(ch, '\r' | '\n') {
                 let len = if rest.starts_with("\r\n") { 2 } else { 1 };
                 let closed_ahead = last_closer.is_some_and(|c| c >= self.cursor);
-                let line_commented = self.line_in_comment || (self.in_comment && closed_ahead);
+                let line_commented =
+                    self.line_in_comment || (self.real_open.is_some() && closed_ahead);
+                self.last_line_commented = line_commented;
                 let finished = if line_commented {
                     "<!--"
                 } else {
@@ -196,7 +189,7 @@ impl Prefix {
                 self.cursor += len;
                 self.line_start = self.cursor;
                 self.line_in_comment =
-                    self.in_comment && last_closer.is_some_and(|c| c >= self.cursor);
+                    self.real_open.is_some() && last_closer.is_some_and(|c| c >= self.cursor);
             } else {
                 if !space(ch) {
                     self.chain = None;
