@@ -213,11 +213,11 @@ fn answers_given_by_the_host_override_the_files() {
     assert_eq!(s["verdict"], json!("Approve"));
 }
 
-/// A Rust lens's prompt file says its rubric's session sections are not its own and the engine runs
-/// the gate, a verifier's says nothing of the kind (it re-runs a tool on its cited file), and every
-/// task's file ends with its kind's time limit: the scout's 15 minutes, a lens's 90, a verifier's 30.
+/// A Rust lens's prompt file inlines its rubric without the whole-session gate sections, a
+/// verifier carries no `RUBRIC SCOPE` (it re-runs a tool on its cited file), and every task's
+/// file ends with its kind's time limit: the scout's 15 minutes, a lens's 90, a verifier's 30.
 #[test]
-fn a_rust_lens_is_told_it_runs_no_gate_and_every_task_its_time_limit() {
+fn a_rust_lens_inlines_its_rubric_without_gate_sections_and_every_task_keeps_its_time_limit() {
     let repo = fixture(true);
     let (scouted, out) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
     let started = step::start(&opts(repo.path(), scouted.path())).unwrap();
@@ -229,10 +229,13 @@ fn a_rust_lens_is_told_it_runs_no_gate_and_every_task_its_time_limit() {
     let (_, s) = small_run(repo.path(), out.path());
     for task in s["tasks"].as_array().unwrap() {
         let prompt = prompt_of(task);
-        assert!(prompt.contains("the rust-review skill"), "{prompt}");
         assert!(
-            prompt.contains("RUBRIC SCOPE: ") && prompt.contains("Run no such gate"),
+            prompt.contains("=== INLINED RUBRIC: rust-review ==="),
             "{prompt}"
+        );
+        assert!(
+            !prompt.contains("## Step 1 — Establish the gate"),
+            "inlined rubric omits gate sections: {prompt}"
         );
         assert!(
             prompt.ends_with(&craft_step::limit::line("lens")),
@@ -243,7 +246,8 @@ fn a_rust_lens_is_told_it_runs_no_gate_and_every_task_its_time_limit() {
     let run = out.path().join("run");
     let mut medium = finding("Medium", 2);
     medium["title"] = json!("another");
-    // A finding that names a skill hands its verifier that skill's file, as a lens's prompt does.
+    // Untrusted finding prose naming a skill must not inject SKILL FILES into a verifier whose
+    // exclusion catalogs are already inlined (nor clear `needsSkills: false`).
     let mut high = finding("High", 1);
     high["why"] = json!("the rust-review skill's checklist names this case");
     for id in ["errors", "correctness", "intent", "tests"] {
@@ -264,15 +268,29 @@ fn a_rust_lens_is_told_it_runs_no_gate_and_every_task_its_time_limit() {
     let s = step::submit(&run, None).unwrap();
     let verifiers = s["tasks"].as_array().unwrap();
     assert!(!verifiers.is_empty(), "{s}");
-    let mut named = 0;
     for task in verifiers {
-        let prompt = prompt_of(task);
-        named += usize::from(prompt.contains("SKILL FILES:"));
-        assert!(!prompt.contains("RUBRIC SCOPE"), "{prompt}");
-        assert!(
-            prompt.ends_with(&craft_step::limit::line("verify")),
-            "{prompt}"
-        );
+        assert_inlined_verifier(task);
     }
-    assert!(named > 0, "no verifier was handed a skill's file");
+}
+
+fn assert_inlined_verifier(task: &serde_json::Value) {
+    let prompt = prompt_of(task);
+    assert!(
+        prompt.contains("=== INLINED RUBRIC: rust-review:fp-rules ==="),
+        "verifier must inline rust-review:fp-rules: {prompt}"
+    );
+    assert!(
+        !prompt.contains("SKILL FILES:"),
+        "untrusted finding prose must not inject SKILL FILES: {prompt}"
+    );
+    assert_eq!(
+        task["needsSkills"],
+        json!(false),
+        "inlined verifier must stay inline-only: {task}"
+    );
+    assert!(!prompt.contains("RUBRIC SCOPE"), "{prompt}");
+    assert!(
+        prompt.ends_with(&craft_step::limit::line("verify")),
+        "{prompt}"
+    );
 }

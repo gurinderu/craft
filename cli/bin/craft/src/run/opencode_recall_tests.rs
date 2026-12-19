@@ -16,6 +16,7 @@ fn recall() -> Task {
         agent_type: None,
         consumer_agent: None,
         kind: Some("recall".into()),
+        needs_skills: None,
     }
 }
 

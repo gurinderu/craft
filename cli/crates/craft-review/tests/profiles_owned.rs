@@ -155,7 +155,7 @@ fn a_shared_checks_findings_go_to_each_profile_whose_file_holds_them_and_each_ru
             .find(|p| p.contains(&format!("] {title}")))
             .unwrap();
         assert_eq!(
-            p.contains("rust-review skill's fp-rules.md"),
+            p.contains("EXCLUSION CATALOG (rust-review)"),
             rust,
             "{title} is verified under its own profile: {p}"
         );

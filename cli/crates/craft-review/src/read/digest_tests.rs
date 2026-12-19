@@ -255,6 +255,46 @@ fn a_judging_lens_is_briefed_by_its_template_and_negative_space_by_its_own() {
 }
 
 #[test]
+fn brief_digest_hashes_exact_inlined_rubric_bytes_and_changes_on_any_rubric_edit() {
+    let rust = crate::profile::Profile::load("rust").unwrap();
+    let (c, p, r) = (ctx(), plan("i"), rules("b1"));
+    let mut inputs = crate::prompts::briefing(&c, (&rust, "correctness"), &p, "src").unwrap();
+    let inlined_rules = inputs.get("rules").expect("inlined review-rules").clone();
+    let inlined_rubric = inputs.get("rubric").expect("inlined rust rubric").clone();
+    assert!(inlined_rules.contains("=== INLINED RUBRIC: review-rules ==="));
+    assert!(inlined_rubric.contains("=== INLINED RUBRIC: rust-review ==="));
+    assert!(inlined_rubric.contains("SAF-001"));
+
+    let digest_of = |vars: &crate::content::Vars| {
+        let spec = rust.lens("correctness").unwrap();
+        let exact = (&rust.id, c.strict, &r, Vec::<(&str, &str)>::new());
+        let briefed = vec![
+            json!(crate::content::text("lens").unwrap()),
+            json!(spec.brief_text().unwrap()),
+            json!(rust.rubric_of("correctness")),
+            json!("1"),
+            json!(exact),
+            json!(vars),
+            super::consumers_part(&c.consumers),
+        ];
+        super::hash_briefed(&briefed)
+    };
+
+    let original = super::brief_digest(&c, (&rust, "correctness"), &p, "src", &r);
+    assert_eq!(original, digest_of(&inputs));
+
+    // Mutating a single byte of the inlined rubric must change the digest.
+    let mut mutated_rubric = inlined_rubric;
+    mutated_rubric.push('!');
+    inputs.insert("rubric".into(), mutated_rubric);
+    assert_ne!(
+        original,
+        digest_of(&inputs),
+        "changing inlined rubric bytes must invalidate brief_digest"
+    );
+}
+
+#[test]
 fn a_rule_file_is_named_by_its_blob_at_the_head_else_by_its_content() {
     let dir = tempfile::tempdir().unwrap();
     let d = dir.path();

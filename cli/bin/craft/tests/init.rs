@@ -200,7 +200,7 @@ fn a_review_prepares_the_profiles_sources_and_its_reconciler_lens_reads_them() {
         .map(|x| x["id"].as_str().unwrap())
         .collect();
     assert!(
-        !prompt_of("lens-rust-intent-r1").contains("EXTERNAL SOURCES"),
+        !prompt_of("lens-rust-intent-r1").contains("EXTERNAL SOURCES (read-only"),
         "{ids:?}"
     );
 }

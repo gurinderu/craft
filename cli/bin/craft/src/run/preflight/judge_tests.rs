@@ -74,6 +74,7 @@ fn agy_model_refusals_leave_the_task_unanswered_with_the_original_reason() {
         agent_type: None,
         consumer_agent: None,
         kind: None,
+        needs_skills: None,
     };
     for line in [
         "403 Forbidden for model <denied-billing_error>",
@@ -159,6 +160,7 @@ fn pi_and_agy_read_http_prefixed_statuses() {
         agent_type: None,
         consumer_agent: None,
         kind: None,
+        needs_skills: None,
     };
     for kind in [HostKind::Agy, Pi] {
         let h = host(kind);
@@ -270,6 +272,7 @@ fn agy_does_not_classify_stdout_as_another_host_diagnostic() {
         agent_type: None,
         consumer_agent: None,
         kind: None,
+        needs_skills: None,
     };
     for stdout in [
         "Weekly limit reached",

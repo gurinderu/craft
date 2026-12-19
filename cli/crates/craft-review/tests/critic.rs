@@ -72,10 +72,7 @@ fn the_critic_admits_a_lens_and_its_finding_is_verified() {
     );
     assert_eq!(ids(&s), ["critic-lens-rust-maintainability"]);
     let p = prompt_of(&s["tasks"][0]);
-    assert!(
-        p.contains("You are the **maintainability** review lens"),
-        "{p}"
-    );
+    assert!(p.contains("ASSIGNED LENS: **maintainability**"), "{p}");
     assert!(
         p.contains("Earlier lenses already produced 1 findings"),
         "{p}"

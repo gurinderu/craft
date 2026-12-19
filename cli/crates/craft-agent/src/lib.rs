@@ -45,6 +45,10 @@ pub struct AgentRequest {
     pub allowed_tools: Vec<String>,
     /// Where the agent runs.
     pub cwd: PathBuf,
+    /// Whether this request still needs read access to craft's installed `skills/` directory
+    /// (true by default so callers that do not opt out stay safe; false only when craft knows all
+    /// rubrics are inlined and no external skill or consumer agent body remains).
+    pub needs_skills: bool,
 }
 
 /// Why a run gave no answer.

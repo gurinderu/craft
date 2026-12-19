@@ -34,6 +34,7 @@ fn request(cwd: &Path) -> AgentRequest {
         schema: None,
         allowed_tools: Vec::new(),
         cwd: cwd.to_path_buf(),
+        needs_skills: true,
     }
 }
 

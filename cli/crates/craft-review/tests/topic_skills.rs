@@ -31,8 +31,8 @@ fn the_safety_and_concurrency_lenses_carry_their_topic_skills_file() {
             "{lens}"
         );
         assert!(
-            path_of(&p, "rust-review").is_some(),
-            "{lens}: the rubric stays: {p}"
+            p.contains("=== INLINED RUBRIC: rust-review ==="),
+            "{lens}: the rubric stays inlined: {p}"
         );
         assert!(path_of(&p, other).is_none(), "{lens} names `{other}`: {p}");
     }

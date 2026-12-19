@@ -1,9 +1,8 @@
 //! The placeholders of one check over several profiles' lens (realm @nick/craft, node #845): each
 //! member's values as one — the same value once, what differs said for each language's files —,
-//! the rubric and navigation skills of its first line, and the plan's lines.
+//! the merged rubric blocks, and the plan's lines.
 
 use super::super::lens::{hot_line, intent_line, repo_rules_line, spec_line};
-use super::LensIn;
 use crate::content::{ContentError, Vars};
 use crate::plan::Plan;
 
@@ -52,7 +51,21 @@ pub(super) fn one_value(key: &str, langs: &[&str], values: &[&str]) -> String {
             .unwrap_or(first)
             .to_owned(),
         "design" => joined(values.iter().copied(), "\n"),
+        "rubric" => crate::rubric_inline::merge_blocks(values),
+        "rubricInstruction" => values
+            .iter()
+            .find(|v| v.contains("before judging, read each rubric file"))
+            .copied()
+            .unwrap_or(first)
+            .to_owned(),
         "rubricSkill" => joined(values.iter().copied(), " or "),
+        "ruleCatalogRef" => langs
+            .iter()
+            .zip(values)
+            .filter(|(_, v)| !v.is_empty())
+            .map(|(lang, v)| format!("For the {lang} files: {v}"))
+            .collect::<Vec<_>>()
+            .join(" "),
         "newSurface" | "shapeUses" => langs
             .iter()
             .zip(values)
@@ -78,45 +91,6 @@ pub(super) fn merge(langs: &[&str], each: &[Vars]) -> Vars {
             (k.clone(), one_value(k, langs, &values))
         })
         .collect()
-}
-
-/// The rubric and navigation skills of the lens template's first line ("Load the {rubricSkill}
-/// skill for the rubric{navLoad}."): one rubric when the members share it, else each for its
-/// language's files; each navigation skill, for its language's files when not every member loads it.
-pub(super) fn load_line(members: &[LensIn<'_>]) -> (String, String) {
-    let rubrics: Vec<(&str, &str)> = members
-        .iter()
-        .map(|m| (m.profile.rubric_of(m.lens), m.profile.lang.as_str()))
-        .collect();
-    let (mut rubric, mut nav) = (String::new(), String::new());
-    match rubrics.split_last() {
-        Some(((last, lang), rest)) if rest.iter().any(|(r, _)| r != last) => {
-            for (r, l) in rest {
-                rubric.push_str(&format!(
-                    "{r} skill for the rubric of the {l} files and the "
-                ));
-            }
-            rubric.push_str(last);
-            nav.push_str(&format!(" of the {lang} files"));
-        }
-        Some(((last, _), _)) => rubric.push_str(last),
-        None => {}
-    }
-    let first_nav = members.first().map(|m| m.profile.nav_skill.as_str());
-    let shared = members
-        .iter()
-        .all(|m| Some(m.profile.nav_skill.as_str()) == first_nav);
-    let loading = members.iter().filter(|m| !m.profile.nav_skill.is_empty());
-    for m in loading.take(if shared { 1 } else { members.len() }) {
-        nav.push_str(&format!(
-            " and the {} skill for context expansion",
-            m.profile.nav_skill
-        ));
-        if !shared {
-            nav.push_str(&format!(" of the {} files", m.profile.lang));
-        }
-    }
-    (rubric, nav)
 }
 
 /// The plan's lines of one check: the change's spec once; the intent, the hot files and the

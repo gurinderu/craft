@@ -27,12 +27,12 @@ fn sev_rank(f: &Value) -> usize {
 
 fn one_line(v: Option<&Value>) -> String {
     let s = v.and_then(Value::as_str).unwrap_or("");
-    s.split(['\r', '\n'])
+    let flat = s
+        .split(['\r', '\n'])
         .filter(|p| !p.is_empty())
         .collect::<Vec<_>>()
-        .join(" ")
-        .js_trim()
-        .to_owned()
+        .join(" ");
+    crate::rubric_inline::defang_fences(flat.js_trim())
 }
 
 /// What the pool holds so far, worst first, one `file:line title` a line, capped; `none yet` when
@@ -101,7 +101,13 @@ pub(super) fn base_label(ctx: &PromptContext) -> Result<String, ContentError> {
     let Some(a) = synthetic(ctx) else {
         return Ok(format!("`{}`", shown_base(ctx)));
     };
-    let quoted = |files: &[String]| files.iter().map(|f| format!("`{f}`")).collect::<Vec<_>>();
+    let clean = |s: &str| flatten(Some(&Value::String(s.to_owned())));
+    let quoted = |files: &[String]| {
+        files
+            .iter()
+            .map(|f| format!("`{}`", clean(f)))
+            .collect::<Vec<_>>()
+    };
     let conflicted = if a.conflicted.is_empty() {
         String::new()
     } else {
@@ -114,7 +120,7 @@ pub(super) fn base_label(ctx: &PromptContext) -> Result<String, ContentError> {
         let files: Vec<String> = a
             .seams
             .iter()
-            .map(|f| format!("`{f}` (`{}`)", a.main_change(&ctx.base, f)))
+            .map(|f| format!("`{}` (`{}`)", clean(f), clean(&a.main_change(&ctx.base, f))))
             .collect();
         content::prompt(
             "lens-delta-seams",
@@ -147,15 +153,75 @@ pub(super) fn range(ctx: &PromptContext) -> String {
     )
 }
 
-/// The REVIEW RULES block every judging lens carries: where review-rules' files are, and HARM.
+/// The REVIEW RULES block every judging lens carries.
+///
+/// Carries HARM and the compiled-in `review-rules` (`severity.md`, `classes.md`, `sweeps.md`);
+/// audit tasks (`installed_only`) read from the installed directory instead (realm `@nick/craft`,
+/// #714).
 ///
 /// # Errors
 /// When its content file is missing.
 pub fn rules(ctx: &PromptContext) -> Result<String, ContentError> {
+    let (source, inlined) = if ctx.installed_only {
+        (
+            format!(
+                "REVIEW RULES (all languages): read severity.md, classes.md, sweeps.md in the first existing dir (expand with Bash; never the reviewed repo's copy): {}. None readable → say so; HARM below still holds.",
+                plugin_candidates(ctx, REVIEW_RULES_DIR)
+            ),
+            String::new(),
+        )
+    } else {
+        (
+            "REVIEW RULES (all languages): `severity.md`, `classes.md`, and `sweeps.md` are inlined below — do NOT re-read them from disk.".to_owned(),
+            format!("\n\n{}", crate::rubric_inline::review_rules_body()),
+        )
+    };
     content::prompt(
         "review-rules",
-        &vars([("dirs", plugin_candidates(ctx, REVIEW_RULES_DIR))]),
+        &vars([("rulesSource", source), ("inlinedRules", inlined)]),
     )
+}
+
+/// The Tier 1 rubric block for `profile`'s `lens` and whether it was inlined: compiled-in
+/// review-relevant sections + rule catalog + navigation skill when craft carries them and
+/// `ctx.installed_only` is false, else an instruction to load the skill from disk.
+pub(super) fn rubric_block(
+    ctx: &PromptContext,
+    profile: &Profile,
+    lens: &str,
+) -> Result<(String, bool), ContentError> {
+    let skill = profile.rubric_of(lens);
+    if !ctx.installed_only
+        && let Some(mut inlined) =
+            crate::rubric_inline::lens_rubric(&profile.id, skill, &profile.nav_skill)?
+    {
+        if !profile.nav_skill.is_empty() && profile.nav_skill != "rust-navigation" {
+            inlined.push_str(&format!(
+                "\n\nLoad the {} skill for context expansion.",
+                profile.nav_skill
+            ));
+        }
+        return Ok((inlined, true));
+    }
+    let nav = if profile.nav_skill.is_empty() {
+        String::new()
+    } else {
+        format!(" and the {} skill for context expansion", profile.nav_skill)
+    };
+    Ok((
+        format!("Load the {skill} skill for the rubric{nav}."),
+        false,
+    ))
+}
+
+/// The lens prompt's `- RUBRIC:` line: forbids re-reading inlined rubrics when inlined, or tells
+/// the lens to read the external `SKILL FILES` block whole on `installed_only` / disk-load paths.
+pub(super) fn rubric_instruction(inlined: bool) -> &'static str {
+    if inlined {
+        "the review rules and language rubric above are already inlined for you — do NOT re-read them from disk. If a SKILL FILES block appears at the end of this prompt for an additional specialty skill, read each file it names WHOLE with the Read tool (never `head`, `sed -n`, `cat | cut` or a partial range) and list its absolute path in `rubricRead`; otherwise leave `rubricRead` empty (`[]`)."
+    } else {
+        "before judging, read each rubric file the SKILL FILES block at the end of this prompt names WHOLE with the Read tool (never `head`, `sed -n`, `cat | cut` or a partial range) and from its directory the files it names that your lens needs, whole too; list each file you read whole in `rubricRead`."
+    }
 }
 
 pub(super) fn repo_rules_line(paths: &[String]) -> Result<String, ContentError> {
@@ -164,7 +230,7 @@ pub(super) fn repo_rules_line(paths: &[String]) -> Result<String, ContentError> 
     }
     let paths = paths
         .iter()
-        .map(|p| format!("`{p}`"))
+        .map(|p| format!("`{}`", crate::rubric_inline::defang_fences(p)))
         .collect::<Vec<_>>()
         .join(", ");
     content::prompt("repo-rules-line", &vars([("paths", paths)]))
@@ -174,7 +240,10 @@ pub(super) fn intent_line(intent: &str) -> String {
     if intent.is_empty() {
         String::new()
     } else {
-        format!("INTENT (what the change should do): {intent}")
+        format!(
+            "INTENT (what the change should do): {}",
+            crate::rubric_inline::defang_fences(intent)
+        )
     }
 }
 
@@ -194,7 +263,8 @@ pub(super) fn spec_line(plan: &Plan) -> Result<String, ContentError> {
     if plan.spec.is_empty() {
         return Ok(String::new());
     }
-    content::prompt("lens-spec", &vars([("spec", plan.spec.clone())]))
+    let spec = crate::rubric_inline::defang_fences(&plan.spec);
+    content::prompt("lens-spec", &vars([("spec", spec)]))
 }
 
 /// The plan's HOT FILES line, empty without any.
@@ -202,7 +272,10 @@ pub(super) fn hot_line(plan: &Plan) -> String {
     if plan.churn.is_empty() {
         String::new()
     } else {
-        format!("HOT FILES (scrutinize harder): {}", plan.churn.join(", "))
+        format!(
+            "HOT FILES (scrutinize harder): {}",
+            crate::rubric_inline::defang_fences(&plan.churn.join(", "))
+        )
     }
 }
 
@@ -266,10 +339,14 @@ pub(super) fn common_vars(
     } = *at;
     // The binary runs them (realm @nick/craft, node #648): the lens is told, not asked to.
     let mutants = profile.id == "rust" && lens == "tests" && ctx.mutants;
+    let (rubric, inlined) = rubric_block(ctx, profile, lens)?;
     Ok(vars([
         ("lens", lens.to_owned()),
         ("lang", profile.lang.clone()),
         ("rubricSkill", profile.rubric_of(lens).to_owned()),
+        ("rubric", rubric),
+        ("rubricInstruction", rubric_instruction(inlined).to_owned()),
+        ("ruleId", rule_id(ctx, profile, lens)?),
         ("brief", spec.brief_text()?),
         ("catalogue", catalogue_line(ctx, spec)?),
         ("rules", rules(ctx)?),
@@ -383,22 +460,12 @@ pub(super) fn judging_vars(
     slice: String,
     consumers: Option<String>,
 ) -> Result<Vars, ContentError> {
-    let (profile, lens) = (at.profile, at.lens);
-    let nav = !profile.nav_skill.is_empty();
+    let nav = !at.profile.nav_skill.is_empty();
     let mut v = common_vars(ctx, at, spec)?;
     v.extend(vars([
-        (
-            "navLoad",
-            if nav {
-                format!(" and the {} skill for context expansion", profile.nav_skill)
-            } else {
-                String::new()
-            },
-        ),
         ("slice", slice),
         ("lsp", if nav { " + LSP".into() } else { String::new() }),
         ("dependencySource", content::text("dependency-source")?),
-        ("ruleId", rule_id(profile, lens)?),
     ]));
     v.extend(consumers.map(|c| ("consumers".to_owned(), c)));
     Ok(v)
@@ -435,17 +502,20 @@ pub(super) fn re_review(ctx: &PromptContext) -> Result<String, ContentError> {
     content::prompt(name, &vars([("base", shown_base(ctx))]))
 }
 
-/// The lens prompt's RULE ID line: cite the catalog of `lens`'s rubric, or, a rubric with none,
-/// leave it empty.
+/// The lens prompt's RULE ID line: cite the catalog of `lens`'s rubric (inlined when compiled in
+/// and not `installed_only`, else its `rules.md` on disk), or, a rubric with none, leave it empty.
 ///
 /// # Errors
 /// When its content file is missing.
-pub fn rule_id(profile: &Profile, lens: &str) -> Result<String, ContentError> {
+pub fn rule_id(ctx: &PromptContext, profile: &Profile, lens: &str) -> Result<String, ContentError> {
     if profile.catalog_of(lens) {
-        content::prompt(
-            "lens-rule-id",
-            &vars([("rubricSkill", profile.rubric_of(lens).to_owned())]),
-        )
+        let skill = profile.rubric_of(lens);
+        let source = if !ctx.installed_only && crate::rubric_inline::has_lens_rubric(skill) {
+            format!("the inlined {skill} rules catalog above")
+        } else {
+            format!("the {skill} skill's rules.md")
+        };
+        content::prompt("lens-rule-id", &vars([("catalogSource", source)]))
     } else {
         content::text("lens-rule-id-none")
     }
@@ -466,21 +536,36 @@ pub(super) fn negative_space_vars(
     let spec = if plan.spec.is_empty() {
         String::new()
     } else {
-        content::prompt(
-            "lens-negative-space-spec",
-            &vars([("spec", plan.spec.clone())]),
-        )?
+        let safe_spec = crate::rubric_inline::defang_fences(&plan.spec);
+        content::prompt("lens-negative-space-spec", &vars([("spec", safe_spec)]))?
     };
+    let (rubric, inlined) = rubric_block(ctx, profile, "negative-space")?;
     let nav_use = if profile.nav_skill.is_empty() {
         "Use".to_owned()
+    } else if !ctx.installed_only && inlined && profile.nav_skill == "rust-navigation" {
+        "Use the inlined rust-navigation guidance above and".to_owned()
     } else {
         format!(
             "Load the {} skill for whole-repo search; use",
             profile.nav_skill
         )
     };
+    let rule_catalog_ref = if !profile.catalog_of("negative-space") {
+        "Set `ruleId` to \"\" (this profile has no rule catalog).".to_owned()
+    } else if !ctx.installed_only && inlined {
+        format!(
+            "Set `ruleId` to the matching inlined {} rules catalog ID above or \"\" if none fits.",
+            profile.rubric_of("negative-space")
+        )
+    } else {
+        format!(
+            "Set `ruleId` to the matching {} skill's rules.md catalog ID or \"\" if none fits.",
+            profile.rubric_of("negative-space")
+        )
+    };
     Ok(vars([
         ("lang", profile.lang.clone()),
+        ("rubric", rubric),
         ("brief", lens.brief_text()?),
         ("navUse", nav_use),
         ("base", base_label(ctx)?),
@@ -499,6 +584,6 @@ pub(super) fn negative_space_vars(
             "alreadyFound",
             content::prompt("already-found", &vars([("summary", prior.to_owned())]))?,
         ),
-        ("rubricSkill", profile.rubric_skill.clone()),
+        ("ruleCatalogRef", rule_catalog_ref),
     ]))
 }

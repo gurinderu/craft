@@ -259,18 +259,32 @@ pub fn adjudicate_prompt(
 ) -> Result<String, ContentError> {
     let field = |s: &str| flatten(Some(&Value::String(s.to_owned())));
     let or = |s: String, empty: &str| if s.is_empty() { empty.to_owned() } else { s };
+    let rubric = if ctx.installed_only {
+        format!("Load the {rubric_skill} skill for the rubric.")
+    } else {
+        crate::rubric_inline::adjudicate_rubric(rubric_skill)?
+            .unwrap_or_else(|| format!("Load the {rubric_skill} skill for the rubric."))
+    };
     let body = content::prompt(
         "adjudicate",
         &vars([
-            ("rubricSkill", rubric_skill.to_owned()),
+            ("rubric", rubric),
             ("severity", field(&row.severity)),
             ("title", field(&row.title)),
             ("file", field(&row.file)),
             ("line", row.line.to_string()),
             ("symbol", or(field(&row.symbol), "?")),
             ("ruleId", or(field(&row.rule_id), "—")),
-            ("why", sanitize(&absorbed::without_absorbed(&row.why))),
-            ("absorbed", absorbed::prompt_block(&row.why)),
+            (
+                "why",
+                crate::rubric_inline::defang_fences(&sanitize(&absorbed::without_absorbed(
+                    &row.why,
+                ))),
+            ),
+            (
+                "absorbed",
+                crate::rubric_inline::defang_fences(&absorbed::prompt_block(&row.why)),
+            ),
         ]),
     )?;
     Ok(format!("{}{body}", repo_directive(&ctx.repo)))

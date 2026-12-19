@@ -119,6 +119,7 @@ Establish each signal:
 If any signal is red (a local run, or a red CI check that runs it), stop and report — don't
 review further. A green gate — green by your own runs — is the floor, not the ceiling.
 
+<!-- lens-rubric:start -->
 ## Step 1.5 — Resolve flake input context
 
 Review against the input versions the project **actually locks**, not against nixpkgs-in-the-abstract.
@@ -194,6 +195,7 @@ one for severity, finding classes and the search sweeps.
 **Maintainability**
 - Dead code (`deadnix`) / anti-idiom (`statix`) / needless `rec`/`with` (`MNT-001`) — raised only
   when a harm is named (`review-rules` `severity.md`)
+<!-- lens-rubric:end -->
 
 ## Review lenses
 
@@ -233,6 +235,7 @@ formatter seed is the whole file — line 0, the fixed title "File not formatted
 by file, lens and title. Two tool seeds at one spot with different titles and no rule name are never
 merged; another title goes to the match judge and stays raised when the judge gives no verdict.
 
+<!-- lens-rubric:start -->
 ## Premise grounding — cite it or drop the claim
 
 Most findings rest on a premise **not visible at the line they cite**: "that flake input provides
@@ -248,6 +251,7 @@ unopened "the module already sets that" discards a real bug silently.
 
 An unpinnable off-site premise costs a finding its Confirmed tier — it drops to Suspected, never to
 refuted. Unsupported is not disproven.
+<!-- lens-rubric:end -->
 
 ## Verification protocol
 

@@ -94,8 +94,8 @@ fn start(exe: &Path, repo: &Path, run: &Path, root: Option<&Path>) -> (String, V
     assert_eq!(step["tasks"][0]["id"], "scout-rust");
     // The project's memory is recalled beside the scout by default.
     assert_eq!(step["tasks"][1]["id"], "memory-recall");
-    // The scout's answer, through the binary, brings the lenses that name the review rules.
-    let scout = r#"{"scout-rust": {"sizeBucket": "small", "lenses": ["errors"], "isLibrary": false,
+    // The scout's answer, through the binary, brings a lens carrying an external catalogue path.
+    let scout = r#"{"scout-rust": {"sizeBucket": "small", "lenses": ["reconciler"], "isLibrary": false,
         "securitySensitive": false, "intent": "", "churn": [], "repoRules": [], "notes": ""},
         "memory-recall": {"backend": "none", "why": "no memory configured", "decisions": []}}"#;
     let answers = run.with_extension("answers.json");
@@ -115,7 +115,7 @@ fn start(exe: &Path, repo: &Path, run: &Path, root: Option<&Path>) -> (String, V
         String::from_utf8_lossy(&out.stderr)
     );
     let step: Value = serde_json::from_slice(&out.stdout).unwrap();
-    assert_eq!(step["tasks"][0]["id"], "lens-rust-errors-r1");
+    assert_eq!(step["tasks"][0]["id"], "lens-rust-reconciler-r1");
     let prompt = std::fs::read_to_string(step["tasks"][0]["promptFile"].as_str().unwrap()).unwrap();
     let state: Value =
         serde_json::from_str(&std::fs::read_to_string(run.join("state.json")).unwrap()).unwrap();
@@ -123,7 +123,7 @@ fn start(exe: &Path, repo: &Path, run: &Path, root: Option<&Path>) -> (String, V
 }
 
 #[test]
-fn a_fetched_binary_given_the_root_names_the_real_review_rules() {
+fn a_fetched_binary_given_the_root_names_the_real_catalogue_paths() {
     let tmp = tempfile::tempdir().unwrap();
     let (code, root) = (tmp.path().join("repo"), tmp.path().join("plugin"));
     std::fs::create_dir_all(&code).unwrap();
@@ -138,7 +138,7 @@ fn a_fetched_binary_given_the_root_names_the_real_review_rules() {
         "nothing above the binary"
     );
     assert!(
-        bare.contains("`${CLAUDE_PLUGIN_ROOT}/skills/review-rules`.")
+        bare.contains("`${CLAUDE_PLUGIN_ROOT}/skills/distributed-races/catalogue.md`.")
             && !bare.contains("plugins/cache"),
         "without a root only the plugin variable is named: {bare}"
     );
@@ -151,7 +151,7 @@ fn a_fetched_binary_given_the_root_names_the_real_review_rules() {
         "the root and its version are kept in state.json for submit"
     );
     assert!(
-        given.contains(&format!("`{root}/skills/review-rules`, `${{CLAUDE_PLUGIN_ROOT}}/skills/review-rules`, `${{CLAUDE_CONFIG_DIR:-$HOME/.claude}}/plugins/cache/craft/craft/1.2.3/skills/review-rules`")),
+        given.contains(&format!("`{root}/skills/distributed-races/catalogue.md`, `${{CLAUDE_PLUGIN_ROOT}}/skills/distributed-races/catalogue.md`, `${{CLAUDE_CONFIG_DIR:-$HOME/.claude}}/plugins/cache/craft/craft/1.2.3/skills/distributed-races/catalogue.md`")),
         "{given}"
     );
 }

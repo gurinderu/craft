@@ -58,20 +58,158 @@ pub fn named_skills() -> Result<Vec<String>, crate::content::ContentError> {
     Ok(known(&crate::profile::Profile::all()?))
 }
 
-/// The skill names `prompt` mentions, each once, in the order they first appear.
-#[must_use]
-pub fn mentioned(prompt: &str) -> Vec<String> {
+/// The skill names `text` mentions, without stripping any blocks, each once, in appearance order.
+fn mentioned_raw(text: &str) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
     let Some(re) = NAMED.as_ref() else {
         return out;
     };
-    for c in re.captures_iter(prompt) {
+    for c in re.captures_iter(text) {
         let name = c[1].to_ascii_lowercase();
         if !out.contains(&name) {
             out.push(name);
         }
     }
     out
+}
+
+/// Lines that begin a terminal untrusted block (nothing with trusted skill names follows).
+const TERMINAL_UNTRUSTED: [&str; 5] = [
+    "PROJECT MEMORY:",
+    "FINDING: [",
+    "BATCH (",
+    "FINDINGS:",
+    "SKILL FILES:",
+];
+
+/// Finds the line index where trusted lens instructions (`ASSIGNED LENS:` or, in synthetic
+/// prompts without one, `SLICE:`) resume after a `CHANGE CONTEXT:` line at `cc`.
+/// Uses the LAST `ASSIGNED LENS:` (or last `SLICE:` before any finding block) so spoofed lines
+/// inside `STATED SPEC` cannot end `CHANGE CONTEXT:` early.
+fn resume_after_change_context(lines: &[&str], cc: usize) -> Option<usize> {
+    let tail = lines.get(cc + 1..)?;
+    if let Some(rel) = tail.iter().rposition(|l| l.starts_with("ASSIGNED LENS:")) {
+        return Some(cc + 1 + rel);
+    }
+    let before_finding = tail
+        .iter()
+        .position(|l| l.starts_with("FINDING: [") || l.starts_with("BATCH ("))
+        .unwrap_or(tail.len());
+    tail.get(..before_finding)?
+        .iter()
+        .rposition(|l| l.starts_with("SLICE:"))
+        .map(|rel| cc + 1 + rel)
+}
+
+fn skip_until(lines: &[&str], start: usize, stop_at: &[&str]) -> usize {
+    lines
+        .get(start..)
+        .and_then(|rest| {
+            rest.iter()
+                .position(|l| stop_at.iter().any(|s| l.starts_with(s)))
+        })
+        .map_or(lines.len(), |rel| start + rel)
+}
+
+fn skip_stated_spec(lines: &[&str], i: usize) -> usize {
+    if lines.get(i + 1).copied() == Some("\"\"\"") {
+        return lines
+            .get(i + 2..)
+            .and_then(|rest| rest.iter().position(|l| *l == "\"\"\""))
+            .map_or(lines.len(), |rel| i + 3 + rel);
+    }
+    skip_until(lines, i + 1, &["ASSIGNED LENS:", "SLICE:"])
+}
+
+/// If `lines[i]` begins a bounded untrusted data block (outside `CHANGE CONTEXT:`), returns the
+/// index of the first line after it.
+fn skip_untrusted_block(lines: &[&str], i: usize) -> Option<usize> {
+    let line = *lines.get(i)?;
+    if line.starts_with("STATED SPEC") {
+        return Some(skip_stated_spec(lines, i));
+    }
+    if line.starts_with("CONSUMERS:") || line.starts_with("ALREADY-FOUND") {
+        return Some(skip_until(
+            lines,
+            i + 1,
+            &["ASSIGNED LENS:", "SLICE:", "Return "],
+        ));
+    }
+    if line.starts_with("DESIGN SEED:") {
+        return Some(skip_until(
+            lines,
+            i + 1,
+            &["PROSE FILES:", "MUTANTS:", "PROJECT MEMORY:"],
+        ));
+    }
+    if line.starts_with("   The consumers list (") || line.starts_with("The consumers list (") {
+        return Some(skip_until(lines, i + 1, &["2. Wire files"]));
+    }
+    if line.starts_with("3. Questions the lenses left open") {
+        return Some(skip_until(lines, i + 1, &["For each finding"]));
+    }
+    if line.starts_with("Finding (") {
+        return Some(skip_until(lines, i + 1, &["Read the cited code"]));
+    }
+    if line.starts_with("SCOPE:")
+        || line.starts_with("PROSE FILES:")
+        || line.starts_with("INTENT (what the change should do):")
+        || line.starts_with("HOT FILES (scrutinize harder):")
+    {
+        return Some(i + 1);
+    }
+    None
+}
+
+/// Removes untrusted repository, consumer, memory and finding data blocks from `text` before
+/// scanning for `the <name> skill`, while keeping trusted template headers and `ASSIGNED LENS:` /
+/// `SLICE:` instructions.
+fn strip_untrusted_data(text: &str) -> String {
+    let lines: Vec<&str> = text.lines().collect();
+    let mut out = Vec::with_capacity(lines.len());
+    let mut i = 0;
+    while let Some(&line) = lines.get(i) {
+        if line.starts_with("CHANGE CONTEXT:") {
+            match resume_after_change_context(&lines, i) {
+                Some(next) => {
+                    i = next;
+                    continue;
+                }
+                None => break,
+            }
+        }
+        if TERMINAL_UNTRUSTED.iter().any(|h| line.starts_with(h)) {
+            break;
+        }
+        if let Some(next) = skip_untrusted_block(&lines, i) {
+            i = next;
+            continue;
+        }
+        out.push(line);
+        i += 1;
+    }
+    out.join("\n")
+}
+
+/// The skill names `prompt` mentions outside trusted-prefix inlined rubric blocks and untrusted
+/// repository/finding data blocks, each once, in appearance order.
+#[must_use]
+pub fn mentioned(prompt: &str) -> Vec<String> {
+    let visible = crate::rubric_inline::strip_inlined_blocks(prompt);
+    let trusted = strip_untrusted_data(&visible);
+    mentioned_raw(&trusted)
+}
+
+/// Whether `prompt` needs external skill files from disk (false when craft inlined its rubrics in
+/// the trusted prefix and no `SKILL FILES:` block or plugin skills path remains).
+#[must_use]
+pub fn needs_external_skills(prompt: &str, skills_dir: Option<&Path>) -> bool {
+    if crate::rubric_inline::inlined_skills(prompt).is_empty() {
+        return true;
+    }
+    prompt.contains("SKILL FILES:")
+        || prompt.contains("${CLAUDE_PLUGIN_ROOT}/skills/")
+        || skills_dir.is_some_and(|dir| prompt.contains(&dir.display().to_string()))
 }
 
 /// Whether `prompt` names a skill whose file the run found, so its SKILL FILES block points the
@@ -102,13 +240,22 @@ fn resolve(ctx: &PromptContext, prompt: &str) -> (Vec<(String, PathBuf)>, Vec<St
 }
 
 /// [`resolve`], a name the root lacks kept as missing only when the plugin has its directory or
-/// `known` holds it.
+/// `known` holds it. When `ctx.installed_only` is set (`craft-audit`, realm @nick/craft, #714),
+/// nothing is stripped or excluded as inlined.
 fn resolve_known(
     ctx: &PromptContext,
     prompt: &str,
     known: &[String],
 ) -> (Vec<(String, PathBuf)>, Vec<String>) {
-    let names = mentioned(prompt);
+    let names: Vec<String> = if ctx.installed_only {
+        mentioned_raw(prompt)
+    } else {
+        let inlined = crate::rubric_inline::inlined_skills(prompt);
+        mentioned(prompt)
+            .into_iter()
+            .filter(|name| !inlined.iter().any(|s| s == name))
+            .collect()
+    };
     // A root that holds no skills at all is as good as none: every name is left without a file.
     let Some(root) = root(ctx).filter(|r| holds_skills(r)) else {
         return (Vec::new(), names);

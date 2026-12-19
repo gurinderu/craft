@@ -33,7 +33,7 @@ pub(super) fn block(
     }
     let files = read
         .iter()
-        .map(|f| format!("`{f}`"))
+        .map(|f| format!("`{}`", crate::rubric_inline::defang_fences(f)))
         .collect::<Vec<_>>()
         .join(", ");
     content::prompt("lens-prose", &vars([("files", files)]))

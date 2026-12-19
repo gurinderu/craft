@@ -25,6 +25,7 @@ fn request(id: &str) -> AgentRequest {
         schema: None,
         allowed_tools: Vec::new(),
         cwd: PathBuf::from("/repo"),
+        needs_skills: true,
     }
 }
 
@@ -115,6 +116,7 @@ fn task(id: &str, label: &str) -> Task {
         agent_type: None,
         consumer_agent: None,
         kind: Some("lens".into()),
+        needs_skills: None,
     }
 }
 

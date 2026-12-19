@@ -221,6 +221,7 @@ mod tests {
             schema: None,
             allowed_tools: Vec::new(),
             cwd: PathBuf::from("/repo"),
+            needs_skills: true,
         };
         assert_eq!(
             OpenCode::argv(&request),

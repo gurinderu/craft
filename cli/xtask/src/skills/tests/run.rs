@@ -61,11 +61,16 @@ pub(super) fn deliveries_for(root: &Path, skills: &[&str]) -> usize {
     let named = craft_review::prompts::skills::named_skills().unwrap();
     let mut all: Vec<String> = skills.iter().map(|s| (*s).to_owned()).collect();
     for n in &named {
-        put(
-            root,
-            &format!("skills/{n}/SKILL.md"),
-            &format!("---\nname: {n}\ndescription: d\n---\n"),
-        );
+        let body = if craft_review::rubric_inline::MARKED_SKILLS.contains(&n.as_str()) {
+            format!(
+                "---\nname: {n}\ndescription: d\n---\n{}\nrubric\n{}\n",
+                craft_review::rubric_inline::LENS_RUBRIC_START,
+                craft_review::rubric_inline::LENS_RUBRIC_END,
+            )
+        } else {
+            format!("---\nname: {n}\ndescription: d\n---\n")
+        };
+        put(root, &format!("skills/{n}/SKILL.md"), &body);
         all.push(n.clone());
     }
     all.sort();

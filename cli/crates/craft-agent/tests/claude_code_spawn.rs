@@ -31,6 +31,7 @@ fn request(cwd: &Path) -> AgentRequest {
         schema: Some(serde_json::json!({"type": "object"})),
         allowed_tools: vec!["Read".into()],
         cwd: cwd.to_path_buf(),
+        needs_skills: true,
     }
 }
 

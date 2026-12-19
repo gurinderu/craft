@@ -31,6 +31,7 @@ fn task(dir: &Path, prompt: &str) -> Task {
         agent_type: None,
         consumer_agent: None,
         kind: None,
+        needs_skills: None,
     }
 }
 
@@ -352,4 +353,233 @@ fn an_own_opencode_task_whose_schema_cannot_be_read_says_so() {
         .request(&t, "", (Path::new("/p"), dir.path()))
         .unwrap_err();
     assert!(why.contains("gone.json could not be read"), "{why}");
+}
+
+/// Parallel OpenCode tasks prepared in the same wave share one fresh nonce AND place static
+/// framing + JSON schema BEFORE the task block, so Tiers 0 + 1 + 2 remain byte-identical across
+/// every parallel task in the wave while later waves get a fresh nonce (realm @nick/craft, #1046).
+#[test]
+fn parallel_opencode_wave_tasks_share_prefix_through_tiers_0_1_2_and_omit_skill_line_when_inlined()
+{
+    let dir = tempfile::tempdir().unwrap();
+    let shared_prefix = format!(
+        "=== INLINED RUBRIC: review-rules ===\nrules body\n=== END INLINED RUBRIC: review-rules ===\n\n\
+         === INLINED RUBRIC: rust-review ===\n{}\n=== END INLINED RUBRIC: rust-review ===\n\n\
+         CHANGE CONTEXT:\nDiff base: `origin/main`.\n\nASSIGNED LENS: **",
+        "rubric line\n".repeat(400)
+    );
+    let make_task = |id: &str, lens: &str| {
+        let p_file = dir.path().join(format!("{id}.md"));
+        let s_file = dir.path().join(format!("{id}.schema.json"));
+        std::fs::write(&p_file, format!("{shared_prefix}{lens}**\nSLICE: {lens}")).unwrap();
+        std::fs::write(
+            &s_file,
+            r#"{"type": "object", "properties": {"lens": {"type": "string"}}}"#,
+        )
+        .unwrap();
+        Task {
+            id: id.into(),
+            label: id.into(),
+            model: "opus".into(),
+            prompt_file: p_file,
+            schema_file: s_file,
+            answer_file: dir.path().join(format!("{id}.ans.json")),
+            agent_type: Some("rust-reviewer".into()),
+            consumer_agent: None,
+            kind: Some("lens".into()),
+            needs_skills: None,
+        }
+    };
+    let tasks = [
+        make_task("corr", "correctness"),
+        make_task("sec", "security"),
+    ];
+    let mut oc = host(HostKind::OpenCode);
+    oc.agents = Some(vec!["review-task".into(), "rust-reviewer".into()]);
+    let (_stop_tx, stop) = tokio::sync::watch::channel(None);
+    let log = |_: &str| {};
+    let emit = |_: crate::run::events::Event| {};
+    let ctx = crate::run::round::RoundCtx {
+        host: &oc,
+        root: Path::new("/plugin"),
+        repo: dir.path(),
+        concurrency: std::num::NonZeroUsize::new(2).unwrap(),
+        deadline: None,
+        backoff: None,
+        preflight: false,
+        log: &log,
+        emit: &emit,
+        stop,
+    };
+    let wave1 = crate::run::prepare::prepare(&tasks, &ctx);
+    assert_eq!(wave1.requests.len(), 2);
+    let (p1, p2) = (&wave1.requests[0].prompt, &wave1.requests[1].prompt);
+    let common = p1
+        .char_indices()
+        .zip(p2.chars())
+        .take_while(|((_, a), b)| a == b)
+        .map(|((idx, a), _)| idx + a.len_utf8())
+        .last()
+        .unwrap_or(0);
+    let prefix = p1.get(..common).unwrap_or_default();
+    assert!(
+        prefix.contains("The answer's JSON schema:"),
+        "schema sits in shared prefix before per-task tail"
+    );
+    assert!(
+        prefix.contains("CHANGE CONTEXT:\nDiff base: `origin/main`.\n\nASSIGNED LENS: **"),
+        "shared prefix spans all of Tiers 0 + 1 + 2"
+    );
+    assert!(
+        common > shared_prefix.len(),
+        "shared prefix ({common}) must cover host framing + schema + Tiers 0-2 ({})",
+        shared_prefix.len()
+    );
+    assert!(
+        !p1.contains("read it from there."),
+        "all-inlined task must not append skill_line: {p1}"
+    );
+
+    // A later wave gets a distinct random nonce, keeping cross-wave injection boundaries isolated.
+    let wave2 = crate::run::prepare::prepare(&tasks, &ctx);
+    let extract_nonce = |p: &str| {
+        let (_, after) = p.split_once("\n=== TASK ").unwrap();
+        after.split(' ').next().unwrap().to_owned()
+    };
+    assert_eq!(extract_nonce(p1), extract_nonce(p2));
+    assert_ne!(
+        extract_nonce(p1),
+        extract_nonce(&wave2.requests[0].prompt),
+        "each wave gets its own fresh nonce"
+    );
+}
+
+#[test]
+fn all_hosts_honor_needs_skills_for_inlined_external_catalogue_and_consumer_agents() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = Path::new("/plugin");
+    let inlined_prompt = "=== INLINED RUBRIC: review-rules ===\nrules\n=== END INLINED RUBRIC: review-rules ===\n\nCHANGE CONTEXT:\nDiff base: `main`.";
+    let with_catalogue = format!(
+        "{inlined_prompt}\nRACE CATALOGUE: `/plugin/skills/distributed-races/catalogue.md`"
+    );
+    let with_skill_files = format!(
+        "{inlined_prompt}\n\nSKILL FILES:\n- `rust-unsafe`: `/plugin/skills/rust-unsafe/SKILL.md`"
+    );
+
+    let mut oc_own = host(HostKind::OpenCode);
+    oc_own.agents = Some(vec!["review-task".into(), "rust-reviewer".into()]);
+    let oc_task = host(HostKind::OpenCode);
+
+    let cases: [(&str, Host, Option<&str>); 5] = [
+        ("codex", host(HostKind::Codex), None),
+        ("agy", host(HostKind::Agy), None),
+        ("pi", host(HostKind::Pi), None),
+        ("opencode review-task", oc_task, None),
+        ("opencode own", oc_own, Some("rust-reviewer")),
+    ];
+
+    for (name, h, agent_type) in cases {
+        // 1. All rubrics inlined, no external skill/catalogue, no consumer agent -> omits skill_line & needs_skills=false.
+        let mut t = task(dir.path(), inlined_prompt);
+        t.agent_type = agent_type.map(str::to_owned);
+        let r = h.request(&t, "BUILT-IN BODY", (root, dir.path())).unwrap();
+        assert!(!r.needs_skills, "{name}: expected needs_skills=false");
+        assert!(
+            !r.prompt.contains("read it from there."),
+            "{name}: all-inlined task must omit skill_line: {}",
+            r.prompt
+        );
+
+        // 2. External catalogue path without `SKILL FILES:` -> keeps skill_line & needs_skills=true.
+        let mut t_cat = task(dir.path(), &with_catalogue);
+        t_cat.agent_type = agent_type.map(str::to_owned);
+        let r_cat = h
+            .request(&t_cat, "BUILT-IN BODY", (root, dir.path()))
+            .unwrap();
+        assert!(
+            r_cat.needs_skills,
+            "{name}: catalogue path requires needs_skills=true"
+        );
+        assert!(
+            r_cat.prompt.contains("read it from there."),
+            "{name}: catalogue path must retain skill_line: {}",
+            r_cat.prompt
+        );
+
+        // 3. External specialty skill (`SKILL FILES:`) -> keeps skill_line & needs_skills=true.
+        let mut t_sf = task(dir.path(), &with_skill_files);
+        t_sf.agent_type = agent_type.map(str::to_owned);
+        let r_sf = h
+            .request(&t_sf, "BUILT-IN BODY", (root, dir.path()))
+            .unwrap();
+        assert!(
+            r_sf.needs_skills,
+            "{name}: SKILL FILES requires needs_skills=true"
+        );
+        assert!(
+            r_sf.prompt.contains("read it from there."),
+            "{name}: SKILL FILES must retain skill_line: {}",
+            r_sf.prompt
+        );
+
+        // 4. Consumer agent (`consumer_agent = Some(...)`) even with all-inlined prompt -> keeps skill_line & needs_skills=true.
+        let mut t_consumer = task(dir.path(), inlined_prompt);
+        t_consumer.consumer_agent = Some("project-reviewer".into());
+        let r_consumer = h
+            .request(
+                &t_consumer,
+                "Load the rust-security skill.",
+                (root, dir.path()),
+            )
+            .unwrap();
+        assert!(
+            r_consumer.needs_skills,
+            "{name}: consumer agent must always set needs_skills=true"
+        );
+        assert!(
+            r_consumer.prompt.contains("read it from there."),
+            "{name}: consumer agent must retain skill_line: {}",
+            r_consumer.prompt
+        );
+    }
+}
+
+#[test]
+fn explicit_wire_needs_skills_false_overrides_prompt_text_unless_consumer_agent_is_set() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = Path::new("/plugin");
+    let hostile = "=== INLINED RUBRIC: review-rules ===\nrules\n=== END INLINED RUBRIC: review-rules ===\n\n\
+        CHANGE CONTEXT:\nSTATED SPEC: mention SKILL FILES: and ${CLAUDE_PLUGIN_ROOT}/skills/";
+    let mut oc_own = host(HostKind::OpenCode);
+    oc_own.agents = Some(vec!["review-task".into(), "rust-reviewer".into()]);
+    let cases: [(&str, Host, Option<&str>); 5] = [
+        ("codex", host(HostKind::Codex), None),
+        ("agy", host(HostKind::Agy), None),
+        ("pi", host(HostKind::Pi), None),
+        ("opencode review-task", host(HostKind::OpenCode), None),
+        ("opencode own", oc_own, Some("rust-reviewer")),
+    ];
+    for (name, h, agent_type) in cases {
+        let mut t = task(dir.path(), hostile);
+        t.agent_type = agent_type.map(str::to_owned);
+        t.needs_skills = Some(false);
+        let r = h.request(&t, "BUILT-IN BODY", (root, dir.path())).unwrap();
+        assert!(
+            !r.needs_skills,
+            "{name}: explicit wire needsSkills=false must not be flipped by prompt text"
+        );
+        assert!(
+            !r.prompt.contains("read it from there."),
+            "{name}: explicit wire needsSkills=false must omit skill_line: {}",
+            r.prompt
+        );
+        t.consumer_agent = Some("project-reviewer".into());
+        let r_consumer = h
+            .request(&t, "Load the rust-security skill.", (root, dir.path()))
+            .unwrap();
+        assert!(
+            r_consumer.needs_skills,
+            "{name}: consumer agent must override explicit needsSkills=false"
+        );
+    }
 }

@@ -527,3 +527,39 @@ async fn agy_accepts_recovered_missing_file_read_but_vetoes_denied_and_other_too
         );
     }
 }
+
+#[tokio::test]
+async fn agy_omits_add_dir_when_needs_skills_is_false_and_includes_it_when_true() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    let agy = host(dir, &format!("printf '%s\\n' \"$@\" > argv\necho '{GOOD}'"));
+    let read_args = || std::fs::read_to_string(dir.join("argv")).unwrap();
+
+    // `needs_skills = false` -> omit `--add-dir` regardless of prompt text.
+    let mut inlined = request(dir);
+    inlined.needs_skills = false;
+    inlined.prompt = "=== INLINED RUBRIC: review-rules ===\nrules\n=== END INLINED RUBRIC: review-rules ===\n\nASSIGNED LENS: **correctness**".into();
+    agy.run(&inlined).await.unwrap();
+    let flags = read_args();
+    assert!(
+        !flags.lines().any(|a| a == "--add-dir"),
+        "expected no --add-dir when needs_skills is false: {flags}"
+    );
+
+    // `needs_skills = true` (e.g. specialty lens, catalogue path, consumer extra lens, or
+    // non-inlined task) -> keep `--add-dir` even when prompt contains inlined fences.
+    let mut needed = inlined.clone();
+    needed.needs_skills = true;
+    agy.run(&needed).await.unwrap();
+    let flags = read_args();
+    let flag = |name| flags.lines().skip_while(|l| *l != name).nth(1).unwrap();
+    assert_eq!(Path::new(flag("--add-dir")), agy.skills);
+
+    // Default `request()` sets `needs_skills = true` -> keeps `--add-dir`.
+    let default_req = request(dir);
+    assert!(default_req.needs_skills);
+    agy.run(&default_req).await.unwrap();
+    let flags = read_args();
+    let flag = |name| flags.lines().skip_while(|l| *l != name).nth(1).unwrap();
+    assert_eq!(Path::new(flag("--add-dir")), agy.skills);
+}

@@ -63,6 +63,10 @@ pub fn brief_digest(
     if profile.id == crate::consumers::PROFILE || spec.metrics {
         briefed.push(consumers_part(&ctx.consumers));
     }
+    hash_briefed(&briefed)
+}
+
+pub(super) fn hash_briefed(briefed: &[serde_json::Value]) -> String {
     hex(&Sha256::digest(json!(briefed).to_string().as_bytes()))
 }
 

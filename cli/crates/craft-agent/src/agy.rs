@@ -68,12 +68,10 @@ impl AgentBackend for Agy {
             let mut file = tempfile::Builder::new().suffix(".json").tempfile()?;
             file.write_all(schema.to_string().as_bytes())?;
             let path = file.into_temp_path();
-            args.extend([
-                "--json-schema".into(),
-                path.display().to_string(),
-                "--add-dir".into(),
-                self.skills.display().to_string(),
-            ]);
+            args.extend(["--json-schema".into(), path.display().to_string()]);
+            if request.needs_skills {
+                args.extend(["--add-dir".into(), self.skills.display().to_string()]);
+            }
             Some(path)
         } else {
             None

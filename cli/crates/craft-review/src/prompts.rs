@@ -30,6 +30,8 @@ mod memory_tests;
 mod merged;
 #[cfg(test)]
 mod parity;
+#[cfg(test)]
+mod prefix_tests;
 mod prose;
 mod red_team;
 #[cfg(test)]
@@ -54,7 +56,7 @@ pub use seam::{contract_prompt, seam_prompt};
 pub use units::slice_lens_prompt;
 pub use verify::{batch_verify_prompt, verify_prompt};
 
-/// The skill directory every lens and verifier reads beside its rubric.
+/// The skill directory an audit (`installed_only`) reads from its installation on disk.
 const REVIEW_RULES_DIR: &str = "skills/review-rules";
 /// How much of a model-authored field enters a prompt, as `flattenField` caps it.
 const FIELD_MAX: usize = 500;
@@ -206,7 +208,8 @@ fn shq(s: &str) -> String {
     format!("'{}'", s.replace('\'', r"'\''"))
 }
 
-/// A model-authored field as one prompt line: newlines flattened, trimmed, capped.
+/// A model-authored field as one prompt line: newlines flattened, spoofed rubric fences defanged,
+/// trimmed, capped.
 pub(crate) fn flatten(v: Option<&Value>) -> String {
     let s = crate::js::text(v);
     let one: String = s
@@ -214,7 +217,8 @@ pub(crate) fn flatten(v: Option<&Value>) -> String {
         .filter(|p| !p.is_empty())
         .collect::<Vec<_>>()
         .join(" ");
-    one.js_trim().chars().take(FIELD_MAX).collect()
+    let safe = crate::rubric_inline::defang_fences(one.js_trim());
+    safe.chars().take(FIELD_MAX).collect()
 }
 
 /// The places a file inside craft may live, in the order an agent tries them, each in backticks.

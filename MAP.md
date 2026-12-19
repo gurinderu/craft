@@ -129,7 +129,8 @@ resolved once at load by
 `inherit/lenses/onto.rs`), each profile's own lenses checked first by `inherit/own.rs`, a refined lens's
 brief told by `profile/refine.rs` through `content/prompts/lens-refinement.md`) — is data under `content/`, beside the parity files shared with the CLI's tests (`content/parity/`), compiled into the binary; an engine may inline a `content/` file through a shared module (none does now), so each content file's base name stays unique;
 `triage-findings`' prompts and answer schemas (`content/prompts/triage-*.md`, `content/schemas/triage-*.schema.json`)
-are the binary's, as the review's are.
+are the binary's, as the review's are. Review prompts (`content/prompts/{lens,lens-confined,lens-negative-space,verify,verify-batch,adjudicate}.md`)
+order shared cacheable context first (Tier 0 static instructions + compiled-in `review-rules`, Tier 1 profile rubric sliced deterministically from `skills/` via `<!-- lens-rubric:start -->`/`<!-- lens-rubric:end -->` markers in `cli/crates/craft-review/src/rubric_inline.rs` — including `rust-review/api-design.md` and adjudicator `review-rules` — and checked by `cargo xtask check-skills`, Tier 2 wave-shared change context) before the per-task Tier 3 tail; verifiers inline only `fp-rules.md` (never `SKILL.md`), `craft-audit` keeps `installed_only` disk reads, OpenCode shares one fresh nonce per parallel wave in `cli/bin/craft/src/run/{prepare,host}.rs` with framing and schema ahead of the task block, `cli/crates/craft-agent/src/pi.rs` sends prompts above 32 KiB on piped stdin (with concurrent stdin feed and stdout/stderr drain in `subprocess::output`) to avoid `E2BIG`, and `cli/crates/craft-agent/src/agy.rs` omits `--add-dir <skills>` via explicit `AgentRequest.needs_skills` when all rubrics are inlined and no external skill or consumer agent body remains.
 
 | Workflow | Composes | Output |
 |---|---|---|

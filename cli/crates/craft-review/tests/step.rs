@@ -191,7 +191,7 @@ fn a_full_run_goes_scout_lenses_two_rounds_dedup_verify_done() {
     assert_contains_all(
         &prompt_of(&s["tasks"][2]),
         &[
-            "You are the **intent** review lens for a Rust diff",
+            "ASSIGNED LENS: **intent** (a Rust diff)",
             "INTENT (what the change should do): add f, which never fails",
             "HOT FILES (scrutinize harder): src/lib.rs",
             "REPO RULES `AGENTS.md`",

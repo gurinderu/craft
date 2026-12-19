@@ -17,6 +17,7 @@ agent. A Rust or other source file whose changed lines hold a query string (a `s
 `UPDATE … SET`, `DELETE FROM` or `WITH`) also gets the `sql-queries` lens in its own profile's
 review. There is no mechanical SQL gate: the verdict rests on the lenses and their verifiers.
 
+<!-- lens-rubric:start -->
 ## Facts the checklist rests on
 
 Lock levels (PostgreSQL docs, "Explicit Locking" and `ALTER TABLE`):
@@ -129,3 +130,4 @@ By the harm cap of `review-rules` (`severity.md`), never above it:
 - **not a finding** — keyword case, formatting, alias or constraint naming, style.
 
 Table size and traffic are premises: cite where they were seen, or say they are unknown.
+<!-- lens-rubric:end -->

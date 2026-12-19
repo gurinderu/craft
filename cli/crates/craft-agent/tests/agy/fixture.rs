@@ -28,6 +28,7 @@ pub(super) fn request(dir: &Path) -> AgentRequest {
         schema: Some(json!({"type":"object","properties":{"a":{"type":"string"}}})),
         allowed_tools: Vec::new(),
         cwd: dir.to_owned(),
+        needs_skills: true,
     }
 }
 

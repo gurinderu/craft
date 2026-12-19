@@ -106,13 +106,11 @@ fn a_lens_two_profiles_plan_over_their_parts_is_one_check_with_each_refinement_f
         p.contains("-- '*.rs' ':(literal)deploy/app.yaml'`"),
         "both parts read: {p}"
     );
-    assert!(p.contains("for a Rust and source diff"), "{p}");
+    assert!(p.contains("(a Rust and source diff)"), "{p}");
     assert!(
-        p.contains(
-            "Load the rust-review skill for the rubric of the Rust files and the review-rules \
-             skill for the rubric of the source files and the rust-navigation skill for context \
-             expansion of the Rust files."
-        ),
+        p.contains("=== INLINED RUBRIC: rust-review ===")
+            && p.contains("=== INLINED RUBRIC: rust-navigation ===")
+            && p.contains("=== INLINED RUBRIC: review-rules ==="),
         "{p}"
     );
     assert!(

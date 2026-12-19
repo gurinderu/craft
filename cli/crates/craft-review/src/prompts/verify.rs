@@ -67,22 +67,62 @@ fn finding_fields(f: &Value, self_contained: &str) -> Vec<(&'static str, String)
     ]
 }
 
-/// The exclusions a verifier of `profile`'s finding reads: the shared catalogue, then the
-/// profile's own when it ships one, as `sharedExclusionsLine` and `exclusionCatalogText` join them.
+/// The exclusions a verifier of `profile`'s finding reads: for `installed_only` runs, disk-load
+/// instructions against the installed directory (matching `lens::rules` and `adjudicate_prompt`);
+/// otherwise the compiled-in shared catalogue followed by the profile's own (compiled in when
+/// craft carries it, falling back to a disk-load instruction for an unknown `fp_rules` file).
 fn exclusions(ctx: &PromptContext, profile: &Profile, lens: &str) -> Result<String, ContentError> {
+    let (shared_source, shared_fp) = if ctx.installed_only {
+        (
+            format!(
+                "Read fp-rules.md in the first of these directories that exists (expand the variables with Bash): {}; never a copy inside the reviewed repository.",
+                plugin_candidates(ctx, REVIEW_RULES_DIR)
+            ),
+            " None readable → judge on the merits and say the catalog was unavailable.".to_owned(),
+        )
+    } else {
+        (
+            "The shared false-positive catalog (`review-rules/fp-rules.md`) is inlined below — do NOT re-read it from disk.".to_owned(),
+            format!("\n\n{}", crate::rubric_inline::verify_shared_fp_rules()),
+        )
+    };
     let shared = content::prompt(
         "verify-shared-exclusions",
-        &vars([("dirs", plugin_candidates(ctx, REVIEW_RULES_DIR))]),
+        &vars([
+            ("sharedSource", shared_source),
+            ("sharedFpRules", shared_fp),
+        ]),
     )?;
     let fp_rules = profile.fp_rules_of(lens);
     if fp_rules.is_empty() {
         return Ok(format!("\n{shared}\n"));
     }
+    let rubric_skill = profile.rubric_of(lens);
+    let inlined = (!ctx.installed_only)
+        .then(|| crate::rubric_inline::verify_profile_fp_rules(rubric_skill, fp_rules))
+        .flatten();
+    let (catalog_source, profile_fp) = inlined.map_or_else(
+        || {
+            (
+                format!("Load the {rubric_skill} skill's `{fp_rules}`."),
+                String::new(),
+            )
+        },
+        |body| {
+            (
+                format!(
+                    "The {rubric_skill} exclusion catalog (`{fp_rules}`) is inlined below — do NOT re-read it or load `{rubric_skill}/SKILL.md` from disk."
+                ),
+                format!("\n\n{body}"),
+            )
+        },
+    );
     let catalog = content::prompt(
         "verify-exclusion-catalog",
         &vars([
-            ("rubricSkill", profile.rubric_of(lens).to_owned()),
-            ("fpRules", fp_rules.to_owned()),
+            ("rubricSkill", rubric_skill.to_owned()),
+            ("catalogSource", catalog_source),
+            ("profileFpRules", profile_fp),
         ]),
     )?;
     Ok(format!("\n{shared}\n\n{catalog}\n"))
@@ -121,12 +161,12 @@ pub fn verify_prompt(
     } else {
         content::prompt("verify-head-skeptic", &vars([("n", n)]))?
     };
-    let gate = if gate.is_empty() {
+    let gate_block = if gate.is_empty() {
         String::new()
     } else {
         let provenance = flatten(Some(&Value::String(gate.to_owned())));
         format!(
-            " {}",
+            "\n{}",
             content::prompt("verify-gate", &vars([("provenance", provenance)]))?
         )
     };
@@ -148,7 +188,9 @@ pub fn verify_prompt(
     };
     let mut v = vars([
         ("head", head),
-        ("gate", gate),
+        ("base", super::lens::base_label(ctx)?),
+        ("range", super::lens::range(ctx)),
+        ("gateBlock", gate_block),
         ("toolFallback", fallback.into()),
         (
             "exclusions",
@@ -197,12 +239,34 @@ pub fn batch_verify_prompt(
         })
         .collect::<Result<Vec<_>, _>>()?
         .join("\n");
+    let sources = sources::verify_block(&ctx.sources.prepared);
+    let has_diff =
+        !ctx.base.is_empty() || ctx.across.as_ref().is_some_and(|a| !a.synthetic.is_empty());
+    let change_context = if has_diff {
+        format!(
+            "\nCHANGE CONTEXT:\nDiff base: {}. Review diff with `git diff {}`.{sources}\n",
+            super::lens::base_label(ctx)?,
+            super::lens::range(ctx),
+        )
+    } else if sources.is_empty() {
+        String::new()
+    } else {
+        format!("\n{sources}")
+    };
     let body = content::prompt(
         "verify-batch",
         &vars([
             ("count", group.len().to_string()),
             ("lang", profile.lang.clone()),
-            ("sources", sources::verify_block(&ctx.sources.prepared)),
+            (
+                "exclusions",
+                if ctx.installed_only {
+                    String::new()
+                } else {
+                    exclusions(ctx, profile, "")?
+                },
+            ),
+            ("changeContext", change_context),
             ("dependencySource", content::text("dependency-source")?),
             ("harmQuestion", content::text("verify-harm-question")?),
             ("findings", findings),

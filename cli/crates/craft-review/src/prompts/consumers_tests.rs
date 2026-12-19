@@ -101,7 +101,7 @@ fn a_lens_of_another_profile_carries_no_consumers_block() {
         let profile = Profile::load(id).unwrap();
         for name in names {
             let got = lens(&ctx, &profile, name);
-            assert!(!got.contains("CONSUMERS"), "{id} {name}: {got}");
+            assert!(!got.contains("CONSUMERS: "), "{id} {name}: {got}");
             assert!(!got.contains("call_11"), "{id} {name}: {got}");
         }
     }
@@ -165,7 +165,7 @@ fn a_directory_slice_carries_its_own_symbols_and_no_commit_log_the_whole_diff_ke
     assert!(mine.contains("- crates/c/src/y.rs:22: call_22()"), "{mine}");
     assert!(!mine.contains("feat: the commit log"), "{mine}");
     let other = slice_lens_prompt(&ctx, &at, &slice("crates/b/src/lib.rs")).unwrap();
-    assert!(!other.contains("CONSUMERS"), "{other}");
+    assert!(!other.contains("CONSUMERS: "), "{other}");
     assert!(
         lens_prompt(&ctx, &at)
             .unwrap()

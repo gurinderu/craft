@@ -3,7 +3,7 @@
 
 mod common;
 
-use common::{answers, finding, fixture, ids, lens, opts, small_run};
+use common::{answers, finding, fixture, ids, lens, opts, scout, small_run, submit};
 use craft_review::state;
 use craft_review::step;
 use serde_json::{Value, json};
@@ -39,15 +39,10 @@ fn no_task_names_an_agent_so_every_one_runs_on_the_hosts_task_agent() {
     );
     let p = common::prompt_of(&s["tasks"][0]);
     assert!(
-        p.contains("SKILL FILES") && p.contains("- `rust-review`: `"),
-        "{p}"
-    );
-    let (_, block) = p.split_once("SKILL FILES").unwrap();
-    assert!(
-        block.contains("read each one WHOLE with the Read tool")
-            && block.contains("never `head`")
-            && block.contains("list each file you read whole in `rubricRead`"),
-        "the block tells the lens to read its rubric whole and say so: {block}"
+        p.contains("=== INLINED RUBRIC: rust-review ===")
+            && p.contains("=== INLINED RUBRIC: review-rules ===")
+            && !p.contains("\nSKILL FILES:"),
+        "core Rust rubrics are inlined directly without disk SKILL FILES: {p}"
     );
     let mut medium = finding("Medium", 2);
     medium["title"] = json!("another");
@@ -128,15 +123,30 @@ fn a_run_with_no_degraded_note_says_nothing_of_it() {
 fn a_lens_that_read_no_rubric_file_whole_is_named_as_degraded() {
     let repo = fixture(true);
     let out = tempfile::tempdir().unwrap();
-    let (run, s) = small_run(repo.path(), out.path());
-    let p = common::prompt_of(&s["tasks"][0]);
+    let run = out.path().join("run");
+    step::start(&opts(repo.path(), out.path())).unwrap();
+    // `safety` and `concurrency` require external specialty skills (`rust-unsafe`,
+    // `rust-concurrency`) via `SKILL FILES:`; `correctness`, `intent`, `tests` are all-inlined.
+    let s = submit(
+        &run,
+        json!({"scout-rust": scout("small", &["safety", "concurrency"])}),
+    );
+    let safety_task = s["tasks"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|t| t["id"] == "lens-rust-safety-r1")
+        .unwrap();
+    let p = common::prompt_of(safety_task);
     assert!(
-        p.contains("RUBRIC (required)") && p.contains("`rubricRead`"),
+        p.contains("SKILL FILES:")
+            && p.contains("- `rust-unsafe`: `")
+            && p.contains("`rubricRead`"),
         "{p}"
     );
     // The lens's answer schema offers the field, else no lens could answer it.
     let schema: Value = serde_json::from_str(
-        &std::fs::read_to_string(s["tasks"][0]["schemaFile"].as_str().unwrap()).unwrap(),
+        &std::fs::read_to_string(safety_task["schemaFile"].as_str().unwrap()).unwrap(),
     )
     .unwrap();
     let field = &schema["properties"]["rubricRead"];
@@ -145,21 +155,27 @@ fn a_lens_that_read_no_rubric_file_whole_is_named_as_degraded() {
         (json!("array"), json!("string")),
         "{schema}"
     );
-    let mut skimmed = lens("errors", &[]);
-    skimmed["rubricRead"] = json!(["/plugin/skills/rust-review/rules.md"]);
-    let mut silent = lens("intent", &[]);
+    let mut skimmed = lens("safety", &[]);
+    skimmed["rubricRead"] = json!(["/plugin/skills/rust-unsafe/rules.md"]);
+    let mut silent = lens("concurrency", &[]);
     silent.as_object_mut().unwrap().remove("rubricRead");
+    let mut corr_empty = lens("correctness", &[]);
+    corr_empty["rubricRead"] = json!([]);
     let round = json!({
-        "lens-rust-errors-r1": skimmed, "lens-rust-correctness-r1": lens("correctness", &[]), "lens-rust-intent-r1": silent, "lens-rust-tests-r1": lens("tests", &[]),
+        "lens-rust-safety-r1": skimmed,
+        "lens-rust-concurrency-r1": silent,
+        "lens-rust-correctness-r1": corr_empty,
+        "lens-rust-intent-r1": lens("intent", &[]),
+        "lens-rust-tests-r1": lens("tests", &[]),
     });
     let s = step::submit(&run, Some(&answers(round))).unwrap();
     assert_eq!(s["verdict"], json!("Approve"), "the verdict stands: {s}");
     let degraded = s["degraded"].to_string();
     assert!(
         degraded.contains("2 lens task(s) named no rubric file they read whole")
-            && degraded.contains("lens:rust:errors r1")
-            && degraded.contains("lens:rust:intent r1")
-            && !degraded.contains("performance"),
+            && degraded.contains("lens:rust:safety r1")
+            && degraded.contains("lens:rust:concurrency r1")
+            && !degraded.contains("correctness"),
         "{degraded}"
     );
 }

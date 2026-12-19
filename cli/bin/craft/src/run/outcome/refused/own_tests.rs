@@ -17,6 +17,7 @@ fn task_under(home: &Path) -> Task {
         agent_type: None,
         consumer_agent: None,
         kind: None,
+        needs_skills: None,
     }
 }
 

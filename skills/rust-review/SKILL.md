@@ -97,6 +97,7 @@ Establish each signal:
 
 If any `fmt`/`clippy`/`test`/`build` signal is red (a local run, or a red CI check that runs it), stop and report — don't review further. A green gate — green by your own runs — is the floor, not the ceiling: it means the change is *reviewable*, not that it's good.
 
+<!-- lens-rubric:start -->
 ## Step 1.5 — Resolve dependency context
 
 Review against the crate versions the project **actually pins**, not against crates-in-the-abstract.
@@ -229,6 +230,7 @@ library-author concerns the general checklist above doesn't — missing common-t
 `Deref`-as-inheritance, out-parameters, unsealed extensible traits, leaking unstable deps, absent
 `CHANGELOG`/metadata. Each item points at the craft skill that owns the fix. Skip it for
 application-internal code.
+<!-- lens-rubric:end -->
 
 ## Review lenses
 
@@ -311,6 +313,7 @@ semver-checks check) — what tells two lints under one catalog rule apart — a
 tool's own message verbatim: a seed without `toolRule` goes to the match judge, and when the judge gives
 no verdict only a record with the very same title sets it aside; the report lists those titles verbatim.
 
+<!-- lens-rubric:start -->
 ## Severity magnitude — measure it, don't inherit it (`SAF-009`)
 
 "Same class as that other finding" is a claim about **mechanism**, not about severity. A shared root
@@ -395,6 +398,7 @@ it discards a real bug silently. Uncertain and unable to check? That is Suspecte
 An off-site premise nobody could pin costs a finding its Confirmed tier — it drops to Suspected,
 never to refuted. Unsupported is not disproven, and burying it as "refuted" would keep a possibly
 real defect out of every later round.
+<!-- lens-rubric:end -->
 
 ## Verification protocol
 

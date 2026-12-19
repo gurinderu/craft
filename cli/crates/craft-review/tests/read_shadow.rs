@@ -155,9 +155,9 @@ fn a_lens_that_read_no_rubric_is_filed_as_an_incomplete_read() {
         let mut answers = serde_json::Map::new();
         for id in ids(&s) {
             let a = if id.starts_with("scout-") {
-                scout("small", &["errors"])
-            } else if id == "lens-rust-errors-r1" {
-                json!({"lens": "errors", "findings": [], "setAside": [], "rubricRead": []})
+                scout("small", &["safety"])
+            } else if id == "lens-rust-safety-r1" {
+                json!({"lens": "safety", "findings": [], "setAside": [], "rubricRead": []})
             } else {
                 let name = id.strip_prefix("lens-rust-").unwrap();
                 lens(name.split('-').next().unwrap(), &[])
@@ -177,7 +177,7 @@ fn a_lens_that_read_no_rubric_is_filed_as_an_incomplete_read() {
             .clone()
     };
     assert_eq!(
-        (complete("errors"), complete("tests")),
+        (complete("safety"), complete("tests")),
         (json!(false), json!(true))
     );
 }

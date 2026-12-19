@@ -80,9 +80,6 @@ pub fn merged_lens_prompt(
             })
             .collect::<Result<Vec<_>, _>>()?;
         let mut v = merge(&langs, &each);
-        let (rubric, nav) = load_line(members);
-        v.insert("rubricSkill".into(), rubric);
-        v.insert("navLoad".into(), nav);
         v.insert("brief".into(), spec.brief_text()?);
         // One memory block over every member's files, capped as one lens's (realm @nick/craft,
         // node #874): each member's, said for its language, would repeat the records shared.
@@ -145,7 +142,7 @@ mod memory;
 mod vars;
 use memory::check_pathspec;
 pub use memory::merged_memory_shown;
-use vars::{joined, load_line, merge, plan_lines};
+use vars::{joined, merge, plan_lines};
 
 #[cfg(test)]
 mod memory_tests;

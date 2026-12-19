@@ -646,6 +646,7 @@ fn save_and_next_with(
     let setup = said.post.cloned().unwrap_or_default();
     crate::prompts::skills::keep_unresolved(run);
     publish::deliver(dir, run, &setup)?;
+    handoff::mark_inline_only(run)?;
     handoff::write_pending(dir, run)?;
     save(dir, run)?;
     set_aside(dir, run, aside, save)?;

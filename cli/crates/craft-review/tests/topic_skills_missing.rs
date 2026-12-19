@@ -10,7 +10,7 @@ mod common;
 
 use std::path::{Path, PathBuf};
 
-use common::topic::{delivery, path_of, picked, prompt};
+use common::topic::{delivery, picked, prompt};
 use common::{answers, fixture, ids, lens, verdict};
 use craft_review::step;
 use serde_json::{Value, json};
@@ -79,7 +79,7 @@ fn a_plugin_without_the_topic_skill_says_so_in_the_prompt_and_the_report() {
         p.contains("- `rust-unsafe`: no absolute path is known to this run"),
         "a skill craft names and the plugin lacks is said, never passed over: {p}"
     );
-    assert!(path_of(&p, "rust-review").is_some(), "{p}");
+    assert!(p.contains("=== INLINED RUBRIC: rust-review ==="), "{p}");
     for _ in 0..8 {
         if s["done"] == json!(true) {
             break;
