@@ -8,7 +8,8 @@ mod watch;
 
 pub use page::pi_diagnostics;
 pub use paths::{
-    has_traversal_segment, is_sensitive_cache_root, is_sensitive_dir, strip_windows_verbatim,
+    has_traversal_segment, is_sensitive_cache_root, is_sensitive_dir, paths_equal,
+    strip_windows_verbatim,
 };
 
 use std::io::Write;
@@ -119,11 +120,25 @@ fn settings(extra_read_files: &[PathBuf]) -> String {
     .to_string()
 }
 
+#[cfg(test)]
 fn valid_read_dir(path: &Path) -> Option<String> {
-    valid_read_dir_with_home(path, paths::ambient_home().as_deref())
+    valid_read_dir_with_home_and_sources(
+        path,
+        paths::ambient_home().as_deref(),
+        paths::ambient_sources_dir().as_deref(),
+    )
 }
 
+#[cfg(test)]
 fn valid_read_dir_with_home(path: &Path, home: Option<&Path>) -> Option<String> {
+    valid_read_dir_with_home_and_sources(path, home, None)
+}
+
+fn valid_read_dir_with_home_and_sources(
+    path: &Path,
+    home: Option<&Path>,
+    sources_root: Option<&Path>,
+) -> Option<String> {
     if !path.is_absolute() || has_traversal_segment(path) {
         return None;
     }
@@ -136,13 +151,25 @@ fn valid_read_dir_with_home(path: &Path, home: Option<&Path>) -> Option<String> 
         return None;
     }
     let canonical = strip_windows_verbatim(&std::fs::canonicalize(&normalized).ok()?);
-    if is_sensitive_dir(&normalized, &canonical, home) {
+    if paths::is_sensitive_dir_with_case_and_sources(
+        &normalized,
+        &canonical,
+        home,
+        sources_root,
+        paths::CASE_INSENSITIVE_PATHS,
+    ) {
         return None;
     }
     Some(text.to_owned())
 }
 
-fn add_dir_args(skills: &Path, needs_skills: bool, extra_read_dirs: &[PathBuf]) -> Vec<String> {
+fn add_dir_args_with(
+    skills: &Path,
+    needs_skills: bool,
+    extra_read_dirs: &[PathBuf],
+    home: Option<&Path>,
+    sources_root: Option<&Path>,
+) -> Vec<String> {
     let mut dirs = Vec::new();
     let mut seen: Vec<PathBuf> = Vec::new();
     if needs_skills {
@@ -150,7 +177,7 @@ fn add_dir_args(skills: &Path, needs_skills: bool, extra_read_dirs: &[PathBuf]) 
         seen.push(skills.components().collect());
     }
     for dir in extra_read_dirs {
-        let Some(valid) = valid_read_dir(dir) else {
+        let Some(valid) = valid_read_dir_with_home_and_sources(dir, home, sources_root) else {
             continue;
         };
         let norm = PathBuf::from(&valid);
@@ -160,6 +187,18 @@ fn add_dir_args(skills: &Path, needs_skills: bool, extra_read_dirs: &[PathBuf]) 
         }
     }
     dirs
+}
+
+fn add_dir_args(skills: &Path, needs_skills: bool, extra_read_dirs: &[PathBuf]) -> Vec<String> {
+    let home = paths::ambient_home();
+    let sources_root = paths::ambient_sources_dir();
+    add_dir_args_with(
+        skills,
+        needs_skills,
+        extra_read_dirs,
+        home.as_deref(),
+        sources_root.as_deref(),
+    )
 }
 
 impl AgentBackend for Agy {
