@@ -60,7 +60,10 @@ fn a_lens_prompt_carries_the_records_of_its_slice_after_what_was_already_found()
         p.contains("  History: PR #5 merged 2026-05-02, in no tag"),
         "{p}"
     );
-    assert!(p.contains("Return {lens, findings[], setAside[]}."), "{p}");
+    assert!(
+        p.contains("Return {lens, rubricRead[], findings[], setAside[]};"),
+        "{p}"
+    );
     assert!(!render(&ctx, "'*.nix'").contains("PROJECT MEMORY"));
 }
 
