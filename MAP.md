@@ -671,8 +671,8 @@ shared native driver with `--backend agy`. For a single bare `--models <slug>` (
 and derives verified lower `sonnet`/`haiku` tiers within the same Gemini or Claude family (falling back monotonically
 `haiku` -> `sonnet` -> anchor when a candidate is absent from the catalog, or to the anchor if `agy models` fails;
 each distinct derived slug used by the command is probed up-front by `run/preflight.rs`, which stops the run on a
-refusal), while preserving explicit `tier=model` specs and omitted `--models` untouched (`agy_tests.rs`). `cli/crates/craft-agent/src/agy.rs` sends one user event on stdin
-and the schema by file, and allows reading the run's trusted regular `consumers.json` without exposing the rest of the run directory (`agy/settings_tests.rs`); `agy/reply.rs` reads the terminal result, tool errors and usage; `agy/watch.rs`
+refusal), while preserving explicit `tier=model` specs and omitted `--models` untouched (`agy_tests.rs`). `cli/bin/craft/src/run/host.rs` derives each `agy` task's trusted per-run `consumers.json` and prepared external source directories from `<run_dir>/state.json` (`context.sources.prepared[].dir`), validated through the shared allowlist `craft_agent::agy::valid_prepared_source_dir` (`host_tests.rs`). `cli/crates/craft-agent/src/agy.rs` (`agy/paths.rs`) sends one user event on stdin
+and the schema by file, filters `extra_read_dirs` through `valid_prepared_source_dir` before passing `--add-dir` (strictly allowing only real non-symlink `<sources_root>/<host>/.../<name>.<12-hex>@<rev>` leaves under the resolved `CRAFT_SOURCES_DIR` or `<home>/.craft/sources`, failing closed when unknown), and allows reading the run's trusted regular `consumers.json` without exposing the rest of the run directory (`agy/settings_tests.rs`); `agy/reply.rs` reads the terminal result, tool errors and usage; `agy/watch.rs`
 runs an incremental column-0 stderr login-prompt watcher (`agy/watch_tests.rs` exercises it).
 `agy/page.rs` filters proxy responses from diagnostics, with `agy::pi_diagnostics` for Pi's narrower page
 signatures. `agy/page/markup.rs` finds page boundaries; `agy/page/tests.rs` exercises the filter. Transport tests

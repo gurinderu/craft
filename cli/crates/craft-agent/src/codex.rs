@@ -172,6 +172,7 @@ mod tests {
             cwd: PathBuf::from("/repo"),
             needs_skills: true,
             extra_read_files: Vec::new(),
+            extra_read_dirs: Vec::new(),
         };
         let argv = Codex::argv(&request, Some(Path::new("/s.json")), Path::new("/a.json"));
         assert_eq!(

@@ -36,6 +36,7 @@ fn request(cwd: &Path) -> AgentRequest {
         cwd: cwd.to_path_buf(),
         needs_skills: true,
         extra_read_files: Vec::new(),
+        extra_read_dirs: Vec::new(),
     }
 }
 
