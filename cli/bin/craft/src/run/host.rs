@@ -4,7 +4,7 @@
 //! (`craft_agent::codex`, `craft_agent::pi`, `craft_agent::agy`, `craft_agent::opencode`).
 
 use std::hash::{BuildHasher, Hasher, RandomState};
-use std::path::{Component, Path, PathBuf};
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, LazyLock};
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -227,19 +227,6 @@ impl Host {
     }
 }
 
-fn has_traversal_segment(path: &Path) -> bool {
-    if path
-        .components()
-        .any(|c| matches!(c, Component::ParentDir | Component::CurDir))
-    {
-        return true;
-    }
-    path.as_os_str()
-        .as_encoded_bytes()
-        .split(|&b| b == b'/' || (cfg!(windows) && b == b'\\'))
-        .any(|seg| seg == b"." || seg == b"..")
-}
-
 /// Returns the `<run_dir>` parent of an absolute `<run_dir>/tasks/<file>` prompt path,
 /// rejecting relative paths and traversal in the trailing `tasks` or `<file>` segments.
 fn prompt_run_dir(prompt_file: &Path) -> Option<&Path> {
@@ -264,7 +251,7 @@ fn prompt_run_dir(prompt_file: &Path) -> Option<&Path> {
 
 fn resolved_run_dir(prompt_file: &Path) -> Option<PathBuf> {
     let run_dir = prompt_run_dir(prompt_file)?;
-    if has_traversal_segment(run_dir) {
+    if craft_agent::agy::has_traversal_segment(run_dir) {
         let canonical = std::fs::canonicalize(run_dir).ok()?;
         Some(craft_agent::agy::strip_windows_verbatim(&canonical))
     } else {
@@ -287,49 +274,18 @@ fn agy_extra_read_files(task: &Task) -> Vec<PathBuf> {
     }
 }
 
-fn overlaps_runs(cache: &Path, home: &Path) -> bool {
-    let runs = home.join(".craft").join("runs");
-    runs.starts_with(cache) || cache.starts_with(&runs)
-}
-
-fn canonical_overlaps_runs(canon_cache: &Path, norm_home: &Path) -> bool {
-    if let Ok(ch) = std::fs::canonicalize(norm_home)
-        && overlaps_runs(canon_cache, &craft_agent::agy::strip_windows_verbatim(&ch))
-    {
-        return true;
-    }
-    if let Ok(cr) = std::fs::canonicalize(norm_home.join(".craft").join("runs")) {
-        let cr = craft_agent::agy::strip_windows_verbatim(&cr);
-        if cr.starts_with(canon_cache) || canon_cache.starts_with(&cr) {
-            return true;
-        }
-    }
-    false
-}
-
 fn valid_cache_root(cache_root: &Path, home: Option<&Path>) -> Option<(PathBuf, PathBuf)> {
-    if !cache_root.is_absolute() || has_traversal_segment(cache_root) {
+    if !cache_root.is_absolute() || craft_agent::agy::has_traversal_segment(cache_root) {
         return None;
     }
     let norm_cache: PathBuf = cache_root.components().collect();
     norm_cache.parent()?;
-    let norm_home = home
-        .filter(|h| h.is_absolute() && !has_traversal_segment(h))
-        .map(|h| h.components().collect::<PathBuf>());
-    if let Some(ref h) = norm_home
-        && overlaps_runs(&norm_cache, h)
-    {
-        return None;
-    }
     if !std::fs::symlink_metadata(&norm_cache).is_ok_and(|m| m.is_dir()) {
         return None;
     }
     let canon_cache =
         craft_agent::agy::strip_windows_verbatim(&std::fs::canonicalize(&norm_cache).ok()?);
-    canon_cache.parent()?;
-    if let Some(ref h) = norm_home
-        && canonical_overlaps_runs(&canon_cache, h)
-    {
+    if craft_agent::agy::is_sensitive_dir(&norm_cache, &canon_cache, home) {
         return None;
     }
     Some((norm_cache, canon_cache))
@@ -337,7 +293,7 @@ fn valid_cache_root(cache_root: &Path, home: Option<&Path>) -> Option<(PathBuf, 
 
 fn valid_prepared_dir(raw: &str, norm_cache: &Path, canon_cache: &Path) -> Option<PathBuf> {
     let path = Path::new(raw);
-    if !path.is_absolute() || has_traversal_segment(path) {
+    if !path.is_absolute() || craft_agent::agy::has_traversal_segment(path) {
         return None;
     }
     let normalized: PathBuf = path.components().collect();
@@ -405,9 +361,20 @@ fn agy_extra_read_dirs(
     out
 }
 
+fn resolve_home() -> Option<PathBuf> {
+    if let Some(home) = craft_store::read::home() {
+        return Some(home);
+    }
+    #[cfg(windows)]
+    if let Some(home) = std::env::var_os("USERPROFILE").filter(|h| !h.is_empty()) {
+        return Some(PathBuf::from(home));
+    }
+    None
+}
+
 fn agy_extras(task: &Task) -> (Vec<PathBuf>, Vec<PathBuf>) {
     let set = std::env::var("CRAFT_SOURCES_DIR").ok();
-    let home = craft_store::read::home();
+    let home = resolve_home();
     let cache = craft_review::sources::cache_root(set.as_deref(), home.as_deref()).ok();
     (
         agy_extra_read_files(task),

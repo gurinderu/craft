@@ -1,4 +1,4 @@
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 
 use super::*;
 use crate::run::models::{ModelTable, thinking_table};
@@ -919,11 +919,27 @@ fn agy_extra_read_dirs_rejects_broad_or_invalid_cache_roots() {
         );
     }
 
-    // Even with `home == None`, filesystem root must still be rejected.
+    // Even with `home == None`, filesystem root, `.craft`, and `.craft/runs` must be rejected,
+    // while a valid `.craft/sources` cache root still works.
     #[cfg(not(windows))]
     assert_eq!(
         agy_extra_read_dirs(&t, Some(Path::new("/")), None),
         Vec::<PathBuf>::new()
+    );
+    let sources_root = home.join(".craft").join("sources");
+    let sources_repo = sources_root.join("repo");
+    std::fs::create_dir_all(&sources_repo).unwrap();
+    write_prepared_state(&run_dir, &[&nested_inside_run, &sources_repo]);
+    for no_home_bad in [home.join(".craft"), runs.clone(), runs.join("r1")] {
+        assert_eq!(
+            agy_extra_read_dirs(&t, Some(&no_home_bad), None),
+            Vec::<PathBuf>::new(),
+            "cache_root must be rejected even with home=None: {no_home_bad:?}"
+        );
+    }
+    assert_eq!(
+        agy_extra_read_dirs(&t, Some(&sources_root), None),
+        vec![sources_repo]
     );
 
     // Symlinked `cache_root` must be rejected.
@@ -939,6 +955,96 @@ fn agy_extra_read_dirs_rejects_broad_or_invalid_cache_roots() {
         assert_eq!(
             agy_extra_read_dirs(&t, Some(&sym_cache), Some(&home)),
             Vec::<PathBuf>::new()
+        );
+    }
+}
+
+#[test]
+fn agy_extra_read_dirs_fails_closed_on_bad_home_and_catches_symlinked_craft_dirs() {
+    let dir = tempfile::tempdir().unwrap();
+    let home = dir.path().join("home");
+    let sub = dir.path().join("sub");
+    let cache_root = home.join(".craft").join("sources");
+    let repo = cache_root.join("repo");
+    let runs = home.join(".craft").join("runs");
+    let run_nested = runs.join("r1");
+    for d in [&sub, &repo, &run_nested] {
+        std::fs::create_dir_all(d).unwrap();
+    }
+
+    let run_dir = dir.path().join("run");
+    let tasks_dir = run_dir.join("tasks");
+    std::fs::create_dir_all(&tasks_dir).unwrap();
+    let t = task(&tasks_dir, "review diff");
+    write_prepared_state(&run_dir, &[&repo, &run_nested]);
+
+    // Relative or unresolvable traversal `HOME` must fail closed, never silently drop `home`.
+    let unresolvable_home = dir.path().join("missing").join("..").join("home");
+    for bad_home in [
+        Path::new("relative/home"),
+        Path::new("src"),
+        unresolvable_home.as_path(),
+    ] {
+        assert_eq!(
+            agy_extra_read_dirs(&t, Some(&cache_root), Some(bad_home)),
+            Vec::<PathBuf>::new(),
+            "bad home must fail closed: {bad_home:?}"
+        );
+    }
+
+    // Resolvable traversal `HOME` is canonicalized: still blocks `$HOME` and `~/.craft/runs`,
+    // while allowing `~/.craft/sources`.
+    let traversal_home = sub.join("..").join("home");
+    for blocked in [&home, &runs, &run_nested] {
+        assert_eq!(
+            agy_extra_read_dirs(&t, Some(blocked), Some(&traversal_home)),
+            Vec::<PathBuf>::new(),
+            "traversal home must still block {blocked:?}"
+        );
+    }
+    assert_eq!(
+        agy_extra_read_dirs(&t, Some(&cache_root), Some(&traversal_home)),
+        vec![repo]
+    );
+
+    #[cfg(unix)]
+    {
+        // Symlinked `~/.craft/runs -> <other>/real_runs` must reject `<other>/real_runs` as cache_root.
+        let sym_runs_home = dir.path().join("sym-runs-home");
+        std::fs::create_dir_all(sym_runs_home.join(".craft")).unwrap();
+        let other = dir.path().join("other");
+        let real_runs = other.join("real_runs");
+        let real_runs_child = real_runs.join("r1");
+        std::fs::create_dir_all(&real_runs_child).unwrap();
+        std::os::unix::fs::symlink(&real_runs, sym_runs_home.join(".craft").join("runs")).unwrap();
+        write_prepared_state(&run_dir, &[&real_runs_child]);
+        for blocked in [&real_runs, &other] {
+            assert_eq!(
+                agy_extra_read_dirs(&t, Some(blocked), Some(&sym_runs_home)),
+                Vec::<PathBuf>::new(),
+                "symlinked ~/.craft/runs must reject {blocked:?}"
+            );
+        }
+
+        // Symlinked `~/.craft -> <other>/real_craft` with NO `runs` subdir yet must still reject
+        // `<other>/real_craft`, while allowing `<other>/real_craft/sources`.
+        let sym_craft_home = dir.path().join("sym-craft-home");
+        std::fs::create_dir_all(&sym_craft_home).unwrap();
+        let real_craft = dir.path().join("real_craft");
+        let real_craft_sources = real_craft.join("sources");
+        let real_craft_repo = real_craft_sources.join("repo");
+        std::fs::create_dir_all(&real_craft_repo).unwrap();
+        assert!(!real_craft.join("runs").exists());
+        std::os::unix::fs::symlink(&real_craft, sym_craft_home.join(".craft")).unwrap();
+        write_prepared_state(&run_dir, &[&real_craft_repo]);
+        assert_eq!(
+            agy_extra_read_dirs(&t, Some(&real_craft), Some(&sym_craft_home)),
+            Vec::<PathBuf>::new(),
+            "symlinked ~/.craft without runs/ must still reject real_craft"
+        );
+        assert_eq!(
+            agy_extra_read_dirs(&t, Some(&real_craft_sources), Some(&sym_craft_home)),
+            vec![real_craft_repo]
         );
     }
 }
@@ -988,7 +1094,23 @@ fn agy_extra_read_dirs_rejects_escaped_symlinked_or_untrusted_prepared_entries_a
         std::os::unix::fs::symlink(&outside, &esc_mid).unwrap();
         let through_esc_mid = esc_mid.join("nested");
 
-        rejected.extend([leaf_escape, leaf_inside, leaf_slash, through_esc_mid]);
+        // Intermediate symlink inside `cache_root` collapsing back onto `cache_root` itself via a
+        // real non-symlink leaf directory (`cache_root/a -> cache_root/..`, leaf `sources`).
+        let back_mid = cache_root.join("back-mid");
+        std::os::unix::fs::symlink(cache_root.parent().unwrap(), &back_mid).unwrap();
+        let collapses_to_cache = back_mid.join(cache_root.file_name().unwrap());
+        assert!(
+            std::fs::symlink_metadata(&collapses_to_cache).is_ok_and(|m| m.is_dir()),
+            "collapsing leaf must be a real non-symlink dir so canon == canon_cache is exercised"
+        );
+
+        rejected.extend([
+            leaf_escape,
+            leaf_inside,
+            leaf_slash,
+            through_esc_mid,
+            collapses_to_cache,
+        ]);
     }
 
     let refs: Vec<&Path> = rejected.iter().map(PathBuf::as_path).collect();

@@ -1,6 +1,9 @@
 use std::path::{Path, PathBuf};
 
-use super::{add_dir_args, read_rule, strip_windows_verbatim, valid_read_dir};
+use super::{
+    add_dir_args, is_sensitive_dir, read_rule, strip_windows_verbatim, valid_read_dir,
+    valid_read_dir_with_home,
+};
 
 #[test]
 fn strip_windows_verbatim_handles_drive_unc_and_regular_paths() {
@@ -252,5 +255,135 @@ fn add_dir_args_deduplicates_against_skills_and_preserves_order() {
             dir1.display().to_string(),
             dir2.display().to_string(),
         ]
+    );
+}
+
+#[test]
+fn is_sensitive_dir_and_valid_read_dir_block_home_dot_craft_and_runs() {
+    let tmp = tempfile::tempdir().unwrap();
+    let home = tmp.path().join("home");
+    let dot_craft = home.join(".craft");
+    let runs = dot_craft.join("runs");
+    let run_one = runs.join("r1");
+    let sources_repo = dot_craft.join("sources").join("repo");
+    std::fs::create_dir_all(&run_one).unwrap();
+    std::fs::create_dir_all(&sources_repo).unwrap();
+
+    // With explicit `home`, reject `$HOME`, parent of `$HOME`, `$HOME/.craft`, `$HOME/.craft/runs`,
+    // and `$HOME/.craft/runs/r1`, while permitting `$HOME/.craft/sources/repo`.
+    for blocked in [tmp.path(), &home, &dot_craft, &runs, &run_one] {
+        let canon = strip_windows_verbatim(&std::fs::canonicalize(blocked).unwrap());
+        assert!(
+            is_sensitive_dir(blocked, &canon, Some(&home)),
+            "must be sensitive: {blocked:?}"
+        );
+        assert_eq!(
+            valid_read_dir_with_home(blocked, Some(&home)),
+            None,
+            "must be rejected: {blocked:?}"
+        );
+    }
+    let repo_canon = strip_windows_verbatim(&std::fs::canonicalize(&sources_repo).unwrap());
+    assert!(!is_sensitive_dir(&sources_repo, &repo_canon, Some(&home)));
+    assert_eq!(
+        valid_read_dir_with_home(&sources_repo, Some(&home)),
+        Some(sources_repo.to_str().unwrap().to_owned())
+    );
+
+    // Defense-in-depth with `home: None`: still rejects `.craft`, `.craft/runs`, `.craft/runs/r1`,
+    // while permitting `.craft/sources/repo`.
+    for blocked in [&dot_craft, &runs, &run_one] {
+        let canon = strip_windows_verbatim(&std::fs::canonicalize(blocked).unwrap());
+        assert!(
+            is_sensitive_dir(blocked, &canon, None),
+            "must be sensitive even with home=None: {blocked:?}"
+        );
+        assert_eq!(valid_read_dir_with_home(blocked, None), None);
+    }
+    assert!(!is_sensitive_dir(&sources_repo, &repo_canon, None));
+    assert_eq!(
+        valid_read_dir_with_home(&sources_repo, None),
+        Some(sources_repo.to_str().unwrap().to_owned())
+    );
+}
+
+#[test]
+fn valid_read_dir_fails_closed_on_bad_home_and_canonicalizes_traversal_home() {
+    let tmp = tempfile::tempdir().unwrap();
+    let home = tmp.path().join("home");
+    let sub = tmp.path().join("sub");
+    let runs = home.join(".craft").join("runs");
+    let run_one = runs.join("r1");
+    let sources_repo = home.join(".craft").join("sources").join("repo");
+    for d in [&sub, &run_one, &sources_repo] {
+        std::fs::create_dir_all(d).unwrap();
+    }
+    let repo_canon = strip_windows_verbatim(&std::fs::canonicalize(&sources_repo).unwrap());
+
+    let unresolvable = tmp.path().join("missing").join("..").join("home");
+    for bad_home in [Path::new("relative/home"), unresolvable.as_path()] {
+        assert!(is_sensitive_dir(&sources_repo, &repo_canon, Some(bad_home)));
+        assert_eq!(
+            valid_read_dir_with_home(&sources_repo, Some(bad_home)),
+            None
+        );
+    }
+
+    let traversal_home = sub.join("..").join("home");
+    for blocked in [tmp.path(), &home, &runs, &run_one] {
+        assert_eq!(
+            valid_read_dir_with_home(blocked, Some(&traversal_home)),
+            None
+        );
+    }
+    assert_eq!(
+        valid_read_dir_with_home(&sources_repo, Some(&traversal_home)),
+        Some(sources_repo.to_str().unwrap().to_owned())
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn valid_read_dir_rejects_symlinked_craft_runs_and_home_aliases() {
+    let tmp = tempfile::tempdir().unwrap();
+
+    // Symlinked `~/.craft/runs -> <other>/real_runs` rejects `<other>/real_runs` and children.
+    let home_runs = tmp.path().join("home-runs");
+    std::fs::create_dir_all(home_runs.join(".craft")).unwrap();
+    let real_runs = tmp.path().join("other").join("real_runs");
+    let real_runs_child = real_runs.join("r1");
+    std::fs::create_dir_all(&real_runs_child).unwrap();
+    std::os::unix::fs::symlink(&real_runs, home_runs.join(".craft").join("runs")).unwrap();
+    assert_eq!(valid_read_dir_with_home(&real_runs, Some(&home_runs)), None);
+    assert_eq!(
+        valid_read_dir_with_home(&real_runs_child, Some(&home_runs)),
+        None
+    );
+
+    // Symlinked `~/.craft -> <other>/real_craft` (with NO `runs/` yet) rejects `<other>/real_craft`
+    // while permitting `<other>/real_craft/sources/repo`.
+    let home_craft = tmp.path().join("home-craft");
+    std::fs::create_dir_all(&home_craft).unwrap();
+    let real_craft = tmp.path().join("real_craft");
+    let real_craft_repo = real_craft.join("sources").join("repo");
+    std::fs::create_dir_all(&real_craft_repo).unwrap();
+    std::os::unix::fs::symlink(&real_craft, home_craft.join(".craft")).unwrap();
+    assert_eq!(
+        valid_read_dir_with_home(&real_craft, Some(&home_craft)),
+        None
+    );
+    assert_eq!(
+        valid_read_dir_with_home(&real_craft_repo, Some(&home_craft)),
+        Some(real_craft_repo.to_str().unwrap().to_owned())
+    );
+
+    // Regular leaf reached through a symlinked ancestor that canonicalizes to `$HOME` is rejected.
+    let parent_alias = tmp.path().join("parent-alias");
+    std::os::unix::fs::symlink(tmp.path(), &parent_alias).unwrap();
+    let aliased_home = parent_alias.join("home-craft");
+    assert!(std::fs::symlink_metadata(&aliased_home).is_ok_and(|m| m.is_dir()));
+    assert_eq!(
+        valid_read_dir_with_home(&aliased_home, Some(&home_craft)),
+        None
     );
 }

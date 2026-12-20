@@ -939,3 +939,49 @@ async fn agy_omits_extra_read_dirs_for_invalid_root_symlink_file_relative_traver
     assert_eq!(add_dirs(&flags), Vec::<std::path::PathBuf>::new());
     check_permissions(&flags);
 }
+
+fn ambient_home_for_test() -> Option<std::path::PathBuf> {
+    if let Some(h) = std::env::var_os("HOME").filter(|h| !h.is_empty()) {
+        return Some(std::path::PathBuf::from(h));
+    }
+    #[cfg(windows)]
+    if let Some(h) = std::env::var_os("USERPROFILE").filter(|h| !h.is_empty()) {
+        return Some(std::path::PathBuf::from(h));
+    }
+    None
+}
+
+#[tokio::test]
+async fn agy_omits_sensitive_extra_read_dirs_and_allows_craft_sources_repo() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    let dot_craft = dir.join(".craft");
+    let dot_craft_runs = dot_craft.join("runs");
+    let dot_craft_run_one = dot_craft_runs.join("r1");
+    let dot_craft_sources_repo = dot_craft.join("sources").join("repo");
+    std::fs::create_dir_all(&dot_craft_run_one).unwrap();
+    std::fs::create_dir_all(&dot_craft_sources_repo).unwrap();
+
+    let mut rejected = vec![dot_craft, dot_craft_runs, dot_craft_run_one];
+    if let Some(home) = ambient_home_for_test().filter(|h| h.is_absolute() && h.is_dir()) {
+        if let Some(parent) = home.parent().filter(|p| p.parent().is_some()) {
+            rejected.push(parent.to_path_buf());
+        }
+        rejected.push(home);
+    }
+
+    let agy = host(dir, &format!("printf '%s\\n' \"$@\" > argv\necho '{GOOD}'"));
+    let mut req = request(dir);
+    req.needs_skills = false;
+    req.extra_read_dirs = rejected;
+    agy.run(&req).await.unwrap();
+    let flags = std::fs::read_to_string(dir.join("argv")).unwrap();
+    assert_eq!(add_dirs(&flags), Vec::<std::path::PathBuf>::new());
+    check_permissions(&flags);
+
+    req.extra_read_dirs = vec![dot_craft_sources_repo.clone()];
+    agy.run(&req).await.unwrap();
+    let flags = std::fs::read_to_string(dir.join("argv")).unwrap();
+    assert_eq!(add_dirs(&flags), vec![dot_craft_sources_repo]);
+    check_permissions(&flags);
+}

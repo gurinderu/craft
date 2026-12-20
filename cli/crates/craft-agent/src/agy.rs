@@ -2,13 +2,15 @@
 //! stdin, then EOF. With stream input there is no `-p` argument.
 
 mod page;
+mod paths;
 mod reply;
 mod watch;
 
 pub use page::pi_diagnostics;
+pub use paths::{has_traversal_segment, is_sensitive_dir, strip_windows_verbatim};
 
 use std::io::Write;
-use std::path::{Component, Path, PathBuf};
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use serde_json::json;
@@ -50,50 +52,6 @@ pub struct Agy {
     pub timeout: Duration,
     /// The installed rubrics may be outside the repository.
     pub skills: PathBuf,
-}
-
-fn has_windows_drive_prefix(text: &str) -> bool {
-    let mut chars = text.chars();
-    matches!(
-        (chars.next(), chars.next(), chars.next()),
-        (Some(drive), Some(':'), Some('\\')) if drive.is_ascii_alphabetic()
-    )
-}
-
-/// Strip Windows `\\?\` verbatim prefixes emitted by `std::fs::canonicalize`
-/// (`\\?\UNC\server\share\...` -> `\\server\share\...`, `\\?\C:\...` -> `C:\...`),
-/// returning any other path unchanged.
-#[must_use]
-pub fn strip_windows_verbatim(path: &Path) -> PathBuf {
-    let Some(text) = path.to_str() else {
-        return path.to_path_buf();
-    };
-    let Some(rest) = text.strip_prefix(r"\\?\") else {
-        return path.to_path_buf();
-    };
-    if let Some(unc) = rest
-        .strip_prefix(r"UNC\")
-        .or_else(|| rest.strip_prefix(r"unc\"))
-    {
-        return PathBuf::from(format!(r"\\{unc}"));
-    }
-    if has_windows_drive_prefix(rest) {
-        return PathBuf::from(rest);
-    }
-    path.to_path_buf()
-}
-
-fn has_traversal_segment(path: &Path) -> bool {
-    if path
-        .components()
-        .any(|c| matches!(c, Component::ParentDir | Component::CurDir))
-    {
-        return true;
-    }
-    path.as_os_str()
-        .as_encoded_bytes()
-        .split(|&b| b == b'/' || (cfg!(windows) && b == b'\\'))
-        .any(|seg| seg == b"." || seg == b"..")
 }
 
 const fn is_unsafe_rule_char(c: char) -> bool {
@@ -160,6 +118,10 @@ fn settings(extra_read_files: &[PathBuf]) -> String {
 }
 
 fn valid_read_dir(path: &Path) -> Option<String> {
+    valid_read_dir_with_home(path, paths::ambient_home().as_deref())
+}
+
+fn valid_read_dir_with_home(path: &Path, home: Option<&Path>) -> Option<String> {
     if !path.is_absolute() || has_traversal_segment(path) {
         return None;
     }
@@ -168,9 +130,14 @@ fn valid_read_dir(path: &Path) -> Option<String> {
     let normalized: PathBuf = path.components().collect();
     normalized.parent()?;
     let text = normalized.to_str()?;
-    std::fs::symlink_metadata(&normalized)
-        .is_ok_and(|m| m.is_dir())
-        .then(|| text.to_owned())
+    if !std::fs::symlink_metadata(&normalized).is_ok_and(|m| m.is_dir()) {
+        return None;
+    }
+    let canonical = strip_windows_verbatim(&std::fs::canonicalize(&normalized).ok()?);
+    if is_sensitive_dir(&normalized, &canonical, home) {
+        return None;
+    }
+    Some(text.to_owned())
 }
 
 fn add_dir_args(skills: &Path, needs_skills: bool, extra_read_dirs: &[PathBuf]) -> Vec<String> {
