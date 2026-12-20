@@ -1391,3 +1391,88 @@ fn agy_extra_read_dirs_rejects_symlink_collapse_to_cache_root_or_shallow_leaf() 
         vec![leaf_cache_real]
     );
 }
+
+#[test]
+fn valid_prepared_dir_triggers_is_sensitive_dir_for_nested_dot_craft_runs_leaf() {
+    let dir = tempfile::tempdir().unwrap();
+    let home = dir.path().join("home");
+    let cache_root = dir.path().join("custom-cache");
+    let nested_sensitive = cache_root
+        .join(".craft")
+        .join("runs")
+        .join("repo.0123456789ab@v1.0.0");
+    let valid_repo = cache_root
+        .join("github.com")
+        .join("org")
+        .join("repo.0123456789ab@v1.0.0");
+    std::fs::create_dir_all(&nested_sensitive).unwrap();
+    std::fs::create_dir_all(&valid_repo).unwrap();
+
+    let (norm_cache, canon_cache) =
+        valid_cache_root(&cache_root, Some(&home)).expect("custom cache root must be valid");
+    let rel_norm = nested_sensitive.strip_prefix(&norm_cache).unwrap();
+    assert!(
+        craft_review::sources::spec::is_cache_rel_path(rel_norm),
+        "rel_norm must pass is_cache_rel_path so valid_prepared_dir reaches is_sensitive_dir"
+    );
+    let canon = craft_agent::agy::strip_windows_verbatim(
+        &std::fs::canonicalize(&nested_sensitive).unwrap(),
+    );
+    let rel_canon = canon.strip_prefix(&canon_cache).unwrap();
+    assert!(craft_review::sources::spec::is_cache_rel_path(rel_canon));
+    assert!(craft_agent::agy::is_sensitive_dir(
+        &nested_sensitive,
+        &canon,
+        Some(&home)
+    ));
+    assert_eq!(
+        valid_prepared_dir(
+            nested_sensitive.to_str().unwrap(),
+            &norm_cache,
+            &canon_cache,
+            Some(&home)
+        ),
+        None
+    );
+
+    let run_dir = dir.path().join("run");
+    let tasks_dir = run_dir.join("tasks");
+    std::fs::create_dir_all(&tasks_dir).unwrap();
+    let t = task(&tasks_dir, "review diff");
+    write_prepared_state(&run_dir, &[&nested_sensitive, &valid_repo]);
+    assert_eq!(
+        agy_extra_read_dirs(&t, Some(&cache_root), Some(&home)),
+        vec![valid_repo]
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn valid_cache_root_and_extra_read_dirs_handle_symlinked_dot_craft_sources() {
+    let dir = tempfile::tempdir().unwrap();
+    let home = dir.path().join("home");
+    std::fs::create_dir_all(home.join(".craft")).unwrap();
+
+    let other = dir.path().join("srv");
+    let shared_sources = other.join("shared-sources");
+    let shared_repo = shared_sources.join("github.com/org/repo.0123456789ab@v1.0.0");
+    std::fs::create_dir_all(&shared_repo).unwrap();
+    std::os::unix::fs::symlink(&shared_sources, home.join(".craft").join("sources")).unwrap();
+
+    assert_eq!(valid_cache_root(&other, Some(&home)), None);
+    assert!(valid_cache_root(&shared_sources, Some(&home)).is_some());
+
+    let run_dir = dir.path().join("run");
+    let tasks_dir = run_dir.join("tasks");
+    std::fs::create_dir_all(&tasks_dir).unwrap();
+    let t = task(&tasks_dir, "review diff");
+    write_prepared_state(&run_dir, &[&shared_repo]);
+    assert_eq!(
+        agy_extra_read_dirs(&t, Some(&other), Some(&home)),
+        Vec::<PathBuf>::new()
+    );
+    assert_eq!(
+        agy_extra_read_dirs(&t, Some(&shared_sources), Some(&home)),
+        vec![shared_repo]
+    );
+}

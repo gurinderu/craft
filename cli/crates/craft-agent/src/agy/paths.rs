@@ -5,7 +5,27 @@ pub(super) const CASE_INSENSITIVE_PATHS: bool = cfg!(any(windows, target_os = "m
 
 const SENSITIVE_HOME_SUBDIRS: &[&str] = &[".ssh", ".aws", ".gnupg", ".kube", ".config"];
 
-const SENSITIVE_SYSTEM_ROOTS: &[&str] = &["/etc", "/private/etc", "/proc", "/sys", "/dev"];
+const SENSITIVE_SYSTEM_ROOTS: &[&str] = &[
+    "/etc",
+    "/private/etc",
+    "/proc",
+    "/sys",
+    "/dev",
+    "/run",
+    "/var/log",
+    "/boot",
+    "/System",
+    "/Library",
+    "/private/var/db",
+];
+
+const SENSITIVE_HOME_CONTAINERS: &[&str] = &["/home", "/Users", "/var/home"];
+
+const SENSITIVE_ROOT_HOMES: &[&str] = &["/root", "/private/var/root"];
+
+const WINDOWS_SENSITIVE_SUBTREES: &[&str] = &["windows", "programdata"];
+
+const WINDOWS_HOME_CONTAINERS: &[&str] = &["users"];
 
 const SENSITIVE_CRAFT_SUBDIRS: &[&str] = &["runs", "projects", "worktrees"];
 
@@ -120,10 +140,53 @@ fn paths_overlap(a: &Path, b: &Path, case_insensitive: bool) -> bool {
     path_starts_with(a, b, case_insensitive) || path_starts_with(b, a, case_insensitive)
 }
 
-fn is_sensitive_system_dir(path: &Path, case_insensitive: bool) -> bool {
-    SENSITIVE_SYSTEM_ROOTS
+fn is_sensitive_windows_tail(first: &str, has_more: bool) -> bool {
+    if WINDOWS_SENSITIVE_SUBTREES
         .iter()
-        .any(|root| paths_overlap(path, Path::new(root), case_insensitive))
+        .any(|root| first.eq_ignore_ascii_case(root))
+    {
+        return true;
+    }
+    !has_more
+        && WINDOWS_HOME_CONTAINERS
+            .iter()
+            .any(|root| first.eq_ignore_ascii_case(root))
+}
+
+fn is_sensitive_windows_drive_str(text: &str) -> bool {
+    let text = text.strip_prefix(r"\\?\").unwrap_or(text);
+    let mut chars = text.chars();
+    let is_drive = matches!(
+        (chars.next(), chars.next(), chars.next()),
+        (Some(drive), Some(':'), Some('\\' | '/')) if drive.is_ascii_alphabetic()
+    );
+    if !is_drive {
+        return false;
+    }
+    let mut segs = chars
+        .as_str()
+        .split(['\\', '/'])
+        .filter(|s| !s.is_empty() && *s != ".");
+    match segs.next() {
+        None => true,
+        Some(first) => is_sensitive_windows_tail(first, segs.next().is_some()),
+    }
+}
+
+fn is_sensitive_windows_dir(path: &Path) -> bool {
+    let mut comps = path.components();
+    if matches!(comps.next(), Some(Component::Prefix(_)))
+        && matches!(comps.next(), Some(Component::RootDir))
+    {
+        return match comps.next() {
+            None => true,
+            Some(Component::Normal(seg)) => seg
+                .to_str()
+                .is_some_and(|s| is_sensitive_windows_tail(s, comps.next().is_some())),
+            Some(_) => false,
+        };
+    }
+    path.to_str().is_some_and(is_sensitive_windows_drive_str)
 }
 
 fn is_safe_source_segment(seg: &str) -> bool {
@@ -186,6 +249,13 @@ fn is_prepared_source_tail(rest: &[Component<'_>]) -> bool {
     parents_ok && leaf_ok
 }
 
+fn is_allowed_sources_tail(rest: &[Component<'_>], rule: CraftRule) -> bool {
+    match rule {
+        CraftRule::CacheRoot => rest.iter().all(|c| matches!(c, Component::Normal(_))),
+        CraftRule::ReadDir => is_prepared_source_tail(rest),
+    }
+}
+
 fn is_allowed_dot_craft_tail(
     tail: &[Component<'_>],
     case_insensitive: bool,
@@ -194,13 +264,7 @@ fn is_allowed_dot_craft_tail(
     let Some((Component::Normal(first), rest)) = tail.split_first() else {
         return false;
     };
-    if !eq_path_segment(first, "sources", case_insensitive) {
-        return false;
-    }
-    match rule {
-        CraftRule::CacheRoot => rest.iter().all(|c| matches!(c, Component::Normal(_))),
-        CraftRule::ReadDir => is_prepared_source_tail(rest),
-    }
+    eq_path_segment(first, "sources", case_insensitive) && is_allowed_sources_tail(rest, rule)
 }
 
 pub(super) fn is_sensitive_dot_craft_path(
@@ -327,6 +391,18 @@ fn overlaps_canonical_dir(candidate: &Path, path: &Path, case_insensitive: bool)
     })
 }
 
+fn overlaps_sources_root(
+    candidate: &Path,
+    sources: &Path,
+    case_insensitive: bool,
+    rule: CraftRule,
+) -> bool {
+    if let Some(rest) = tail_after_prefix(candidate, sources, case_insensitive) {
+        return !is_allowed_sources_tail(&rest, rule);
+    }
+    path_starts_with(sources, candidate, case_insensitive)
+}
+
 fn overlaps_home_craft(
     candidate: &Path,
     home: &Path,
@@ -341,6 +417,16 @@ fn overlaps_home_craft(
         && overlaps_dot_craft_root(
             candidate,
             &strip_windows_verbatim(&canon_dc),
+            case_insensitive,
+            rule,
+        )
+    {
+        return true;
+    }
+    if let Ok(canon_sources) = std::fs::canonicalize(dot_craft.join("sources"))
+        && overlaps_sources_root(
+            candidate,
+            &strip_windows_verbatim(&canon_sources),
             case_insensitive,
             rule,
         )
@@ -390,6 +476,42 @@ fn overlaps_home_scope(
         .any(|home| overlaps_single_home(candidate, home, case_insensitive, rule))
 }
 
+fn home_is_under(home_scope: Option<&HomeScope>, root: &Path, case_insensitive: bool) -> bool {
+    home_scope.is_some_and(|scope| {
+        scope
+            .homes
+            .iter()
+            .any(|home| path_starts_with(home, root, case_insensitive))
+    })
+}
+
+fn is_sensitive_system_dir(
+    path: &Path,
+    home_scope: Option<&HomeScope>,
+    case_insensitive: bool,
+) -> bool {
+    if SENSITIVE_SYSTEM_ROOTS
+        .iter()
+        .any(|root| paths_overlap(path, Path::new(root), case_insensitive))
+    {
+        return true;
+    }
+    if SENSITIVE_HOME_CONTAINERS
+        .iter()
+        .any(|container| path_starts_with(Path::new(container), path, case_insensitive))
+    {
+        return true;
+    }
+    if SENSITIVE_ROOT_HOMES.iter().any(|root| {
+        let root_path = Path::new(root);
+        !home_is_under(home_scope, root_path, case_insensitive)
+            && paths_overlap(path, root_path, case_insensitive)
+    }) {
+        return true;
+    }
+    is_sensitive_windows_dir(path)
+}
+
 fn is_sensitive_path(
     norm: &Path,
     canon: &Path,
@@ -400,8 +522,15 @@ fn is_sensitive_path(
     if norm.parent().is_none() || canon.parent().is_none() {
         return true;
     }
-    if is_sensitive_system_dir(norm, case_insensitive)
-        || is_sensitive_system_dir(canon, case_insensitive)
+    let scope = match home {
+        Some(h) => match build_home_scope(h) {
+            Some(s) => Some(s),
+            None => return true,
+        },
+        None => None,
+    };
+    if is_sensitive_system_dir(norm, scope.as_ref(), case_insensitive)
+        || is_sensitive_system_dir(canon, scope.as_ref(), case_insensitive)
     {
         return true;
     }
@@ -410,14 +539,10 @@ fn is_sensitive_path(
     {
         return true;
     }
-    let Some(h) = home else {
-        return false;
-    };
-    let Some(scope) = build_home_scope(h) else {
-        return true;
-    };
-    overlaps_home_scope(norm, &scope, case_insensitive, rule)
-        || overlaps_home_scope(canon, &scope, case_insensitive, rule)
+    scope.as_ref().is_some_and(|s| {
+        overlaps_home_scope(norm, s, case_insensitive, rule)
+            || overlaps_home_scope(canon, s, case_insensitive, rule)
+    })
 }
 
 pub(super) fn is_sensitive_dir_with_case(
@@ -440,10 +565,13 @@ pub(super) fn is_sensitive_cache_root_with_case(
 
 /// True when `norm` or `canon` is a sensitive directory for an `--add-dir` grant.
 ///
-/// Rejects filesystem roots, sensitive system roots and their parents (`/etc`, `/private`,
-/// `/private/etc`, `/proc`, `/sys`, `/dev`), `$HOME` and all its lexical/canonical ancestors
-/// (even when `$HOME` does not yet exist beneath a symlinked parent),
-/// `$HOME/.ssh`/`.aws`/`.gnupg`/`.kube`/`.config`, and every path under `.craft` except prepared
+/// Rejects filesystem roots, sensitive system roots and their parents (`/etc`, `/private/etc`,
+/// `/proc`, `/sys`, `/dev`, `/run`, `/var/log`, `/boot`, `/System`, `/Library`, `/private/var/db`,
+/// `/root`, `/private/var/root` unless `$HOME` is under them, Windows `<drive>:\Windows` and
+/// `<drive>:\ProgramData`), user-home container roots (`/home`, `/Users`, `/var/home`,
+/// `<drive>:\Users`), `$HOME` and all its lexical/canonical ancestors (even when `$HOME` does not
+/// yet exist beneath a symlinked parent), `$HOME/.ssh`/`.aws`/`.gnupg`/`.kube`/`.config`, and
+/// every path under `.craft` (including symlinked `.craft` and `.craft/sources`) except prepared
 /// repositories matching `.craft/sources/<host>/.../<name>.<12-hex>@<rev>`. Fails closed (`true`)
 /// when `home` is `Some` and relative or contains unresolvable `.`/`..` segments.
 #[must_use]
