@@ -935,6 +935,18 @@ fn agy_extra_read_dirs_degraded_notes_for_missing_malformed_symlinked_state_and_
         );
     }
 
+    // Prepared entries with missing or non-string `dir` are accounted as withheld in the degraded note.
+    let bad_entries = serde_json::json!({"version": 7, "context": {"sources": {"prepared": [{}, {"dir": 42}, {"dir": repo}]}}});
+    std::fs::write(run_dir.join("state.json"), bad_entries.to_string()).unwrap();
+    let (dirs, note) = agy_extra_read_dirs(&t, Some(&cache_root));
+    assert_eq!(dirs, vec![canon(&repo)]);
+    assert!(
+        note.as_deref().is_some_and(
+            |n| n.contains("2 prepared external source dir(s)") && n.contains("--add-dir")
+        ),
+        "missing/non-string `dir` entries must be counted in degraded note: {note:?}"
+    );
+
     // Valid `state.json`, but `sources_root == None` fails closed and emits a degraded note.
     write_prepared_state(&run_dir, &[&repo]);
     let (dirs, note) = agy_extra_read_dirs(&t, None);

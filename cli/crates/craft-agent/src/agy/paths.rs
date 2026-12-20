@@ -134,10 +134,51 @@ fn all_segments_real_dirs(base: &Path, rel: &Path) -> bool {
     true
 }
 
+fn normal_component_eq_ascii_ci(a: Component<'_>, b: Component<'_>) -> bool {
+    let (Component::Normal(sa), Component::Normal(sb)) = (a, b) else {
+        return false;
+    };
+    match (sa.to_str(), sb.to_str()) {
+        (Some(ta), Some(tb)) => ta.eq_ignore_ascii_case(tb),
+        _ => sa == sb,
+    }
+}
+
+pub(super) fn relative_tails_match_with_case(
+    rel_norm: &Path,
+    rel_canon: &Path,
+    case_insensitive: bool,
+) -> bool {
+    if !case_insensitive {
+        return rel_norm == rel_canon;
+    }
+    if !is_prepared_source_tail(rel_canon) {
+        return false;
+    }
+    let mut a = rel_norm.components();
+    let mut b = rel_canon.components();
+    loop {
+        match (a.next(), b.next()) {
+            (None, None) => return true,
+            (Some(ca), Some(cb)) if normal_component_eq_ascii_ci(ca, cb) => {}
+            _ => return false,
+        }
+    }
+}
+
+fn relative_tails_match(rel_norm: &Path, rel_canon: &Path) -> bool {
+    relative_tails_match_with_case(
+        rel_norm,
+        rel_canon,
+        cfg!(any(target_os = "macos", target_os = "windows")),
+    )
+}
+
 /// Validate `candidate` as a prepared external source directory strictly beneath `sources_root`
 /// (`<sources_root>/<host>/.../<safe-name>.<12-lowercase-hex>@<valid-rev>`), returning its
 /// canonical path when `sources_root` and every segment beneath it are real non-symlink
-/// directories and canonicalization preserves the relative path.
+/// directories and canonicalization preserves the relative path (matching ASCII case-insensitively
+/// on macOS/Windows case-preserving volumes).
 #[must_use]
 pub fn valid_prepared_source_dir(candidate: &Path, sources_root: &Path) -> Option<PathBuf> {
     let (root, canon_root) = valid_sources_root(sources_root)?;
@@ -158,7 +199,7 @@ pub fn valid_prepared_source_dir(candidate: &Path, sources_root: &Path) -> Optio
     let canon_dir = strip_windows_verbatim(&std::fs::canonicalize(&norm).ok()?);
     canon_dir.to_str()?;
     let rel_canon = canon_dir.strip_prefix(&canon_root).ok()?;
-    (rel_norm == rel_canon).then_some(canon_dir)
+    relative_tails_match(rel_norm, rel_canon).then_some(canon_dir)
 }
 
 #[cfg(unix)]

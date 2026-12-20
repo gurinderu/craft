@@ -1,6 +1,6 @@
 use std::path::{Path, PathBuf};
 
-use super::paths::{ambient_home_from, resolve_sources_root_from};
+use super::paths::{ambient_home_from, relative_tails_match_with_case, resolve_sources_root_from};
 use super::{add_dir_args_with, read_rule, strip_windows_verbatim, valid_prepared_source_dir};
 
 fn canon(path: &Path) -> PathBuf {
@@ -344,6 +344,67 @@ fn valid_prepared_source_dir_rejects_outside_containers_bad_leaves_and_traversal
             valid_prepared_source_dir(candidate, &sources),
             None,
             "candidate must be rejected: {candidate:?}"
+        );
+    }
+}
+
+#[test]
+fn relative_tails_match_with_case_covers_exact_and_case_insensitive_modes() {
+    let lower = Path::new("github.com/myorg/repo-b.0123456789ab@v1");
+    let mixed = Path::new("github.com/MyOrg/Repo-B.0123456789ab@V1");
+    let upper_hash = Path::new("github.com/MyOrg/repo-b.0123456789AB@v1");
+    let different = Path::new("github.com/other/repo-b.0123456789ab@v1");
+    let shorter = Path::new("github.com/repo-b.0123456789ab@v1");
+    let shallow = Path::new("repo-b.0123456789ab@v1");
+
+    // Case-sensitive mode (Linux): exact match only.
+    assert!(relative_tails_match_with_case(lower, lower, false));
+    assert!(!relative_tails_match_with_case(lower, mixed, false));
+    assert!(!relative_tails_match_with_case(lower, different, false));
+    assert!(!relative_tails_match_with_case(lower, shorter, false));
+
+    // Case-insensitive mode (macOS/Windows case-preserving volumes): allows ASCII case differences
+    // while enforcing equal component count and valid prepared-source canonical tail (lowercase hex).
+    assert!(relative_tails_match_with_case(lower, lower, true));
+    assert!(relative_tails_match_with_case(lower, mixed, true));
+    assert!(!relative_tails_match_with_case(lower, upper_hash, true));
+    assert!(!relative_tails_match_with_case(lower, different, true));
+    assert!(!relative_tails_match_with_case(lower, shorter, true));
+    assert!(!relative_tails_match_with_case(shallow, shallow, true));
+}
+
+#[test]
+fn valid_prepared_source_dir_enforces_case_sensitivity_boundaries() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dot_craft = tmp.path().join("home").join(".craft");
+    let sources = dot_craft.join("sources");
+    let valid_repo = sources.join("github.com/org/repo.0123456789ab@v1");
+    std::fs::create_dir_all(&valid_repo).unwrap();
+
+    // Real sibling directory with different case (`SOURCES/...` beside `sources/...`) must never
+    // match `sources_root` on either case-sensitive or case-insensitive filesystems.
+    let upper_sources_repo = dot_craft
+        .join("SOURCES")
+        .join("github.com/org/repo.0123456789ab@v1");
+    if !dot_craft.join("SOURCES").exists() {
+        std::fs::create_dir_all(&upper_sources_repo).unwrap();
+    }
+    assert_eq!(
+        valid_prepared_source_dir(&upper_sources_repo, &sources),
+        None
+    );
+
+    // Different-case host segment (`GITHUB.COM/...` against `sources` containing `github.com/...`):
+    // rejected on case-sensitive filesystems (e.g. Linux), accepted with canonical casing on
+    // case-insensitive macOS/Windows volumes.
+    let upper_host_repo = sources.join("GITHUB.COM/org/repo.0123456789ab@v1");
+    let case_sensitive = !sources.join("GITHUB.COM").exists();
+    if case_sensitive {
+        assert_eq!(valid_prepared_source_dir(&upper_host_repo, &sources), None);
+    } else if cfg!(any(target_os = "macos", target_os = "windows")) {
+        assert_eq!(
+            valid_prepared_source_dir(&upper_host_repo, &sources),
+            Some(canon(&valid_repo))
         );
     }
 }
