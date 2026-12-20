@@ -112,13 +112,23 @@ fn stopped(
     })
 }
 
-/// The model and level each task is sent with ([`Host::sent`]), each once.
+/// The model and level each task is sent with ([`Host::sent`]), each once, followed by any
+/// auto-derived `agy` tier slugs not yet listed so every distinct derived tier is checked at
+/// preflight before any task runs (realm `@nick/craft`, node #1050).
 fn sent_of(host: &Host, tasks: &[Task]) -> Vec<Sent> {
     let mut all = Vec::new();
     for t in tasks {
         let sent = host.sent(&t.model);
         if !all.contains(&sent) {
             all.push(sent);
+        }
+    }
+    if !tasks.is_empty() {
+        for model in &host.derived_models {
+            let sent = (Some(model.clone()), None);
+            if !all.contains(&sent) {
+                all.push(sent);
+            }
         }
     }
     all

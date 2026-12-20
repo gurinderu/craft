@@ -6,6 +6,7 @@
 //! had nothing to review), 1 on one cut short or stopped, 2 on an argument or a host refused
 //! before anything ran.
 
+mod agy;
 mod args;
 mod attempt;
 pub(crate) mod audit;
@@ -138,9 +139,10 @@ pub struct HostArgs {
     /// (`CODEX`, `PI`, `OPENCODE`, `AGY`), else 4.
     #[arg(long, value_parser = clap::value_parser!(u8).range(1..=16))]
     pub concurrency: Option<u8>,
-    /// The host's model for the binary's Claude tiers: one name for every tier, or
-    /// `opus=<model>,sonnet=<model>,haiku=<model>` (any of them; opencode's as
-    /// `provider/model`); absent, `CRAFT_<HOST>_MODELS`, else the host's own configured model.
+    /// The host's model for the binary's Claude tiers: one name for every tier (on agy, verified
+    /// lower tiers are derived from `agy models`), or `opus=<model>,sonnet=<model>,haiku=<model>`
+    /// (any of them; opencode's as `provider/model`); absent, `CRAFT_<HOST>_MODELS`, else the
+    /// host's own configured model.
     #[arg(long)]
     pub models: Option<String>,
     /// pi only: how hard each tier's model thinks — one level for every tier, or
@@ -219,49 +221,117 @@ fn refused(sink: &Sink, why: &str) -> Result<ExitCode> {
     )
 }
 
+/// A stop signal caught before anything ran: its answer and the last event, with the signal's exit.
+fn stopped_before_start(sink: &Sink, code: u8) -> Result<ExitCode> {
+    ended(
+        sink,
+        &report::stopped_answer(&format!(
+            "review run was stopped by a signal (exit {code}). Nothing ran."
+        )),
+        Event::result(None, None, code),
+        code,
+    )
+}
+
+/// Why host readiness did not complete: either refused or cut short by a stop signal.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum ReadyError {
+    Refused(String),
+    Signalled(u8),
+}
+
+/// Completes with the signal's exit code once `stop` carries one; pends forever if the sender
+/// drops without signalling.
+pub(super) async fn wait_stop(stop: &mut tokio::sync::watch::Receiver<Option<u8>>) -> u8 {
+    if let Ok(code) = stop.wait_for(Option::is_some).await
+        && let Some(code) = *code
+    {
+        return code;
+    }
+    std::future::pending().await
+}
+
 /// The host and what it runs with, or why it cannot be used: opencode is asked first which
 /// agents it has — or, with `--delegate`, takes those `--agents` names and runs no opencode.
 /// The root is the one given, else the one a resumed run `saved` ([`root_among`]).
-fn ready(
+async fn ready(
     args: &HostArgs,
     roots: (Option<&Path>, Option<&Path>),
     repo: &Path,
     sink: &Sink,
-) -> Result<(NonZeroUsize, Host, PathBuf), String> {
-    ready_among(args, roots, repo, sink, args::FOUND)
+    scope: (&[&str], &tokio::sync::watch::Receiver<Option<u8>>),
+) -> Result<(NonZeroUsize, Host, PathBuf), ReadyError> {
+    ready_among(args, roots, repo, sink, scope, args::FOUND).await
 }
 
 /// [`ready`] with the roots above the executable and in Claude Code's cache found by `found`.
-fn ready_among(
+async fn ready_among(
     args: &HostArgs,
     (given, saved): (Option<&Path>, Option<&Path>),
     repo: &Path,
     sink: &Sink,
+    (tiers, stop): (&[&str], &tokio::sync::watch::Receiver<Option<u8>>),
     found: args::Finders<'_>,
-) -> Result<(NonZeroUsize, Host, PathBuf), String> {
-    let (concurrency, mut host) = concurrency_of(args).and_then(|c| Ok((c, host_of(args)?)))?;
+) -> Result<(NonZeroUsize, Host, PathBuf), ReadyError> {
+    let (concurrency, mut host) = concurrency_of(args)
+        .and_then(|c| Ok((c, host_of(args)?)))
+        .map_err(ReadyError::Refused)?;
     let mut known = Identity::default();
     let root = if args.delegate {
         if host.kind != HostKind::OpenCode || !sink.json() {
-            return Err("--delegate is opencode's alone, with --events json".into());
+            return Err(ReadyError::Refused(
+                "--delegate is opencode's alone, with --events json".into(),
+            ));
         }
-        let root = root_among(given, saved, None, found)?;
-        host.agents = Some(opencode::delegated(args.agents.as_deref())?);
+        let root = root_among(given, saved, None, found).map_err(ReadyError::Refused)?;
+        host.agents =
+            Some(opencode::delegated(args.agents.as_deref()).map_err(ReadyError::Refused)?);
         host.delegate = Some(delegate::Delegate::wired(sink, || std::io::stdin().lock()));
         root
     } else if host.kind == HostKind::OpenCode {
-        let ready = opencode::preflight(&host.command, repo, &|l| sink.log(l))?;
-        let root = root_among(given, saved, Some(&|l| sink.log(l)), found)?;
+        let mut stop_rx = stop.clone();
+        let version = tokio::select! {
+            biased;
+            code = wait_stop(&mut stop_rx) => return Err(ReadyError::Signalled(code)),
+            res = opencode::version_of(&host.command, repo) => res.map_err(ReadyError::Refused)?,
+        };
+        let root =
+            root_among(given, saved, Some(&|l| sink.log(l)), found).map_err(ReadyError::Refused)?;
+        let ready =
+            opencode::preflight(&host.command, &version, repo, &root, &|l| sink.log(l), stop)
+                .await?;
         host.agents = reads::readable(ready.agents, &ready.reads, &root, &|l| sink.log(l));
+        host.opencode_server = ready.server;
         known = Identity::known(Some(ready.version));
         root
     } else {
-        root_among(given, saved, None, found)?
+        root_among(given, saved, None, found).map_err(ReadyError::Refused)?
     };
+    if host.kind == HostKind::Agy
+        && let Some(anchor) = args::bare_model_spec(args)
+    {
+        agy::resolve_tiers(&mut host, &anchor, repo, tiers, Some(stop)).await;
+    }
+    if let Some(code) = *stop.borrow() {
+        host.shutdown_server().await;
+        return Err(ReadyError::Signalled(code));
+    }
     host.identity = known;
     // Said once the host is ready, so a refusal before it stays the stream's one event.
     sink.log(&format!("craft plugin root: {}", root.display()));
+    if !host.derived_models.is_empty() {
+        sink.log(&agy::tiers_summary(&host.models, tiers));
+    }
     Ok((concurrency, host, root))
+}
+
+/// Why a start or resume is refused on pinned MCP memory, if it is.
+fn pinned_refusal(host: &Host, repo: &Path, here: &Path, args: &RunArgs) -> Option<String> {
+    let gave = args.start.no_recall || args.start.prior_decisions.is_some();
+    match args.run.as_deref() {
+        None => pinned::refusal_in(host, repo, gave),
+        Some(dir) => pinned::resumed::resume_refusal_in(host, here, pinned::resumed::review(dir)),
+    }
 }
 
 fn stopping() -> tokio::sync::watch::Receiver<Option<u8>> {
@@ -312,26 +382,36 @@ pub async fn run(mut args: RunArgs) -> Result<ExitCode> {
     // node #855).
     let saved = rerun::review_root(args.run.as_deref());
     let given = args.start.craft_root.as_deref();
-    let (concurrency, host, root) = match ready(&args.host, (given, saved.as_deref()), &repo, &sink)
+    let (concurrency, host, root) = match ready(
+        &args.host,
+        (given, saved.as_deref()),
+        &repo,
+        &sink,
+        (&models::TIERS, &stop),
+    )
+    .await
     {
         Ok(s) => s,
-        Err(why) => return refused(&sink, &why),
+        Err(ReadyError::Refused(why)) => return refused(&sink, &why),
+        Err(ReadyError::Signalled(code)) => return stopped_before_start(&sink, code),
     };
+    // A signal that arrived during or right after readiness stops the run before anything runs or
+    // publishes (including `--run <dir> --comment`).
+    if let Some(code) = *stop.borrow() {
+        host.shutdown_server().await;
+        return stopped_before_start(&sink, code);
+    }
     // The tasks start in the repository the run reviews: on a resume, the one it recorded
     // (drive.rs), wherever the resume is started from; a start roots its host binary itself.
     let here = rerun::review_repo(args.run.as_deref()).unwrap_or_else(|| repo.clone());
-    let gave = args.start.no_recall || args.start.prior_decisions.is_some();
-    let unreachable = match args.run.as_deref() {
-        None => pinned::refusal_in(&host, &repo, gave),
-        Some(dir) => pinned::resumed::resume_refusal_in(&host, &here, pinned::resumed::review(dir)),
-    };
-    if let Some(why) = unreachable {
+    if let Some(why) = pinned_refusal(&host, &repo, &here, &args) {
+        host.shutdown_server().await;
         return refused(&sink, &why);
     }
     let told = rerun::given(&args.host);
     let rerun = told.clone().rooted(&here);
     let comment = args.start.comment;
-    let preflight_off = args.host.no_preflight;
+    let preflight = !args.host.no_preflight;
     let saved = (saved.as_deref(), given.is_some());
     let mut start = args.start;
     start
@@ -344,6 +424,32 @@ pub async fn run(mut args: RunArgs) -> Result<ExitCode> {
         .backend
         .to_possible_value()
         .map(|v| v.get_name().to_owned());
+    let proto = InProcess {
+        start,
+        record_root: root.clone(),
+        told: rerun::told(args.run.is_some(), comment, (&rerun, &root), saved, &sink),
+    };
+    drive_review(
+        &sink,
+        &proto,
+        (&host, &root, &repo, &here),
+        (concurrency, preflight, comment),
+        (args.run.as_deref(), &told, &stop),
+    )
+    .await
+}
+
+async fn drive_review(
+    sink: &Sink,
+    proto: &InProcess<'_>,
+    (host, root, repo, here): (&Host, &Path, &Path, &Path),
+    (concurrency, preflight, comment): (NonZeroUsize, bool, bool),
+    (resume, told, stop): (
+        Option<&Path>,
+        &craft_step::stop::Driven,
+        &tokio::sync::watch::Receiver<Option<u8>>,
+    ),
+) -> Result<ExitCode> {
     let log = |line: &str| sink.log(line);
     let emit = |event: Event| sink.emit(event);
     log(&format!(
@@ -353,31 +459,27 @@ pub async fn run(mut args: RunArgs) -> Result<ExitCode> {
         host.command.display(),
         repo.display()
     ));
-    let again = move |run: &str| rerun::again(&told, run, &here);
-    let proto = InProcess {
-        start,
-        record_root: root.clone(),
-        told: rerun::told(args.run.is_some(), comment, (&rerun, &root), saved, &sink),
-    };
+    let again = |run: &str| rerun::again(told, run, here);
     let driver = Driver {
-        proto: &proto,
+        proto,
         round: RoundCtx {
-            host: &host,
-            root: &root,
-            repo: &repo,
+            host,
+            root,
+            repo,
             concurrency,
             deadline: None,
             backoff: None,
-            preflight: !preflight_off,
+            preflight,
             log: &log,
             emit: &emit,
             stop: stop.clone(),
         },
         again: &again,
     };
-    let (answer, code) = ending::drive(&driver, args.run.as_deref().map(Path::new), comment).await;
+    let (answer, code) = ending::drive(&driver, resume, comment).await;
+    host.shutdown_server().await;
     ended(
-        &sink,
+        sink,
         &answer.text,
         Event::result(answer.step.as_ref(), answer.run, code),
         code,

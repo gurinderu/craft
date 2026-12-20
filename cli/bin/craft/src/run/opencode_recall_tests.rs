@@ -39,7 +39,9 @@ fn opencode(agents: &[&str]) -> crate::run::host::Host {
         command: PathBuf::from("opencode"),
         agents: Some(listed(agents)),
         delegate: None,
+        opencode_server: None,
         identity: crate::run::identity::Identity::default(),
+        derived_models: Vec::new(),
     }
 }
 

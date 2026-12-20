@@ -12,7 +12,9 @@ pub(super) fn host(kind: HostKind) -> Host {
         command: PathBuf::from("x"),
         agents: None,
         delegate: None,
+        opencode_server: None,
         identity: crate::run::identity::Identity::default(),
+        derived_models: Vec::new(),
     }
 }
 

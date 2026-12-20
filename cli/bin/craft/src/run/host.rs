@@ -5,7 +5,7 @@
 
 use std::hash::{BuildHasher, Hasher, RandomState};
 use std::path::{Path, PathBuf};
-use std::sync::LazyLock;
+use std::sync::{Arc, LazyLock};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use craft_agent::AgentRequest;
@@ -45,11 +45,39 @@ pub(crate) struct Host {
     /// opencode's tasks handed to the process that runs the review (`--delegate`), not run as
     /// `opencode run`.
     pub(crate) delegate: Option<super::delegate::Delegate>,
+    /// Dedicated per-run OpenCode 2.x server (`opencode serve --hostname 127.0.0.1 --port 0`)
+    /// owned by this run, `None` for other hosts, `--delegate`, and OpenCode 1.x (realm
+    /// @nick/craft, node #1049).
+    pub(crate) opencode_server: Option<Arc<craft_agent::opencode::Server>>,
     /// What the host said of itself once for the run, which every attempt line carries.
     pub(crate) identity: super::identity::Identity,
+    /// Distinct model slugs auto-derived for `agy` tiers, probed together at preflight so an
+    /// unavailable derived tier stops the run before any task runs (realm `@nick/craft`, #1050).
+    pub(crate) derived_models: Vec<String>,
 }
 
 impl Host {
+    /// Environment variables every task subprocess carries, including the ephemeral OpenCode
+    /// server's authentication and project-config isolation variables when one is running.
+    pub(crate) fn task_env(&self, root: &Path) -> Vec<(String, String)> {
+        let mut env = super::identity::task_env(root);
+        if let Some(server) = &self.opencode_server {
+            env.extend(server.client_env());
+        }
+        env
+    }
+
+    /// The dedicated OpenCode 2.x server URL (`--server <url>`), if one is running for this host.
+    pub(crate) fn opencode_server_url(&self) -> Option<String> {
+        self.opencode_server.as_ref().map(|s| s.url().to_owned())
+    }
+
+    /// Stops this host's ephemeral OpenCode server, if any.
+    pub(crate) async fn shutdown_server(&self) {
+        if let Some(server) = &self.opencode_server {
+            server.shutdown().await;
+        }
+    }
     /// The host as the log and the notes name it.
     pub(crate) fn name(&self) -> &'static str {
         match self.kind {

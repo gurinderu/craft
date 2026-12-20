@@ -22,6 +22,9 @@ mod fixture;
 #[cfg(target_os = "linux")]
 #[path = "triage_run/interrupt.rs"]
 mod interrupt;
+#[cfg(target_os = "linux")]
+#[path = "triage_run/interrupt_agy.rs"]
+mod interrupt_agy;
 #[path = "../../../test-support/last_event.rs"]
 mod last_event;
 #[cfg(target_os = "linux")]

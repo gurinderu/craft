@@ -98,6 +98,20 @@ async fn driven<P: Protocol>(
     comment: bool,
 ) -> (Answer, bool) {
     if let (Some(run), true) = (resume, comment) {
+        if let Some(code) = *d.round.stop.borrow() {
+            return (
+                Answer {
+                    text: stopped_answer(&format!(
+                        "the publication of {} was stopped by a signal (exit {code}); nothing was posted",
+                        run.display()
+                    )),
+                    finished: false,
+                    step: None,
+                    run: Some(run.display().to_string()),
+                },
+                false,
+            );
+        }
         return publish_after(d, run);
     }
     let mut r = Running::default();

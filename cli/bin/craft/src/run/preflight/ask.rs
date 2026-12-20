@@ -7,11 +7,12 @@
 
 use std::collections::HashMap;
 use std::path::PathBuf;
+use std::sync::Arc;
 use std::time::Duration;
 
 use craft_agent::codex::Codex;
-use craft_agent::opencode::OpenCode;
 use craft_agent::opencode::stream::Marks;
+use craft_agent::opencode::{OpenCode, Server};
 use craft_agent::pi::Pi;
 use craft_agent::{AgentBackend, AgentError, AgentReply, AgentRequest};
 use tokio::task::JoinSet;
@@ -39,6 +40,7 @@ struct Through {
     kind: HostKind,
     command: PathBuf,
     delegate: Option<Delegate>,
+    opencode_server: Option<Arc<Server>>,
     root: PathBuf,
     timeout: Duration,
 }
@@ -69,6 +71,7 @@ pub(super) async fn asked(
         kind: ctx.host.kind,
         command: ctx.host.command.clone(),
         delegate: ctx.host.delegate.clone(),
+        opencode_server: ctx.host.opencode_server.clone(),
         root: ctx.root.to_path_buf(),
         timeout: ctx.deadline.unwrap_or(DEADLINE),
     };
@@ -164,10 +167,16 @@ async fn ran(through: &Through, request: &AgentRequest) -> Outcome {
                 (delegate.run(request).await, Vec::new())
             }
             HostKind::OpenCode => {
+                let mut env = env;
+                let server = through.opencode_server.as_ref().map(|s| {
+                    env.extend(s.client_env());
+                    s.url().to_owned()
+                });
                 let opencode = OpenCode {
                     command,
                     timeout,
                     env,
+                    server,
                     ..OpenCode::default()
                 };
                 opencode.run_read(request).await

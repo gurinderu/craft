@@ -7,8 +7,17 @@ use clap::ValueEnum;
 use craft_triage::step::StartOptions;
 
 use super::RunArgs;
+use crate::run::ReadyError;
 use crate::run::events::Sink;
 use crate::run::host::Host;
+
+pub(super) struct Options {
+    args: RunArgs,
+    start: Option<StartOptions>,
+    resumed: Option<craft_triage::state::TriageState>,
+    resume: Option<PathBuf>,
+    repo: PathBuf,
+}
 
 pub(super) struct Prepared {
     pub(super) start: Option<StartOptions>,
@@ -23,7 +32,9 @@ pub(super) struct Prepared {
     pub(super) driven: craft_step::stop::Driven,
 }
 
-pub(super) fn prepare(mut a: RunArgs, sink: &Sink) -> Result<Prepared> {
+/// Validates arguments and reads any stdin input before signal handlers are installed or any host
+/// subprocess is spawned (realm @nick/craft, node #735).
+pub(super) fn start_options(mut a: RunArgs) -> Result<Options> {
     if a.host.delegate
         && [&a.start.prior_ledger, &a.start.prior_decisions]
             .iter()
@@ -32,7 +43,7 @@ pub(super) fn prepare(mut a: RunArgs, sink: &Sink) -> Result<Prepared> {
         bail!("--delegate cannot share stdin with --prior-ledger or --prior-decisions (-)");
     }
     let resume = a.run.as_deref().map(std::path::absolute).transpose()?;
-    let (mut start, resumed, repo) = if let Some(dir) = &resume {
+    let (start, resumed, repo) = if let Some(dir) = &resume {
         let s = craft_triage::state::load(dir)?;
         let repo = s.cwd.clone();
         (None, Some(s), repo)
@@ -52,6 +63,29 @@ pub(super) fn prepare(mut a: RunArgs, sink: &Sink) -> Result<Prepared> {
         let repo = craft_triage::step::check_start(&opts)?;
         (Some(opts), None, repo)
     };
+    Ok(Options {
+        args: a,
+        start,
+        resumed,
+        resume,
+        repo,
+    })
+}
+
+/// Prepares the host (including any ephemeral OpenCode 2.x server or `agy models` lookup) under
+/// the installed stop watch.
+pub(super) async fn host(
+    opts: Options,
+    sink: &Sink,
+    stop: &tokio::sync::watch::Receiver<Option<u8>>,
+) -> Result<Prepared, ReadyError> {
+    let Options {
+        args: a,
+        mut start,
+        resumed,
+        resume,
+        repo,
+    } = opts;
     // The host's tasks start in `repo`, which a relative `--host-bin` is found in.
     let driven = crate::run::rerun::driven(&a.host, &repo);
     // A resume runs in the plugin root its tasks last ran in, unless given another; an empty or
@@ -59,9 +93,18 @@ pub(super) fn prepare(mut a: RunArgs, sink: &Sink) -> Result<Prepared> {
     let saved =
         crate::run::rerun::saved_root(resumed.as_ref().and_then(|s| s.args.craft_root.as_deref()));
     let given = a.craft_root.as_deref();
-    let (concurrency, host, root) =
-        super::super::ready(&a.host, (given, saved.as_deref()), &repo, sink)
-            .map_err(anyhow::Error::msg)?;
+    let (concurrency, host, root) = super::super::ready(
+        &a.host,
+        (given, saved.as_deref()),
+        &repo,
+        sink,
+        (&crate::run::models::OPUS_SONNET, stop),
+    )
+    .await?;
+    if let Some(code) = *stop.borrow() {
+        host.shutdown_server().await;
+        return Err(ReadyError::Signalled(code));
+    }
     let gave = a.start.no_recall || a.start.prior_decisions.is_some();
     let unreachable = match &resumed {
         None => crate::run::pinned::refusal_in(&host, &repo, gave),
@@ -71,7 +114,8 @@ pub(super) fn prepare(mut a: RunArgs, sink: &Sink) -> Result<Prepared> {
         }
     };
     if let Some(why) = unreachable {
-        bail!("{why}");
+        host.shutdown_server().await;
+        return Err(ReadyError::Refused(why));
     }
     let here = Some(root.display().to_string());
     // Before any step, this command drives the run: its resume lines name it (node #856) — told

@@ -10,6 +10,9 @@ use regex::Regex;
 /// The tiers a task may name (`craft_review::agent::Model`).
 pub(crate) const TIERS: [&str; 3] = ["opus", "sonnet", "haiku"];
 
+/// The tiers triage and audit dispatch (neither uses `haiku`).
+pub(crate) const OPUS_SONNET: [&str; 2] = ["opus", "sonnet"];
+
 /// pi's thinking levels (observed `pi --help`; realm `@nick/craft`, node #519).
 const LEVELS: [&str; 7] = ["off", "minimal", "low", "medium", "high", "xhigh", "max"];
 

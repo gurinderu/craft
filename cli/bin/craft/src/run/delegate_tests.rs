@@ -337,7 +337,9 @@ async fn a_reply_with_no_answer_is_no_answer_and_an_error_is_a_failed_exit() {
         command: "opencode".into(),
         agents: None,
         delegate: None,
+        opencode_server: None,
         identity: crate::run::identity::Identity::default(),
+        derived_models: Vec::new(),
     };
     assert!(stops(&host, &error), "no further task starts");
     assert!(matches!(
@@ -578,7 +580,7 @@ struct Cli {
 }
 
 /// The host `review run` would run with, from `argv`.
-fn ready_of(argv: &[&str], json: bool) -> Result<super::super::host::Host, String> {
+async fn ready_of(argv: &[&str], json: bool) -> Result<super::super::host::Host, String> {
     use clap::Parser;
     let root = concat!(
         env!("CARGO_MANIFEST_DIR"),
@@ -587,19 +589,26 @@ fn ready_of(argv: &[&str], json: bool) -> Result<super::super::host::Host, Strin
     let cli = Cli::try_parse_from([&["craft", "--craft-root", root], argv].concat())
         .map_err(|e| e.to_string())?;
     let sink = Sink::new(json);
+    let (_tx, stop) = tokio::sync::watch::channel(None);
     super::super::ready(
         &cli.run.host,
         (cli.run.start.craft_root.as_deref(), None),
         std::path::Path::new("/nowhere"),
         &sink,
+        (&super::super::models::TIERS, &stop),
     )
+    .await
     .map(|(_, host, _)| host)
+    .map_err(|e| match e {
+        super::super::ReadyError::Refused(why) => why,
+        super::super::ReadyError::Signalled(code) => format!("signalled {code}"),
+    })
 }
 
-#[test]
-fn delegate_is_opencode_s_with_the_event_stream_and_the_agents_listed_and_runs_no_opencode() {
+#[tokio::test]
+async fn delegate_is_opencode_s_with_the_event_stream_and_the_agents_listed_and_runs_no_opencode() {
     // An opencode that is not there: delegated, it is never asked which agents it has.
-    let delegated = |agents: &str| {
+    let delegated = |agents: &'static str| async move {
         ready_of(
             &[
                 "--backend",
@@ -612,8 +621,9 @@ fn delegate_is_opencode_s_with_the_event_stream_and_the_agents_listed_and_runs_n
             ],
             true,
         )
+        .await
     };
-    let host = delegated("build, review-task,rust-reviewer").unwrap();
+    let host = delegated("build, review-task,rust-reviewer").await.unwrap();
     assert!(host.delegate.is_some());
     assert_eq!(
         host.agents,
@@ -623,16 +633,18 @@ fn delegate_is_opencode_s_with_the_event_stream_and_the_agents_listed_and_runs_n
             "rust-reviewer".to_owned()
         ])
     );
-    let missing = delegated("build,rust-reviewer").unwrap_err();
+    let missing = delegated("build,rust-reviewer").await.unwrap_err();
     assert!(missing.contains("no `review-task` agent"), "{missing}");
     assert!(
         ready_of(&["--backend", "opencode", "--delegate"], true)
+            .await
             .unwrap_err()
             .contains("--delegate needs --agents"),
         "no list: fail closed"
     );
     assert!(
         ready_of(&["--backend", "opencode", "--agents", "review-task"], true)
+            .await
             .unwrap_err()
             .contains("--delegate"),
         "--agents goes only with --delegate"
@@ -643,6 +655,7 @@ fn delegate_is_opencode_s_with_the_event_stream_and_the_agents_listed_and_runs_n
             &["--backend", "pi", "--delegate", "--agents", "review-task"],
             true
         )
+        .await
         .unwrap_err(),
         refused
     );
@@ -657,6 +670,7 @@ fn delegate_is_opencode_s_with_the_event_stream_and_the_agents_listed_and_runs_n
             ],
             false
         )
+        .await
         .unwrap_err(),
         refused
     );
@@ -665,6 +679,7 @@ fn delegate_is_opencode_s_with_the_event_stream_and_the_agents_listed_and_runs_n
             &["--backend", "opencode", "--host-bin", "/no/opencode"],
             true
         )
+        .await
         .unwrap_err()
         .contains("could not run"),
         "without --delegate opencode is asked first"
@@ -1003,7 +1018,9 @@ fn a_host_that_stopped_answering_stops_the_run_and_is_logged_as_a_stop() {
         command: "opencode".into(),
         agents: None,
         delegate: None,
+        opencode_server: None,
         identity: crate::run::identity::Identity::default(),
+        derived_models: Vec::new(),
     };
     let gone = AgentError::HostGone("its input to craft ended".into());
     assert!(stops(&host, &gone));
