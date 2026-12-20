@@ -228,6 +228,7 @@ async fn server_starts_passes_flags_to_every_command_and_shuts_down_cleanly() {
             cwd: dir.path().to_path_buf(),
             needs_skills: false,
             extra_read_files: Vec::new(),
+            extra_read_dirs: Vec::new(),
         })
         .await
         .unwrap();

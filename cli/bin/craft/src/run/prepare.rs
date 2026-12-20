@@ -28,6 +28,8 @@ pub(crate) struct Prepared {
     missing: BTreeMap<String, u64>,
     /// The agents the host lacks whose tasks ran on another, and how many.
     moved: BTreeMap<String, u64>,
+    /// Distinct host-specific degraded notes observed while preparing this round's requests.
+    host_notes: Vec<String>,
 }
 
 /// Each task as its request, a stale answer removed first. One fresh wave nonce is shared across
@@ -53,7 +55,12 @@ pub(crate) fn prepare(tasks: &[Task], ctx: &RoundCtx<'_>) -> Prepared {
             .host
             .request_with_nonce(task, &rubric.body, (ctx.root, ctx.repo), &wave_nonce)
         {
-            Ok(r) => {
+            Ok((r, note)) => {
+                if let Some(note) = note
+                    && !p.host_notes.contains(&note)
+                {
+                    p.host_notes.push(note);
+                }
                 let craft_run = ctx.host.kind == HostKind::OpenCode && ctx.host.delegate.is_none();
                 p.placed.push(Placed {
                     model: r.model.clone(),
@@ -103,7 +110,11 @@ impl Prepared {
                 format!("round {round}: {n} task(s) named `{agent}`, an agent this {host} does not have or that may not read craft's skills under this run's plugin root, and ran on `{TASK_AGENT}` with its prompt body.")
             }
         });
-        missing.chain(moved).collect()
+        let host_notes = self
+            .host_notes
+            .iter()
+            .map(|note| format!("round {round}: {note}"));
+        missing.chain(moved).chain(host_notes).collect()
     }
 }
 
