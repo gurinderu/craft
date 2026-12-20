@@ -4,7 +4,7 @@
 //! (`craft_agent::codex`, `craft_agent::pi`, `craft_agent::agy`, `craft_agent::opencode`).
 
 use std::hash::{BuildHasher, Hasher, RandomState};
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 use std::sync::{Arc, LazyLock};
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -226,11 +226,24 @@ impl Host {
     }
 }
 
+fn has_traversal_segment(path: &Path) -> bool {
+    if path
+        .components()
+        .any(|c| matches!(c, Component::ParentDir | Component::CurDir))
+    {
+        return true;
+    }
+    path.as_os_str()
+        .as_encoded_bytes()
+        .split(|&b| b == b'/' || (cfg!(windows) && b == b'\\'))
+        .any(|seg| seg == b"." || seg == b"..")
+}
+
 /// Trusted per-run read-only files outside `cwd` that `agy` tasks may read individually:
 /// `<run_dir>/consumers.json`, derived only from `<run_dir>/tasks/<id>.md` and included only when
 /// it exists as a regular file (never a symlink).
 fn agy_extra_read_files(task: &Task) -> Vec<PathBuf> {
-    if !task.prompt_file.is_absolute() {
+    if !task.prompt_file.is_absolute() || has_traversal_segment(&task.prompt_file) {
         return Vec::new();
     }
     let Some(tasks_dir) = task.prompt_file.parent() else {

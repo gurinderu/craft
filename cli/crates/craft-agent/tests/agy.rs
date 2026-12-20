@@ -579,32 +579,83 @@ fn read_settings(dir: &Path) -> (String, Value) {
     (flags, settings)
 }
 
+fn strip_windows_verbatim_for_test(path: &Path) -> std::path::PathBuf {
+    let Some(text) = path.to_str() else {
+        return path.to_path_buf();
+    };
+    let Some(rest) = text.strip_prefix(r"\\?\") else {
+        return path.to_path_buf();
+    };
+    if let Some(unc) = rest
+        .strip_prefix(r"UNC\")
+        .or_else(|| rest.strip_prefix(r"unc\"))
+    {
+        return std::path::PathBuf::from(format!(r"\\{unc}"));
+    }
+    std::path::PathBuf::from(rest)
+}
+
+fn expected_canonical_ancestor(path: &Path) -> Option<std::path::PathBuf> {
+    let parent = path.parent()?;
+    let file_name = path.file_name()?;
+    let canon_parent = std::fs::canonicalize(parent).ok()?;
+    Some(strip_windows_verbatim_for_test(&canon_parent).join(file_name))
+}
+
 #[tokio::test]
 async fn agy_allows_validated_extra_read_files_without_exposing_run_dir_or_weakening_deny() {
     let tmp = tempfile::tempdir().unwrap();
     let dir = tmp.path();
     let run_dir = dir.join("run");
-    std::fs::create_dir_all(&run_dir).unwrap();
+    let sub_dir = run_dir.join("sub");
+    std::fs::create_dir_all(&sub_dir).unwrap();
     let consumers = run_dir.join("consumers.json");
     std::fs::write(&consumers, "{}").unwrap();
     let second = run_dir.join("other.json");
     std::fs::write(&second, "{}").unwrap();
+    let missing = run_dir.join("missing.json");
+
+    // Create real on-disk files behind traversal paths and unsafe-char dirs (on Unix) so
+    // rejection proves `read_rule` stopped them rather than a missing-file check.
+    let dot_traversal = run_dir.join(".").join("consumers.json");
+    let parent_traversal = sub_dir.join("..").join("consumers.json");
+    let mut rejected = vec![
+        std::path::PathBuf::from("relative/consumers.json"),
+        missing,
+        dot_traversal,
+        parent_traversal,
+        std::path::PathBuf::from("/tmp/bad)path/consumers.json"),
+        std::path::PathBuf::from("/tmp/bad(path/consumers.json"),
+        std::path::PathBuf::from("/tmp/bad*path/consumers.json"),
+        std::path::PathBuf::from("/tmp/bad?path/consumers.json"),
+        std::path::PathBuf::from("/tmp/bad[path/consumers.json"),
+        std::path::PathBuf::from("/tmp/bad]path/consumers.json"),
+        std::path::PathBuf::from("/tmp/bad{path/consumers.json"),
+        std::path::PathBuf::from("/tmp/bad}path/consumers.json"),
+        std::path::PathBuf::from("/tmp/bad\npath/consumers.json"),
+        std::path::PathBuf::from("/tmp/bad\rpath/consumers.json"),
+        std::path::PathBuf::from("/tmp/bad\0path/consumers.json"),
+    ];
+    #[cfg(not(windows))]
+    {
+        for unsafe_dir in [
+            "bad?dir", "bad[dir", "bad]dir", "bad{dir", "bad}dir", r"bad\dir",
+        ] {
+            let p = dir.join(unsafe_dir);
+            std::fs::create_dir_all(&p).unwrap();
+            let f = p.join("consumers.json");
+            std::fs::write(&f, "{}").unwrap();
+            rejected.push(f);
+        }
+    }
 
     let agy = host(dir, &format!("printf '%s\\n' \"$@\" > argv\necho '{GOOD}'"));
     let mut req = request(dir);
     req.needs_skills = false;
-    req.extra_read_files = vec![
-        consumers.clone(),
-        std::path::PathBuf::from("relative/consumers.json"),
-        std::path::PathBuf::from("/tmp/bad)path/consumers.json"),
-        std::path::PathBuf::from("/tmp/bad(path/consumers.json"),
-        std::path::PathBuf::from("/tmp/bad*path/consumers.json"),
-        std::path::PathBuf::from("/tmp/bad\npath/consumers.json"),
-        std::path::PathBuf::from("/tmp/bad\rpath/consumers.json"),
-        std::path::PathBuf::from("/tmp/bad\0path/consumers.json"),
-        consumers.clone(),
-        second.clone(),
-    ];
+    req.extra_read_files.push(consumers.clone());
+    req.extra_read_files.extend(rejected);
+    req.extra_read_files.push(consumers.clone());
+    req.extra_read_files.push(second.clone());
     agy.run(&req).await.unwrap();
     let (flags, settings) = read_settings(dir);
     assert!(
@@ -617,9 +668,7 @@ async fn agy_allows_validated_extra_read_files_without_exposing_run_dir_or_weake
         if !expected_allow.contains(&rule) {
             expected_allow.push(rule);
         }
-        if let Ok(canon) = std::fs::canonicalize(p)
-            && canon != *p
-        {
+        if let Some(canon) = expected_canonical_ancestor(p) {
             let canon_rule = format!("read_file({})", canon.display());
             if !expected_allow.contains(&canon_rule) {
                 expected_allow.push(canon_rule);
@@ -644,6 +693,36 @@ async fn agy_allows_validated_extra_read_files_without_exposing_run_dir_or_weake
 }
 
 #[tokio::test]
+async fn agy_rejects_directories_and_leaf_symlinks_directly_in_extra_read_files() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    let run_dir = dir.join("run");
+    std::fs::create_dir_all(&run_dir).unwrap();
+    let target = dir.join("outside-secret.json");
+    std::fs::write(&target, "{}").unwrap();
+
+    let mut inputs = vec![run_dir.clone()];
+    #[cfg(unix)]
+    {
+        let leaf_link = run_dir.join("consumers.json");
+        std::os::unix::fs::symlink(&target, &leaf_link).unwrap();
+        inputs.push(leaf_link);
+
+        let dir_alias = dir.join("run-alias");
+        std::os::unix::fs::symlink(&run_dir, &dir_alias).unwrap();
+        inputs.push(dir_alias.join("consumers.json"));
+    }
+
+    let agy = host(dir, &format!("printf '%s\\n' \"$@\" > argv\necho '{GOOD}'"));
+    let mut req = request(dir);
+    req.needs_skills = false;
+    req.extra_read_files = inputs;
+    agy.run(&req).await.unwrap();
+    let (flags, _settings) = read_settings(dir);
+    check_permissions(&flags);
+}
+
+#[tokio::test]
 async fn agy_extra_read_files_canonicalize_ancestors_and_skip_empty_or_probes() {
     let tmp = tempfile::tempdir().unwrap();
     let dir = tmp.path();
@@ -658,7 +737,7 @@ async fn agy_extra_read_files_canonicalize_ancestors_and_skip_empty_or_probes() 
         let alias = dir.join("run-alias");
         std::os::unix::fs::symlink(&run_dir, &alias).unwrap();
         let aliased = alias.join("consumers.json");
-        let canonical = std::fs::canonicalize(&aliased).unwrap();
+        let canonical = expected_canonical_ancestor(&aliased).unwrap();
         assert_ne!(aliased, canonical);
         let mut sym_req = request(dir);
         sym_req.needs_skills = false;
@@ -672,6 +751,35 @@ async fn agy_extra_read_files_canonicalize_ancestors_and_skip_empty_or_probes() 
                 format!("read_file({})", aliased.display()),
                 format!("read_file({})", canonical.display()),
             ])
+        );
+
+        // Symlinked ancestor whose canonical path contains an unsafe char emits only the safe
+        // alias rule and suppresses the canonicalized ancestor rule.
+        let unsafe_real = dir.join("real[bad]");
+        std::fs::create_dir_all(&unsafe_real).unwrap();
+        std::fs::write(unsafe_real.join("consumers.json"), "{}").unwrap();
+        let clean_alias = dir.join("clean-alias");
+        std::os::unix::fs::symlink(&unsafe_real, &clean_alias).unwrap();
+        let aliased_unsafe = clean_alias.join("consumers.json");
+        let mut unsafe_req = request(dir);
+        unsafe_req.needs_skills = false;
+        unsafe_req.extra_read_files = vec![aliased_unsafe.clone()];
+        agy.run(&unsafe_req).await.unwrap();
+        let (_flags, settings) = read_settings(dir);
+        let allow = settings["permissions"]["allow"].as_array().unwrap();
+        assert_eq!(
+            allow,
+            &vec![
+                json!("command(*)"),
+                json!(format!("read_file({})", aliased_unsafe.display())),
+            ]
+        );
+        assert!(
+            !allow
+                .iter()
+                .filter_map(Value::as_str)
+                .any(|rule| rule.contains("real[bad]")),
+            "canonical ancestor with unsafe chars must not be emitted: {allow:?}"
         );
     }
 

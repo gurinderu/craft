@@ -597,7 +597,7 @@ fn agy_request_populates_extra_read_files_only_for_regular_run_consumers_file() 
 
     // Absent `consumers.json` -> empty.
     let r = host(HostKind::Agy).request(&t, "", root).unwrap();
-    assert!(r.extra_read_files.is_empty());
+    assert_eq!(r.extra_read_files, Vec::<PathBuf>::new());
 
     // Regular `<run>/consumers.json` -> included only for `HostKind::Agy`.
     let consumers = run_dir.join(craft_review::consumers::FILE);
@@ -627,13 +627,33 @@ fn agy_request_populates_extra_read_files_only_for_regular_run_consumers_file() 
     std::fs::create_dir_all(&other_dir).unwrap();
     let outside = task(&other_dir, "review diff");
     let r = host(HostKind::Agy).request(&outside, "", root).unwrap();
-    assert!(r.extra_read_files.is_empty());
+    assert_eq!(r.extra_read_files, Vec::<PathBuf>::new());
+
+    // Traversal components (`..`, `.`) or relative `prompt_file` -> empty even when
+    // `<run>/consumers.json` exists.
+    let mut parent_traversal = t.clone();
+    parent_traversal.prompt_file = other_dir.join("..").join("tasks").join("t.md");
+    let r = host(HostKind::Agy)
+        .request(&parent_traversal, "", root)
+        .unwrap();
+    assert_eq!(r.extra_read_files, Vec::<PathBuf>::new());
+
+    let mut cur_traversal = t.clone();
+    cur_traversal.prompt_file = tasks_dir.join(".").join("t.md");
+    let r = host(HostKind::Agy)
+        .request(&cur_traversal, "", root)
+        .unwrap();
+    assert_eq!(r.extra_read_files, Vec::<PathBuf>::new());
+
+    let mut relative = t.clone();
+    relative.prompt_file = PathBuf::from("tasks/t.md");
+    assert_eq!(agy_extra_read_files(&relative), Vec::<PathBuf>::new());
 
     // Directory at `<run>/consumers.json` -> empty.
     std::fs::remove_file(&consumers).unwrap();
     std::fs::create_dir(&consumers).unwrap();
     let r = host(HostKind::Agy).request(&t, "", root).unwrap();
-    assert!(r.extra_read_files.is_empty());
+    assert_eq!(r.extra_read_files, Vec::<PathBuf>::new());
 
     // Symlink at `<run>/consumers.json` -> empty (no symlink escape outside `<run>`).
     #[cfg(unix)]
