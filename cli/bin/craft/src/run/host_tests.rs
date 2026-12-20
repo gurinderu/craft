@@ -629,26 +629,6 @@ fn agy_request_populates_extra_read_files_only_for_regular_run_consumers_file() 
     let r = host(HostKind::Agy).request(&outside, "", root).unwrap();
     assert_eq!(r.extra_read_files, Vec::<PathBuf>::new());
 
-    // Traversal components (`..`, `.`) or relative `prompt_file` -> empty even when
-    // `<run>/consumers.json` exists.
-    let mut parent_traversal = t.clone();
-    parent_traversal.prompt_file = other_dir.join("..").join("tasks").join("t.md");
-    let r = host(HostKind::Agy)
-        .request(&parent_traversal, "", root)
-        .unwrap();
-    assert_eq!(r.extra_read_files, Vec::<PathBuf>::new());
-
-    let mut cur_traversal = t.clone();
-    cur_traversal.prompt_file = tasks_dir.join(".").join("t.md");
-    let r = host(HostKind::Agy)
-        .request(&cur_traversal, "", root)
-        .unwrap();
-    assert_eq!(r.extra_read_files, Vec::<PathBuf>::new());
-
-    let mut relative = t.clone();
-    relative.prompt_file = PathBuf::from("tasks/t.md");
-    assert_eq!(agy_extra_read_files(&relative), Vec::<PathBuf>::new());
-
     // Directory at `<run>/consumers.json` -> empty.
     std::fs::remove_file(&consumers).unwrap();
     std::fs::create_dir(&consumers).unwrap();
@@ -666,6 +646,114 @@ fn agy_request_populates_extra_read_files_only_for_regular_run_consumers_file() 
         assert!(
             r.extra_read_files.is_empty(),
             "symlinked consumers.json must not be allowed"
+        );
+    }
+}
+
+#[test]
+fn agy_extra_read_files_resolves_run_dir_traversal_and_rejects_trailing_or_relative_paths() {
+    let dir = tempfile::tempdir().unwrap();
+    let run_dir = dir.path().join("run");
+    let tasks_dir = run_dir.join("tasks");
+    let sub_dir = dir.path().join("sub");
+    std::fs::create_dir_all(&tasks_dir).unwrap();
+    std::fs::create_dir_all(&sub_dir).unwrap();
+    let t = task(&tasks_dir, "review diff");
+    let consumers = run_dir.join(craft_review::consumers::FILE);
+    std::fs::write(&consumers, "{}").unwrap();
+    let root = (Path::new("/plugin"), dir.path());
+
+    // Absolute `prompt_file` whose `<run_dir>` prefix carries `..` or `.` (as `--run ../cli/<id>`
+    // produces via `std::path::absolute`) resolves cleanly to canonical `<run>/consumers.json`.
+    let canonical_consumers =
+        craft_agent::agy::strip_windows_verbatim(&std::fs::canonicalize(&run_dir).unwrap())
+            .join(craft_review::consumers::FILE);
+
+    let mut parent_in_run_dir = t.clone();
+    parent_in_run_dir.prompt_file = sub_dir.join("..").join("run").join("tasks").join("t.md");
+    let r = host(HostKind::Agy)
+        .request(&parent_in_run_dir, "", root)
+        .unwrap();
+    assert_eq!(r.extra_read_files, vec![canonical_consumers.clone()]);
+
+    let mut cur_in_run_dir = t.clone();
+    cur_in_run_dir.prompt_file = dir.path().join(".").join("run").join("tasks").join("t.md");
+    let r = host(HostKind::Agy)
+        .request(&cur_in_run_dir, "", root)
+        .unwrap();
+    assert_eq!(r.extra_read_files, vec![canonical_consumers]);
+
+    // Traversal inside the trailing `tasks` or `<file>` segment is still rejected.
+    let tasks_sub = tasks_dir.join("sub");
+    std::fs::create_dir_all(&tasks_sub).unwrap();
+    for bad_trailing in [
+        tasks_dir.join(".").join("t.md"),
+        tasks_sub.join("..").join("t.md"),
+        tasks_dir.join("t.md").join("."),
+        tasks_dir.join(".."),
+    ] {
+        let mut bad = t.clone();
+        bad.prompt_file = bad_trailing;
+        assert_eq!(
+            agy_extra_read_files(&bad),
+            Vec::<PathBuf>::new(),
+            "trailing traversal must be rejected: {:?}",
+            bad.prompt_file
+        );
+    }
+
+    // Relative `prompt_file` -> empty even when the relative path resolves to an existing
+    // `tasks/t.md` and `consumers.json`.
+    let mut relative = t.clone();
+    relative.prompt_file = PathBuf::from("tasks/t.md");
+    assert_eq!(agy_extra_read_files(&relative), Vec::<PathBuf>::new());
+    #[cfg(unix)]
+    {
+        let cwd = std::env::current_dir().unwrap();
+        let mut rel_existing: PathBuf = cwd
+            .components()
+            .filter(|c| matches!(c, Component::Normal(_)))
+            .map(|_| "..")
+            .collect();
+        rel_existing.extend(t.prompt_file.components().filter_map(|c| match c {
+            Component::Normal(seg) => Some(seg),
+            Component::Prefix(_)
+            | Component::RootDir
+            | Component::CurDir
+            | Component::ParentDir => None,
+        }));
+        assert!(!rel_existing.is_absolute());
+        assert!(
+            rel_existing.is_file(),
+            "relative path must reach t.md: {rel_existing:?}"
+        );
+        assert!(
+            rel_existing
+                .parent()
+                .unwrap()
+                .parent()
+                .unwrap()
+                .join(craft_review::consumers::FILE)
+                .is_file(),
+            "relative consumers.json must exist on disk"
+        );
+        relative.prompt_file = rel_existing;
+        assert_eq!(agy_extra_read_files(&relative), Vec::<PathBuf>::new());
+    }
+
+    // Symlink at `<run>/consumers.json` -> empty even through a `..` run_dir.
+    #[cfg(unix)]
+    {
+        std::fs::remove_file(&consumers).unwrap();
+        let secret = dir.path().join("outside-secret.json");
+        std::fs::write(&secret, "{}").unwrap();
+        std::os::unix::fs::symlink(&secret, &consumers).unwrap();
+        let r_rel_run = host(HostKind::Agy)
+            .request(&parent_in_run_dir, "", root)
+            .unwrap();
+        assert!(
+            r_rel_run.extra_read_files.is_empty(),
+            "symlinked consumers.json via .. run_dir must not be allowed"
         );
     }
 }

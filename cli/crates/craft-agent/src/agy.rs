@@ -63,7 +63,8 @@ fn has_windows_drive_prefix(text: &str) -> bool {
 /// Strip Windows `\\?\` verbatim prefixes emitted by `std::fs::canonicalize`
 /// (`\\?\UNC\server\share\...` -> `\\server\share\...`, `\\?\C:\...` -> `C:\...`),
 /// returning any other path unchanged.
-fn strip_windows_verbatim(path: &Path) -> PathBuf {
+#[must_use]
+pub fn strip_windows_verbatim(path: &Path) -> PathBuf {
     let Some(text) = path.to_str() else {
         return path.to_path_buf();
     };
@@ -95,7 +96,7 @@ fn has_traversal_segment(path: &Path) -> bool {
         .any(|seg| seg == b"." || seg == b"..")
 }
 
-fn is_unsafe_rule_char(c: char) -> bool {
+const fn is_unsafe_rule_char(c: char) -> bool {
     c.is_control()
         || matches!(c, '(' | ')' | '*' | '?' | '[' | ']' | '{' | '}')
         || (cfg!(not(windows)) && c == '\\')

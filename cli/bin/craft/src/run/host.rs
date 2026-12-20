@@ -239,23 +239,45 @@ fn has_traversal_segment(path: &Path) -> bool {
         .any(|seg| seg == b"." || seg == b"..")
 }
 
+/// Returns the `<run_dir>` parent of an absolute `<run_dir>/tasks/<file>` prompt path,
+/// rejecting relative paths and traversal in the trailing `tasks` or `<file>` segments.
+fn prompt_run_dir(prompt_file: &Path) -> Option<&Path> {
+    if !prompt_file.is_absolute() {
+        return None;
+    }
+    let mut segments = prompt_file
+        .as_os_str()
+        .as_encoded_bytes()
+        .split(|&b| b == b'/' || (cfg!(windows) && b == b'\\'));
+    let file_seg = segments.next_back()?;
+    let tasks_seg = segments.next_back()?;
+    if file_seg.is_empty() || file_seg == b"." || file_seg == b".." || tasks_seg != b"tasks" {
+        return None;
+    }
+    let tasks_dir = prompt_file.parent()?;
+    if tasks_dir.file_name() != Some(std::ffi::OsStr::new("tasks")) {
+        return None;
+    }
+    tasks_dir.parent()
+}
+
 /// Trusted per-run read-only files outside `cwd` that `agy` tasks may read individually:
 /// `<run_dir>/consumers.json`, derived only from `<run_dir>/tasks/<id>.md` and included only when
-/// it exists as a regular file (never a symlink).
+/// it exists as a regular file (never a symlink). Ancestor `..`/`.` segments in `<run_dir>` (e.g.
+/// from `--run ../cli/<id>`) are canonicalized so the emitted path carries no traversal segments.
 fn agy_extra_read_files(task: &Task) -> Vec<PathBuf> {
-    if !task.prompt_file.is_absolute() || has_traversal_segment(&task.prompt_file) {
-        return Vec::new();
-    }
-    let Some(tasks_dir) = task.prompt_file.parent() else {
+    let Some(run_dir) = prompt_run_dir(&task.prompt_file) else {
         return Vec::new();
     };
-    if tasks_dir.file_name() != Some(std::ffi::OsStr::new("tasks")) {
-        return Vec::new();
-    }
-    let Some(run_dir) = tasks_dir.parent() else {
-        return Vec::new();
+    let resolved_run_dir = if has_traversal_segment(run_dir) {
+        let Ok(canonical) = std::fs::canonicalize(run_dir) else {
+            return Vec::new();
+        };
+        craft_agent::agy::strip_windows_verbatim(&canonical)
+    } else {
+        run_dir.to_path_buf()
     };
-    let consumers = run_dir.join(craft_review::consumers::FILE);
+    let consumers = resolved_run_dir.join(craft_review::consumers::FILE);
     match std::fs::symlink_metadata(&consumers) {
         Ok(meta) if meta.is_file() => vec![consumers],
         _ => Vec::new(),
