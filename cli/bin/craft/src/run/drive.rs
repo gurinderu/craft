@@ -2,8 +2,9 @@
 //! rounds of tasks and submits until the binary is done. It holds no review logic: what to ask,
 //! of which model, in which shape and what the answers mean are all the binary's.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
+use std::sync::{Mutex, PoisonError};
 
 use craft_agent::codex::Codex;
 use craft_agent::pace::Pace;
@@ -78,11 +79,6 @@ pub(crate) struct Running {
     /// Why the review's round link could not be left when the loop stopped it (realm
     /// @nick/craft, node #982).
     pub(crate) unlinked: Option<String>,
-    /// Whether this loop resumed an existing run.
-    pub(crate) resumed: bool,
-    /// Degraded notes already emitted as [`Event::Degraded`] by this process, so a resumed run
-    /// emits carried-over notes from the step without duplicating ones emitted during this process.
-    pub(crate) emitted_degraded: Vec<String>,
 }
 
 impl Running {
@@ -96,31 +92,23 @@ impl Running {
             self.lost.note_line(line, log);
         }
     }
+}
 
-    /// Remembers degraded `notes` already emitted as [`Event::Degraded`] in this process.
-    fn note_emitted_degraded(&mut self, notes: &[String]) {
-        craft_step::take::note(&mut self.emitted_degraded, notes);
-    }
-
-    /// Emits [`Event::Degraded`] for each note in `step["degraded"]` not yet emitted in this
-    /// process.
-    fn emit_step_degraded(&mut self, step: &Value, emit: &dyn Fn(Event)) {
-        let Some(notes) = step.get("degraded").and_then(Value::as_array) else {
-            return;
-        };
-        for note in notes
-            .iter()
-            .filter_map(Value::as_str)
-            .map(str::trim)
-            .filter(|n| !n.is_empty())
-        {
-            if !self.emitted_degraded.iter().any(|e| e == note) {
-                self.emitted_degraded.push(note.to_owned());
-                emit(Event::Degraded {
-                    note: note.to_owned(),
-                });
-            }
-        }
+/// Emits [`Event::Degraded`] for each note in `step["degraded"]`; the driver's emission wrapper
+/// suppresses notes already emitted in this process.
+fn emit_step_degraded<P>(d: &Driver<'_, P>, step: &Value) {
+    let Some(notes) = step.get("degraded").and_then(Value::as_array) else {
+        return;
+    };
+    for note in notes
+        .iter()
+        .filter_map(Value::as_str)
+        .map(str::trim)
+        .filter(|n| !n.is_empty())
+    {
+        d.emit(Event::Degraded {
+            note: note.to_owned(),
+        });
     }
 }
 
@@ -130,6 +118,42 @@ pub(crate) fn is_done(step: &Value) -> bool {
 
 /// From the start (or the resume) to the step that ends the run.
 pub(crate) async fn steps<P: Protocol>(
+    d: &Driver<'_, P>,
+    resume: Option<&Path>,
+    r: &mut Running,
+) -> Ending {
+    let emitted_degraded = Mutex::new(HashSet::<String>::new());
+    let emit = |event: Event| {
+        if let Event::Degraded { note } = &event {
+            let fresh = emitted_degraded
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .insert(note.trim().to_owned());
+            if !fresh {
+                return;
+            }
+        }
+        (d.round.emit)(event);
+    };
+    let deduped = Driver {
+        proto: d.proto,
+        round: RoundCtx {
+            emit: &emit,
+            ..d.round.clone()
+        },
+        again: d.again,
+    };
+    let ending = run_steps(&deduped, resume, r).await;
+    if resume.is_some()
+        && let Ending::Finished(step) = &ending
+    {
+        emit_step_degraded(&deduped, step);
+    }
+    ending
+}
+
+/// [`steps`] behind its process-wide degraded-event deduplicator.
+async fn run_steps<P: Protocol>(
     d: &Driver<'_, P>,
     resume: Option<&Path>,
     r: &mut Running,
@@ -205,9 +229,8 @@ pub(crate) async fn steps<P: Protocol>(
         ),
     });
     r.run = Some(run.clone());
-    r.resumed = resume.is_some();
-    if r.resumed {
-        r.emit_step_degraded(&step, &|e| d.emit(e));
+    if resume.is_some() {
+        emit_step_degraded(d, &step);
     }
     r.lost.heard(&step, &|l| d.log(l));
     if let Some(line) = step.get("worktree").and_then(Value::as_str) {
@@ -413,9 +436,6 @@ async fn rounds<P: Protocol>(
     let mut preflight = Preflight::new(d.round.preflight);
     for round in 1.. {
         if P::Life::terminal(&at) {
-            if r.resumed {
-                r.emit_step_degraded(&at, &|e| d.emit(e));
-            }
             return Ending::Finished(at);
         }
         if round > MAX_ROUNDS {
@@ -579,20 +599,18 @@ async fn run_checked<P: Protocol>(
     let (preflight, pace, last_phase, r) = state;
     match preflight.check(&d.round, tasks).await {
         Checked::Stop(res, line) => {
-            r.note_emitted_degraded(&res.degraded);
             let kept = keep_before_dispatch(d, run, &res.degraded);
             r.stop_line = line;
             Ok((*res, kept))
         }
         Checked::Go(notes) => {
-            r.note_emitted_degraded(&notes);
             let kept = keep_before_dispatch(d, run, &notes);
-            if let Some(code) = *d.round.stop.borrow() {
+            let stopped = *d.round.stop.borrow();
+            if let Some(code) = stopped {
                 return Err(code);
             }
             announce(d, (round, phase), tasks, last_phase);
             let mut res = dispatched(d, run, (tasks, round), pace, r).await;
-            r.note_emitted_degraded(&res.degraded);
             res.degraded.splice(0..0, notes);
             Ok((res, kept))
         }

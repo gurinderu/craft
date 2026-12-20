@@ -715,7 +715,7 @@ fn start_audit_and_sigkill(b: &Bench, inconclusive: bool, answer_all: bool) -> V
     );
     let answered_ids: Vec<String> =
         serde_json::from_value(read(&b.path("answered-ids.json"))).unwrap();
-    assert!(!answered_ids.is_empty());
+    assert_ne!(answered_ids, Vec::<String>::new());
     let _removed = std::fs::remove_file(b.path("probes"));
     answered_ids
 }
