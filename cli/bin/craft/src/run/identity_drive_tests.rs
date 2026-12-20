@@ -40,7 +40,9 @@ fn placed(bench: &Bench) -> Vec<(String, Option<String>, Option<String>)> {
         .into_iter()
         .filter_map(|l| match l {
             craft_step::ledger::Line::Attempt(a) => Some((a.id, a.agent, a.body)),
-            craft_step::ledger::Line::Settled(_) | craft_step::ledger::Line::Verified(_) => None,
+            craft_step::ledger::Line::Launched(_)
+            | craft_step::ledger::Line::Settled(_)
+            | craft_step::ledger::Line::Verified(_) => None,
         })
         .collect();
     out.sort();

@@ -84,7 +84,9 @@ async fn a_round_settles_under_the_providers_width_and_a_refusal_spends_no_attem
         .iter()
         .filter_map(|l| match l {
             craft_step::ledger::Line::Attempt(a) => Some(a.got.clone()),
-            craft_step::ledger::Line::Settled(_) | craft_step::ledger::Line::Verified(_) => None,
+            craft_step::ledger::Line::Launched(_)
+            | craft_step::ledger::Line::Settled(_)
+            | craft_step::ledger::Line::Verified(_) => None,
         })
         .collect();
     let tries = numbers(&bench, "log/tries").len();
@@ -205,7 +207,9 @@ fn attempts(bench: &Bench) -> Vec<(String, Option<craft_step::ledger::Tokens>)> 
         .into_iter()
         .filter_map(|l| match l {
             craft_step::ledger::Line::Attempt(a) => Some((a.got, a.tokens)),
-            craft_step::ledger::Line::Settled(_) | craft_step::ledger::Line::Verified(_) => None,
+            craft_step::ledger::Line::Launched(_)
+            | craft_step::ledger::Line::Settled(_)
+            | craft_step::ledger::Line::Verified(_) => None,
         })
         .collect()
 }

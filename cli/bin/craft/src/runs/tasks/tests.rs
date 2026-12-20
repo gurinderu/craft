@@ -1,6 +1,8 @@
 use std::path::Path;
 
-use craft_step::ledger::{Attempt, Line, Outcome, Raised, Settled, Size, Tokens, Verified, append};
+use craft_step::ledger::{
+    Attempt, Launched, Line, Outcome, Raised, Settled, Size, Tokens, Verified, append,
+};
 use craft_store::filter::Filter;
 use craft_store::read::Skipped;
 use serde_json::{Value, json};
@@ -21,6 +23,7 @@ fn attempt(id: &str, total: Option<u64>) -> Line {
 
 fn spent(id: &str, tokens: Option<Tokens>) -> Attempt {
     Attempt {
+        attempt_id: None,
         id: id.into(),
         label: id.into(),
         backend: "opencode".into(),
@@ -511,4 +514,90 @@ fn a_lens_fit_s_confirmed_is_unknown_until_a_run_has_its_tiers() {
     assert_eq!((none.raised, none.confirmed), (4, None));
     let some = by_lens(&[with(None), with(Some(0)), with(Some(1))]).remove(0);
     assert_eq!((some.raised, some.confirmed), (6, Some(1)));
+}
+
+#[test]
+fn an_unmatched_launch_counts_as_an_attempt_and_leaves_tokens_and_cost_unknown() {
+    let dir = tempfile::tempdir().unwrap();
+    let launch = |attempt_id: &str, id: &str| {
+        Line::Launched(Launched {
+            attempt_id: attempt_id.into(),
+            id: id.into(),
+            label: id.into(),
+            backend: "opencode".into(),
+            tier: "opus".into(),
+            model: Some("m/asked".into()),
+            at_ms: None,
+        })
+    };
+    let mut done_retry = spent(
+        "retried",
+        Some(Tokens {
+            input: 10,
+            total: 10,
+            ..Tokens::default()
+        }),
+    );
+    done_retry.attempt_id = Some("a2".into());
+    done_retry.cost_usd = Some(0.5);
+    let mut done_clean = spent(
+        "clean",
+        Some(Tokens {
+            input: 20,
+            total: 20,
+            ..Tokens::default()
+        }),
+    );
+    done_clean.attempt_id = Some("b1".into());
+    done_clean.cost_usd = Some(1.0);
+    append(
+        dir.path(),
+        &[
+            launch("a1", "retried"),
+            launch("a2", "retried"),
+            Line::Attempt(done_retry),
+            settled("retried", "errors", 10, &[]),
+            launch("b1", "clean"),
+            Line::Attempt(done_clean),
+            settled("clean", "errors", 10, &[]),
+            launch("c1", "killed-only"),
+        ],
+    )
+    .unwrap();
+    let rows = rows_at(dir.path());
+    let retried = rows.iter().find(|r| r["id"] == "retried").unwrap();
+    assert_eq!(
+        (
+            &retried["attempts"],
+            &retried["tokens"],
+            &retried["costUsd"]
+        ),
+        (&json!(2), &Value::Null, &Value::Null)
+    );
+    let clean = rows.iter().find(|r| r["id"] == "clean").unwrap();
+    assert_eq!(
+        (
+            &clean["attempts"],
+            &clean["tokens"]["total"],
+            &clean["costUsd"]
+        ),
+        (&json!(1), &json!(20), &json!(1.0))
+    );
+    let killed = rows.iter().find(|r| r["id"] == "killed-only").unwrap();
+    assert_eq!(
+        (
+            &killed["attempts"],
+            &killed["backend"],
+            &killed["model"],
+            &killed["tokens"],
+            &killed["costUsd"]
+        ),
+        (
+            &json!(1),
+            &json!("opencode"),
+            &json!("m/asked"),
+            &Value::Null,
+            &Value::Null
+        )
+    );
 }

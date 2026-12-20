@@ -18,6 +18,8 @@ mod blocked;
 mod common;
 #[path = "run_interrupt/fixture.rs"]
 mod fixture;
+#[path = "run_interrupt/ledger.rs"]
+mod ledger;
 #[expect(dead_code, reason = "each test crate uses its own part of it")]
 #[path = "../../../test-support/ours.rs"]
 mod ours;

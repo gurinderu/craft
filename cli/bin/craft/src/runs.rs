@@ -7,6 +7,14 @@ mod pairs;
 mod render;
 mod retro;
 pub(crate) use retro::retro_where;
+
+#[cfg(test)]
+pub(crate) fn spent_of(
+    dir: &Path,
+    skipped: &mut Skipped,
+) -> Option<craft_store::retro::ledger::Spent> {
+    retro::spent_of(dir, skipped)
+}
 mod tasks;
 mod visit;
 pub(crate) mod write;

@@ -1,17 +1,19 @@
-//! A run's ledger of its tasks, `<run>/tasks.jsonl` (realm @nick/craft, node #892): one JSON line
-//! per event, appended and never rewritten. A host driver writes an `attempt` for each process it
-//! ran — the tokens and the price the host said it spent, the models it said answered —; the binary
-//! writes a `settled` line for each task as it leaves the pending set — what it was given, how it
-//! ended and the findings it raised —; a finished review writes its findings' `verified` tiers.
-//! Unknown is absent (`null`), never zero. A run without the file, every run before it, has no
-//! ledger and reads as one with no line.
+//! A run's ledger of its tasks, `<run>/tasks.jsonl` (realm @nick/craft, nodes #892, #954): one
+//! JSON line per event, appended and never rewritten. A host driver writes a `launched` line
+//! before spawning each process and a matching `attempt` line once it returns — the tokens and the
+//! price the host said it spent, the models it said answered —; the binary writes a `settled` line
+//! for each task as it leaves the pending set — what it was given, how it ended and the findings
+//! it raised —; a finished review writes its findings' `verified` tiers. Unknown is absent
+//! (`null`), never zero. A run without the file, every run before it, has no ledger and reads as
+//! one with no line.
 
 mod line;
 mod settle;
 
-pub use line::{Attempt, Line, Outcome, Raised, Settled, Size, Tokens, Verified};
+pub use line::{Attempt, Launched, Line, Outcome, Raised, Settled, Size, Tokens, Verified};
 pub use settle::{Extra, newly_settled, pending_ids, record, settled, unwritten};
 
+use std::collections::HashMap;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -49,7 +51,44 @@ pub fn append(dir: &Path, lines: &[Line]) -> std::io::Result<()> {
         .create(true)
         .append(true)
         .open(file(dir))?;
-    f.write_all(text.as_bytes())
+    f.write_all(text.as_bytes())?;
+    f.sync_data()
+}
+
+/// Launches whose `(id, attempt_id)` has no matching `Attempt` line in `lines`, in appearance
+/// order.
+///
+/// Each non-empty [`Attempt::attempt_id`] cancels at most one [`Launched`] line carrying the same
+/// task `id` and `attempt_id`, so an interrupted process or lost completion append stays
+/// identifiable as an unknown spend even when a later retry succeeds — and a malformed ledger
+/// reusing an `attempt_id` across tasks cannot cancel the wrong task's launch (realm @nick/craft,
+/// node #954).
+#[must_use]
+pub fn unmatched_launches(lines: &[Line]) -> Vec<&Launched> {
+    let mut completed: HashMap<(&str, &str), usize> = HashMap::new();
+    for line in lines {
+        if let Line::Attempt(a) = line
+            && let Some(attempt_id) = a.attempt_id.as_deref().filter(|s| !s.is_empty())
+        {
+            *completed.entry((a.id.as_str(), attempt_id)).or_default() += 1;
+        }
+    }
+    lines
+        .iter()
+        .filter_map(|line| {
+            let Line::Launched(l) = line else {
+                return None;
+            };
+            if !l.attempt_id.is_empty()
+                && let Some(left) = completed.get_mut(&(l.id.as_str(), l.attempt_id.as_str()))
+                && *left > 0
+            {
+                *left -= 1;
+                return None;
+            }
+            Some(l)
+        })
+        .collect()
 }
 
 /// A ledger as read: its lines, and how many did not read as one.

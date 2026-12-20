@@ -390,7 +390,12 @@ Every CLI run directory (`~/.craft/runs/cli/<run>/`) keeps `tasks.jsonl`, append
 rewritten, one JSON object per line with a `type`; a run from before it has no file and reads as
 having no task. Unknown is `null` (or absent), never `0`.
 
-- `attempt` — one process a native driver (`craft <kind> run --backend …`) ran for a task: `id`,
+- `launched` — written by a native driver (`craft <kind> run --backend …`) before spawning each
+  process, carrying `attemptId`, `id`, `label`, `backend`, `tier`, `model`, and `atMs`. Any
+  `launched` line with no matching `attempt` for the same `(id, attemptId)` (an interrupted
+  process or a lost completion append) counts as an attempt with unknown spend rather than zero.
+- `attempt` — one process a native driver (`craft <kind> run --backend …`) ran for a task:
+  optional `attemptId` (pairing with its `launched` line; absent in older ledgers), `id`,
   `label`, `backend` (`opencode`, `opencode-delegated`, `codex`, `pi`, `agy`), `tier`, the `model` asked
   for, the `models` the host said answered, `tokens {input, output, cacheRead, cacheWrite, total}`
   and `costUsd` as the host reported them, `got` (`answered`, `blocked`, `unanswered`, `abandoned`,

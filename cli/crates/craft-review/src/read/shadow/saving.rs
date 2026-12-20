@@ -58,7 +58,8 @@ fn share(part: usize, whole: usize) -> f64 {
     part as f64 / whole as f64
 }
 
-/// Each task's price, summed over its attempts; `None` when one attempt carried none.
+/// Each task's price, summed over its attempts; `None` when any attempt carried none or any
+/// launched process never recorded its completion (realm @nick/craft, node #954).
 fn prices(lines: &[Line]) -> BTreeMap<&str, Option<f64>> {
     let mut out: BTreeMap<&str, Option<f64>> = BTreeMap::new();
     for l in lines {
@@ -69,6 +70,9 @@ fn prices(lines: &[Line]) -> BTreeMap<&str, Option<f64>> {
         }
         let slot = out.entry(a.id.as_str()).or_insert(Some(0.0));
         *slot = slot.zip(a.cost_usd).map(|(s, c)| s + c);
+    }
+    for l in ledger::unmatched_launches(lines) {
+        out.insert(l.id.as_str(), None);
     }
     out
 }

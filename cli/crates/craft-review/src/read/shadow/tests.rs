@@ -634,6 +634,35 @@ fn a_priced_task_given_no_file_is_no_share_of_its_price() {
     assert!(why.contains("t1"), "{why}");
 }
 
+#[test]
+fn an_unmatched_launch_leaves_the_tasks_saving_estimate_unknown_even_after_a_priced_retry() {
+    let dir = tempfile::tempdir().unwrap();
+    let lines = [
+        json!({"type": "launched", "attemptId": "a1", "id": "t1", "label": "t1", "backend": "opencode", "tier": "opus"}),
+        json!({"type": "launched", "attemptId": "a2", "id": "t1", "label": "t1", "backend": "opencode", "tier": "opus"}),
+        json!({"type": "attempt", "attemptId": "a2", "id": "t1", "label": "t1", "backend": "opencode", "tier": "opus", "got": "answered", "costUsd": 1.0}),
+        json!({"type": "launched", "attemptId": "b1", "id": "t2", "label": "t2", "backend": "opencode", "tier": "opus"}),
+        json!({"type": "attempt", "attemptId": "b1", "id": "t2", "label": "t2", "backend": "opencode", "tier": "opus", "got": "answered", "costUsd": 2.0}),
+    ];
+    let text: String = lines.iter().map(|l| format!("{l}\n")).collect();
+    std::fs::write(craft_step::ledger::file(dir.path()), text).unwrap();
+    let make = |task: &str| {
+        let mut e = entry("errors", vec![file("a.rs", "1"), file("b.rs", "2")]);
+        e.task = task.into();
+        e
+    };
+    let pair = |task: &str| Pair {
+        task: task.into(),
+        files: vec!["a.rs".into()],
+        ..Pair::default()
+    };
+    let (usd, why) = super::saving::estimate(dir.path(), &[pair("t1")], &[make("t1")]);
+    assert_eq!(usd, None);
+    assert!(why.contains("t1"), "{why}");
+    let (usd, why) = super::saving::estimate(dir.path(), &[pair("t2")], &[make("t2")]);
+    assert_eq!((usd, why.as_str()), (Some(1.0), ""));
+}
+
 /// A shadow against round 1 that found `found`.
 fn said(found: Found) -> Shadow {
     Shadow {

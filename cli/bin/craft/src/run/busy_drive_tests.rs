@@ -267,14 +267,15 @@ async fn a_triage_whose_run_another_holds_past_the_wait_ends_busy_through_the_re
     assert!(!f.recovered.get(), "no recovery is asked");
     assert!(rows(store.path()).is_empty(), "nothing filed");
     assert!(!craft_step::recovered::marked(&run), "not marked");
-    // Nothing of the run another process holds is rewritten: the round's notes are set aside in
-    // a file of their own, which that process's step does not forget, for the resume to take.
-    let mut after = files(&run);
+    // Nothing of the run another process holds is rewritten: the round's pre-dispatch `prepare()`
+    // note was already set aside in a file of its own before tasks ran (realm @nick/craft, node
+    // #1051), so the busy submit neither duplicates it nor touches the holder's files.
+    let after = files(&run);
     let aside = craft_step::noted::left(&run).expect("the round's notes set aside");
-    assert!(after.remove(&aside).is_some(), "{aside:?}");
+    assert!(after.contains_key(&aside), "{aside:?}");
     assert!(
         after == *f.before.borrow(),
-        "the run otherwise as the submit found it"
+        "the run unchanged from how the busy submit found it"
     );
     assert!(
         !craft_step::noted::file(&run).exists(),

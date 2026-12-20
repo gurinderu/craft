@@ -160,12 +160,13 @@ fn a_task_whose_agent_wrote_nothing_is_not_said_to_have_died_of_anything() {
     assert!(r.died.is_empty(), "{:?}", r.died);
 }
 
-/// Each run asked again for its request rate is a `refused` attempt of the task its request ran
-/// for, in the order refused; the one the pace gave up on is kept by the index of the task its
-/// request ran for, as the round's own attempts are made, for that task's attempt to carry its
-/// spend (realm @nick/craft, node #892).
+/// Each run asked again for its request rate is recorded as its own `refused` attempt paired with
+/// its launch, in the order refused; the one the pace gave up on is kept by the index of the task
+/// its request ran for, as the round's own attempts are made, for that task's attempt to carry its
+/// spend (realm @nick/craft, nodes #892, #954).
 #[test]
 fn a_run_asked_again_is_its_own_attempt_and_the_given_up_one_lends_its_spend() {
+    let dir = tempfile::tempdir().unwrap();
     let host = Host {
         kind: super::super::HostKind::Pi,
         models: std::iter::empty().collect(),
@@ -183,6 +184,7 @@ fn a_run_asked_again_is_its_own_attempt_and_the_given_up_one_lends_its_spend() {
         cost_usd: Some(cost),
     };
     // Requests 0 and 1 ran for tasks 2 and 0.
+    let ran = [2, 0];
     let set_aside = [
         (1, spent(1.0), true),
         (0, spent(2.0), true),
@@ -195,11 +197,26 @@ fn a_run_asked_again_is_its_own_attempt_and_the_given_up_one_lends_its_spend() {
         },
         crate::run::attempt::Placed::default(),
     ];
-    let (lines, gave_up) = asked_again(&set_aside, (&[2, 0], &tasks), (&host, &asked));
-    let said: Vec<(String, Option<String>, Option<f64>, String)> = lines
+    let ledger = RoundLedger::new(dir.path(), host, &tasks, &ran, &asked);
+    ledger.record_launch("a");
+    ledger.record_launch("c");
+    for &(index, sp, again) in &set_aside {
+        if again {
+            ledger.record_refused(&tasks[ran[index]].id, sp);
+        }
+    }
+    let read = craft_step::ledger::read(dir.path()).unwrap();
+    assert!(
+        craft_step::ledger::unmatched_launches(&read.lines).is_empty(),
+        "every refused attempt matches its launch: {:?}",
+        read.lines
+    );
+    let said: Vec<(String, Option<String>, Option<f64>, String)> = read
+        .lines
         .into_iter()
-        .map(|l| match l {
-            craft_step::ledger::Line::Attempt(a) => (a.id, a.model, a.cost_usd, a.got),
+        .filter_map(|l| match l {
+            craft_step::ledger::Line::Attempt(a) => Some((a.id, a.model, a.cost_usd, a.got)),
+            craft_step::ledger::Line::Launched(_) => None,
             other @ (craft_step::ledger::Line::Settled(_)
             | craft_step::ledger::Line::Verified(_)) => panic!("{other:?}"),
         })
@@ -217,7 +234,7 @@ fn a_run_asked_again_is_its_own_attempt_and_the_given_up_one_lends_its_spend() {
         ]
     );
     assert_eq!(
-        gave_up,
+        gave_up_of(&set_aside, &ran),
         [(0, spent(3.0))].into_iter().collect(),
         "request 1 ran for task 0"
     );
@@ -250,6 +267,7 @@ fn the_given_up_run_carries_its_refusal_s_spend() {
             (&host, &crate::run::attempt::Placed::default()),
             &said,
             &limit,
+            None,
         ) {
             Some(craft_step::ledger::Line::Attempt(a)) => a.cost_usd,
             other => panic!("{other:?}"),
@@ -346,23 +364,25 @@ fn a_stop_fails_the_run_it_cut_off_and_leaves_the_waiting_one_never_started() {
         derived_models: Vec::new(),
     };
     let [cut, waiting]: [Result<AgentReply, AgentError>; 2] = replies.try_into().unwrap();
-    let cut = outcome_of(&task("a"), cut, &host);
+    let cut = super::super::outcome::outcome_of(&task("a"), cut, &host);
     assert!(
-        attempt(
+        crate::run::attempt::attempt(
             &task("a"),
             (&host, &crate::run::attempt::Placed::default()),
             &Said::default(),
-            &cut
+            &cut,
+            None,
         )
         .is_some()
     );
-    let waiting = outcome_of(&task("b"), waiting, &host);
+    let waiting = super::super::outcome::outcome_of(&task("b"), waiting, &host);
     assert!(
-        attempt(
+        crate::run::attempt::attempt(
             &task("b"),
             (&host, &crate::run::attempt::Placed::default()),
             &Said::default(),
-            &waiting
+            &waiting,
+            None,
         )
         .is_none(),
         "a request a stop found waiting ran no process"
