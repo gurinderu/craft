@@ -205,3 +205,73 @@ fn a_filter_that_drops_the_finished_record_never_hands_the_stop_its_ledger() {
         );
     }
 }
+
+#[test]
+fn retro_marks_unmatched_launches_partial_and_prices_matched_launches_completely() {
+    let launched = |attempt_id: &str| {
+        json!({"type": "launched", "attemptId": attempt_id, "id": "t", "label": "t",
+               "backend": "opencode", "tier": "opus"})
+    };
+    let attempt_id = |id: &str, tokens: [u64; 4], usd: f64, got: &str| {
+        let mut a = attempt(Some(tokens), Some(usd));
+        a["attemptId"] = json!(id);
+        a["got"] = json!(got);
+        a
+    };
+    let settled = |retries: u32| {
+        json!({"type": "settled", "id": "t", "label": "t", "task": {"kind": "lens"},
+               "tier": "opus", "outcome": "answered", "retries": retries, "promptBytes": 1})
+    };
+
+    // Unmatched launch followed by a priced retry -> still partial, never priced as retry alone.
+    let d = laid(
+        "1-4",
+        &[
+            launched("a1"),
+            launched("a2"),
+            attempt_id("a2", [40, 10, 30, 20], 0.25, "answered"),
+            settled(0),
+        ],
+    );
+    let all = lines(&retro(d.path(), true));
+    let k = section(&all, "kind")[0];
+    assert_eq!(
+        (&k["priced"], &k["ledger"], &k["unpriced"]),
+        (&json!(0), &json!(0), &json!({"partial": 1})),
+        "{k}"
+    );
+    let price = section(&all, "price")[0];
+    assert_eq!(
+        (&price["by"], &price["why"], &price["usd"]),
+        (&Value::Null, &json!("partial"), &Value::Null)
+    );
+
+    // Unmatched launch with answer recovered on resume (no completed attempt) -> partial.
+    let d = laid("1-5", &[launched("a1"), settled(0)]);
+    let all = lines(&retro(d.path(), true));
+    let k = section(&all, "kind")[0];
+    assert_eq!(
+        (&k["priced"], &k["ledger"], &k["unpriced"]),
+        (&json!(0), &json!(0), &json!({"partial": 1})),
+        "{k}"
+    );
+
+    // Control: normal retry where every launch has a matching attempt with known spend -> complete.
+    let d = laid(
+        "1-6",
+        &[
+            launched("a1"),
+            attempt_id("a1", [4, 1, 3, 2], 0.25, "unanswered"),
+            launched("a2"),
+            attempt_id("a2", [40, 10, 30, 20], 0.50, "answered"),
+            settled(1),
+        ],
+    );
+    let all = lines(&retro(d.path(), true));
+    let k = section(&all, "kind")[0];
+    assert_eq!(
+        (&k["priced"], &k["ledger"], &k["cost"], &k["usd"]),
+        (&json!(1), &json!(1), &json!(110), &json!(0.75)),
+        "{k}"
+    );
+}

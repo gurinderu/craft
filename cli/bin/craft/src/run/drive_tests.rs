@@ -600,7 +600,9 @@ async fn a_task_that_fails_once_is_handed_out_again_and_its_retry_answers() {
         .iter()
         .filter_map(|l| match l {
             craft_step::ledger::Line::Attempt(a) => Some((a.got.clone(), a.tokens.is_none())),
-            craft_step::ledger::Line::Settled(_) | craft_step::ledger::Line::Verified(_) => None,
+            craft_step::ledger::Line::Launched(_)
+            | craft_step::ledger::Line::Settled(_)
+            | craft_step::ledger::Line::Verified(_) => None,
         })
         .collect();
     assert_eq!(
@@ -870,7 +872,9 @@ async fn a_stop_writes_an_attempt_only_for_the_process_it_cut_off() {
         .iter()
         .filter_map(|l| match l {
             craft_step::ledger::Line::Attempt(a) => Some(a.id.clone()),
-            craft_step::ledger::Line::Settled(_) | craft_step::ledger::Line::Verified(_) => None,
+            craft_step::ledger::Line::Launched(_)
+            | craft_step::ledger::Line::Settled(_)
+            | craft_step::ledger::Line::Verified(_) => None,
         })
         .collect();
     assert_eq!(ran, ["slow"], "{:?}", ledger.lines);
@@ -1087,6 +1091,8 @@ async fn a_task_ledger_that_cannot_be_written_is_said_and_the_run_goes_on() {
     assert!(answer.text.contains(&said), "{}", answer.text);
 }
 
+#[path = "ledger_drive_tests.rs"]
+mod ledger;
 #[cfg(unix)]
 #[path = "opencode_worktree_drive_tests.rs"]
 mod opencode_worktree;

@@ -7,8 +7,9 @@
 //! record naming it prices it from no ledger; any other record naming it stays unpriced,
 //! `missing` when it carries no cost of its own. A spend the ledger says is unknown leaves the run
 //! a lower bound, unpriced (`partial`), never priced as zero; dollars only as the host said them
-//! for every ledgered process — tokens are not turned into money here (#892). A spend the ledger
-//! never recorded is not seen, so even a priced total is at least what was spent (#954).
+//! for every ledgered process — tokens are not turned into money here (#892). A process whose
+//! launch was recorded without a matching completion stays an unknown spend even when a later retry
+//! succeeds (#954).
 
 use std::collections::{BTreeMap, BTreeSet};
 

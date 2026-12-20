@@ -302,7 +302,7 @@ pub fn block(ctx: &PromptContext, prompt: &str) -> String {
         return String::new();
     }
     let mut out = String::from(
-        "\n\nSKILL FILES: each skill this task names is a file. Before judging, read each one WHOLE with the Read tool (no Skill tool is needed; never `head`, `sed -n` or a partial range), and list each file you read whole in `rubricRead` when your answer has that field:",
+        "\n\nSKILL FILES: REQUIRED — these skills are NOT inlined above and override any empty-`rubricRead` default. Before judging, you MUST read each listed file WHOLE with the Read tool (no Skill tool is needed; never `head`, `sed -n`, or a partial range), and when your answer schema has `rubricRead`, you MUST list every `SKILL.md` absolute path you read in `rubricRead` (never omit `rubricRead` or leave it `[]`):",
     );
     for (name, f) in &found {
         let dir = f.parent().unwrap_or(f);

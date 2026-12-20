@@ -6,13 +6,28 @@
 //! `refused` of its own. A failure whose host said nothing — a timeout, a spawn that failed, a
 //! delegated child's failed turn, Codex — leaves its tokens unknown ([`Spent::of`]).
 
+use std::sync::atomic::{AtomicU64, Ordering};
+
 use craft_agent::{AgentError, AgentReply, Spent};
-use craft_step::ledger::{Attempt, Line, Tokens, now_ms};
+use craft_step::ledger::{Attempt, Launched, Line, Tokens, now_ms};
 
 use super::HostKind;
 use super::host::Host;
 use super::outcome::Outcome;
 use super::task::Task;
+
+static NEXT_ATTEMPT: AtomicU64 = AtomicU64::new(1);
+
+/// A unique attempt identifier across processes and restarts (realm @nick/craft, node #954).
+pub(crate) fn next_id() -> String {
+    let seq = NEXT_ATTEMPT.fetch_add(1, Ordering::Relaxed);
+    format!(
+        "{}-{}-{seq}-{}",
+        now_ms().unwrap_or(0),
+        std::process::id(),
+        super::host::nonce()
+    )
+}
 
 /// The host as the ledger names it: a delegated opencode task apart, its spend what the plugin read
 /// from its child session (2.x) and unknown where it read none (1.x, an older plugin).
@@ -85,6 +100,21 @@ pub(crate) struct Placed {
     pub(crate) via: Option<super::identity::Via>,
 }
 
+/// The `launched` line written before `task`'s process is spawned, carrying `attempt_id` so a hard
+/// stop or lost completion append leaves the attempt identifiable as an unknown spend (realm
+/// @nick/craft, node #954).
+pub(crate) fn launch(task: &Task, (host, placed): (&Host, &Placed), attempt_id: String) -> Line {
+    Line::Launched(Launched {
+        attempt_id,
+        id: task.id.clone(),
+        label: task.label.clone(),
+        backend: backend(host).to_owned(),
+        tier: task.model.clone(),
+        model: placed.model.clone(),
+        at_ms: now_ms(),
+    })
+}
+
 /// The `attempt` line of `task`'s process, placed by `host` as `placed` says, what it `said` of
 /// itself.
 pub(crate) fn attempt(
@@ -92,19 +122,32 @@ pub(crate) fn attempt(
     host: (&Host, &Placed),
     said: &Said,
     outcome: &Outcome,
+    attempt_id: Option<String>,
 ) -> Option<Line> {
-    Some(line(task, host, said, got(outcome)?))
+    Some(line(task, host, said, got(outcome)?, attempt_id))
 }
 
 /// The `attempt` line of a process of `task` refused for its request rate and asked again, with
 /// what its host still said it `spent`.
-pub(crate) fn refused(task: &Task, host: (&Host, &Placed), spent: Spent) -> Line {
-    line(task, host, &Said::from(spent), "refused")
+pub(crate) fn refused(
+    task: &Task,
+    host: (&Host, &Placed),
+    spent: Spent,
+    attempt_id: Option<String>,
+) -> Line {
+    line(task, host, &Said::from(spent), "refused", attempt_id)
 }
 
-fn line(task: &Task, (host, placed): (&Host, &Placed), said: &Said, got: &str) -> Line {
+fn line(
+    task: &Task,
+    (host, placed): (&Host, &Placed),
+    said: &Said,
+    got: &str,
+    attempt_id: Option<String>,
+) -> Line {
     let (model, agent) = (placed.model.as_deref(), placed.agent.as_deref());
     Line::Attempt(Attempt {
+        attempt_id,
         id: task.id.clone(),
         label: task.label.clone(),
         backend: backend(host).to_owned(),

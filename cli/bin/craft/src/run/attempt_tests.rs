@@ -84,6 +84,7 @@ fn a_spend_the_host_said_is_kept_whole_and_one_it_did_not_say_is_unknown() {
         (&pi, &placed(Some("p/m"), None)),
         &Said::of(&Ok(said)),
         &Outcome::Answered,
+        None,
     ));
     assert_eq!(
         (a.backend.as_str(), a.tier.as_str(), a.model.as_deref()),
@@ -109,6 +110,7 @@ fn a_spend_the_host_said_is_kept_whole_and_one_it_did_not_say_is_unknown() {
         (&codex, &Placed::default()),
         &Said::of(&Ok(silent)),
         &Outcome::Answered,
+        None,
     ));
     assert_eq!(
         (a.backend.as_str(), a.tokens, a.cost_usd),
@@ -124,6 +126,7 @@ fn a_spend_the_host_said_is_kept_whole_and_one_it_did_not_say_is_unknown() {
         (&pi, &Placed::default()),
         &Said::default(),
         &failed,
+        None,
     ));
     assert_eq!((a.tokens, a.got.as_str()), (None, "unanswered"));
 }
@@ -157,6 +160,7 @@ fn a_spend_said_beside_no_answer_is_kept_and_another_failure_says_none() {
         (&pi, &Placed::default()),
         &Said::of(&none),
         &unanswered,
+        None,
     ));
     assert_eq!(
         (a.tokens.map(|t| t.total), a.cost_usd, a.got.as_str()),
@@ -170,6 +174,7 @@ fn a_spend_said_beside_no_answer_is_kept_and_another_failure_says_none() {
         (&pi, &Placed::default()),
         &Said::of(&failed),
         &unanswered,
+        None,
     ));
     assert_eq!((a.tokens, a.cost_usd), (None, None));
 }
@@ -182,7 +187,8 @@ fn a_task_never_started_ran_no_process_and_a_delegated_one_is_named_apart() {
             &task(),
             (&pi, &Placed::default()),
             &Said::default(),
-            &Outcome::NotStarted
+            &Outcome::NotStarted,
+            None,
         ),
         None
     );
@@ -193,6 +199,7 @@ fn a_task_never_started_ran_no_process_and_a_delegated_one_is_named_apart() {
         (&delegated, &Placed::default()),
         &Said::default(),
         &Outcome::Abandoned,
+        None,
     ));
     assert_eq!(
         (a.backend.as_str(), a.got.as_str()),
@@ -204,6 +211,7 @@ fn a_task_never_started_ran_no_process_and_a_delegated_one_is_named_apart() {
         (&own, &Placed::default()),
         &Said::default(),
         &Outcome::Abandoned,
+        None,
     ));
     assert_eq!(a.backend, "opencode");
 }
@@ -222,7 +230,7 @@ fn a_refused_process_is_its_own_attempt_and_a_denial_keeps_its_spend() {
         }),
         cost_usd: Some(0.5),
     };
-    let Line::Attempt(a) = refused(&task(), (&pi, &placed(Some("p/m"), None)), spent) else {
+    let Line::Attempt(a) = refused(&task(), (&pi, &placed(Some("p/m"), None)), spent, None) else {
         panic!("not an attempt");
     };
     assert_eq!(
@@ -248,6 +256,7 @@ fn a_refused_process_is_its_own_attempt_and_a_denial_keeps_its_spend() {
         (&pi, &Placed::default()),
         &Said::of(&denied),
         &blocked,
+        None,
     ));
     assert_eq!(
         (a.tokens.map(|t| t.total), a.cost_usd),
@@ -258,6 +267,7 @@ fn a_refused_process_is_its_own_attempt_and_a_denial_keeps_its_spend() {
         (&pi, &Placed::default()),
         &Said::from(spent),
         &blocked,
+        None,
     ));
     assert_eq!(a.cost_usd, Some(0.5));
     // A failed exit or an error event — every opencode rate refusal's form — keeps its spend too.
@@ -274,6 +284,7 @@ fn a_refused_process_is_its_own_attempt_and_a_denial_keeps_its_spend() {
         (&pi, &Placed::default()),
         &Said::of(&quit),
         &limit,
+        None,
     ));
     assert_eq!(
         (a.tokens.map(|t| t.total), a.cost_usd, a.got.as_str()),
@@ -294,6 +305,7 @@ fn counts_whose_total_is_past_a_count_leave_the_attempt_s_tokens_unknown() {
         (&pi, &Placed::default()),
         &Said::of(&Ok(reply(Some(usage), Some(0.25)))),
         &Outcome::Answered,
+        None,
     ));
     assert_eq!(a.tokens, None, "never a clamped total");
     assert_eq!(a.cost_usd, Some(0.25));
@@ -324,7 +336,7 @@ fn a_line_names_the_host_s_version_and_the_model_its_agent_runs_on_only_when_the
                 via: how.cloned(),
                 ..placed(model, agent)
             };
-            let a = of(attempt(&task(), (&oc, &p), &said, &Outcome::Answered));
+            let a = of(attempt(&task(), (&oc, &p), &said, &Outcome::Answered, None));
             (a.host_version, a.default_model)
         };
     let on = |model: Option<&str>, agent: Option<&str>| run(model, agent, Some(&via));
@@ -369,7 +381,7 @@ fn a_line_names_the_agent_its_process_ran_on_and_where_its_body_came_from() {
             body: body.into(),
             ..placed(None, Some(agent))
         };
-        let a = of(attempt(&task(), (&oc, &p), &said, &Outcome::Answered));
+        let a = of(attempt(&task(), (&oc, &p), &said, &Outcome::Answered, None));
         assert_eq!(
             (a.agent.as_deref(), a.body.as_deref()),
             (Some(agent), Some(body))
@@ -380,6 +392,7 @@ fn a_line_names_the_agent_its_process_ran_on_and_where_its_body_came_from() {
         (&oc, &Placed::default()),
         &said,
         &Outcome::Answered,
+        None,
     ));
     assert_eq!((a.agent, a.body), (None, None), "none said, none written");
 }

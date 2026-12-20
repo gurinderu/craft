@@ -218,7 +218,7 @@ pub(super) fn rubric_block(
 /// the lens to read the external `SKILL FILES` block whole on `installed_only` / disk-load paths.
 pub(super) fn rubric_instruction(inlined: bool) -> &'static str {
     if inlined {
-        "the review rules and language rubric above are already inlined for you — do NOT re-read them from disk. If a SKILL FILES block appears at the end of this prompt for an additional specialty skill, read each file it names WHOLE with the Read tool (never `head`, `sed -n`, `cat | cut` or a partial range) and list its absolute path in `rubricRead`; otherwise leave `rubricRead` empty (`[]`)."
+        "the review rules and language rubric above are already inlined for you — do NOT re-read them from disk. ALWAYS check the end of this prompt for a SKILL FILES block (specialty lenses carry non-inlined skill files there): if present, read each listed file WHOLE with the Read tool (never `head`, `sed -n`, `cat | cut` or a partial range) and list its exact absolute path in `rubricRead`. Set `rubricRead` to `[]` ONLY when no SKILL FILES block appears at the end."
     } else {
         "before judging, read each rubric file the SKILL FILES block at the end of this prompt names WHOLE with the Read tool (never `head`, `sed -n`, `cat | cut` or a partial range) and from its directory the files it names that your lens needs, whole too; list each file you read whole in `rubricRead`."
     }

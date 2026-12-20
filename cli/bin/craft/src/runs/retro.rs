@@ -6,6 +6,14 @@
 mod spent;
 
 #[cfg(test)]
+pub(super) fn spent_of(
+    dir: &Path,
+    skipped: &mut Skipped,
+) -> Option<craft_store::retro::ledger::Spent> {
+    spent::of(dir, skipped)
+}
+
+#[cfg(test)]
 mod owner_tests;
 
 use std::io::Write;

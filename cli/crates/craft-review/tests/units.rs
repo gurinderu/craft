@@ -132,7 +132,7 @@ fn a_two_crate_change_is_sliced_judged_by_contract_and_seam_and_its_questions_de
             "CRATE SCOPE — this OVERRIDES",
             "you judge and READ the crate rooted at `crates/b/`",
             "':(literal)crates/b/src/f0.rs'",
-            "Return {lens, findings[], questions[], setAside[]}.",
+            "Return {lens, rubricRead[], findings[], questions[], setAside[]};",
         ],
     );
     assert!(!prompt_of(confined).contains("BLOCKING QUESTION"));

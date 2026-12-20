@@ -95,12 +95,14 @@ pub(crate) struct Heard {
 }
 
 /// Each runner event, as the stream's, until the batch's last sender is gone; a move of the pace
-/// as a progress line (realm @nick/craft, node #889).
+/// as a progress line (realm @nick/craft, node #889), and each refusal asked again reported to
+/// `on_refused` so its completion line lands in the task ledger at once.
 pub(crate) async fn watch(
     mut events: UnboundedReceiver<RunEvent>,
     named: &[Named],
     emit: &dyn Fn(Event),
     log: &dyn Fn(&str),
+    on_refused: &dyn Fn(usize, Spent),
 ) -> Heard {
     let mut heard = Heard::default();
     while let Some(e) = events.recv().await {
@@ -116,6 +118,7 @@ pub(crate) async fn watch(
                 heard.refused.push((*index, *spent, *again));
                 if *again {
                     heard.started.remove(index);
+                    on_refused(*index, *spent);
                 }
             }
             RunEvent::Finished { .. } | RunEvent::Failed { .. } | RunEvent::Paced { .. } => {}
@@ -282,7 +285,7 @@ mod tests {
             tx.send(e).unwrap();
         }
         drop(tx);
-        let heard = watch(rx, &[], &|_| {}, &|_| {}).await;
+        let heard = watch(rx, &[], &|_| {}, &|_| {}, &|_, _| {}).await;
         assert_eq!(heard.started, BTreeSet::from([0, 2, 3]));
         assert_eq!(heard.refused.len(), 3);
     }

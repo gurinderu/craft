@@ -1,16 +1,13 @@
 //! What a run directory's task ledger says its processes spent ([`craft_step::ledger`]), for the
-//! retro to price a run whose record carries no cost (realm @nick/craft, nodes #923, #892): the
-//! tokens by part of every attempt whose host said them, an attempt that said none — or a line
-//! that does not read — an unknown spend, never zero; the host's dollars only when every ledgered
-//! attempt said a price, and a price of nothing on tokens spent is a host that knew no price.
+//! retro to price a run whose record carries no cost (realm @nick/craft, nodes #923, #892, #954):
+//! the tokens by part of every attempt whose host said them, an attempt that said none — an
+//! unmatched `launched` line whose process never recorded its completion, or a line that does not
+//! read — an unknown spend, never zero; the host's dollars only when every ledgered attempt said a
+//! price, and a price of nothing on tokens spent is a host that knew no price.
 //! Each settling of a task counts the asks since its retry count was last reset, its retries and
 //! its first; in a ledger whose host driver writes attempts, a task whose settlings asked more
-//! times than it has attempt lines — an attempt append that failed, a part that wrote none — has
-//! that many unknown spends too. The count is a task's, not a life's, so it only bounds what is
-//! missing from below: the asks of a life a stop put back unsettled are counted nowhere, and its
-//! attempt lines can stand in for a later life's lost ones; a task that never settles and a round
-//! killed before its lines were written are not seen at all. The ledger marks no such stop, so
-//! these stay unseen here (realm @nick/craft, #954).
+//! times than it has attempt lines (including unmatched launches) — an attempt append that failed,
+//! a part that wrote none — has that many unknown spends too.
 
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -67,8 +64,13 @@ pub(super) fn of(dir: &Path, skipped: &mut Skipped) -> Option<Spent> {
                 add(&mut s, a);
             }
             Line::Settled(x) => asked.entry(&x.id).or_default().1 += u64::from(x.retries) + 1,
-            Line::Verified(_) => {}
+            Line::Launched(_) | Line::Verified(_) => {}
         }
+    }
+    for launch in ledger::unmatched_launches(&read.lines) {
+        asked.entry(&launch.id).or_default().0 += 1;
+        s.attempts += 1;
+        s.unknown += 1;
     }
     s.unknown += asked
         .values()

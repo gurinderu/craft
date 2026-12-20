@@ -956,3 +956,110 @@ fn defang_fences_and_base_label_neutralize_spoofed_fences_across_untrusted_field
         "adjudicate_prompt tail must defang finding and absorbed fences"
     );
 }
+
+#[test]
+fn inlined_rules_and_lens_prompts_forbid_class_json_field_and_require_rubric_read_for_specialty_lenses()
+ {
+    let rules = crate::rubric_inline::review_rules_body();
+    assert!(
+        rules.contains("not a JSON field") && rules.contains("never emit a `\"class\"` key"),
+        "inlined review-rules classes.md must forbid emitting a class JSON key"
+    );
+
+    let ctx = ctx_with_consumers();
+    let rust = Profile::load("rust").unwrap();
+    let plan = plan();
+    let pathspec = rust.pathspec(&[]);
+    let render = |lens: &str| {
+        lens_prompt(
+            &ctx,
+            &LensIn {
+                profile: &rust,
+                lens,
+                plan: &plan,
+                pathspec: &pathspec,
+                prior: "none yet",
+            },
+        )
+        .unwrap()
+    };
+
+    let corr = render("correctness");
+    let sec = render("security");
+    let safety = render("safety");
+    let conc = render("concurrency");
+
+    let prefix = shared_prefix(&corr, &sec);
+    assert_eq!(
+        shared_prefix(&corr, &safety).len(),
+        prefix.len(),
+        "rubricRead/class wording must keep the byte-identical shared prefix across correctness, security, and safety"
+    );
+    assert!(
+        prefix.contains("Return {lens, rubricRead[], findings[], setAside[]};")
+            && prefix.contains("no extra keys such as `class`")
+            && prefix.contains("never emit a `\"class\"` key")
+            && prefix.contains("ALWAYS check the end of this prompt for a SKILL FILES block"),
+        "shared prefix must name rubricRead[], forbid extra keys like class, and check for trailing SKILL FILES"
+    );
+    assert!(
+        !skills::needs_external_skills(&corr, None),
+        "inlined rubric instruction must not trigger needs_external_skills for all-inlined lenses"
+    );
+
+    let profiles = [rust];
+    for (lens, prompt, expected_skill) in [
+        ("safety", safety, "rust-unsafe"),
+        ("concurrency", conc, "rust-concurrency"),
+    ] {
+        let block = skills::block(&ctx, &prompt);
+        assert!(
+            block.starts_with("\n\nSKILL FILES:"),
+            "{lens} must keep the exact SKILL FILES: prefix: {block}"
+        );
+        assert!(
+            block.contains("NOT inlined above")
+                && block.contains("never omit `rubricRead` or leave it `[]`")
+                && block.contains(&format!("- `{expected_skill}`: `")),
+            "{lens} SKILL FILES block must override empty rubricRead default: {block}"
+        );
+        let full = format!("{prompt}{block}");
+        assert!(
+            skills::needs_external_skills(&full, None),
+            "{lens} with SKILL FILES block must satisfy needs_external_skills"
+        );
+        let make_task = |answer: serde_json::Value| {
+            let mut t = crate::state::Task::new(
+                lens.into(),
+                lens.into(),
+                full.clone(),
+                crate::agent::Model::Opus,
+                json!({}),
+                crate::state::TaskKind::Lens {
+                    profile: "rust".into(),
+                    lens: lens.into(),
+                    round: 1,
+                    slice: None,
+                    with: Vec::new(),
+                },
+            );
+            t.state = crate::state::TaskState::Answered;
+            t.answer = Some(answer);
+            t
+        };
+        let missing = make_task(json!({"lens": lens, "findings": [], "setAside": []}));
+        let empty =
+            make_task(json!({"lens": lens, "findings": [], "setAside": [], "rubricRead": []}));
+        let read = make_task(json!({
+            "lens": lens,
+            "findings": [],
+            "setAside": [],
+            "rubricRead": [format!("/p/skills/{expected_skill}/SKILL.md")]
+        }));
+        assert!(crate::rubric_read::judged_without(
+            &ctx, &missing, &profiles
+        ));
+        assert!(crate::rubric_read::judged_without(&ctx, &empty, &profiles));
+        assert!(!crate::rubric_read::judged_without(&ctx, &read, &profiles));
+    }
+}
