@@ -11,20 +11,12 @@ const SENSITIVE_CRAFT_SUBDIRS: &[&str] = &["runs", "projects", "worktrees"];
 
 #[derive(Clone, Copy)]
 pub(super) enum CraftRule {
-    /// `--add-dir` read target: under `.craft`, only `.craft/sources/<host>/.../<leaf>` (depth >= 2).
+    /// `--add-dir` read target: under `.craft`, only `.craft/sources/<host>/.../<leaf>`
+    /// (depth >= 2, safe normal segments, canonical prepared-source leaf).
     ReadDir,
     /// Sources cache root (`CRAFT_SOURCES_DIR` / `~/.craft/sources`): under `.craft`,
     /// `.craft/sources` and its subdirectories are permitted.
     CacheRoot,
-}
-
-impl CraftRule {
-    const fn min_depth_under_sources(self) -> usize {
-        match self {
-            Self::ReadDir => 2,
-            Self::CacheRoot => 0,
-        }
-    }
 }
 
 fn has_windows_drive_prefix(text: &str) -> bool {
@@ -131,7 +123,67 @@ fn paths_overlap(a: &Path, b: &Path, case_insensitive: bool) -> bool {
 fn is_sensitive_system_dir(path: &Path, case_insensitive: bool) -> bool {
     SENSITIVE_SYSTEM_ROOTS
         .iter()
-        .any(|root| path_starts_with(path, Path::new(root), case_insensitive))
+        .any(|root| paths_overlap(path, Path::new(root), case_insensitive))
+}
+
+fn is_safe_source_segment(seg: &str) -> bool {
+    !seg.is_empty()
+        && seg != "."
+        && seg != ".."
+        && seg
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '+' | '-'))
+}
+
+fn is_valid_source_rev(rev: &str) -> bool {
+    let mut chars = rev.chars();
+    let Some(first) = chars.next() else {
+        return false;
+    };
+    if rev.len() > 128 || !first.is_ascii_alphanumeric() {
+        return false;
+    }
+    let safe = |c: char| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '+' | '~' | '-');
+    chars.all(safe)
+        && !rev.contains("..")
+        && !rev.contains("~~")
+        && !rev.ends_with('~')
+        && !rev.ends_with(".lock")
+}
+
+fn is_prepared_source_leaf(seg: &str) -> bool {
+    let Some((name_and_hash, rev)) = seg.split_once('@') else {
+        return false;
+    };
+    let Some((name, hash)) = name_and_hash.rsplit_once('.') else {
+        return false;
+    };
+    is_safe_source_segment(name)
+        && hash.len() == 12
+        && hash.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
+        && is_valid_source_rev(rev)
+}
+
+fn is_prepared_source_tail(rest: &[Component<'_>]) -> bool {
+    let Some((last, parents)) = rest.split_last() else {
+        return false;
+    };
+    if parents.is_empty() {
+        return false;
+    }
+    let parents_ok = parents.iter().all(|c| {
+        if let Component::Normal(s) = c {
+            s.to_str().is_some_and(is_safe_source_segment)
+        } else {
+            false
+        }
+    });
+    let leaf_ok = if let Component::Normal(s) = last {
+        s.to_str().is_some_and(is_prepared_source_leaf)
+    } else {
+        false
+    };
+    parents_ok && leaf_ok
 }
 
 fn is_allowed_dot_craft_tail(
@@ -142,9 +194,13 @@ fn is_allowed_dot_craft_tail(
     let Some((Component::Normal(first), rest)) = tail.split_first() else {
         return false;
     };
-    eq_path_segment(first, "sources", case_insensitive)
-        && rest.len() >= rule.min_depth_under_sources()
-        && rest.iter().all(|c| matches!(c, Component::Normal(_)))
+    if !eq_path_segment(first, "sources", case_insensitive) {
+        return false;
+    }
+    match rule {
+        CraftRule::CacheRoot => rest.iter().all(|c| matches!(c, Component::Normal(_))),
+        CraftRule::ReadDir => is_prepared_source_tail(rest),
+    }
 }
 
 pub(super) fn is_sensitive_dot_craft_path(
@@ -373,13 +429,23 @@ pub(super) fn is_sensitive_dir_with_case(
     is_sensitive_path(norm, canon, home, case_insensitive, CraftRule::ReadDir)
 }
 
+pub(super) fn is_sensitive_cache_root_with_case(
+    norm: &Path,
+    canon: &Path,
+    home: Option<&Path>,
+    case_insensitive: bool,
+) -> bool {
+    is_sensitive_path(norm, canon, home, case_insensitive, CraftRule::CacheRoot)
+}
+
 /// True when `norm` or `canon` is a sensitive directory for an `--add-dir` grant.
 ///
-/// Rejects filesystem roots, sensitive system roots (`/etc`, `/private/etc`, `/proc`, `/sys`,
-/// `/dev`), `$HOME` and all its lexical/canonical ancestors (even when `$HOME` does not yet exist
-/// beneath a symlinked parent), `$HOME/.ssh`/`.aws`/`.gnupg`/`.kube`/`.config`, and every path
-/// under `.craft` except prepared repositories at depth >= 2 under `.craft/sources/`. Fails closed
-/// (`true`) when `home` is `Some` and relative or contains unresolvable `.`/`..` segments.
+/// Rejects filesystem roots, sensitive system roots and their parents (`/etc`, `/private`,
+/// `/private/etc`, `/proc`, `/sys`, `/dev`), `$HOME` and all its lexical/canonical ancestors
+/// (even when `$HOME` does not yet exist beneath a symlinked parent),
+/// `$HOME/.ssh`/`.aws`/`.gnupg`/`.kube`/`.config`, and every path under `.craft` except prepared
+/// repositories matching `.craft/sources/<host>/.../<name>.<12-hex>@<rev>`. Fails closed (`true`)
+/// when `home` is `Some` and relative or contains unresolvable `.`/`..` segments.
 #[must_use]
 pub fn is_sensitive_dir(norm: &Path, canon: &Path, home: Option<&Path>) -> bool {
     is_sensitive_dir_with_case(norm, canon, home, CASE_INSENSITIVE_PATHS)
@@ -392,23 +458,17 @@ pub fn is_sensitive_dir(norm: &Path, canon: &Path, home: Option<&Path>) -> bool 
 /// (and subdirectories under it) as the cache root.
 #[must_use]
 pub fn is_sensitive_cache_root(norm: &Path, canon: &Path, home: Option<&Path>) -> bool {
-    is_sensitive_path(
-        norm,
-        canon,
-        home,
-        CASE_INSENSITIVE_PATHS,
-        CraftRule::CacheRoot,
-    )
+    is_sensitive_cache_root_with_case(norm, canon, home, CASE_INSENSITIVE_PATHS)
 }
 
 #[cfg(unix)]
-fn passwd_home() -> Option<PathBuf> {
+pub(super) fn passwd_home() -> Option<PathBuf> {
     let user = nix::unistd::User::from_uid(nix::unistd::getuid()).ok()??;
     Some(user.dir).filter(|d| !d.as_os_str().is_empty())
 }
 
 #[cfg(not(unix))]
-fn passwd_home() -> Option<PathBuf> {
+pub(super) fn passwd_home() -> Option<PathBuf> {
     None
 }
 

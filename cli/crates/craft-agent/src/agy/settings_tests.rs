@@ -1,8 +1,9 @@
 use std::path::{Path, PathBuf};
 
 use super::paths::{
-    CASE_INSENSITIVE_PATHS, CraftRule, ambient_home_from, is_sensitive_dir_with_case,
-    is_sensitive_dot_craft_path, path_starts_with,
+    CASE_INSENSITIVE_PATHS, CraftRule, ambient_home, ambient_home_from,
+    is_sensitive_cache_root_with_case, is_sensitive_dir_with_case, is_sensitive_dot_craft_path,
+    passwd_home, path_starts_with,
 };
 use super::{
     add_dir_args, is_sensitive_cache_root, is_sensitive_dir, read_rule, strip_windows_verbatim,
@@ -288,7 +289,8 @@ fn is_sensitive_dir_and_valid_read_dir_block_home_dot_craft_and_sensitive_subdir
     let said_dir = dot_craft.join("said");
     let sources_root = dot_craft.join("sources");
     let sources_host = sources_root.join("github.com");
-    let sources_repo = sources_host.join("org").join("repo.0123456789ab@v1");
+    let sources_org = sources_host.join("org");
+    let sources_repo = sources_org.join("repo.0123456789ab@v1");
     let ssh = home.join(".ssh");
     let ssh_keys = ssh.join("keys");
     let aws = home.join(".aws");
@@ -330,6 +332,7 @@ fn is_sensitive_dir_and_valid_read_dir_block_home_dot_craft_and_sensitive_subdir
         &said_dir,
         &sources_root,
         &sources_host,
+        &sources_org,
         &ssh,
         &ssh_keys,
         &aws,
@@ -365,6 +368,49 @@ fn is_sensitive_dir_and_valid_read_dir_block_home_dot_craft_and_sensitive_subdir
 }
 
 #[test]
+fn valid_read_dir_requires_prepared_source_leaf_under_dot_craft_sources() {
+    let tmp = tempfile::tempdir().unwrap();
+    let home = tmp.path().join("home");
+    let sources_host = home.join(".craft").join("sources").join("github.com");
+    let sources_org = sources_host.join("org");
+    let sources_repo = sources_org.join("repo.0123456789ab@v1");
+    let sources_solo_repo = sources_host.join("repo.0123456789ab@v1");
+    let sources_slash_rev = sources_org.join("repo.0123456789ab@release~1.0");
+    let bad_leaf_upper_hex = sources_org.join("repo.0123456789AB@v1");
+    let bad_leaf_no_hash = sources_org.join("repo@v1");
+    let bad_leaf_lock = sources_org.join("repo.0123456789ab@v1.lock");
+    for d in [
+        &sources_repo,
+        &sources_solo_repo,
+        &sources_slash_rev,
+        &bad_leaf_upper_hex,
+        &bad_leaf_no_hash,
+        &bad_leaf_lock,
+    ] {
+        std::fs::create_dir_all(d).unwrap();
+    }
+
+    for blocked in [
+        &sources_host,
+        &sources_org,
+        &bad_leaf_upper_hex,
+        &bad_leaf_no_hash,
+        &bad_leaf_lock,
+    ] {
+        assert_blocked_dir(blocked, Some(&home), "non-leaf under .craft/sources");
+    }
+
+    for allowed in [&sources_repo, &sources_solo_repo, &sources_slash_rev] {
+        let canon = strip_windows_verbatim(&std::fs::canonicalize(allowed).unwrap());
+        assert!(!is_sensitive_dir(allowed, &canon, Some(&home)));
+        assert_eq!(
+            valid_read_dir_with_home(allowed, Some(&home)),
+            Some(allowed.to_str().unwrap().to_owned())
+        );
+    }
+}
+
+#[test]
 fn is_sensitive_dir_blocks_system_roots_and_standalone_dot_craft_with_home_none() {
     let tmp = tempfile::tempdir().unwrap();
     let home = tmp.path().join("home");
@@ -375,7 +421,8 @@ fn is_sensitive_dir_blocks_system_roots_and_standalone_dot_craft_with_home_none(
     let worktrees = dot_craft.join("worktrees");
     let sources_root = dot_craft.join("sources");
     let sources_host = sources_root.join("github.com");
-    let sources_repo = sources_host.join("org").join("repo.0123456789ab@v1");
+    let sources_org = sources_host.join("org");
+    let sources_repo = sources_org.join("repo.0123456789ab@v1");
     for d in [&run_one, &projects, &worktrees, &sources_repo] {
         std::fs::create_dir_all(d).unwrap();
     }
@@ -383,6 +430,7 @@ fn is_sensitive_dir_blocks_system_roots_and_standalone_dot_craft_with_home_none(
     for sys in [
         "/etc",
         "/etc/ssl",
+        "/private",
         "/private/etc",
         "/private/etc/ssl",
         "/proc",
@@ -401,6 +449,10 @@ fn is_sensitive_dir_blocks_system_roots_and_standalone_dot_craft_with_home_none(
             is_sensitive_dir(p, p, None),
             "system root must be sensitive with home=None: {sys}"
         );
+        assert!(
+            is_sensitive_cache_root(p, p, Some(&home)),
+            "system root must be sensitive cache root: {sys}"
+        );
     }
     #[cfg(unix)]
     if Path::new("/etc").is_dir() {
@@ -418,6 +470,7 @@ fn is_sensitive_dir_blocks_system_roots_and_standalone_dot_craft_with_home_none(
         &worktrees,
         &sources_root,
         &sources_host,
+        &sources_org,
     ] {
         assert_blocked_dir(blocked, None, "home=None");
     }
@@ -427,6 +480,36 @@ fn is_sensitive_dir_blocks_system_roots_and_standalone_dot_craft_with_home_none(
         valid_read_dir_with_home(&sources_repo, None),
         Some(sources_repo.to_str().unwrap().to_owned())
     );
+}
+
+#[test]
+fn is_sensitive_dir_and_cache_root_block_private_parent_without_blocking_private_tmp() {
+    let macos_home = Path::new("/Users/alice");
+    let private_dir = Path::new("/private");
+    assert!(is_sensitive_dir(private_dir, private_dir, Some(macos_home)));
+    assert!(is_sensitive_cache_root(
+        private_dir,
+        private_dir,
+        Some(macos_home)
+    ));
+    let private_tmp_repo = Path::new("/private/tmp/sources/github.com/org/repo.0123456789ab@v1");
+    assert!(!is_sensitive_dir(
+        private_tmp_repo,
+        private_tmp_repo,
+        Some(macos_home)
+    ));
+    assert!(!is_sensitive_cache_root(
+        Path::new("/private/tmp/sources"),
+        Path::new("/private/tmp/sources"),
+        Some(macos_home)
+    ));
+    let private_var_repo =
+        Path::new("/private/var/folders/xx/sources/github.com/org/repo.0123456789ab@v1");
+    assert!(!is_sensitive_dir(
+        private_var_repo,
+        private_var_repo,
+        Some(macos_home)
+    ));
 }
 
 #[test]
@@ -495,14 +578,17 @@ fn valid_read_dir_rejects_symlinked_craft_runs_and_home_aliases() {
     let real_craft = tmp.path().join("real_craft");
     let real_craft_projects = real_craft.join("projects");
     let real_craft_sources = real_craft.join("sources");
-    let real_craft_repo = real_craft_sources
-        .join("github.com")
-        .join("org")
-        .join("repo.0123456789ab@v1");
+    let real_craft_sources_org = real_craft_sources.join("github.com").join("org");
+    let real_craft_repo = real_craft_sources_org.join("repo.0123456789ab@v1");
     std::fs::create_dir_all(&real_craft_projects).unwrap();
     std::fs::create_dir_all(&real_craft_repo).unwrap();
     std::os::unix::fs::symlink(&real_craft, home_craft.join(".craft")).unwrap();
-    for blocked in [&real_craft, &real_craft_projects, &real_craft_sources] {
+    for blocked in [
+        &real_craft,
+        &real_craft_projects,
+        &real_craft_sources,
+        &real_craft_sources_org,
+    ] {
         assert_eq!(
             valid_read_dir_with_home(blocked, Some(&home_craft)),
             None,
@@ -523,6 +609,27 @@ fn valid_read_dir_rejects_symlinked_craft_runs_and_home_aliases() {
         valid_read_dir_with_home(&aliased_home, Some(&home_craft)),
         None
     );
+
+    // Symlinked ancestor hiding `.craft`: `norm` has no `.craft` segment while `canon` does,
+    // pinning `is_sensitive_dot_craft_path(canon, ...)` independently of `home`.
+    let other_dot_craft = tmp.path().join("other-dot-craft").join(".craft");
+    let other_run_one = other_dot_craft.join("runs").join("r1");
+    std::fs::create_dir_all(&other_run_one).unwrap();
+    let craft_alias = tmp.path().join("craft-alias");
+    std::os::unix::fs::symlink(&other_dot_craft, &craft_alias).unwrap();
+    let aliased_run = craft_alias.join("runs").join("r1");
+    let aliased_run_canon = strip_windows_verbatim(&std::fs::canonicalize(&aliased_run).unwrap());
+    assert!(
+        !aliased_run.to_string_lossy().contains(".craft"),
+        "norm path must not contain .craft so the canon check is exercised"
+    );
+    assert!(is_sensitive_dir(&aliased_run, &aliased_run_canon, None));
+    assert!(is_sensitive_cache_root(
+        &aliased_run,
+        &aliased_run_canon,
+        None
+    ));
+    assert_eq!(valid_read_dir_with_home(&aliased_run, None), None);
 }
 
 #[cfg(unix)]
@@ -874,7 +981,9 @@ fn case_insensitive_is_sensitive_dir_home_and_system_roots_wiring() {
             "/Users/Alice/.CRAFT/PROJECTS",
             "/Users/Alice/.CRAFT/SOURCES",
             "/Users/Alice/.CRAFT/SOURCES/github.com",
+            "/Users/Alice/.CRAFT/SOURCES/github.com/org",
             "/ETC",
+            "/Private",
             "/Private/Etc",
             "/PROC",
             "/SYS",
@@ -914,6 +1023,207 @@ fn case_insensitive_is_sensitive_dir_home_and_system_roots_wiring() {
             assert!(!is_sensitive_dir_with_case(p, p, Some(home), false));
         }
     }
+}
+
+#[test]
+fn case_insensitive_wiring_exercises_canonicalize_and_cache_root() {
+    let tmp = tempfile::tempdir().unwrap();
+    let real_root = tmp.path().join("real_root");
+    let real_users = real_root.join("users");
+    let real_alice = real_users.join("alice");
+    let real_runs = real_alice.join(".craft").join("runs");
+    let real_sources = real_alice.join(".craft").join("sources");
+    let real_repo = real_sources
+        .join("github.com")
+        .join("org")
+        .join("repo.0123456789ab@v1");
+    let real_ssh = real_alice.join(".ssh");
+    for d in [&real_runs, &real_repo, &real_ssh] {
+        std::fs::create_dir_all(d).unwrap();
+    }
+
+    let canon_root = strip_windows_verbatim(&std::fs::canonicalize(&real_root).unwrap());
+    let mixed_users = canon_root.join("USERS");
+    let mixed_alice = mixed_users.join("ALICE");
+    let mixed_ssh = mixed_alice.join(".SSH");
+    let mixed_runs = mixed_alice.join(".CRAFT").join("RUNS");
+    let mixed_sources = mixed_alice.join(".CRAFT").join("SOURCES");
+    let mixed_sources_org = mixed_sources.join("github.com").join("org");
+    let mixed_sources_repo = mixed_sources_org.join("repo.0123456789ab@v1");
+
+    for blocked in [&mixed_users, &mixed_alice, &mixed_ssh, &mixed_runs] {
+        assert!(
+            is_sensitive_dir_with_case(blocked, blocked, Some(&real_alice), true),
+            "case-insensitive read dir must reject on-disk home path: {blocked:?}"
+        );
+        assert!(
+            !is_sensitive_dir_with_case(blocked, blocked, Some(&real_alice), false),
+            "case-sensitive read dir must not reject mixed-case path: {blocked:?}"
+        );
+        assert!(
+            is_sensitive_cache_root_with_case(blocked, blocked, Some(&real_alice), true),
+            "case-insensitive cache root must reject on-disk home path: {blocked:?}"
+        );
+        assert!(
+            !is_sensitive_cache_root_with_case(blocked, blocked, Some(&real_alice), false),
+            "case-sensitive cache root must not reject mixed-case path: {blocked:?}"
+        );
+    }
+
+    // `CraftRule::CacheRoot` permits `.CRAFT/SOURCES` (and subdirs), while `CraftRule::ReadDir`
+    // rejects `.CRAFT/SOURCES` and intermediate `org/` and allows only prepared repo leaves.
+    for cache_ok in [&mixed_sources, &mixed_sources_org] {
+        assert!(is_sensitive_dir_with_case(
+            cache_ok,
+            cache_ok,
+            Some(&real_alice),
+            true
+        ));
+        assert!(!is_sensitive_cache_root_with_case(
+            cache_ok,
+            cache_ok,
+            Some(&real_alice),
+            true
+        ));
+    }
+    assert!(!is_sensitive_dir_with_case(
+        &mixed_sources_repo,
+        &mixed_sources_repo,
+        Some(&real_alice),
+        true
+    ));
+    assert!(!is_sensitive_cache_root_with_case(
+        &mixed_sources_repo,
+        &mixed_sources_repo,
+        Some(&real_alice),
+        true
+    ));
+
+    #[cfg(any(target_os = "macos", target_os = "windows"))]
+    {
+        for blocked in [&mixed_users, &mixed_alice, &mixed_ssh, &mixed_runs] {
+            assert!(is_sensitive_dir(blocked, blocked, Some(&real_alice)));
+            assert!(is_sensitive_cache_root(blocked, blocked, Some(&real_alice)));
+            assert_eq!(valid_read_dir_with_home(blocked, Some(&real_alice)), None);
+        }
+        assert!(is_sensitive_dir(
+            &mixed_sources,
+            &mixed_sources,
+            Some(&real_alice)
+        ));
+        assert!(!is_sensitive_cache_root(
+            &mixed_sources,
+            &mixed_sources,
+            Some(&real_alice)
+        ));
+        assert!(!is_sensitive_dir(
+            &mixed_sources_repo,
+            &mixed_sources_repo,
+            Some(&real_alice)
+        ));
+        if mixed_sources_repo.is_dir() {
+            assert_eq!(
+                valid_read_dir_with_home(&mixed_sources_repo, Some(&real_alice)),
+                Some(mixed_sources_repo.to_str().unwrap().to_owned())
+            );
+        }
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn case_insensitive_wiring_exercises_symlinked_runs_and_craft_canonical_overlap() {
+    let tmp = tempfile::tempdir().unwrap();
+
+    // Symlinked `~/.craft/runs -> other_runs/real_runs` has no `.craft` in its canonical target,
+    // pinning `paths_overlap` and `overlaps_canonical_dir` with `canonicalize()` succeeding.
+    let sym_home = tmp.path().join("sym_home");
+    std::fs::create_dir_all(sym_home.join(".craft")).unwrap();
+    let other_runs = tmp.path().join("other_runs");
+    let real_ext_runs = other_runs.join("real_runs");
+    std::fs::create_dir_all(real_ext_runs.join("r1")).unwrap();
+    std::os::unix::fs::symlink(&real_ext_runs, sym_home.join(".craft").join("runs")).unwrap();
+    let canon_other_runs = strip_windows_verbatim(&std::fs::canonicalize(&other_runs).unwrap());
+    let mixed_other_runs = canon_other_runs.parent().unwrap().join("OTHER_RUNS");
+    let mixed_ext_runs = canon_other_runs.join("REAL_RUNS");
+    let mixed_ext_runs_child = mixed_ext_runs.join("r1");
+    for blocked in [&mixed_other_runs, &mixed_ext_runs, &mixed_ext_runs_child] {
+        assert!(is_sensitive_dir_with_case(
+            blocked,
+            blocked,
+            Some(&sym_home),
+            true
+        ));
+        assert!(!is_sensitive_dir_with_case(
+            blocked,
+            blocked,
+            Some(&sym_home),
+            false
+        ));
+        assert!(is_sensitive_cache_root_with_case(
+            blocked,
+            blocked,
+            Some(&sym_home),
+            true
+        ));
+    }
+
+    // Symlinked `~/.craft -> other_craft/real_craft` pins `overlaps_home_craft` and
+    // `overlaps_dot_craft_root` with `case_insensitive = true` for both `ReadDir` and `CacheRoot`.
+    let sym_craft_home = tmp.path().join("sym_craft_home");
+    std::fs::create_dir_all(&sym_craft_home).unwrap();
+    let other_craft = tmp.path().join("other_craft");
+    let real_ext_craft = other_craft.join("real_craft");
+    std::fs::create_dir_all(real_ext_craft.join("runs")).unwrap();
+    std::fs::create_dir_all(real_ext_craft.join("sources/github.com/org/repo.0123456789ab@v1"))
+        .unwrap();
+    std::os::unix::fs::symlink(&real_ext_craft, sym_craft_home.join(".craft")).unwrap();
+    let canon_other_craft = strip_windows_verbatim(&std::fs::canonicalize(&other_craft).unwrap());
+    let mixed_ext_craft = canon_other_craft.join("REAL_CRAFT");
+    let mixed_ext_craft_runs = mixed_ext_craft.join("RUNS");
+    let mixed_ext_craft_sources = mixed_ext_craft.join("SOURCES");
+    let mixed_ext_craft_repo = mixed_ext_craft_sources
+        .join("github.com")
+        .join("org")
+        .join("repo.0123456789ab@v1");
+    for blocked in [&mixed_ext_craft, &mixed_ext_craft_runs] {
+        assert!(is_sensitive_dir_with_case(
+            blocked,
+            blocked,
+            Some(&sym_craft_home),
+            true
+        ));
+        assert!(!is_sensitive_dir_with_case(
+            blocked,
+            blocked,
+            Some(&sym_craft_home),
+            false
+        ));
+        assert!(is_sensitive_cache_root_with_case(
+            blocked,
+            blocked,
+            Some(&sym_craft_home),
+            true
+        ));
+    }
+    assert!(is_sensitive_dir_with_case(
+        &mixed_ext_craft_sources,
+        &mixed_ext_craft_sources,
+        Some(&sym_craft_home),
+        true
+    ));
+    assert!(!is_sensitive_cache_root_with_case(
+        &mixed_ext_craft_sources,
+        &mixed_ext_craft_sources,
+        Some(&sym_craft_home),
+        true
+    ));
+    assert!(!is_sensitive_dir_with_case(
+        &mixed_ext_craft_repo,
+        &mixed_ext_craft_repo,
+        Some(&sym_craft_home),
+        true
+    ));
 }
 
 #[test]
@@ -966,7 +1276,29 @@ fn ambient_home_from_handles_home_userprofile_and_passwd_fallback() {
         Some(PathBuf::from("/home/from-passwd"))
     );
     assert_eq!(
-        ambient_home_from(Some("".into()), Some(r"C:\Users\b".into()), false, || None),
+        ambient_home_from(Some("".into()), Some(r"C:\Users\b".into()), false, || {
+            Some(PathBuf::from("/from-passwd"))
+        }),
+        Some(PathBuf::from("/from-passwd"))
+    );
+    assert_eq!(
+        ambient_home_from(None, Some(r"C:\Users\b".into()), false, || None),
         None
     );
+
+    #[cfg(unix)]
+    {
+        let pw = passwd_home();
+        assert!(
+            pw.as_deref()
+                .is_some_and(|p| p.is_absolute() && !p.as_os_str().is_empty()),
+            "Unix passwd_home must resolve an absolute directory, got {pw:?}"
+        );
+        let amb = ambient_home();
+        assert!(
+            amb.as_deref()
+                .is_some_and(|p| p.is_absolute() && !p.as_os_str().is_empty()),
+            "Unix ambient_home must resolve an absolute directory, got {amb:?}"
+        );
+    }
 }

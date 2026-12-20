@@ -948,6 +948,12 @@ fn ambient_home_for_test() -> Option<std::path::PathBuf> {
     if let Some(h) = std::env::var_os("USERPROFILE").filter(|h| !h.is_empty()) {
         return Some(std::path::PathBuf::from(h));
     }
+    #[cfg(unix)]
+    if let Ok(Some(user)) = nix::unistd::User::from_uid(nix::unistd::getuid())
+        && !user.dir.as_os_str().is_empty()
+    {
+        return Some(user.dir);
+    }
     None
 }
 
@@ -961,12 +967,13 @@ async fn agy_omits_sensitive_extra_read_dirs_and_allows_craft_sources_repo() {
     let dot_craft_projects = dot_craft.join("projects");
     let dot_craft_sources = dot_craft.join("sources");
     let dot_craft_sources_host = dot_craft_sources.join("github.com");
-    let dot_craft_sources_repo = dot_craft_sources_host
-        .join("org")
-        .join("repo.0123456789ab@v1");
+    let dot_craft_sources_org = dot_craft_sources_host.join("org");
+    let dot_craft_sources_repo = dot_craft_sources_org.join("repo.0123456789ab@v1");
+    let dot_craft_sources_solo_repo = dot_craft_sources_host.join("repo.0123456789ab@v1");
     std::fs::create_dir_all(&dot_craft_run_one).unwrap();
     std::fs::create_dir_all(&dot_craft_projects).unwrap();
     std::fs::create_dir_all(&dot_craft_sources_repo).unwrap();
+    std::fs::create_dir_all(&dot_craft_sources_solo_repo).unwrap();
 
     let mut rejected = vec![
         dot_craft,
@@ -975,6 +982,7 @@ async fn agy_omits_sensitive_extra_read_dirs_and_allows_craft_sources_repo() {
         dot_craft_projects,
         dot_craft_sources,
         dot_craft_sources_host,
+        dot_craft_sources_org,
     ];
     if let Some(home) = ambient_home_for_test().filter(|h| h.is_absolute() && h.is_dir()) {
         if let Some(parent) = home.parent().filter(|p| p.parent().is_some()) {
@@ -992,9 +1000,15 @@ async fn agy_omits_sensitive_extra_read_dirs_and_allows_craft_sources_repo() {
     assert_eq!(add_dirs(&flags), Vec::<std::path::PathBuf>::new());
     check_permissions(&flags);
 
-    req.extra_read_dirs = vec![dot_craft_sources_repo.clone()];
+    req.extra_read_dirs = vec![
+        dot_craft_sources_repo.clone(),
+        dot_craft_sources_solo_repo.clone(),
+    ];
     agy.run(&req).await.unwrap();
     let flags = std::fs::read_to_string(dir.join("argv")).unwrap();
-    assert_eq!(add_dirs(&flags), vec![dot_craft_sources_repo]);
+    assert_eq!(
+        add_dirs(&flags),
+        vec![dot_craft_sources_repo, dot_craft_sources_solo_repo]
+    );
     check_permissions(&flags);
 }

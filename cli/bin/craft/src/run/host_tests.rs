@@ -1185,6 +1185,8 @@ fn agy_extra_read_dirs_fails_closed_on_bad_home_and_catches_symlinked_craft_dirs
         let real_runs_child = real_runs.join(leaf_rel);
         std::fs::create_dir_all(&real_runs_child).unwrap();
         std::os::unix::fs::symlink(&real_runs, sym_runs_home.join(".craft").join("runs")).unwrap();
+        assert_eq!(valid_cache_root(&other, Some(&sym_runs_home)), None);
+        assert_eq!(valid_cache_root(&real_runs, Some(&sym_runs_home)), None);
         write_prepared_state(&run_dir, &[&real_runs_child]);
         for blocked in [&real_runs, &other] {
             assert_eq!(
@@ -1266,29 +1268,30 @@ fn agy_extra_read_dirs_rejects_escaped_symlinked_or_untrusted_prepared_entries_a
         std::os::unix::fs::symlink(&outside, &esc_mid).unwrap();
         let through_esc_mid = esc_mid.join("nested.0123456789ab@v1.0.0");
 
-        // Intermediate symlink inside `cache_root` collapsing back onto `cache_root` itself via a
-        // real non-symlink leaf directory (`cache_root/a -> cache_root/..`, leaf `sources`).
-        let back_mid = cache_root.join("back-mid");
-        std::os::unix::fs::symlink(cache_root.parent().unwrap(), &back_mid).unwrap();
-        let collapses_to_cache = back_mid.join(cache_root.file_name().unwrap());
-        assert!(
-            std::fs::symlink_metadata(&collapses_to_cache).is_ok_and(|m| m.is_dir()),
-            "collapsing leaf must be a real non-symlink dir so canon == canon_cache is exercised"
-        );
-
-        // Intermediate symlink collapsing onto an intermediate container dir (`github.com/org`)
-        // under a fake leaf-like parent.
-        let host_mid = cache_root.join("host-mid");
-        std::os::unix::fs::symlink(cache_root.join("github.com"), &host_mid).unwrap();
-        let collapses_to_org = host_mid.join("org");
+        // Intermediate symlink inside `cache_root` collapsing to a depth-1 leaf dir directly under
+        // `cache_root`: `rel_norm` (`mid/leaf.0123456789ab@v1`) passes `is_cache_rel_path`, while
+        // `rel_canon` (`leaf.0123456789ab@v1`) has depth 1 and is rejected at `is_cache_rel_path(rel_canon)`.
+        let shallow_leaf = cache_root.join("leaf.0123456789ab@v1");
+        std::fs::create_dir_all(&shallow_leaf).unwrap();
+        let loop_mid = cache_root.join("mid");
+        std::os::unix::fs::symlink(&cache_root, &loop_mid).unwrap();
+        let collapses_to_shallow = loop_mid.join("leaf.0123456789ab@v1");
+        assert!(craft_review::sources::spec::is_cache_rel_path(
+            collapses_to_shallow.strip_prefix(&cache_root).unwrap()
+        ));
+        assert!(std::fs::symlink_metadata(&collapses_to_shallow).is_ok_and(|m| m.is_dir()));
+        let canon_cache = std::fs::canonicalize(&cache_root).unwrap();
+        let canon_shallow = std::fs::canonicalize(&collapses_to_shallow).unwrap();
+        assert!(!craft_review::sources::spec::is_cache_rel_path(
+            canon_shallow.strip_prefix(&canon_cache).unwrap()
+        ));
 
         rejected.extend([
             leaf_escape,
             leaf_inside,
             leaf_slash,
             through_esc_mid,
-            collapses_to_cache,
-            collapses_to_org,
+            collapses_to_shallow,
         ]);
     }
 
@@ -1318,4 +1321,73 @@ fn agy_extra_read_dirs_rejects_escaped_symlinked_or_untrusted_prepared_entries_a
             Vec::<PathBuf>::new()
         );
     }
+}
+
+/// Pin `host.rs` canonical-path checks (`canon == canon_cache` and `is_cache_rel_path(rel_canon)`)
+/// under a custom cache root outside `.craft` whose basename itself matches `is_cache_leaf`,
+/// so `rel_norm` passes `is_cache_rel_path`, `symlink_metadata` sees a real dir, and
+/// `is_sensitive_dir` returns `false` — leaving only `is_cache_rel_path(rel_canon)` to reject.
+#[cfg(unix)]
+#[test]
+fn agy_extra_read_dirs_rejects_symlink_collapse_to_cache_root_or_shallow_leaf() {
+    let dir = tempfile::tempdir().unwrap();
+    let home = dir.path().join("home");
+    let leaf_cache = dir
+        .path()
+        .join("custom")
+        .join("sources.0123456789ab@v1.0.0");
+    let leaf_cache_real = leaf_cache.join("github.com/org/real.0123456789ab@v1.0.0");
+    let leaf_cache_shallow = leaf_cache.join("leaf.0123456789ab@v1");
+    std::fs::create_dir_all(&leaf_cache_real).unwrap();
+    std::fs::create_dir_all(&leaf_cache_shallow).unwrap();
+
+    let run_dir = dir.path().join("run");
+    let tasks_dir = run_dir.join("tasks");
+    std::fs::create_dir_all(&tasks_dir).unwrap();
+    let t = task(&tasks_dir, "review diff");
+
+    let back_mid = leaf_cache.join("back-mid");
+    std::os::unix::fs::symlink(leaf_cache.parent().unwrap(), &back_mid).unwrap();
+    let collapses_to_cache = back_mid.join("sources.0123456789ab@v1.0.0");
+
+    let loop_mid = leaf_cache.join("mid");
+    std::os::unix::fs::symlink(&leaf_cache, &loop_mid).unwrap();
+    let collapses_to_shallow = loop_mid.join("leaf.0123456789ab@v1");
+
+    let canon_leaf_cache =
+        craft_agent::agy::strip_windows_verbatim(&std::fs::canonicalize(&leaf_cache).unwrap());
+    for candidate in [&collapses_to_cache, &collapses_to_shallow] {
+        let rel_norm = candidate.strip_prefix(&leaf_cache).unwrap();
+        assert!(
+            craft_review::sources::spec::is_cache_rel_path(rel_norm),
+            "rel_norm must pass lexical shape check: {rel_norm:?}"
+        );
+        assert!(
+            std::fs::symlink_metadata(candidate).is_ok_and(|m| m.is_dir()),
+            "candidate must be a real non-symlink dir: {candidate:?}"
+        );
+        let canon =
+            craft_agent::agy::strip_windows_verbatim(&std::fs::canonicalize(candidate).unwrap());
+        assert!(
+            !craft_agent::agy::is_sensitive_dir(candidate, &canon, Some(&home)),
+            "custom cache candidate must not be blocked by is_sensitive_dir: {candidate:?}"
+        );
+        let rel_canon = canon.strip_prefix(&canon_leaf_cache).unwrap();
+        assert!(!craft_review::sources::spec::is_cache_rel_path(rel_canon));
+    }
+    assert_eq!(
+        std::fs::canonicalize(&collapses_to_cache).unwrap(),
+        std::fs::canonicalize(&leaf_cache).unwrap()
+    );
+
+    write_prepared_state(&run_dir, &[&collapses_to_cache, &collapses_to_shallow]);
+    assert_eq!(
+        agy_extra_read_dirs(&t, Some(&leaf_cache), Some(&home)),
+        Vec::<PathBuf>::new()
+    );
+    write_prepared_state(&run_dir, &[&leaf_cache_real]);
+    assert_eq!(
+        agy_extra_read_dirs(&t, Some(&leaf_cache), Some(&home)),
+        vec![leaf_cache_real]
+    );
 }
