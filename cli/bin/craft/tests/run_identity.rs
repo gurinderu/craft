@@ -45,7 +45,7 @@ fn repo(tmp: &Path) -> PathBuf {
 fn host(tmp: &Path) -> PathBuf {
     let path = tmp.join("host");
     let script = format!(
-        "#!/bin/sh\necho \"$*\" >> '{}'\ncase \"$1 $2\" in --version*) echo 'opencode v2.5.1';; 'debug agents') echo '[{{\"id\":\"review-task\",\"model\":{{\"providerID\":\"q\",\"id\":\"own\"}}}}]';; 'debug config') echo '[{{\"type\":\"document\",\"info\":{{\"model\":\"p/m\"}}}}]';; *) exit 1;; esac\n",
+        "#!/bin/sh\necho \"$*\" >> '{}'\ncase \"$1 $2\" in --version*) echo 'opencode v2.5.1';; serve*) printf 'server listening on http://127.0.0.1:42443\\n'; exec sleep 60;; 'debug agents') echo '[{{\"id\":\"review-task\",\"model\":{{\"providerID\":\"q\",\"id\":\"own\"}}}}]';; 'debug config') echo '[{{\"type\":\"document\",\"info\":{{\"model\":\"p/m\"}}}}]';; *) exit 1;; esac\n",
         tmp.join("calls").display()
     );
     common::write_executable(&path, &script).unwrap();
@@ -89,8 +89,16 @@ fn a_start_refused_asks_opencode_nothing_more() {
     assert_ne!(out.status.code(), Some(0), "{out:?}");
     let calls = calls(tmp.path());
     assert!(
-        calls.iter().any(|c| c == "debug agents"),
-        "the preflight ran: {calls:?}"
+        calls
+            .iter()
+            .any(|c| c == "serve --hostname 127.0.0.1 --port 0"),
+        "the ephemeral server started: {calls:?}"
+    );
+    assert!(
+        calls
+            .iter()
+            .any(|c| c == "debug agents --server http://127.0.0.1:42443"),
+        "the preflight ran against the ephemeral server: {calls:?}"
     );
     assert!(
         !calls.iter().any(|c| c.contains("config")),
@@ -105,13 +113,22 @@ fn an_open_run_asks_opencode_its_configuration_as_its_tasks_run_before_its_first
     let calls = calls(tmp.path());
     let config = calls
         .iter()
-        .position(|c| c == "debug config")
-        .unwrap_or_else(|| panic!("asked once: {calls:?}\n{out:?}"));
+        .position(|c| c == "debug config --server http://127.0.0.1:42443")
+        .unwrap_or_else(|| panic!("asked once against the ephemeral server: {calls:?}\n{out:?}"));
     let first_task = calls.iter().position(|c| c.starts_with("run "));
     assert!(
         first_task.is_some_and(|t| t > config),
         "before the first task: {calls:?}"
     );
+    for c in calls
+        .iter()
+        .filter(|c| c.starts_with("debug ") || c.starts_with("run "))
+    {
+        assert!(
+            c.ends_with("--server http://127.0.0.1:42443"),
+            "every OpenCode 2.x command must target the ephemeral server: {c}"
+        );
+    }
     assert_eq!(
         calls.iter().filter(|c| c.contains("config")).count(),
         1,

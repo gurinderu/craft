@@ -105,7 +105,7 @@ fn refused(sink: &Sink, why: &anyhow::Error) -> Result<ExitCode> {
     )
 }
 
-/// A stop signal caught before anything ran: its answer and the last event, with the signal's exit.
+/// A stop signal received before the loop started: nothing ran, exit with the signal's code.
 fn stopped_before_start(sink: &Sink, code: u8) -> Result<ExitCode> {
     super::ended(
         sink,
@@ -140,12 +140,22 @@ pub(crate) async fn run(args: RunArgs) -> Result<ExitCode> {
         args.run.as_deref().or(args.start.run_dir.as_deref()),
     );
     let preflight = !args.host.no_preflight;
-    let p = match prepare::prepare(args, &sink).await {
-        Ok(prepare::Outcome::Ready(p)) => p,
-        Ok(prepare::Outcome::Stopped(code)) => return stopped_before_start(&sink, code),
+    let opts = match prepare::start_options(args) {
+        Ok(o) => o,
         Err(e) => return refused(&sink, &e),
     };
-    let stop = p.stop;
+    // Registered after any stdin read (#735) and before `ready` can spawn an ephemeral server or
+    // `agy models`.
+    let stop = super::stopping();
+    let p = match prepare::host(opts, &sink, &stop).await {
+        Ok(p) => p,
+        Err(super::ReadyError::Refused(why)) => return refused(&sink, &anyhow::Error::msg(why)),
+        Err(super::ReadyError::Signalled(code)) => return stopped_before_start(&sink, code),
+    };
+    if let Some(code) = *stop.borrow() {
+        p.host.shutdown_server().await;
+        return stopped_before_start(&sink, code);
+    }
     let again = |dir: &str| format!("`{}`", p.driven.command("triage", Path::new(dir)));
     let log = |line: &str| sink.log(line);
     let emit = |event: Event| sink.emit(event);
@@ -170,6 +180,7 @@ pub(crate) async fn run(args: RunArgs) -> Result<ExitCode> {
         again: &again,
     };
     let (answer, code) = super::ending::drive(&driver, p.resume.as_deref(), false).await;
+    p.host.shutdown_server().await;
     let last = answer.step.as_ref();
     let text = |key| {
         last.and_then(|s| s.get(key))

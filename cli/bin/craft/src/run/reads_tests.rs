@@ -144,7 +144,7 @@ fn opencode(dir: &Path, pkg: &Path) -> PathBuf {
     let path = dir.join("opencode");
     let list = listed(pkg).to_string().replace('\'', "'\\''");
     let script = format!(
-        "#!/bin/sh\ncase \"$1\" in --version) echo 'opencode v2.4.3';; debug) printf '%s\\n' '{list}';; *) exit 9;; esac\n"
+        "#!/bin/sh\ncase \"$1\" in --version) echo 'opencode v2.4.3';; serve) printf 'server listening on http://127.0.0.1:42432\\n'; exec sleep 60;; debug) printf '%s\\n' '{list}';; *) exit 9;; esac\n"
     );
     write_executable(&path, &script).unwrap();
     path
@@ -178,12 +178,13 @@ async fn ready_with(
         package,
         installed: &installed,
     };
+    let (_tx, stop) = tokio::sync::watch::channel(None);
     let (_, host, root) = super::super::ready_among(
         &cli.run.host,
         (cli.run.start.craft_root.as_deref(), None),
         repo,
         &Sink::new(false),
-        (&super::super::models::TIERS, None),
+        (&super::super::models::TIERS, &stop),
         found,
     )
     .await
@@ -210,7 +211,14 @@ async fn a_run_with_no_other_root_takes_opencode_s_package_of_this_release() {
     let found = |_: &dyn Fn(&str)| Some(delivery.clone());
     let (host, root) = ready_with(&oc, None, &repo, (&found, Some(&claude))).await;
     assert_eq!(root, delivery);
-    assert!(host.agents.unwrap().iter().any(|a| a == "rust-reviewer"));
+    assert!(
+        host.agents
+            .as_ref()
+            .unwrap()
+            .iter()
+            .any(|a| a == "rust-reviewer")
+    );
+    host.shutdown_server().await;
 }
 
 /// A package the reviewed repository's own `.opencode/` config names in a rule is never the root,
@@ -248,8 +256,9 @@ async fn a_package_a_rule_names_is_never_taken_as_the_root() {
             let cached = |log: &dyn Fn(&str)| {
                 super::super::package::cached(Some(cache.clone()), None, version, log)
             };
-            let (_, root) = ready_with(&oc, None, &repo, (&cached, Some(&claude))).await;
+            let (host, root) = ready_with(&oc, None, &repo, (&cached, Some(&claude))).await;
             assert_eq!(&root, want, "{}", forged.display());
+            host.shutdown_server().await;
         }
     }
 }
@@ -281,6 +290,7 @@ async fn a_run_rooted_outside_opencode_s_package_places_no_task_where_its_reads_
     };
     let placed = super::super::opencode::placement(&task, host.agents.as_deref(), false);
     assert_eq!(placed.agent, "review-task");
+    host.shutdown_server().await;
     let (host, _) = ready_at(&oc, &pkg).await;
     assert!(
         host.agents
@@ -290,8 +300,20 @@ async fn a_run_rooted_outside_opencode_s_package_places_no_task_where_its_reads_
             .any(|a| a == "rust-reviewer")
     );
     // Listed again in the repository the run reviews, the same agent is left out there too.
-    let there = super::super::there::host_in(&host, d.path(), &claude, &|_| {}).unwrap();
-    assert!(!there.agents.unwrap().iter().any(|a| a == "rust-reviewer"));
+    let (_tx, stop) = tokio::sync::watch::channel(None);
+    let there = super::super::there::host_in(&host, d.path(), &claude, &|_| {}, &stop)
+        .await
+        .unwrap();
+    assert!(
+        !there
+            .agents
+            .as_ref()
+            .unwrap()
+            .iter()
+            .any(|a| a == "rust-reviewer")
+    );
+    there.shutdown_server().await;
+    host.shutdown_server().await;
 }
 
 /// Only an OpenCode run that runs opencode itself looks for OpenCode's cached package: a Codex or
@@ -329,12 +351,13 @@ async fn a_codex_pi_or_delegated_run_never_asks_for_opencode_s_package() {
             package: &package,
             installed: &installed,
         };
+        let (_tx, stop) = tokio::sync::watch::channel(None);
         let (_, _, root) = super::super::ready_among(
             &cli.run.host,
             (None, None),
             d.path(),
             &Sink::new(json),
-            (&super::super::models::TIERS, None),
+            (&super::super::models::TIERS, &stop),
             found,
         )
         .await

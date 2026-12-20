@@ -405,12 +405,13 @@ async fn run_ready_logged(argv: &[&str], dir: &Path, used_tiers: &[&str]) -> (Ho
     };
     let kept = Arc::new(Kept::default());
     let sink = Sink::with(true, 64, Duration::from_secs(5), stream::writing(&kept));
+    let (_tx, stop) = watch::channel(None);
     let (_, host, _) = ready_among(
         &cli.run.host,
         (Some(&root), None),
         dir,
         &sink,
-        (used_tiers, None),
+        (used_tiers, &stop),
         found,
     )
     .await
@@ -674,8 +675,8 @@ async fn ready_limits_derived_tiers_to_used_tiers_for_triage_and_audit() {
     );
 }
 
-#[test]
-fn there_host_in_preserves_agy_derived_models() {
+#[tokio::test]
+async fn there_host_in_preserves_agy_derived_models() {
     let host = Host {
         kind: HostKind::Agy,
         models: [
@@ -689,6 +690,7 @@ fn there_host_in_preserves_agy_derived_models() {
         command: PathBuf::from("agy"),
         agents: None,
         delegate: None,
+        opencode_server: None,
         identity: crate::run::identity::Identity::default(),
         derived_models: vec![
             "gemini-4-neon-high".into(),
@@ -696,9 +698,16 @@ fn there_host_in_preserves_agy_derived_models() {
             "gemini-4-carbon-low".into(),
         ],
     };
-    let there =
-        crate::run::there::host_in(&host, Path::new("/nowhere"), Path::new("/craft"), &|_| {})
-            .unwrap();
+    let (_tx, stop) = watch::channel(None);
+    let there = crate::run::there::host_in(
+        &host,
+        Path::new("/nowhere"),
+        Path::new("/craft"),
+        &|_| {},
+        &stop,
+    )
+    .await
+    .unwrap();
     assert_eq!(there.models, host.models);
     assert_eq!(there.derived_models, host.derived_models);
 }

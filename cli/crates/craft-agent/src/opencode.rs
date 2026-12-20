@@ -10,9 +10,13 @@
 //! record keeps the prompt, the answer and the spend, which is what a later reading needs.
 
 mod denial;
+pub mod server;
 pub mod stream;
 
+pub use server::{Server, ServerError};
+
 use std::path::{Path, PathBuf};
+use std::process::Output;
 use std::time::Duration;
 
 use serde_json::Value;
@@ -21,7 +25,7 @@ use crate::pi::answer::answer_of;
 use crate::{AgentBackend, AgentError, AgentReply, AgentRequest, Spent, subprocess};
 
 /// Runs agents through `opencode run`.
-#[derive(Debug, Clone)]
+#[derive(Clone)]
 pub struct OpenCode {
     /// The CLI to run, `opencode` by default.
     pub command: PathBuf,
@@ -33,6 +37,22 @@ pub struct OpenCode {
     /// task's session is a by-product of the run, and craft's own record keeps what it needs —
     /// the prompt, the answer, the spend — so nothing is lost with it (realm @nick/craft).
     pub delete_session: bool,
+    /// Dedicated OpenCode 2.x server URL (`--server <url>`), passed to every OpenCode command
+    /// (`run`, `debug`, `session delete`) so craft never attaches to or autostarts the user's
+    /// background service (realm @nick/craft, nodes #985, #990, #1020, #1049).
+    pub server: Option<String>,
+}
+
+impl std::fmt::Debug for OpenCode {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("OpenCode")
+            .field("command", &self.command)
+            .field("timeout", &self.timeout)
+            .field("env", &server::redacted_env(&self.env))
+            .field("delete_session", &self.delete_session)
+            .field("server", &self.server)
+            .finish()
+    }
 }
 
 impl Default for OpenCode {
@@ -42,6 +62,7 @@ impl Default for OpenCode {
             timeout: Duration::from_hours(2),
             env: Vec::new(),
             delete_session: true,
+            server: None,
         }
     }
 }
@@ -62,23 +83,52 @@ impl OpenCode {
         argv
     }
 
-    /// What this OpenCode printed for `args`, one of its own commands (`debug config`), spawned as
-    /// each run's `opencode run` is — the same CLI, environment and directory `cwd`, through the
-    /// same subprocess, in a process group of its own stopped when the future is dropped — so it
-    /// reaches the server a run reaches; `None` when it failed or outlived `limit`.
-    pub async fn said(&self, args: &[&str], cwd: &Path, limit: Duration) -> Option<String> {
-        let args: Vec<String> = args.iter().map(|a| (*a).to_owned()).collect();
+    fn append_server(&self, args: &mut Vec<String>) {
+        if let Some(url) = &self.server {
+            args.push("--server".into());
+            args.push(url.clone());
+        }
+    }
+
+    fn run_argv(&self, request: &AgentRequest) -> Vec<String> {
+        let mut argv = Self::argv(request);
+        self.append_server(&mut argv);
+        argv
+    }
+
+    /// Runs one of OpenCode's own commands (`debug config`, `debug agents`, `agent list`) as each
+    /// run's `opencode run` is spawned — the same CLI, environment, `--server` URL and directory
+    /// `cwd`, in a process group of its own stopped when the future is dropped.
+    ///
+    /// # Errors
+    /// Returns [`AgentError`] when the CLI cannot spawn, fails I/O, or exceeds `limit`.
+    pub async fn said_output(
+        &self,
+        args: &[&str],
+        cwd: &Path,
+        limit: Duration,
+    ) -> Result<Output, AgentError> {
+        let mut command_args: Vec<String> = args.iter().map(|a| (*a).to_owned()).collect();
+        self.append_server(&mut command_args);
         let spawn = subprocess::Spawn {
             program: &self.command,
-            args: &args,
+            args: &command_args,
             cwd,
             env: &self.env,
             stdin: b"",
         };
-        let out = tokio::time::timeout(limit, subprocess::output(spawn))
-            .await
-            .ok()?
-            .ok()?;
+        match tokio::time::timeout(limit, subprocess::output(spawn)).await {
+            Ok(out) => out,
+            Err(_elapsed) => Err(AgentError::TimedOut(limit)),
+        }
+    }
+
+    /// What this OpenCode printed for `args`, one of its own commands (`debug config`), spawned as
+    /// each run's `opencode run` is — the same CLI, environment, `--server` URL and directory
+    /// `cwd`, through the same subprocess, in a process group of its own stopped when the future is
+    /// dropped — so it reaches the server a run reaches; `None` when it failed or outlived `limit`.
+    pub async fn said(&self, args: &[&str], cwd: &Path, limit: Duration) -> Option<String> {
+        let out = self.said_output(args, cwd, limit).await.ok()?;
         out.status
             .success()
             .then(|| String::from_utf8_lossy(&out.stdout).into_owned())
@@ -87,13 +137,15 @@ impl OpenCode {
     /// Deletes the run's session, and its child sessions with it: opencode's `session delete`
     /// takes a session's children along. Best effort — a session already gone or a host without
     /// the command leaves nothing to report, and the answer is read already either way. It runs in
-    /// the run's own directory, where the host CLI was found.
-    async fn delete(command: &Path, id: &str, cwd: &Path) {
+    /// the run's own directory, targeting the same server and carrying the same environment.
+    async fn delete(&self, id: &str, cwd: &Path) {
+        let mut args = vec!["session".to_owned(), "delete".to_owned(), id.to_owned()];
+        self.append_server(&mut args);
         let spawn = subprocess::Spawn {
-            program: command,
-            args: &["session".to_owned(), "delete".to_owned(), id.to_owned()],
+            program: &self.command,
+            args: &args,
             cwd,
-            env: &[],
+            env: &self.env,
             stdin: b"",
         };
         let _deleted =
@@ -134,7 +186,7 @@ impl OpenCode {
         request: &AgentRequest,
         marks: &mut Vec<stream::Marks>,
     ) -> Result<AgentReply, AgentError> {
-        let argv = Self::argv(request);
+        let argv = self.run_argv(request);
         let spawn = subprocess::Spawn {
             program: &self.command,
             args: &argv,
@@ -156,7 +208,7 @@ impl OpenCode {
         if self.delete_session
             && let Some(id) = &read.session_id
         {
-            Self::delete(&self.command, id, &request.cwd).await;
+            self.delete(id, &request.cwd).await;
         }
         let answer = answer_of(&read.text);
         // What its steps spent, kept whether or not they answered.
