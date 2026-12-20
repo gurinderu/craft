@@ -57,7 +57,7 @@ pub struct RoundRecord {
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub incomplete: bool,
     /// In an incomplete round's record, the commit its lenses read from: the next round reads
-    /// again from here. Empty when it read the whole branch, or in a finished run's record.
+    /// again from here. Empty when it read the whole branch, or in a complete run's record.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub from: String,
     /// In an incomplete re-scan's record, the prior commit carry-checks compare against when
@@ -261,6 +261,18 @@ pub fn periodic_rescan(round: u32, full_every: u32) -> bool {
 /// Monotonic counter so concurrent writers in one process never pick the same temporary name.
 static TMP_SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
+/// Best-effort parent directory fsync after an atomic rename so the directory entry reaches
+/// stable storage.
+#[cfg(unix)]
+fn sync_dir(dir: &Path) {
+    if let Ok(d) = std::fs::File::open(dir) {
+        drop(d.sync_all());
+    }
+}
+
+#[cfg(not(unix))]
+const fn sync_dir(_dir: &Path) {}
+
 /// Writes `body` to `path` atomically through a unique temporary file in `dir`, syncing it before
 /// renaming over `path` and cleaning up the temporary file on error so lockless readers never
 /// observe truncated JSON (realm @nick/craft, node #991).
@@ -295,7 +307,9 @@ fn atomic_write_with(
                         drop(f);
                         std::fs::rename(&tmp, path)
                     });
-                if done.is_err() {
+                if done.is_ok() {
+                    sync_dir(dir);
+                } else {
                     drop(std::fs::remove_file(&tmp));
                 }
                 return done;

@@ -1,8 +1,9 @@
-//! The round link a run leaves when it ends INCOMPLETE — stopped on a limit, stopped by its
-//! driver before the binary finished it, or finished with an INCOMPLETE verdict (for example a
-//! lens or verifier that never returned): the findings it has, marked incomplete, so the branch's
-//! next round builds on it rather than silently on an older round (realm @nick/craft, nodes #982,
-//! #993).
+//! The round link a run leaves when it ends INCOMPLETE (realm @nick/craft, nodes #982, #993).
+//!
+//! Whether stopped on a limit, stopped by its driver before the binary finished it, or finished
+//! with an INCOMPLETE verdict (for example a lens or verifier that never returned), the link keeps
+//! the findings the run has, marked incomplete, so the branch's next round builds on it rather
+//! than silently on an older round.
 //!
 //! What it has is held conservatively: no prior is closed by an INCOMPLETE round — one its
 //! adjudicator judged resolved stays open, and one its carry-check judged unchanged stays
@@ -66,10 +67,16 @@ fn superseded(settled: &[Value], aside: &[Value], host: &Value) -> bool {
         .any(|f| found_again(f, host))
 }
 
+/// Whether a settled finding lost at least one verifier vote to an off-schema answer.
+fn thinned(f: &Value) -> bool {
+    f.get("votesDiscarded").and_then(Value::as_u64).unwrap_or(0) > 0
+}
+
 /// Whether a reopened `Fate::Reverify` prior should keep its `tier: "skipped"` row in the
 /// incomplete link instead of being dropped or downgraded to permanent `unverified`: always before
 /// verification finishes (`verifying`), or after verification finishes when its verifier failed to
-/// judge it (it sits in `settled` as `Tier::Unverified`) and its row was never verified.
+/// judge it (`Tier::Unverified`) or refuted it only on a thinned panel (`Tier::Refuted` with
+/// `votesDiscarded > 0`) and its row was never verified.
 fn keep_reverify(
     p: &super::PriorFinding,
     settled: &[Value],
@@ -85,12 +92,12 @@ fn keep_reverify(
     }
     let refuted = settled
         .iter()
-        .any(|f| Tier::of(f) == Tier::Refuted && found_again(f, &host));
-    !refuted
-        && p.row.tier == crate::memory::SKIPPED
-        && settled
-            .iter()
-            .any(|f| Tier::of(f) == Tier::Unverified && found_again(f, &host))
+        .any(|f| Tier::of(f) == Tier::Refuted && !thinned(f) && found_again(f, &host));
+    let inconclusive = settled.iter().any(|f| {
+        found_again(f, &host)
+            && (Tier::of(f) == Tier::Unverified || (Tier::of(f) == Tier::Refuted && thinned(f)))
+    });
+    !refuted && p.row.tier == crate::memory::SKIPPED && inconclusive
 }
 
 /// The conservative ledger of a run that reached `finish` with an `INCOMPLETE` verdict: closes no
