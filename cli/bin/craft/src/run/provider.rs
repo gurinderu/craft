@@ -10,6 +10,7 @@ use std::borrow::Cow;
 use std::sync::LazyLock;
 
 use craft_agent::AgentError;
+use craft_agent::opencode::stream::Marks;
 use craft_review::plain;
 use regex::Regex;
 
@@ -18,7 +19,8 @@ use super::host::Host;
 use super::limit::usage_limit_text;
 use super::outcome::{child_failure, one_line, runtime_words};
 use super::rate::{
-    codex_own, codex_own_lines, codex_status, compiled, host_words, provider_line, whole,
+    codex_own, codex_own_lines, codex_status, compiled, effective_marks, host_words_with_marks,
+    provider_line, whole_with_marks,
 };
 
 /// How the stop names its cause, before the host's line.
@@ -34,11 +36,13 @@ pub(super) const PAGE_MARK: &str = "page";
 /// `craft_agent::opencode::stream::BALANCE_CODES`, an account cap among them, or a delegated
 /// child's error as the opencode plugin marks it), deepseek's words "Insufficient Balance", and
 /// Codex's own `ERROR: Quota exceeded.`, its line for an `insufficient_quota` code alone. An HTTP
-/// 402 status is read separately from each host's own structured status slot
-/// ([`balance_status_line`]), never from a bare `402:` or quoted `status: 402` in message text
-/// (realm @nick/craft, node #1004). Never the words "exceeded your current quota" or "check your
-/// plan and billing details", nor opencode's `provider.quota` type: a free tier's per-minute quota
-/// says them on a 429 that asks for a wait, and is paced as a refusal for the rate (`rate.rs`).
+/// 402 status is read separately ([`balance_status_line`]): from the structured status slot on
+/// OpenCode and Codex (never from a bare `402:` or quoted `status: 402` in message text), and
+/// from leading 402 status lines on Pi and agy (excluding counted prose such as
+/// `402: requests processed before throttling`; realm @nick/craft, node #1004). Never the words
+/// "exceeded your current quota" or "check your plan and billing details", nor opencode's
+/// `provider.quota` type: a free tier's per-minute quota says them on a 429 that asks for a wait,
+/// and is paced as a refusal for the rate (`rate.rs`).
 static BALANCE_WORDS: LazyLock<Vec<Regex>> = LazyLock::new(|| {
     compiled(&[
         r"(?i)\binsufficient[ _-]?balance",
@@ -190,8 +194,12 @@ fn leading_status(line: &str) -> Option<u16> {
     }
     let status = digits.parse().ok()?;
     let rest = tail.trim_start_matches(trim);
-    if rest.is_empty() || rest.starts_with([':', '{', '[']) {
+    if rest.is_empty() || rest.starts_with(['{', '[']) {
         return Some(status);
+    }
+    if let Some(after_colon) = rest.strip_prefix(':') {
+        let after_colon = after_colon.trim_start_matches(trim);
+        return (!starts_with_count_unit(after_colon)).then_some(status);
     }
     if tail == rest {
         return None;
@@ -263,10 +271,12 @@ pub(super) fn status_line(
     })
 }
 
-/// A 402 status read only from `host`'s own structured status slot — never from a bare `402:`
-/// prefix or quoted `status: 402` inside a 429/5xx message, and never from a proxy's HTML page
+/// A 402 status read from `host`'s own status channel — structured status slots on OpenCode and
+/// Codex (never a bare `402:` prefix or quoted `status: 402` inside a 429/5xx message), and
+/// leading 402 status lines on Pi and agy (excluding counted prose like
+/// `402: requests processed before throttling`), never from a proxy's HTML page
 /// (realm @nick/craft, nodes #639, #1001, #1004).
-fn balance_status_line(host: &Host, e: &AgentError) -> Option<String> {
+fn balance_status_line(host: &Host, e: &AgentError, extra_marks: &[Marks]) -> Option<String> {
     match (host.kind, e) {
         (_, AgentError::Failed { subtype }) => {
             let (kind, words) = child_failure(subtype)?;
@@ -283,7 +293,8 @@ fn balance_status_line(host: &Host, e: &AgentError) -> Option<String> {
                 .map(|l| l.chars().take(200).collect())
         }
         (HostKind::OpenCode, AgentError::Quit { errors, marks, .. }) => {
-            errors.iter().zip(marks.iter()).find_map(|(err, mark)| {
+            let effective = effective_marks(marks, extra_marks);
+            errors.iter().zip(effective.iter()).find_map(|(err, mark)| {
                 (!mark.page && !page(err) && mark.status == Some(402))
                     .then(|| plain::line(err).chars().take(200).collect())
             })
@@ -301,20 +312,34 @@ fn balance_status_line(host: &Host, e: &AgentError) -> Option<String> {
 }
 
 /// The balance refusal, plain as it reaches a terminal and cut to 200 characters.
-pub(super) fn balance_text(host: &Host, e: &AgentError, text: &str) -> Option<String> {
-    balance_status_line(host, e).or_else(|| provider_line(host.kind, text, &BALANCE_WORDS))
+pub(super) fn balance_text(
+    host: &Host,
+    e: &AgentError,
+    text: &str,
+    extra_marks: &[Marks],
+) -> Option<String> {
+    balance_status_line(host, e, extra_marks)
+        .or_else(|| provider_line(host.kind, text, &BALANCE_WORDS))
 }
 
 /// The stop's text for a failure `e` the provider refused for its account's balance or quota, read
 /// from `host`'s own words; `None` for any other failure, and one that says the usage limit or a
 /// missing login, whose own stops are read first.
-pub(crate) fn balance_of(host: &Host, e: &AgentError) -> Option<String> {
-    let words = host_words(host, e)?;
-    let all = whole(host, e);
+pub(crate) fn balance_of_with_marks(
+    host: &Host,
+    e: &AgentError,
+    extra_marks: &[Marks],
+) -> Option<String> {
+    let words = host_words_with_marks(host, e, extra_marks)?;
+    let all = whole_with_marks(host, e, extra_marks);
     if usage_limit_text(&all).is_some() || host.not_logged_in(&all).is_some() {
         return None;
     }
-    balance_text(host, e, &words).map(|line| format!("{BALANCE}{line}"))
+    balance_text(host, e, &words, extra_marks).map(|line| format!("{BALANCE}{line}"))
+}
+
+pub(crate) fn balance_of(host: &Host, e: &AgentError) -> Option<String> {
+    balance_of_with_marks(host, e, &[])
 }
 
 /// The cause of a stop on `limit`, as the run's log says it: a refusal for the balance or quota
@@ -348,8 +373,16 @@ pub(super) fn usage_cap_text(kind: HostKind, text: &str) -> Option<String> {
 /// The usage-limit stop's text for a failure `e` that, in `host`'s own words, is a usage limit of
 /// opencode's own service — it resets, so the run stops as on the account's usage limit, resumed
 /// after the reset — `None` for any other (realm @nick/craft, node #639).
+pub(crate) fn usage_cap_of_with_marks(
+    host: &Host,
+    e: &AgentError,
+    extra_marks: &[Marks],
+) -> Option<String> {
+    usage_cap_text(host.kind, &host_words_with_marks(host, e, extra_marks)?)
+}
+
 pub(crate) fn usage_cap_of(host: &Host, e: &AgentError) -> Option<String> {
-    usage_cap_text(host.kind, &host_words(host, e)?)
+    usage_cap_of_with_marks(host, e, &[])
 }
 
 /// The error the host reported for a task that gave no answer, as one line: opencode's last error

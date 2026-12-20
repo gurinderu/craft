@@ -20,9 +20,12 @@ use super::super::HostKind;
 use super::super::host::Host;
 use super::super::limit::usage_limit_text;
 use super::super::outcome::{child_failure, one_line};
-use super::super::provider::{PAGE_MARK, balance_of, page, reported, status_line, usage_cap_of};
+use super::super::provider::{
+    PAGE_MARK, balance_of_with_marks, page, reported, status_line, usage_cap_of_with_marks,
+};
 use super::super::rate::{
-    AGY_SELECTION, codex_own, codex_own_lines, codex_status, refusal_of, whole,
+    AGY_SELECTION, codex_non_page_stderr, codex_own, codex_own_lines, codex_status,
+    effective_marks, refusal_of_with_marks, strip_html, whole_with_marks,
 };
 
 /// What a probe came to.
@@ -110,20 +113,21 @@ pub(crate) fn judged(
     if mark.as_ref().is_some_and(|m| m.page) {
         return noted(host, e);
     }
-    let all = whole(host, e);
-    if let Some(limit) = usage_cap_of(host, e).or_else(|| usage_limit_text(&all)) {
+    let all = whole_with_marks(host, e, marks);
+    if let Some(limit) = usage_cap_of_with_marks(host, e, marks).or_else(|| usage_limit_text(&all))
+    {
         return Judged::Limit(limit);
     }
     if let Some(login) = host.not_logged_in(&all) {
         return Judged::Refused(login);
     }
-    if let Some(balance) = balance_of(host, e) {
+    if let Some(balance) = balance_of_with_marks(host, e, marks) {
         return Judged::Limit(balance);
     }
     if let AgentError::HostGone(_) = e {
         return Judged::Gone(e.to_string());
     }
-    if let Some(refusal) = refusal_of(host, outcome) {
+    if let Some(refusal) = refusal_of_with_marks(host, outcome, marks) {
         return Judged::Said(format!(
             "refused for the request rate ({}); the run's pace takes that from here",
             refusal.said
@@ -195,11 +199,7 @@ fn marked(host: &Host, e: &AgentError, marks: &[Marks]) -> Option<Marked> {
                 ..
             },
         ) => {
-            let effective = if marks.is_empty() {
-                quit_marks.as_slice()
-            } else {
-                marks
-            };
+            let effective = effective_marks(quit_marks, marks);
             let last_err = errors.last().map_or("", String::as_str);
             match effective.last() {
                 Some(mark) => Marked {
@@ -249,7 +249,12 @@ fn own_refusal(kind: HostKind, e: &AgentError) -> Option<String> {
         HostKind::Codex => CODEX_REFUSAL.as_ref()?,
         HostKind::Pi | HostKind::Agy | HostKind::OpenCode => OWN_REFUSAL.as_ref()?,
     };
-    plain::lines(stderr)
+    let stderr = match kind {
+        HostKind::Pi => strip_html(stderr),
+        HostKind::Codex => std::borrow::Cow::Owned(codex_non_page_stderr(stderr)),
+        HostKind::Agy | HostKind::OpenCode => std::borrow::Cow::Borrowed(stderr.as_str()),
+    };
+    plain::lines(&stderr)
         .rfind(|l| re.is_match(l) && !codex_own(l))
         .and_then(|l| one_line(&l))
 }

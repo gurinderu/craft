@@ -6,6 +6,8 @@ use craft_agent::{AgentReply, Spent};
 
 use super::*;
 use crate::run::HostKind::{self, Codex, OpenCode, Pi};
+use crate::run::provider::balance_of;
+use crate::run::rate::refusal_of;
 
 /// `opencode run --format json --agent review-task` 2.4.3's error events, as it printed them: the
 /// host's default model, `fluence/deepseek/deepseek-v4-pro`, refused by the routing profile's price
@@ -1045,5 +1047,100 @@ fn untrusted_status_402_in_opencode_message_without_numeric_status_never_stops_p
             balance_of(&oc, outcome.as_ref().unwrap_err()).is_none(),
             "{printed}"
         );
+    }
+}
+
+#[test]
+fn earlier_proxy_pages_followed_by_non_page_errors_never_trigger_limit_or_login() {
+    // Earlier Codex multi-line HTML captive portal followed by a later non-page 503 or 404.
+    let codex = host(Codex);
+    let portal = "ERROR: unexpected status 402 Payment Required: You've hit your usage limit\n<!DOCTYPE html>\n<html><body>Not logged in</body></html>";
+    let codex_503 = quit(
+        &format!(
+            "{portal}\nERROR: unexpected status 503 Service Unavailable: upstream busy, url: https://x"
+        ),
+        &[],
+    );
+    assert!(matches!(judged(&codex, &codex_503, &[]), Judged::Noted(_)));
+
+    let codex_404 = quit(
+        &format!(
+            "{portal}\nERROR: unexpected status 404 Not Found: The model `x` does not exist, url: https://x"
+        ),
+        &[],
+    );
+    let codex_404_judged = judged(&codex, &codex_404, &[]);
+    let why = refused(&codex_404_judged);
+    assert!(why.contains("404 Not Found"), "{why}");
+    assert!(!why.starts_with("Codex is not logged in"), "{why}");
+
+    // Earlier OpenCode page-marked error event followed by a later non-page 503 or 404.
+    let oc = host(OpenCode);
+    let oc_page = r#"{"type":"error","error":{"type":"provider.budget-limit","message":"You've hit your usage limit. Not logged in.","status":402,"response":{"body":"<!DOCTYPE html><html><body>Proxy</body></html>"}}}"#;
+    let oc_503 = r#"{"type":"error","error":{"type":"provider.internal","message":"Service unavailable","status":503}}"#;
+    let oc_404 = r#"{"type":"error","error":{"type":"provider.invalid-request","message":"model not found","status":404}}"#;
+    let (both_503, marks_503) = opencode_said(&format!("{oc_page}\n{oc_503}"));
+    assert!(matches!(
+        judged(&oc, &both_503, &marks_503),
+        Judged::Noted(_)
+    ));
+    assert!(matches!(judged(&oc, &both_503, &[]), Judged::Noted(_)));
+
+    let (both_404, marks_404) = opencode_said(&format!("{oc_page}\n{oc_404}"));
+    let oc_404_judged = judged(&oc, &both_404, &marks_404);
+    let why = refused(&oc_404_judged);
+    assert!(why.contains("model not found"), "{why}");
+    assert_eq!(refused(&judged(&oc, &both_404, &[])), why);
+
+    // Marks supplied only via the `marks` argument still exclude the earlier page entry.
+    let unmarked_quit = quit(
+        "",
+        &[
+            "You've hit your usage limit (status 402; provider.budget-limit)".into(),
+            "Service unavailable (status 503)".into(),
+        ],
+    );
+    assert!(matches!(
+        judged(&oc, &unmarked_quit, &marks_503),
+        Judged::Noted(_)
+    ));
+}
+
+#[test]
+fn pi_html_proxy_page_with_limit_or_login_words_leaves_model_unchecked() {
+    let pi = host(Pi);
+    for page in [
+        "503 <html><body>You've hit your usage limit. Not logged in.</body></html>",
+        "<!doctype html><html><head><title>Portal</title></head><body>You've hit your usage limit\nNo API key found for openai.</body></html>",
+        "403 <html><body>Error: Model \"x\" not found.\nNo API key found</body></html>",
+    ] {
+        for answer in [quit(page, &[]), quit("", &[page.into()])] {
+            assert!(
+                matches!(judged(&pi, &answer, &[]), Judged::Noted(_)),
+                "{answer:?}"
+            );
+            assert!(balance_of(&pi, answer.as_ref().unwrap_err()).is_none());
+            assert!(refusal_of(&pi, &answer).is_none());
+        }
+    }
+}
+
+#[test]
+fn pi_and_agy_reject_counted_prose_after_402_colon_beside_rate_limit() {
+    let text = "429: slow down\n402: requests processed before throttling";
+    for kind in [HostKind::Agy, Pi] {
+        let h = host(kind);
+        for answer in [quit(text, &[]), quit("", &[text.into()])] {
+            assert_eq!(
+                balance_of(&h, answer.as_ref().unwrap_err()),
+                None,
+                "{kind:?}: {answer:?}"
+            );
+            assert!(refusal_of(&h, &answer).is_some(), "{kind:?}: {answer:?}");
+            assert!(
+                matches!(judged(&h, &answer, &[]), Judged::Said(_)),
+                "{kind:?}: {answer:?}"
+            );
+        }
     }
 }

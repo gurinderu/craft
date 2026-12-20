@@ -174,3 +174,96 @@ fn the_plugin_s_messages_take_the_stops_their_cases_name() {
         assert!(matched, "{message}: {got:?}, not {stop}");
     }
 }
+
+fn assert_unanswered(kind: HostKind, e: AgentError, label: &str) {
+    assert!(!stops(&host(kind), &e), "{label}");
+    assert!(
+        matches!(quit_or(kind, e), Outcome::Unanswered { .. }),
+        "{label}"
+    );
+}
+
+/// OpenCode direct-stream and delegated proxy HTML pages containing usage-limit or login wording
+/// never stop normal runs as `Outcome::Limit` or `Outcome::Login` (realm @nick/craft, node #1001).
+#[test]
+fn opencode_proxy_html_pages_never_trigger_normal_run_limit_or_login_stops() {
+    for line in [
+        r#"{"type":"error","error":{"type":"provider.budget-limit","message":"You've hit your usage limit. Not logged in.","status":402,"response":{"body":"<!DOCTYPE html><html><body>Proxy</body></html>"}}}"#,
+        r#"{"type":"error","error":{"type":"provider.quota","message":"You've hit your usage limit","status":402,"response":{"body":"<html><body>Not logged in</body></html>"}}}"#,
+    ] {
+        assert_unanswered(HostKind::OpenCode, event(line), line);
+    }
+
+    let direct_mark_only = AgentError::Quit {
+        code: Some(1),
+        stderr: String::new(),
+        stdout: "You've hit your usage limit. Not logged in.".into(),
+        errors: vec!["You've hit your usage limit. Not logged in.".into()],
+        marks: vec![craft_agent::opencode::stream::Marks {
+            status: Some(402),
+            kind: "provider.quota".into(),
+            page: true,
+        }],
+        spent: Box::default(),
+    };
+    assert_unanswered(HostKind::OpenCode, direct_mark_only, "Marks { page: true }");
+
+    for subtype in [
+        "the child session failed (provider.quota; status 402; page): You've hit your usage limit. Not logged in.",
+        "the child session failed (provider.budget-limit; status 402; page): You've hit your usage limit",
+        "the child session failed (provider.quota; status 402): <!DOCTYPE html><html><body>You've hit your usage limit</body></html>",
+        "the child session failed (provider.quota; status 402; page): You've hit your usage limit (tried once more alone: the child session failed (provider.internal; status 503): bad gateway)",
+    ] {
+        assert_unanswered(HostKind::OpenCode, delegated(subtype), subtype);
+    }
+}
+
+/// Codex multi-line HTML pages and Pi HTML proxy pages never trigger normal-run limit or login
+/// stops, while genuine non-page limits and missing-login failures still stop (realm @nick/craft,
+/// node #1001).
+#[test]
+fn codex_and_pi_proxy_html_pages_never_stop_while_genuine_limits_and_logins_still_stop() {
+    for stderr in [
+        "ERROR: unexpected status 402 Payment Required: You've hit your usage limit\n<!DOCTYPE html><html><body>Not logged in</body></html>",
+        "ERROR: unexpected status 402 Payment Required:\n<!DOCTYPE html>\n<html><body>You've hit your usage limit\nNot logged in</body></html>",
+        "ERROR: unexpected status 402 Payment Required: You've hit your usage limit\n<!DOCTYPE html><html><body>Not logged in</body></html>\nERROR: unexpected status 503 Service Unavailable: upstream busy, url: https://x",
+    ] {
+        assert_unanswered(HostKind::Codex, quit(stderr, "", &[]), stderr);
+    }
+
+    for html in [
+        "503 <html><body>You've hit your usage limit. No API key found for openai.</body></html>",
+        "<!doctype html><html><body>Not logged in. You've hit your usage limit.</body></html>",
+    ] {
+        assert_unanswered(HostKind::Pi, quit(html, "", &[]), html);
+        assert_unanswered(HostKind::Pi, quit("", html, &[html]), html);
+    }
+
+    let codex = host(HostKind::Codex);
+    let codex_limit = quit(
+        "ERROR: You've hit your usage limit. Try again in 3 hours.",
+        "",
+        &[],
+    );
+    assert!(stops(&codex, &codex_limit));
+    assert!(matches!(
+        quit_or(HostKind::Codex, codex_limit),
+        Outcome::Limit(_)
+    ));
+
+    let codex_login = quit(
+        "ERROR: unexpected status 401 Unauthorized: Missing bearer or basic authentication in header, url: x",
+        "",
+        &[],
+    );
+    assert!(stops(&codex, &codex_login));
+    assert!(matches!(
+        quit_or(HostKind::Codex, codex_login),
+        Outcome::Login(_)
+    ));
+
+    let pi = host(HostKind::Pi);
+    let pi_login = quit("No API key found for openai.", "", &[]);
+    assert!(stops(&pi, &pi_login));
+    assert!(matches!(quit_or(HostKind::Pi, pi_login), Outcome::Login(_)));
+}

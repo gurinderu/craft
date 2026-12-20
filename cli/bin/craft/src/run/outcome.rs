@@ -21,7 +21,7 @@ use super::HostKind;
 use super::host::Host;
 use super::limit::usage_limit_text;
 use super::provider::{balance_of, usage_cap_of};
-use super::rate::quit_text;
+use super::rate::whole;
 use super::task::Task;
 
 /// One task's outcome.
@@ -195,6 +195,14 @@ fn own_words(e: &AgentError) -> Option<String> {
     }
 }
 
+/// A usage-limit or missing-login stop read from `e`'s filtered failure text (`rate::whole`).
+fn failed_stop(host: &Host, e: &AgentError) -> Option<Outcome> {
+    let said = whole(host, e);
+    usage_limit_text(&said)
+        .map(Outcome::Limit)
+        .or_else(|| host.not_logged_in(&said).map(Outcome::Login))
+}
+
 /// Whether the failure `e` stops the run: the usage limit, no login, a refusal for the account's
 /// balance or quota, or a refusal for the request rate past the pace's bound.
 pub(crate) fn stops(host: &Host, e: &AgentError) -> bool {
@@ -202,17 +210,7 @@ pub(crate) fn stops(host: &Host, e: &AgentError) -> bool {
         return true;
     }
     match e {
-        AgentError::Quit {
-            stderr,
-            stdout,
-            errors,
-            ..
-        } => {
-            let said = quit_text(host.kind, stderr, stdout, errors);
-            usage_limit_text(&said).is_some() || host.not_logged_in(&said).is_some()
-        }
-        // A delegated task's failure, in the words the delegating process gave (delegate.rs).
-        AgentError::Failed { subtype } => usage_limit_text(subtype).is_some(),
+        AgentError::Quit { .. } | AgentError::Failed { .. } => failed_stop(host, e).is_some(),
         AgentError::HostGone(_) | AgentError::RateRefused(_) => true,
         AgentError::Spawn { .. }
         | AgentError::Io(_)
@@ -231,16 +229,13 @@ pub(crate) fn stops(host: &Host, e: &AgentError) -> bool {
 /// A failed exit's outcome.
 fn quit(
     host: &Host,
+    e: &AgentError,
     code: Option<i32>,
     (stderr, stdout): (&str, &str),
     errors: &[String],
 ) -> Outcome {
-    let said = quit_text(host.kind, stderr, stdout, errors);
-    if let Some(limit) = usage_limit_text(&said) {
-        return Outcome::Limit(limit);
-    }
-    if let Some(login) = host.not_logged_in(&said) {
-        return Outcome::Login(login);
+    if let Some(stop) = failed_stop(host, e) {
+        return stop;
     }
     let code = code.map_or_else(|| "on a signal".to_owned(), |c| c.to_string());
     Outcome::Unanswered {
@@ -322,15 +317,17 @@ pub(crate) fn plan_outcome(
             Planned::plain(Outcome::Limit(limit))
         }
         Err(ref e) if let Some(stop) = balance_of(host, e) => Planned::plain(Outcome::Limit(stop)),
-        Err(AgentError::Quit {
-            code,
-            stderr,
-            stdout,
-            errors,
-            ..
-        }) => Planned::plain(quit(host, code, (&stderr, &stdout), &errors)),
-        Err(AgentError::Failed { subtype }) if let Some(limit) = usage_limit_text(&subtype) => {
-            Planned::plain(Outcome::Limit(limit))
+        Err(
+            ref e @ AgentError::Quit {
+                code,
+                ref stderr,
+                ref stdout,
+                ref errors,
+                ..
+            },
+        ) => Planned::plain(quit(host, e, code, (stderr, stdout), errors)),
+        Err(ref e @ AgentError::Failed { .. }) if let Some(stop) = failed_stop(host, e) => {
+            Planned::plain(stop)
         }
         Err(AgentError::Denied {
             denials,

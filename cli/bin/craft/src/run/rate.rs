@@ -10,6 +10,7 @@ mod hint;
 use std::borrow::Cow;
 use std::sync::LazyLock;
 
+use craft_agent::opencode::stream::Marks;
 use craft_agent::pace::Refusal;
 use craft_agent::{AgentError, AgentReply};
 use craft_review::plain;
@@ -127,6 +128,42 @@ fn codex_errors(stderr: &str) -> String {
         .join("\n")
 }
 
+/// Strip HTML proxy documents (`<html` / `<!doctype`) using Pi's narrower document filter.
+pub(super) fn strip_html(text: &str) -> Cow<'_, str> {
+    if text.contains('<') {
+        Cow::Owned(craft_agent::agy::pi_diagnostics(text))
+    } else {
+        Cow::Borrowed(text)
+    }
+}
+
+/// Codex's stderr with any `codex_own` provider-error block marked as an HTML proxy page
+/// (single- or multi-line, up to the next `codex_own` line) removed, plus any standalone HTML
+/// proxy document stripped (realm @nick/craft, node #1001).
+pub(super) fn codex_non_page_stderr(stderr: &str) -> String {
+    let mut blocks: Vec<(Vec<String>, bool)> = Vec::new();
+    let mut kept: Vec<String> = Vec::new();
+    for line in plain::lines(stderr) {
+        if codex_own(&line) {
+            let is_page = page(&line);
+            blocks.push((vec![line], is_page));
+        } else if let Some((lines, is_page)) = blocks.last_mut() {
+            if !*is_page && page(&line) {
+                *is_page = true;
+            }
+            lines.push(line);
+        } else {
+            kept.push(line);
+        }
+    }
+    for (lines, is_page) in blocks {
+        if !is_page {
+            kept.extend(lines);
+        }
+    }
+    strip_html(&kept.join("\n")).into_owned()
+}
+
 /// Antigravity's own refusal before it contacts the provider (realm @nick/craft, node #994).
 pub(super) const AGY_SELECTION: &str = "invalid model selection (";
 
@@ -148,22 +185,38 @@ fn provider_words(kind: HostKind, text: &str) -> Cow<'_, str> {
     })
 }
 
+pub(super) fn effective_marks<'a>(
+    quit_marks: &'a [Marks],
+    extra_marks: &'a [Marks],
+) -> &'a [Marks] {
+    if extra_marks.is_empty() {
+        quit_marks
+    } else {
+        extra_marks
+    }
+}
+
 /// What the host itself said of a failed task, where a refusal is read — never the agent's prose
 /// or a tool's output, which quote the repository and can say "rate limit" of its code: opencode's
 /// error events; Codex's own rate errors; pi's error — its failed final message, or on a failed
 /// exit what it printed with no event (no turn ran), never the agent's final text, which its
 /// backend falls back to beside it — and its stderr; agy's result.error and stderr;
 /// a delegated task's runtime error.
-pub(super) fn host_words(host: &Host, e: &AgentError) -> Option<String> {
+pub(super) fn host_words_with_marks(
+    host: &Host,
+    e: &AgentError,
+    extra_marks: &[Marks],
+) -> Option<String> {
     match (host.kind, e) {
         (_, AgentError::Failed { subtype }) => {
             (!child_is_page(subtype)).then(|| super::outcome::runtime_words(subtype))?
         }
         (HostKind::OpenCode, AgentError::Quit { errors, marks, .. }) => {
+            let effective = effective_marks(marks, extra_marks);
             let lines: Vec<&str> = errors
                 .iter()
                 .enumerate()
-                .filter(|(i, err)| !marks.get(*i).is_some_and(|m| m.page) && !page(err))
+                .filter(|(i, err)| !effective.get(*i).is_some_and(|m| m.page) && !page(err))
                 .map(|(_, err)| err.as_str())
                 .collect();
             (!lines.is_empty()).then(|| lines.join("\n"))
@@ -179,48 +232,116 @@ pub(super) fn host_words(host: &Host, e: &AgentError) -> Option<String> {
     }
 }
 
-/// For agy stdout is a copy of the failure or the agent's own text.
-/// Only errors and stderr speak for the host (realm @nick/craft, node #1010).
-pub(super) fn quit_text(kind: HostKind, stderr: &str, stdout: &str, errors: &[String]) -> String {
-    if kind == HostKind::Agy {
-        format!("{}\n{stderr}", errors.join("\n"))
+fn opencode_whole(stderr: &str, stdout: &str, errors: &[String], marks: &[Marks]) -> String {
+    let kept: Vec<&str> = errors
+        .iter()
+        .enumerate()
+        .filter(|(i, err)| !marks.get(*i).is_some_and(|m| m.page) && !page(err))
+        .map(|(_, err)| err.as_str())
+        .collect();
+    let drop_stdout = marks.last().is_some_and(|m| m.page)
+        || (!errors.is_empty() && kept.is_empty())
+        || (!errors.is_empty() && stdout == errors.join("\n"));
+    let stderr = strip_html(stderr);
+    let stdout = if drop_stdout {
+        Cow::Borrowed("")
     } else {
-        format!("{stderr}\n{stdout}")
+        strip_html(stdout)
+    };
+    format!("{}\n{stderr}\n{stdout}", kept.join("\n"))
+}
+
+/// All a failed task said with proxy HTML pages excluded, as the stop on the usage limit or a
+/// missing login reads it (`outcome::stops`, `preflight::judge`): a failure that says either
+/// outside a proxy HTML page is never a rate refusal, or the stop would be lost.
+pub(super) fn whole_with_marks(host: &Host, e: &AgentError, extra_marks: &[Marks]) -> String {
+    match (host.kind, e) {
+        (HostKind::Agy, AgentError::Quit { stderr, errors, .. }) => {
+            // For agy stdout is a copy of the failure or the agent's own text; only errors and
+            // stderr speak for the host (realm @nick/craft, node #1010).
+            format!("{}\n{stderr}", errors.join("\n"))
+        }
+        (
+            HostKind::OpenCode,
+            AgentError::Quit {
+                stderr,
+                stdout,
+                errors,
+                marks,
+                ..
+            },
+        ) => opencode_whole(stderr, stdout, errors, effective_marks(marks, extra_marks)),
+        (
+            HostKind::Codex,
+            AgentError::Quit {
+                stderr,
+                stdout,
+                errors,
+                ..
+            },
+        ) => {
+            let errors = errors
+                .iter()
+                .map(|err| strip_html(err))
+                .collect::<Vec<_>>()
+                .join("\n");
+            format!(
+                "{errors}\n{}\n{}",
+                codex_non_page_stderr(stderr),
+                strip_html(stdout)
+            )
+        }
+        (
+            HostKind::Pi,
+            AgentError::Quit {
+                stderr,
+                stdout,
+                errors,
+                ..
+            },
+        ) => {
+            let errors = errors
+                .iter()
+                .map(|err| strip_html(err))
+                .collect::<Vec<_>>()
+                .join("\n");
+            format!("{errors}\n{}\n{}", strip_html(stderr), strip_html(stdout))
+        }
+        (_, AgentError::Failed { subtype }) => {
+            if child_is_page(subtype) {
+                String::new()
+            } else if let Some((_, words)) = super::outcome::child_failure(subtype) {
+                words.to_owned()
+            } else if page(subtype) {
+                String::new()
+            } else {
+                subtype.clone()
+            }
+        }
+        _ => String::new(),
     }
 }
 
-/// All a failed task said, as the stop on the usage limit or a missing login reads it
-/// (`outcome::stops`): a failure that says either is never a refusal, or the stop would be lost.
+/// [`whole_with_marks`] using only the marks already attached to `e`.
 pub(super) fn whole(host: &Host, e: &AgentError) -> String {
-    if let AgentError::Quit {
-        stderr,
-        stdout,
-        errors,
-        ..
-    } = e
-    {
-        if host.kind == HostKind::Agy {
-            return quit_text(host.kind, stderr, stdout, errors);
-        }
-        format!("{}\n{stderr}\n{stdout}", errors.join("\n"))
-    } else if let AgentError::Failed { subtype } = e {
-        subtype.clone()
-    } else {
-        String::new()
-    }
+    whole_with_marks(host, e, &[])
 }
 
 /// The refusal for the request rate `outcome` is, on `host`, read from the host's own words
-/// ([`host_words`]); `None` for an answer, any other failure, and one that says the usage limit,
-/// a missing login or a refusal for the account's balance or quota — a 429 for an exhausted quota
-/// among them —, which stop the run instead.
-pub(crate) fn refusal_of(host: &Host, outcome: &Result<AgentReply, AgentError>) -> Option<Refusal> {
+/// ([`host_words_with_marks`]); `None` for an answer, any other failure, and one that says the
+/// usage limit, a missing login or a refusal for the account's balance or quota — a 429 for an
+/// exhausted quota among them —, which stop the run instead.
+pub(crate) fn refusal_of_with_marks(
+    host: &Host,
+    outcome: &Result<AgentReply, AgentError>,
+    extra_marks: &[Marks],
+) -> Option<Refusal> {
     let Err(e) = outcome else { return None };
-    let words = host_words(host, e)?;
-    let all = whole(host, e);
+    let words = host_words_with_marks(host, e, extra_marks)?;
+    let all = whole_with_marks(host, e, extra_marks);
     if usage_limit_text(&all).is_some()
         || host.not_logged_in(&all).is_some()
-        || balance_text(host, e, &words).is_some()
+        || balance_text(host, e, &words, extra_marks).is_some()
         || usage_cap_text(host.kind, &words).is_some()
     {
         return None;
@@ -230,6 +351,10 @@ pub(crate) fn refusal_of(host: &Host, outcome: &Result<AgentReply, AgentError>) 
             .or_else(|| provider_line(host.kind, &words, &RATE))?,
         hint: retry_hint(&provider_words(host.kind, &words)),
     })
+}
+
+pub(crate) fn refusal_of(host: &Host, outcome: &Result<AgentReply, AgentError>) -> Option<Refusal> {
+    refusal_of_with_marks(host, outcome, &[])
 }
 
 #[cfg(test)]
