@@ -286,27 +286,37 @@ fn valid_cache_root(cache_root: &Path, home: Option<&Path>) -> Option<(PathBuf, 
     }
     let canon_cache =
         craft_agent::agy::strip_windows_verbatim(&std::fs::canonicalize(&norm_cache).ok()?);
-    if craft_agent::agy::is_sensitive_dir(&norm_cache, &canon_cache, home) {
+    if craft_agent::agy::is_sensitive_cache_root(&norm_cache, &canon_cache, home) {
         return None;
     }
     Some((norm_cache, canon_cache))
 }
 
-fn valid_prepared_dir(raw: &str, norm_cache: &Path, canon_cache: &Path) -> Option<PathBuf> {
+fn valid_prepared_dir(
+    raw: &str,
+    norm_cache: &Path,
+    canon_cache: &Path,
+    home: Option<&Path>,
+) -> Option<PathBuf> {
     let path = Path::new(raw);
     if !path.is_absolute() || craft_agent::agy::has_traversal_segment(path) {
         return None;
     }
     let normalized: PathBuf = path.components().collect();
     normalized.parent()?;
-    if !normalized.starts_with(norm_cache) || normalized == norm_cache {
+    let rel_norm = normalized.strip_prefix(norm_cache).ok()?;
+    if !craft_review::sources::spec::is_cache_rel_path(rel_norm) {
         return None;
     }
     if !std::fs::symlink_metadata(&normalized).is_ok_and(|m| m.is_dir()) {
         return None;
     }
     let canon = craft_agent::agy::strip_windows_verbatim(&std::fs::canonicalize(&normalized).ok()?);
-    if !canon.starts_with(canon_cache) || canon == canon_cache {
+    let rel_canon = canon.strip_prefix(canon_cache).ok()?;
+    if !craft_review::sources::spec::is_cache_rel_path(rel_canon) {
+        return None;
+    }
+    if craft_agent::agy::is_sensitive_dir(&normalized, &canon, home) {
         return None;
     }
     Some(normalized)
@@ -353,7 +363,7 @@ fn agy_extra_read_dirs(
     };
     let mut out = Vec::new();
     for raw_dir in read_prepared_source_dirs(&run_dir) {
-        if let Some(dir) = valid_prepared_dir(&raw_dir, &norm_cache, &canon_cache)
+        if let Some(dir) = valid_prepared_dir(&raw_dir, &norm_cache, &canon_cache, home)
             && !out.contains(&dir)
         {
             out.push(dir);

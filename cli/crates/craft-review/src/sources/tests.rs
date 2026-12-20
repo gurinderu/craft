@@ -6,7 +6,9 @@ use std::process::Command;
 
 use serde_json::json;
 
-use super::spec::{cache_segments, is_commit_id, ref_fault, repo_parts};
+use super::spec::{
+    cache_segments, is_cache_leaf, is_cache_rel_path, is_commit_id, ref_fault, repo_parts,
+};
 use super::{Git, Sources, cache_root, lens_block, prepare, section, verify_block};
 use crate::project::IntegrationPoint;
 
@@ -438,4 +440,61 @@ fn the_systems_left_out_of_the_budget_are_named_spelled() {
         !text.chars().any(|c| c.is_control() && c != '\n'),
         "{text:?}"
     );
+}
+
+#[test]
+fn is_cache_rel_path_accepts_cache_segments_output_and_rejects_containers_and_bad_leaves() {
+    for (url, rev) in [
+        ("https://github.com/org/repo.git", "v1.2.3"),
+        ("https://github.com/repo", "release/2.0"),
+        (
+            "https://gitlab.example.com/group/sub/my.repo",
+            "0123456789abcdef0123456789abcdef01234567",
+        ),
+        ("git@github.com:org/repo.git", "v1"),
+    ] {
+        let parts = repo_parts(url).unwrap();
+        let segs = cache_segments(&parts, url, rev);
+        let rel: PathBuf = segs.iter().collect();
+        assert!(
+            is_cache_rel_path(&rel),
+            "cache_segments output must be accepted: {rel:?}"
+        );
+    }
+
+    for rejected in [
+        "",
+        "github.com",
+        "github.com/org",
+        "repo.0123456789ab@v1",
+        "github.com/org/repo",
+        "github.com/org/repo.111@v1",
+        "github.com/org/repo.0123456789AB@v1",
+        "github.com/org/repo.0123456789ab@",
+        "github.com/org/.0123456789ab@v1",
+        "github.com/org/..0123456789ab@v1",
+        "github.com/org/repo.0123456789ab@v1/subdir",
+        "github.com/../org/repo.0123456789ab@v1",
+        "/github.com/org/repo.0123456789ab@v1",
+    ] {
+        assert!(
+            !is_cache_rel_path(Path::new(rejected)),
+            "must reject relative path: {rejected:?}"
+        );
+    }
+
+    assert!(is_cache_leaf("my.repo.0123456789ab@release~1.0"));
+    for bad_leaf in [
+        "repo",
+        "repo.0123456789ab@v1@extra",
+        "repo.0123456789ab@a~~b",
+        "repo.0123456789ab@a~",
+        "repo.0123456789ab@a/b",
+        "repo.0123456789ab@-bad",
+        "repo.0123456789ab@a.lock",
+        "..0123456789ab@v1",
+        "...0123456789ab@v1",
+    ] {
+        assert!(!is_cache_leaf(bad_leaf), "must reject leaf: {bad_leaf:?}");
+    }
 }

@@ -7,7 +7,9 @@ mod reply;
 mod watch;
 
 pub use page::pi_diagnostics;
-pub use paths::{has_traversal_segment, is_sensitive_dir, strip_windows_verbatim};
+pub use paths::{
+    has_traversal_segment, is_sensitive_cache_root, is_sensitive_dir, strip_windows_verbatim,
+};
 
 use std::io::Write;
 use std::path::{Path, PathBuf};

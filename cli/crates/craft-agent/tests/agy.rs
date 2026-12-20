@@ -958,11 +958,24 @@ async fn agy_omits_sensitive_extra_read_dirs_and_allows_craft_sources_repo() {
     let dot_craft = dir.join(".craft");
     let dot_craft_runs = dot_craft.join("runs");
     let dot_craft_run_one = dot_craft_runs.join("r1");
-    let dot_craft_sources_repo = dot_craft.join("sources").join("repo");
+    let dot_craft_projects = dot_craft.join("projects");
+    let dot_craft_sources = dot_craft.join("sources");
+    let dot_craft_sources_host = dot_craft_sources.join("github.com");
+    let dot_craft_sources_repo = dot_craft_sources_host
+        .join("org")
+        .join("repo.0123456789ab@v1");
     std::fs::create_dir_all(&dot_craft_run_one).unwrap();
+    std::fs::create_dir_all(&dot_craft_projects).unwrap();
     std::fs::create_dir_all(&dot_craft_sources_repo).unwrap();
 
-    let mut rejected = vec![dot_craft, dot_craft_runs, dot_craft_run_one];
+    let mut rejected = vec![
+        dot_craft,
+        dot_craft_runs,
+        dot_craft_run_one,
+        dot_craft_projects,
+        dot_craft_sources,
+        dot_craft_sources_host,
+    ];
     if let Some(home) = ambient_home_for_test().filter(|h| h.is_absolute() && h.is_dir()) {
         if let Some(parent) = home.parent().filter(|p| p.parent().is_some()) {
             rejected.push(parent.to_path_buf());

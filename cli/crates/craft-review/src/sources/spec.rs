@@ -148,6 +148,55 @@ fn segment(s: &str) -> String {
         .collect()
 }
 
+/// Whether `s` is a valid non-traversal segment produced by [`segment`].
+fn is_safe_segment(s: &str) -> bool {
+    !s.is_empty()
+        && s != "."
+        && s != ".."
+        && s.chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '+' | '-'))
+}
+
+/// Whether `leaf` has the canonical prepared-repo leaf shape `<name>.<12-lowercase-hex>@<rev>`
+/// produced by [`cache_segments`].
+#[must_use]
+pub fn is_cache_leaf(leaf: &str) -> bool {
+    let Some((name_and_hash, rev)) = leaf.split_once('@') else {
+        return false;
+    };
+    if rev.contains('/') || ref_fault(&rev.replace('~', "/")).is_some() {
+        return false;
+    }
+    let Some((name, hash)) = name_and_hash.rsplit_once('.') else {
+        return false;
+    };
+    is_safe_segment(name)
+        && hash.len() == 12
+        && hash.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
+}
+
+/// Whether `rel` (a path relative to the sources cache root) has the canonical prepared-repo
+/// directory shape produced by [`cache_segments`]: at least two normal components
+/// (`<host>/.../<leaf>`) where every intermediate segment is safe and `<leaf>` matches
+/// [`is_cache_leaf`].
+#[must_use]
+pub fn is_cache_rel_path(rel: &std::path::Path) -> bool {
+    let mut segs: Vec<&str> = Vec::new();
+    for c in rel.components() {
+        let std::path::Component::Normal(s) = c else {
+            return false;
+        };
+        let Some(text) = s.to_str() else {
+            return false;
+        };
+        segs.push(text);
+    }
+    let Some((leaf, parents)) = segs.split_last() else {
+        return false;
+    };
+    !parents.is_empty() && parents.iter().all(|s| is_safe_segment(s)) && is_cache_leaf(leaf)
+}
+
 /// The cache-relative directory of a system at a revision, `<host>/<path>.<hash>@<ref>`: the hash
 /// of the whole URL (its scheme, user and port too, which the readable part drops, and the
 /// characters `segment` replaces), so two repositories never share a directory; a `/` in the
