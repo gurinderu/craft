@@ -135,10 +135,7 @@ mod tests {
             done.text("file").unwrap().rsplit('/').next().unwrap(),
         )
         .unwrap();
-        let named = rec
-            .get("gitTimedOut")
-            .map(js::Js::compact)
-            .unwrap_or_default();
+        let named = rec.get("gitTimedOut").map_or_default(js::Js::compact);
         assert!(named.contains("git rev-parse --short HEAD"), "{named}");
         assert_eq!(rec.get("craftCommit"), Some(&js::Js::Null));
     }

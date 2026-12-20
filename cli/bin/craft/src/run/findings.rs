@@ -13,8 +13,7 @@ pub(super) fn list(step: &Value) -> String {
     let rows: Vec<String> = step
         .get("findings")
         .and_then(Value::as_array)
-        .map(Vec::as_slice)
-        .unwrap_or_default()
+        .map_or_default(Vec::as_slice)
         .iter()
         .filter(|f| held.is_none() || !is_held(f))
         .map(row)

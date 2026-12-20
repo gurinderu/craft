@@ -30,8 +30,7 @@ impl Spool {
             let n = NEXT.fetch_add(1, Ordering::Relaxed);
             let nanos = SystemTime::now()
                 .duration_since(UNIX_EPOCH)
-                .map(|d| d.subsec_nanos())
-                .unwrap_or_default();
+                .map_or_default(|d| d.subsec_nanos());
             format!("craft-git-{pid}-{n}-{nanos:08x}")
         })
         .take(TRIES);

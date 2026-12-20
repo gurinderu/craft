@@ -132,10 +132,7 @@ fn union_slice(slices: &[&Slice]) -> Slice {
             files.push(f.clone());
         }
     }
-    Slice::loose(
-        slices.first().map(|s| s.key.clone()).unwrap_or_default(),
-        files,
-    )
+    Slice::loose(slices.first().map_or_default(|s| s.key.clone()), files)
 }
 
 mod memory;

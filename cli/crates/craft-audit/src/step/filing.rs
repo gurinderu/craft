@@ -82,7 +82,7 @@ pub(super) fn file(
         ..Filed::default()
     };
     // A retry's attempt keeps what the last one lost, so the report still says it until it lands.
-    let lost = previous.map(|f| f.lost).unwrap_or_default();
+    let lost = previous.map_or_default(|f| f.lost);
     keep(
         dir,
         &Filed {

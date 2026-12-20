@@ -208,8 +208,7 @@ fn entry(f: &Value) -> String {
         None => field(f, "source").to_owned(),
     };
     let corrected = crate::anchor::moved_from(f)
-        .map(|from| format!(" (line corrected from {from})"))
-        .unwrap_or_default();
+        .map_or_default(|from| format!(" (line corrected from {from})"));
     let mut e = format!(
         "- **{}** `{}:{line}`{corrected} — {} ({})\n  - Why: {}\n",
         one_line(field(f, "severity")),

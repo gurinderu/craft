@@ -45,8 +45,7 @@ pub(super) fn read(file: &Path, n: u64) -> Result<Record, String> {
     let findings = sorting
         .and_then(|s| s.get("findings"))
         .and_then(Value::as_array)
-        .map(|a| a.iter().filter(|f| f.is_object()).cloned().collect())
-        .unwrap_or_default();
+        .map_or_default(|a| a.iter().filter(|f| f.is_object()).cloned().collect());
     let text_of = |k: &str| r.get(k).and_then(Value::as_str).map(str::to_owned);
     Ok(Record {
         findings,

@@ -25,8 +25,7 @@ fn share(cost: Option<&Js>) -> Option<String> {
         .and_then(Js::as_obj)
         .and_then(|s| s.get("index"))
         .and_then(Js::as_num)
-        .map(crate::js::number_text)
-        .unwrap_or_default();
+        .map_or_default(crate::js::number_text);
     Some(format!("{}#{index}", Js::Str(source.clone()).compact()))
 }
 

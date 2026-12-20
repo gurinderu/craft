@@ -176,8 +176,7 @@ fn lens_task(
         .map(|(p, _)| {
             let track = run
                 .track(&p.id)
-                .map(crate::state::Track::read_paths)
-                .unwrap_or_default();
+                .map_or_default(crate::state::Track::read_paths);
             run.context.pathspec(p, &p.reads(lens, &track))
         })
         .collect();

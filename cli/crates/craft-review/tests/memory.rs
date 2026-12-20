@@ -617,8 +617,7 @@ const QUERY_ERROR: &str =
 fn degraded_of(s: &Value) -> Vec<String> {
     s["degraded"]
         .as_array()
-        .map(|l| l.iter().map(|d| d.as_str().unwrap().to_owned()).collect())
-        .unwrap_or_default()
+        .map_or_default(|l| l.iter().map(|d| d.as_str().unwrap().to_owned()).collect())
 }
 
 #[test]

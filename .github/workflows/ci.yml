@@ -23,7 +23,7 @@ jobs:
       # The gate's runner and its completeness check are cli/xtask (`cargo xtask gate`, `cargo xtask gate-steps`), so
       # the job needs the CLI's toolchain — the same pin as the rust job, which cli/rust-toolchain.toml names, with
       # the components it lists, which rustup would otherwise have to add itself.
-      - uses: dtolnay/rust-toolchain@1.99.0
+      - uses: dtolnay/rust-toolchain@1.100.1
         with:
           components: rustfmt, clippy
       - uses: Swatinem/rust-cache@v2
@@ -94,7 +94,7 @@ jobs:
       - uses: actions/checkout@v4
       # The toolchain is pinned in cli/rust-toolchain.toml, which rustup honours for every cargo
       # call under cli/; this step installs that same version with its components — move both together.
-      - uses: dtolnay/rust-toolchain@1.99.0
+      - uses: dtolnay/rust-toolchain@1.100.1
         with:
           components: rustfmt, clippy
       - uses: Swatinem/rust-cache@v2
@@ -144,7 +144,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - uses: dtolnay/rust-toolchain@1.99.0
+      - uses: dtolnay/rust-toolchain@1.100.1
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: cli

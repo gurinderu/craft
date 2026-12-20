@@ -201,12 +201,11 @@ pub(crate) fn incomplete<P: Protocol>(
         .or(short.stop.as_deref())
         .unwrap_or(none);
     let run = r.run.as_ref().map(|p| p.display().to_string());
-    let hint = hint.map(|h| format!("{h}\n\n")).unwrap_or_default();
+    let hint = hint.map_or_default(|h| format!("{h}\n\n"));
     let mut name = P::Life::NAME.chars();
     let title: String = name
         .next()
-        .map(|c| c.to_uppercase().chain(name).collect())
-        .unwrap_or_default();
+        .map_or_default(|c| c.to_uppercase().chain(name).collect());
     // Why is what the binary or a host said: the answer is plain line by line.
     Answer {
         text: craft_review::plain::block(&format!(

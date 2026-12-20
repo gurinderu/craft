@@ -20,8 +20,7 @@ fn plain(v: &Js) -> Option<Value> {
 fn text(args: &Js, key: &str) -> String {
     args.as_obj()
         .filter(|o| field::truthy(o, key))
-        .map(|o| field::js(o, key))
-        .unwrap_or_default()
+        .map_or_default(|o| field::js(o, key))
 }
 
 /// The case's arguments; the craft version its record names.

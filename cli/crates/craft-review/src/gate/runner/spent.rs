@@ -26,7 +26,7 @@ impl Spent {
 
     /// Why a run could not start: the `budget`, and the longest runs that spent it.
     pub(super) fn said(&self, budget: Duration) -> String {
-        let mut spent = self.0.lock().map(|s| s.clone()).unwrap_or_default();
+        let mut spent = self.0.lock().map_or_default(|s| s.clone());
         spent.sort_by_key(|(_, d)| std::cmp::Reverse(*d));
         let named: Vec<String> = spent
             .iter()

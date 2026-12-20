@@ -1,7 +1,7 @@
 use craft_store::js::{Js, JsString};
 
 pub(super) fn field(v: &Js, key: &str) -> JsString {
-    v.as_obj().map(|o| o.text_units(key)).unwrap_or_default()
+    v.as_obj().map_or_default(|o| o.text_units(key))
 }
 
 pub(super) fn join(parts: &[JsString]) -> JsString {

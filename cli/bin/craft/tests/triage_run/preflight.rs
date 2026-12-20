@@ -142,10 +142,7 @@ fn triage_sigkill_resume(inconclusive: bool) {
         })
     });
     assert_eq!(craft_step::noted::left(&b.path("run")), None);
-    let degraded = state["degraded"]
-        .as_array()
-        .map(Vec::as_slice)
-        .unwrap_or_default();
+    let degraded = state["degraded"].as_array().map_or_default(Vec::as_slice);
     let matches = degraded
         .iter()
         .filter(|n| n.as_str().is_some_and(|s| s.contains(warning)))

@@ -90,8 +90,7 @@ fn publication(step: &Value) -> Vec<String> {
     )];
     let unjudged = step
         .get("sorting")
-        .map(|s| text(s, "inDiffNote"))
-        .unwrap_or_default();
+        .map_or_default(|s| text(s, "inDiffNote"));
     if !unjudged.is_empty() {
         out.push(format!("⚠️ {}.", one_line(unjudged)));
     }
@@ -117,14 +116,12 @@ fn stop_note(step: &Value) -> String {
 }
 
 fn strings(v: Option<&Value>) -> Vec<String> {
-    v.and_then(Value::as_array)
-        .map(|a| {
-            a.iter()
-                .filter_map(Value::as_str)
-                .map(str::to_owned)
-                .collect()
-        })
-        .unwrap_or_default()
+    v.and_then(Value::as_array).map_or_default(|a| {
+        a.iter()
+            .filter_map(Value::as_str)
+            .map(str::to_owned)
+            .collect()
+    })
 }
 
 /// The finished run: its verdict line, where its report is, and its findings.

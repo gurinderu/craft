@@ -112,7 +112,7 @@ jobs:
           ref: ${{ needs.release-please.outputs.tag_name }}
       # The same pin as ci.yml's rust job: cli/rust-toolchain.toml names this version — move them together.
       # Its components too, as rust-toolchain.toml lists them: rustup would otherwise have to add them itself.
-      - uses: dtolnay/rust-toolchain@1.99.0
+      - uses: dtolnay/rust-toolchain@1.100.1
         with:
           components: rustfmt, clippy
           targets: ${{ matrix.target }}

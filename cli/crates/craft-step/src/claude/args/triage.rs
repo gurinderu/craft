@@ -84,7 +84,7 @@ pub fn read(a: &Obj) -> Result<Options, Vec<Refusal>> {
 
 /// A text argument: `String(v)` when given (truthy), else `""`.
 fn text(v: Option<&Js>) -> String {
-    v.filter(|v| v.truthy()).map(string_of).unwrap_or_default()
+    v.filter(|v| v.truthy()).map_or_default(string_of)
 }
 
 /// The JSON text the start reads for a list argument, `None` when absent, `null` or `""`.

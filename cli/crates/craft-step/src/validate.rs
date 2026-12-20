@@ -53,8 +53,7 @@ pub fn batch_indices(answer: &Value, count: usize) -> Result<(), String> {
     let verdicts = answer
         .get("verdicts")
         .and_then(Value::as_array)
-        .map(Vec::as_slice)
-        .unwrap_or_default();
+        .map_or_default(Vec::as_slice);
     for v in verdicts {
         let i = v.get("index").and_then(Value::as_u64).unwrap_or(u64::MAX);
         let slot = usize::try_from(i).ok().and_then(|i| seen.get_mut(i));

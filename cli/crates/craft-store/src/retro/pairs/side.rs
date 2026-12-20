@@ -42,8 +42,7 @@ pub(super) fn side(r: &Obj) -> Side {
         head: r
             .get("head")
             .filter(|v| v.truthy())
-            .map(Js::to_js_text)
-            .unwrap_or_default(),
+            .map_or_default(Js::to_js_text),
         cost: c.map(|c| {
             [
                 problem::total(c),

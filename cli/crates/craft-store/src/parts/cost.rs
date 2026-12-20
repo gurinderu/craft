@@ -56,7 +56,7 @@ impl Parts {
             .iter()
             .enumerate()
             .filter(|(i, p)| p.stopped && *i != at);
-        let ts = parts.get(at).map(|p| p.ts.clone()).unwrap_or_default();
+        let ts = parts.get(at).map_or_default(|p| p.ts.clone());
         let all: Vec<Part> = std::iter::once((ts, own.clone()))
             .chain(folding.map(|(_, p)| (p.ts.clone(), p.cost.clone())))
             .collect();

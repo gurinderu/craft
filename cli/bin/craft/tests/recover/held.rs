@@ -12,8 +12,7 @@ use super::{craft, ending, review_started};
 
 fn records(home: &Path) -> usize {
     std::fs::read_to_string(home.join(".craft/runs/index.jsonl"))
-        .map(|t| t.lines().count())
-        .unwrap_or_default()
+        .map_or_default(|t| t.lines().count())
 }
 
 /// The held brief status the parity file holds.

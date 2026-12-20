@@ -360,8 +360,7 @@ pub(crate) fn write_atomically_using(
     static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
     let name = file
         .file_name()
-        .map(|n| n.to_string_lossy().into_owned())
-        .unwrap_or_default();
+        .map_or_default(|n| n.to_string_lossy().into_owned());
     let mut tmp = None;
     for _ in 0..60 {
         let n = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);

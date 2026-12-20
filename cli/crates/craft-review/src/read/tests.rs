@@ -128,7 +128,7 @@ fn each_read_file_carries_the_digest_of_the_memory_records_over_it() {
         memory_digest(&r.context.memory, "b.rs")
     );
     let held = &r.read.entries[0].files[1].records;
-    let text = held.first().map(|h| h.text.clone()).unwrap_or_default();
+    let text = held.first().map_or_default(|h| h.text.clone());
     assert_eq!(text.len(), 64, "the digest of its text");
     let m1 = crate::read::Held {
         id: "m1".into(),

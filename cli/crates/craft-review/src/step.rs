@@ -441,9 +441,7 @@ pub(crate) fn tracks_of(
 /// cannot name leaves it empty too: the run then reads its paths from `repo`, as it did before it
 /// kept the top, and says nothing more of it.
 fn top_below(cwd: &Path, repo: &str) -> String {
-    let top = crate::git::toplevel(cwd)
-        .map(|t| t.display().to_string())
-        .unwrap_or_default();
+    let top = crate::git::toplevel(cwd).map_or_default(|t| t.display().to_string());
     if top == repo { String::new() } else { top }
 }
 

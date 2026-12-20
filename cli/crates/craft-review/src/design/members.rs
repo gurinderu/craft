@@ -50,13 +50,12 @@ fn chars(p: &[char], s: &[char]) -> bool {
 fn patterns(ws: &Table, key: &str) -> Vec<String> {
     ws.get(key)
         .and_then(toml::Value::as_array)
-        .map(|a| {
+        .map_or_default(|a| {
             a.iter()
                 .filter_map(toml::Value::as_str)
                 .map(str::to_owned)
                 .collect()
         })
-        .unwrap_or_default()
 }
 
 /// The member manifests among `paths` (every tracked `Cargo.toml`), the root manifest's text

@@ -173,7 +173,7 @@ impl Engine {
                 o.text_units("error"),
             ])));
         }
-        Ok(answer.as_arr().map(<[Js]>::to_vec).unwrap_or_default())
+        Ok(answer.as_arr().map_or_default(<[Js]>::to_vec))
     }
 
     /// One match of discovery's own `source` over `value`.
@@ -233,8 +233,7 @@ impl Engine {
             .as_ref()
             .and_then(|m| m.get(1))
             .filter(|v| v.is_string())
-            .map(Js::to_js_text)
-            .unwrap_or_default();
+            .map_or_default(Js::to_js_text);
         let rev = craft_store::js::trim_text(&capture);
         if rev.is_empty() {
             return Err(Error::refused(

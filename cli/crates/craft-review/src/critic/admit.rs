@@ -17,13 +17,12 @@ fn named(answer: &Value) -> (Vec<String>, String) {
     let lenses = answer
         .get("missingLenses")
         .and_then(Value::as_array)
-        .map(|a| {
+        .map_or_default(|a| {
             a.iter()
                 .filter_map(Value::as_str)
                 .map(str::to_owned)
                 .collect()
-        })
-        .unwrap_or_default();
+        });
     let note = answer
         .get("notes")
         .and_then(Value::as_str)
@@ -123,10 +122,7 @@ pub(crate) fn followups(
         if !note.is_empty() && note != "coverage complete" {
             gaps.push(note);
         }
-        let files = run
-            .track(profile)
-            .map(Track::read_paths)
-            .unwrap_or_default();
+        let files = run.track(profile).map_or_default(Track::read_paths);
         let named = open_named((p, plan, metrics), &files, lenses, &mut notes);
         for lens in admitted(p, &plan.surface_dropped, &named, &mut notes) {
             lenses_run.push(format!("{profile}:{lens}"));

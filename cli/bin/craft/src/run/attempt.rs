@@ -70,8 +70,7 @@ impl Said {
                 .as_ref()
                 .ok()
                 .and_then(|r| r.identity.as_ref())
-                .map(|i| i.models.clone())
-                .unwrap_or_default(),
+                .map_or_default(|i| i.models.clone()),
             spent: Spent::of(reply),
         }
     }
