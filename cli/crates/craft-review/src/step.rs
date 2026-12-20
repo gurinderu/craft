@@ -570,19 +570,21 @@ pub fn submit_with(
     if said.resume || (run.stopped.is_some() && said.limit.is_none()) {
         crate::resume::unmoved(&run)?;
     }
-    if run.stopped.is_some() {
-        if said.limit.is_some() {
-            return stop::step(dir, &run);
-        }
-        run.stopped = None;
-        if given.is_none() {
-            return save_and_next(dir, &mut run, said, Aside::default());
-        }
+    if run.stopped.is_some() && said.limit.is_some() {
+        return stop::step(dir, &run);
     }
     // The notes a round left unsubmitted come first, before this submit's (realm @nick/craft,
     // node #752); forgotten only once the state holding them is saved.
     take::note(&mut run.degraded, &noted::kept(dir)?);
     take::note(&mut run.degraded, said.degraded);
+    if run.stopped.is_some() {
+        run.stopped = None;
+        if given.is_none() {
+            let next = save_and_next(dir, &mut run, said, Aside::default())?;
+            noted::forget(dir);
+            return Ok(next);
+        }
+    }
     if let Some(id) = take::unknown(&run.tasks, given) {
         return Err(StepError::UnknownTask(id.clone()).into());
     }

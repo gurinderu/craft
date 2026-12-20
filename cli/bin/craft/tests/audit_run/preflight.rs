@@ -610,3 +610,201 @@ fn agy_rate_refusal_is_paced_and_the_same_task_is_asked_again() {
         assert!(String::from_utf8_lossy(&out.stderr).contains("its next task starts in"));
     }
 }
+
+/// Writes a valid clean lens answer to `run/answers/<id>.json` for either the first pending task
+/// (`all == false`) or every pending task (`all == true`), mirroring what `host.mjs` produces.
+#[cfg(target_os = "linux")]
+const WRITE_PENDING_ANSWERS: &str = r"
+import fs from 'node:fs';
+const run = process.env.RUN_DIR;
+const all = process.env.ANSWER_ALL === '1';
+const state = JSON.parse(fs.readFileSync(run + '/state.json', 'utf8'));
+fs.mkdirSync(run + '/answers', {recursive: true});
+const pending = state.tasks.filter(t => t.state === 'pending');
+const chosen = all ? pending : pending.slice(0, 1);
+for (const task of chosen) {
+  const kind = typeof task.kind === 'string' ? task : task.kind;
+  const value = {lens: kind.lens, findings: []};
+  if (task.rubricFiles) value.rubricRead = task.rubricFiles.map(p => { fs.readFileSync(p, 'utf8'); return p; });
+  fs.writeFileSync(run + '/answers/' + task.id + '.json', JSON.stringify(value) + '\n');
+}
+fs.writeFileSync(process.env.FIXTURE + '/answered-ids.json', JSON.stringify(chosen.map(t => t.id)));
+";
+
+#[cfg(target_os = "linux")]
+const AUDIT_CRASH_SHIM: &str = r#"#!/bin/sh
+case " $* " in
+  *" --output-schema "*)
+    if [ "$CRASH_WINDOW" = "1" ]; then
+      node "$FIXTURE/write-answers.mjs"
+      echo $$ > "$FIXTURE/host-pid.tmp"
+      mv "$FIXTURE/host-pid.tmp" "$FIXTURE/host-pid"
+      touch "$FIXTURE/ready"
+      exec sleep 30
+    fi
+    exec node "$FIXTURE/host.mjs" "$@"
+    ;;
+  *)
+    cat > /dev/null
+    echo '"probe"' >> "$FIXTURE/probes"
+    if [ "$PROBE_FAIL" = "1" ]; then
+      echo boom >&2
+      exit 1
+    fi
+    out=""
+    prev=""
+    for arg in "$@"; do
+      if [ "$prev" = "-o" ]; then out="$arg"; fi
+      prev="$arg"
+    done
+    if [ -n "$out" ]; then printf 'OK\n' > "$out"; fi
+    exit 0
+    ;;
+esac
+"#;
+
+#[cfg(target_os = "linux")]
+#[expect(
+    clippy::unwrap_used,
+    clippy::indexing_slicing,
+    reason = "fixture failures must fail the owning test"
+)]
+fn start_audit_and_sigkill(b: &Bench, inconclusive: bool, answer_all: bool) -> Vec<String> {
+    std::fs::write(b.path("write-answers.mjs"), WRITE_PENDING_ANSWERS).unwrap();
+    crate::common::write_executable(&b.path("host"), AUDIT_CRASH_SHIM).unwrap();
+    let mut child = b
+        .preflighted("codex", "ok")
+        .env("CRASH_WINDOW", "1")
+        .env("PROBE_FAIL", if inconclusive { "1" } else { "0" })
+        .env("ANSWER_ALL", if answer_all { "1" } else { "0" })
+        .arg("--cwd")
+        .arg(b.path("repo"))
+        .arg("--run-dir")
+        .arg(b.path("run"))
+        .args(["--no-recall", "--no-dimensions"])
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    let bound = std::time::Instant::now() + std::time::Duration::from_secs(20);
+    while !b.path("ready").exists() && std::time::Instant::now() < bound {
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    assert!(b.path("ready").exists(), "task never reached crash window");
+    let kill = std::process::Command::new("kill")
+        .args(["-KILL", &child.id().to_string()])
+        .status()
+        .unwrap();
+    assert!(kill.success());
+    let _status = child.wait().unwrap();
+    if let Ok(pid) = std::fs::read_to_string(b.path("host-pid")) {
+        let _reaped = std::process::Command::new("kill")
+            .args(["-KILL", pid.trim()])
+            .status();
+    }
+    let before_state = read(&b.path("run/state.json"));
+    assert!(
+        before_state["degraded"]
+            .as_array()
+            .is_none_or(Vec::is_empty),
+        "submit must not have run before SIGKILL: {before_state}"
+    );
+    assert_eq!(
+        craft_step::noted::left(&b.path("run")).is_some(),
+        inconclusive
+    );
+    let answered_ids: Vec<String> =
+        serde_json::from_value(read(&b.path("answered-ids.json"))).unwrap();
+    assert!(!answered_ids.is_empty());
+    let _removed = std::fs::remove_file(b.path("probes"));
+    answered_ids
+}
+
+#[cfg(target_os = "linux")]
+#[expect(
+    clippy::indexing_slicing,
+    reason = "fixture failures must fail the owning test"
+)]
+fn assert_audit_resumed(b: &Bench, out: &std::process::Output, inconclusive: bool) {
+    let warning = "preflight: Codex's own model could not be checked before its first task";
+    let state = read(&b.path("run/state.json"));
+    let degraded = state["degraded"]
+        .as_array()
+        .map(Vec::as_slice)
+        .unwrap_or_default();
+    let said = stdout(out);
+    assert_eq!(craft_step::noted::left(&b.path("run")), None);
+    let matches = degraded
+        .iter()
+        .filter(|n| n.as_str().is_some_and(|s| s.contains(warning)))
+        .count();
+    assert_eq!(matches, usize::from(inconclusive), "{state}");
+    assert_eq!(
+        said.contains("Part of the audit ran weaker than asked:"),
+        inconclusive,
+        "{said}"
+    );
+    assert_eq!(said.contains(warning), inconclusive, "{said}");
+    assert_eq!(
+        has_event(out, "degraded", "note", warning),
+        inconclusive,
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[cfg(target_os = "linux")]
+#[expect(
+    clippy::unwrap_used,
+    clippy::indexing_slicing,
+    reason = "fixture failures must fail the owning test"
+)]
+fn audit_sigkill_resume(inconclusive: bool, answer_all: bool) {
+    let b = Bench::new();
+    let answered_ids = start_audit_and_sigkill(&b, inconclusive, answer_all);
+    let out = b
+        .preflighted("codex", "ok")
+        .env("CRASH_WINDOW", "0")
+        .env("PROBE_FAIL", "0")
+        .arg("--run")
+        .arg(b.path("run"))
+        .output()
+        .unwrap();
+    b.expect(&out, 0);
+    let probes_on_resume = std::fs::read_to_string(b.path("probes")).unwrap_or_default();
+    assert_eq!(
+        probes_on_resume.lines().count(),
+        usize::from(!answer_all),
+        "{probes_on_resume}"
+    );
+    let resumed_ids: Vec<String> = b
+        .calls()
+        .into_iter()
+        .filter_map(|c| c["id"].as_str().map(str::to_owned))
+        .collect();
+    for id in &answered_ids {
+        assert!(
+            !resumed_ids.contains(id),
+            "{id} should have been accepted from disk on resume: {resumed_ids:?}"
+        );
+    }
+    assert_audit_resumed(&b, &out, inconclusive);
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn audit_preflight_warning_survives_sigkill_when_resume_probe_succeeds() {
+    audit_sigkill_resume(true, false);
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn audit_preflight_warning_survives_sigkill_when_resume_finishes_without_reprobing() {
+    audit_sigkill_resume(true, true);
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn audit_clean_probe_produces_no_warning_across_sigkill_and_resume() {
+    audit_sigkill_resume(false, false);
+}

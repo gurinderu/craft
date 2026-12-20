@@ -205,3 +205,26 @@ fn a_submit_over_set_aside_notes_that_cannot_be_read_nor_renamed_back_saves_noth
     assert_eq!(s["degraded"], json!([NOTE, "read at last"]), "{s}");
     assert_eq!(noted::left(&run), None, "taken and forgotten");
 }
+
+#[test]
+fn a_stopped_review_resumed_without_given_answers_takes_kept_notes_and_forgets_them() {
+    let repo = fixture(true);
+    let out = tempfile::tempdir().unwrap();
+    let (run, _) = small_run(repo.path(), out.path());
+    let limit = Said {
+        limit: Some("usage limit reached"),
+        ..Said::default()
+    };
+    let stopped = step::submit_with(&run, None, &limit).unwrap();
+    assert!(stopped["stopped"].is_object(), "{stopped}");
+    noted::set_aside(&run, &[NOTE.to_owned()]).unwrap();
+    noted::snapshot(&run);
+    let resume = Said {
+        resume: true,
+        ..Said::default()
+    };
+    let again = step::submit_with(&run, None, &resume).unwrap();
+    assert_eq!(again["done"], json!(false), "{again}");
+    assert_eq!(state::load(&run).unwrap().degraded, [NOTE]);
+    assert_eq!(noted::left(&run), None, "taken and forgotten");
+}
