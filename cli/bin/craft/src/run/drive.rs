@@ -187,41 +187,85 @@ pub(crate) async fn steps<P: Protocol>(
     }
     // The tasks run where the run reviews: craft's own worktree of the PR given, or on a resume
     // the checkout the run recorded (realm `@nick/craft`, node #517).
-    let (host, repo) = match host_there(d, &run, &step) {
+    let (host, repo, switched_server) = match host_there(d, &run, &step).await {
         Ok(there) => there,
         Err(ending) => return ending,
     };
+    drive_there(d, host, &repo, &run, step, r, switched_server).await
+}
+
+/// Finishes `steps` against the resolved repository `repo`, shutting down a worktree-specific
+/// ephemeral OpenCode server once rounds end.
+async fn drive_there<P: Protocol>(
+    d: &Driver<'_, P>,
+    host: super::host::Host,
+    repo: &Path,
+    run: &Path,
+    step: Value,
+    r: &mut Running,
+    switched_server: bool,
+) -> Ending {
     let host = if P::Life::terminal(&step) {
         host
     } else {
-        identified(d, host, &repo).await
+        identified(d, host, repo).await
     };
     let there = Driver {
         proto: d.proto,
         round: RoundCtx {
             host: &host,
-            repo: &repo,
+            repo,
             ..d.round.clone()
         },
         again: d.again,
     };
-    rounds(&there, &run, step, r).await
+    let ending = rounds(&there, run, step, r).await;
+    if switched_server {
+        host.shutdown_server().await;
+    }
+    ending
 }
 
 /// The host as it runs where the run reviews, which the open `step` of `run` names, and that
-/// checkout; how the run ends when its tasks cannot run there.
-fn host_there<P: Protocol>(
+/// checkout (plus whether a fresh ephemeral server was started for the worktree); how the run ends
+/// when its tasks cannot run there.
+async fn host_there<P: Protocol>(
     d: &Driver<'_, P>,
     run: &Path,
     step: &Value,
-) -> Result<(super::host::Host, PathBuf), Ending> {
+) -> Result<(super::host::Host, PathBuf, bool), Ending> {
     let repo = step.get("repo").and_then(Value::as_str).map(PathBuf::from);
     let Some(repo) = repo.filter(|p| !same_dir(p, d.round.repo)) else {
-        return Ok((d.round.host.clone(), d.round.repo.to_owned()));
+        return Ok((d.round.host.clone(), d.round.repo.to_owned(), false));
     };
-    match super::there::host_in(d.round.host, &repo, d.round.root, d.round.log) {
-        Ok(host) => Ok((host, repo)),
-        Err(why) => Err(Ending::Stopped(
+    match super::there::host_in(
+        d.round.host,
+        &repo,
+        d.round.root,
+        d.round.log,
+        &d.round.stop,
+    )
+    .await
+    {
+        Ok(host) => {
+            let switched = match (&d.round.host.opencode_server, &host.opencode_server) {
+                (Some(old), Some(new)) => !std::sync::Arc::ptr_eq(old, new),
+                (None, Some(_)) => true,
+                _ => false,
+            };
+            if switched {
+                d.round.host.shutdown_server().await;
+            }
+            if let Some(code) = *d.round.stop.borrow() {
+                if switched {
+                    host.shutdown_server().await;
+                }
+                return Err(Ending::Signalled(code, Caught::Running));
+            }
+            Ok((host, repo, switched))
+        }
+        Err(super::ReadyError::Signalled(code)) => Err(Ending::Signalled(code, Caught::Running)),
+        Err(super::ReadyError::Refused(why)) => Err(Ending::Stopped(
             format!(
                 "{} cannot run its tasks: {why}. The run is in {}. {}",
                 P::Life::NAME,
@@ -243,16 +287,10 @@ async fn identified<P: Protocol>(
     repo: &Path,
 ) -> super::host::Host {
     let mut stop = d.round.stop.clone();
-    let stopped = async move {
-        // A sender gone without a signal never stops the ask.
-        if stop.wait_for(Option::is_some).await.is_err() {
-            std::future::pending::<()>().await;
-        }
-    };
     let asked = tokio::select! {
         id = super::identity::of(&host, (repo, d.round.root)) => Some(id),
         // Dropped, the ask's processes are stopped with their group.
-        () = stopped => None,
+        _ = super::wait_stop(&mut stop) => None,
     };
     // A stopped ask is no host that could not say: the run ends before any task, and says why.
     let Some(asked) = asked else {

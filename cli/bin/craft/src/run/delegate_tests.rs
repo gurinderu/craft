@@ -337,6 +337,7 @@ async fn a_reply_with_no_answer_is_no_answer_and_an_error_is_a_failed_exit() {
         command: "opencode".into(),
         agents: None,
         delegate: None,
+        opencode_server: None,
         identity: crate::run::identity::Identity::default(),
     };
     assert!(stops(&host, &error), "no further task starts");
@@ -587,13 +588,23 @@ fn ready_of(argv: &[&str], json: bool) -> Result<super::super::host::Host, Strin
     let cli = Cli::try_parse_from([&["craft", "--craft-root", root], argv].concat())
         .map_err(|e| e.to_string())?;
     let sink = Sink::new(json);
-    super::super::ready(
-        &cli.run.host,
-        (cli.run.start.craft_root.as_deref(), None),
-        std::path::Path::new("/nowhere"),
-        &sink,
-    )
-    .map(|(_, host, _)| host)
+    let (_tx, stop) = tokio::sync::watch::channel(None);
+    tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .map_err(|e| e.to_string())?
+        .block_on(super::super::ready(
+            &cli.run.host,
+            (cli.run.start.craft_root.as_deref(), None),
+            std::path::Path::new("/nowhere"),
+            &sink,
+            &stop,
+        ))
+        .map(|(_, host, _)| host)
+        .map_err(|e| match e {
+            super::super::ReadyError::Refused(why) => why,
+            super::super::ReadyError::Signalled(code) => format!("signalled {code}"),
+        })
 }
 
 #[test]
@@ -1003,6 +1014,7 @@ fn a_host_that_stopped_answering_stops_the_run_and_is_logged_as_a_stop() {
         command: "opencode".into(),
         agents: None,
         delegate: None,
+        opencode_server: None,
         identity: crate::run::identity::Identity::default(),
     };
     let gone = AgentError::HostGone("its input to craft ended".into());

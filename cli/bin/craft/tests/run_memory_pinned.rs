@@ -51,7 +51,7 @@ fn host(tmp: &Path, agents: &str) -> PathBuf {
     let path = tmp.join("host");
     let ran = tmp.join("ran");
     let script = format!(
-        "#!/bin/sh\ncase \"$1\" in --version) echo 'opencode v2.4.3';; debug) echo '{agents}';; *) : > '{}'; exit 1;; esac\n",
+        "#!/bin/sh\ncase \"$1\" in --version) echo 'opencode v2.4.3';; serve) printf 'server listening on http://127.0.0.1:42444\\n'; exec sleep 60;; debug) echo '{agents}';; *) : > '{}'; exit 1;; esac\n",
         ran.display()
     );
     common::write_executable(&path, &script).unwrap();

@@ -8,8 +8,17 @@ use clap::ValueEnum;
 use craft_audit::step::StartOptions;
 
 use super::RunArgs;
+use crate::run::ReadyError;
 use crate::run::events::Sink;
 use crate::run::host::Host;
+
+pub(super) struct Options {
+    args: RunArgs,
+    start: Option<StartOptions>,
+    resumed: Option<craft_audit::state::AuditState>,
+    resume: Option<PathBuf>,
+    repo: PathBuf,
+}
 
 pub(super) struct Prepared {
     pub(super) start: Option<StartOptions>,
@@ -24,7 +33,9 @@ pub(super) struct Prepared {
     pub(super) driven: craft_step::stop::Driven,
 }
 
-pub(super) fn prepare(mut a: RunArgs, sink: &Sink) -> Result<Prepared> {
+/// Validates arguments and reads any stdin input before signal handlers are installed or any host
+/// subprocess is spawned (realm @nick/craft, node #737).
+pub(super) fn start_options(mut a: RunArgs) -> Result<Options> {
     // A delegated run's stdin is the caller's reply channel, held open: read to its end, it
     // never returns.
     if a.host.delegate
@@ -36,7 +47,7 @@ pub(super) fn prepare(mut a: RunArgs, sink: &Sink) -> Result<Prepared> {
         bail!("--delegate cannot share stdin with --prior-decisions (-)");
     }
     let resume = a.run.as_deref().map(std::path::absolute).transpose()?;
-    let (mut start, resumed, repo) = if let Some(dir) = &resume {
+    let (start, resumed, repo) = if let Some(dir) = &resume {
         let s = craft_audit::state::load(dir)?;
         let repo = s.cwd.clone();
         (None, Some(s), repo)
@@ -53,6 +64,28 @@ pub(super) fn prepare(mut a: RunArgs, sink: &Sink) -> Result<Prepared> {
         let repo = craft_audit::step::check_start(&opts)?;
         (Some(opts), None, repo)
     };
+    Ok(Options {
+        args: a,
+        start,
+        resumed,
+        resume,
+        repo,
+    })
+}
+
+/// Prepares the host (including any ephemeral OpenCode 2.x server) under the installed stop watch.
+pub(super) async fn host(
+    opts: Options,
+    sink: &Sink,
+    stop: &tokio::sync::watch::Receiver<Option<u8>>,
+) -> Result<Prepared, ReadyError> {
+    let Options {
+        args: a,
+        mut start,
+        resumed,
+        resume,
+        repo,
+    } = opts;
     // The host's tasks start in `repo`, which a relative `--host-bin` is found in.
     let driven = crate::run::rerun::driven(&a.host, &repo);
     // A resume runs in the plugin root its start saved, unless given another, which its submit
@@ -61,8 +94,7 @@ pub(super) fn prepare(mut a: RunArgs, sink: &Sink) -> Result<Prepared> {
         crate::run::rerun::saved_root(resumed.as_ref().and_then(|s| s.args.craft_root.as_deref()));
     let given = a.start.craft_root.as_deref();
     let (concurrency, host, root) =
-        crate::run::ready(&a.host, (given, saved.as_deref()), &repo, sink)
-            .map_err(anyhow::Error::msg)?;
+        crate::run::ready(&a.host, (given, saved.as_deref()), &repo, sink, stop).await?;
     let gave = a.start.no_recall || a.start.prior_decisions.is_some();
     let unreachable = match &resumed {
         None => crate::run::pinned::refusal_in(&host, &repo, gave),
@@ -72,7 +104,8 @@ pub(super) fn prepare(mut a: RunArgs, sink: &Sink) -> Result<Prepared> {
         }
     };
     if let Some(why) = unreachable {
-        bail!("{why}");
+        host.shutdown_server().await;
+        return Err(ReadyError::Refused(why));
     }
     // Before any step, this command drives the run: its resume lines name it (node #856) — told
     // by the resume's step, under the run's lock (node #947).

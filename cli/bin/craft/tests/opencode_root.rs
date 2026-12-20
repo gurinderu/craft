@@ -68,7 +68,7 @@ fn opencode(dir: &Path, skills: &Path) -> PathBuf {
         skills.display()
     );
     let script = format!(
-        "#!/bin/sh\ncase \"$1\" in --version) echo 'opencode v2.4.3';; debug) printf '%s\\n' '{list}';; *) exit 9;; esac\n"
+        "#!/bin/sh\ncase \"$1\" in --version) echo 'opencode v2.4.3';; serve) printf 'server listening on http://127.0.0.1:42445\\n'; exec sleep 60;; debug) printf '%s\\n' '{list}';; *) exit 9;; esac\n"
     );
     std::fs::write(&path, script).unwrap();
     std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();

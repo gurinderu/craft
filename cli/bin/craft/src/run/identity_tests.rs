@@ -14,6 +14,7 @@ fn host(kind: HostKind, command: PathBuf) -> Host {
         command,
         agents: None,
         delegate: None,
+        opencode_server: None,
         identity: Identity::default(),
     }
 }
@@ -176,10 +177,15 @@ fn a_task_run_otherwise_than_the_host_was_asked_runs_on_an_unknown_model() {
         command: "/other-opencode".into(),
         ..via.clone()
     };
+    let other_server = Via {
+        server: Some("http://127.0.0.1:41111".into()),
+        ..via.clone()
+    };
     for (what, task) in [
         ("another directory", Some(&elsewhere)),
         ("another environment", Some(&other_env)),
         ("another CLI", Some(&other_cli)),
+        ("another server", Some(&other_server)),
         ("run no way the binary knows", None),
     ] {
         assert_eq!(id.default_for(Some("review-task"), task), None, "{what}");
@@ -279,4 +285,24 @@ fn the_last_layer_naming_a_model_is_the_default_in_either_spelling() {
     for none in [r#"[{"info":{}}]"#, "not json", r#"{"model":"x"}"#] {
         assert_eq!(opencode_default(none), None, "{none}");
     }
+}
+
+#[test]
+fn via_debug_redacts_opencode_server_passwords() {
+    use craft_agent::opencode::server::{PASSWORD_ENV, SERVER_PASSWORD_ENV};
+    let via = Via {
+        command: PathBuf::from("/oc"),
+        env: vec![
+            ("CLAUDE_PLUGIN_ROOT".into(), "/root".into()),
+            (PASSWORD_ENV.into(), "secret-pw".into()),
+            (SERVER_PASSWORD_ENV.into(), "secret-pw".into()),
+        ],
+        cwd: PathBuf::from("/repo"),
+        server: Some("http://127.0.0.1:42421".into()),
+    };
+    let dbg = format!("{via:?}");
+    assert!(!dbg.contains("secret-pw"), "{dbg}");
+    assert!(dbg.contains("<redacted>"), "{dbg}");
+    assert!(dbg.contains("/root"), "{dbg}");
+    assert!(dbg.contains("http://127.0.0.1:42421"), "{dbg}");
 }

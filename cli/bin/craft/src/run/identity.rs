@@ -3,12 +3,10 @@
 //! agent's own model, else the configuration's. No host says which model answered, so a later
 //! round's shadow knows a lens's model by what was asked of which host; what a host cannot say
 //! stays unknown, never guessed. OpenCode is asked as its tasks are run ([`Via`]): the same CLI,
-//! environment and directory, so the two reach one server. The ask's commands resolve a server
-//! with autostart (`debug config` and `debug agents`, as `session delete` does after each task;
-//! read in OpenCode 2.4.3's source): with none running they start the persistent detached service
-//! (`opencode serve --service`, carrying the run's environment), which the run's tasks then attach
-//! to; `opencode run` starts none. A task run any other way than the ask was is taken to have
-//! reached another server, its model unknown.
+//! environment, directory and dedicated per-run `--server <url>` ([`craft_agent::opencode::Server`],
+//! realm @nick/craft, nodes #1020, #1049), so the ask and every task reach craft's own ephemeral
+//! server without touching or autostarting the user's background service. A task run any other way
+//! than the ask was is taken to have reached another server, its model unknown.
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -23,12 +21,28 @@ use super::host::Host;
 /// on the configuration's.
 pub(crate) type AgentModels = BTreeMap<String, Option<String>>;
 
-/// How a host's tasks are run: its CLI, the environment on top of craft's own, and the directory.
-#[derive(Debug, Clone, PartialEq, Eq)]
+/// How a host's tasks are run: its CLI, the environment on top of craft's own, the directory, and
+/// the dedicated server URL when craft owns an OpenCode 2.x server for the run.
+#[derive(Clone, PartialEq, Eq)]
 pub(crate) struct Via {
     pub(crate) command: PathBuf,
     pub(crate) env: Vec<(String, String)>,
     pub(crate) cwd: PathBuf,
+    pub(crate) server: Option<String>,
+}
+
+impl std::fmt::Debug for Via {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Via")
+            .field("command", &self.command)
+            .field(
+                "env",
+                &craft_agent::opencode::server::redacted_env(&self.env),
+            )
+            .field("cwd", &self.cwd)
+            .field("server", &self.server)
+            .finish()
+    }
 }
 
 /// The environment every task process is given on top of craft's own: the plugin root `root`.
@@ -41,8 +55,9 @@ impl Via {
     pub(crate) fn tasks(host: &Host, root: &Path, cwd: &Path) -> Self {
         Self {
             command: host.command.clone(),
-            env: task_env(root),
+            env: host.task_env(root),
             cwd: cwd.to_path_buf(),
+            server: host.opencode_server_url(),
         }
     }
 
@@ -51,6 +66,7 @@ impl Via {
         OpenCode {
             command: self.command.clone(),
             env: self.env.clone(),
+            server: self.server.clone(),
             ..OpenCode::default()
         }
     }
@@ -70,9 +86,9 @@ pub(crate) struct Identity {
     pub(crate) asked: Option<Via>,
 }
 
-/// What OpenCode 2.x is asked its configuration and its agents by, as its tasks are run: no flag
-/// of its own, so it reaches the server the tasks then reach — a running one, or the service it
-/// starts when none runs.
+/// What OpenCode 2.x is asked its configuration and its agents by, as its tasks are run —
+/// through craft's dedicated per-run `--server <url>` ([`Via`], [`craft_agent::opencode::Server`]),
+/// reaching the same ephemeral server every task reaches.
 const CONFIG: [&str; 2] = ["debug", "config"];
 const AGENTS: [&str; 2] = ["debug", "agents"];
 
@@ -96,8 +112,9 @@ fn two(id: &Identity) -> bool {
 /// The identity of `host` as its tasks run in `repo` under the plugin root `root`, its version as
 /// its preflight read it. Only a 2.x OpenCode is asked more, not when every tier maps to a model:
 /// its configuration's model and its agents' own, each command spawned as a task's `opencode run`
-/// is ([`Via`], [`OpenCode::said`]) — dropping the future stops the ask's own processes, not a
-/// detached service it started. The binary asks Codex
+/// is ([`Via`], [`OpenCode::said`]) against craft's dedicated per-run server — dropping the
+/// future stops the ask's own processes while the server's lifecycle stays owned by the run. The
+/// binary asks Codex
 /// and pi for nothing beyond their tasks, nor a 1.x OpenCode, so theirs stays unknown and every
 /// read of theirs is kept. A delegated OpenCode runs each task in the session that delegated it,
 /// whose model is that session's: both unknown.
