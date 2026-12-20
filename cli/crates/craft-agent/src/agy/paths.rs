@@ -1,7 +1,5 @@
-use std::ffi::{OsStr, OsString};
+use std::ffi::OsString;
 use std::path::{Component, Path, PathBuf};
-
-const CASE_INSENSITIVE_PATHS: bool = cfg!(any(windows, target_os = "macos"));
 
 fn has_windows_drive_prefix(text: &str) -> bool {
     let mut chars = text.chars();
@@ -48,54 +46,6 @@ pub fn has_traversal_segment(path: &Path) -> bool {
         .as_encoded_bytes()
         .split(|&b| b == b'/' || (cfg!(windows) && b == b'\\'))
         .any(|seg| seg == b"." || seg == b"..")
-}
-
-fn eq_os_str(a: &OsStr, b: &OsStr, case_insensitive: bool) -> bool {
-    if case_insensitive && let (Some(sa), Some(sb)) = (a.to_str(), b.to_str()) {
-        return sa.eq_ignore_ascii_case(sb);
-    }
-    a == b
-}
-
-fn components_equal(a: Component<'_>, b: Component<'_>, case_insensitive: bool) -> bool {
-    match (a, b) {
-        (Component::Prefix(pa), Component::Prefix(pb)) => {
-            eq_os_str(pa.as_os_str(), pb.as_os_str(), case_insensitive)
-        }
-        (Component::RootDir, Component::RootDir)
-        | (Component::CurDir, Component::CurDir)
-        | (Component::ParentDir, Component::ParentDir) => true,
-        (Component::Normal(sa), Component::Normal(sb)) => eq_os_str(sa, sb, case_insensitive),
-        _ => false,
-    }
-}
-
-fn strip_prefix_with_case(path: &Path, prefix: &Path, case_insensitive: bool) -> Option<PathBuf> {
-    if !case_insensitive {
-        return path.strip_prefix(prefix).ok().map(Path::to_path_buf);
-    }
-    let mut pi = path.components();
-    for base in prefix.components() {
-        if !components_equal(pi.next()?, base, true) {
-            return None;
-        }
-    }
-    Some(pi.collect())
-}
-
-fn paths_equal_with_case(a: &Path, b: &Path, case_insensitive: bool) -> bool {
-    if !case_insensitive {
-        return a == b;
-    }
-    let mut ai = a.components();
-    let mut bi = b.components();
-    loop {
-        match (ai.next(), bi.next()) {
-            (Some(ca), Some(cb)) if components_equal(ca, cb, true) => {}
-            (None, None) => return true,
-            _ => return false,
-        }
-    }
 }
 
 fn is_safe_source_segment(seg: &str) -> bool {
@@ -195,21 +145,20 @@ pub fn valid_prepared_source_dir(candidate: &Path, sources_root: &Path) -> Optio
         return None;
     }
     let norm: PathBuf = strip_windows_verbatim(candidate).components().collect();
-    let (base, rel_norm) = strip_prefix_with_case(&norm, &root, CASE_INSENSITIVE_PATHS)
-        .map(|rel| (&root, rel))
-        .or_else(|| {
-            strip_prefix_with_case(&norm, &canon_root, CASE_INSENSITIVE_PATHS)
-                .map(|rel| (&canon_root, rel))
-        })?;
-    if !is_prepared_source_tail(&rel_norm) || !all_segments_real_dirs(base, &rel_norm) {
+    let (matched_base, rel_norm) = if let Ok(r) = norm.strip_prefix(&root) {
+        (&root, r)
+    } else if let Ok(r) = norm.strip_prefix(&canon_root) {
+        (&canon_root, r)
+    } else {
+        return None;
+    };
+    if !is_prepared_source_tail(rel_norm) || !all_segments_real_dirs(matched_base, rel_norm) {
         return None;
     }
     let canon_dir = strip_windows_verbatim(&std::fs::canonicalize(&norm).ok()?);
     canon_dir.to_str()?;
-    let rel_canon = strip_prefix_with_case(&canon_dir, &canon_root, CASE_INSENSITIVE_PATHS)?;
-    (is_prepared_source_tail(&rel_canon)
-        && paths_equal_with_case(&rel_norm, &rel_canon, CASE_INSENSITIVE_PATHS))
-    .then_some(canon_dir)
+    let rel_canon = canon_dir.strip_prefix(&canon_root).ok()?;
+    (rel_norm == rel_canon).then_some(canon_dir)
 }
 
 #[cfg(unix)]

@@ -1,9 +1,7 @@
 use std::path::{Path, PathBuf};
 
 use super::paths::{ambient_home_from, resolve_sources_root_from};
-use super::{
-    add_dir_args_with, read_rule, strip_windows_verbatim, valid_prepared_source_dir, valid_read_dir,
-};
+use super::{add_dir_args_with, read_rule, strip_windows_verbatim, valid_prepared_source_dir};
 
 fn canon(path: &Path) -> PathBuf {
     strip_windows_verbatim(&std::fs::canonicalize(path).unwrap())
@@ -383,8 +381,6 @@ fn valid_prepared_source_dir_rejects_invalid_sources_roots_and_ambient_non_sourc
             "bad sources_root must be rejected: {bad_root:?}"
         );
     }
-
-    assert_eq!(valid_read_dir(base), None);
 }
 
 #[cfg(unix)]

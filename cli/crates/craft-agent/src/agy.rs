@@ -119,12 +119,6 @@ fn settings(extra_read_files: &[PathBuf]) -> String {
     .to_string()
 }
 
-#[cfg(test)]
-fn valid_read_dir(path: &Path) -> Option<PathBuf> {
-    let sources_root = paths::resolve_sources_root()?;
-    paths::valid_prepared_source_dir(path, &sources_root)
-}
-
 fn seen_skills(skills: &Path) -> Vec<PathBuf> {
     let mut seen = vec![strip_windows_verbatim(skills).components().collect()];
     if let Ok(canon) = std::fs::canonicalize(skills) {

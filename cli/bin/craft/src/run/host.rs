@@ -131,18 +131,19 @@ impl Host {
         dirs: (&Path, &Path),
     ) -> Result<AgentRequest, String> {
         self.request_with_nonce(task, body, dirs, &nonce())
+            .map(|(req, _)| req)
     }
 
     /// The request `task` runs as, using `wave_nonce` for OpenCode's task boundary so parallel
     /// tasks in the same wave share an identical prefix through Tiers 0–2 while later waves get a
-    /// fresh nonce (realm @nick/craft, node #1046).
+    /// fresh nonce (realm @nick/craft, node #1046), plus any host-specific degraded note.
     pub(crate) fn request_with_nonce(
         &self,
         task: &Task,
         body: &str,
         (root, repo): (&Path, &Path),
         wave_nonce: &str,
-    ) -> Result<AgentRequest, String> {
+    ) -> Result<(AgentRequest, Option<String>), String> {
         let read = |p: &Path| {
             std::fs::read_to_string(p)
                 .map_err(|e| format!("{} could not be read: {e}", p.display()))
@@ -206,24 +207,27 @@ impl Host {
             }
         };
         let (model, thinking) = self.sent(&task.model);
-        let (extra_read_files, extra_read_dirs) = if self.kind == HostKind::Agy {
+        let (extra_read_files, extra_read_dirs, degraded) = if self.kind == HostKind::Agy {
             agy_extras(task)
         } else {
-            (Vec::new(), Vec::new())
+            (Vec::new(), Vec::new(), None)
         };
-        Ok(AgentRequest {
-            label: task.id.clone(),
-            agent,
-            prompt,
-            model,
-            thinking,
-            schema,
-            allowed_tools: Vec::new(),
-            cwd: repo.to_path_buf(),
-            needs_skills,
-            extra_read_files,
-            extra_read_dirs,
-        })
+        Ok((
+            AgentRequest {
+                label: task.id.clone(),
+                agent,
+                prompt,
+                model,
+                thinking,
+                schema,
+                allowed_tools: Vec::new(),
+                cwd: repo.to_path_buf(),
+                needs_skills,
+                extra_read_files,
+                extra_read_dirs,
+            },
+            degraded,
+        ))
     }
 }
 
@@ -274,57 +278,106 @@ fn agy_extra_read_files(task: &Task) -> Vec<PathBuf> {
     }
 }
 
-fn read_prepared_source_dirs(run_dir: &Path) -> Vec<String> {
+fn read_prepared_source_dirs(run_dir: &Path) -> Result<Vec<String>, String> {
     let state_path = run_dir.join("state.json");
-    if !std::fs::symlink_metadata(&state_path).is_ok_and(|m| m.is_file()) {
-        return Vec::new();
+    match std::fs::symlink_metadata(&state_path) {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
+        Err(e) => {
+            return Err(format!(
+                "agy could not read prepared external source directories from state.json ({e}); --add-dir was withheld."
+            ));
+        }
+        Ok(meta) if !meta.is_file() => {
+            return Err(
+                "agy could not read prepared external source directories from state.json (not a regular file); --add-dir was withheld."
+                    .to_owned(),
+            );
+        }
+        Ok(_) => {}
     }
-    let Ok(raw) = std::fs::read_to_string(&state_path) else {
-        return Vec::new();
+    let raw = std::fs::read_to_string(&state_path).map_err(|e| {
+        format!(
+            "agy could not read prepared external source directories from state.json ({e}); --add-dir was withheld."
+        )
+    })?;
+    let state: Value = serde_json::from_str(&raw).map_err(|e| {
+        format!(
+            "agy could not parse prepared external source directories from state.json ({e}); --add-dir was withheld."
+        )
+    })?;
+    let Some(prepared) = state.pointer("/context/sources/prepared") else {
+        return Ok(Vec::new());
     };
-    let Ok(state) = serde_json::from_str::<Value>(&raw) else {
-        return Vec::new();
+    if prepared.is_null() {
+        return Ok(Vec::new());
+    }
+    let Some(items) = prepared.as_array() else {
+        return Err(
+            "agy could not read prepared external source directories from state.json (`context.sources.prepared` is not an array); --add-dir was withheld."
+                .to_owned(),
+        );
     };
-    state
-        .pointer("/context/sources/prepared")
-        .and_then(Value::as_array)
-        .map(|items| {
-            items
-                .iter()
-                .filter_map(|entry| entry.get("dir").and_then(Value::as_str).map(str::to_owned))
-                .collect()
+    Ok(items
+        .iter()
+        .map(|entry| {
+            entry
+                .get("dir")
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .to_owned()
         })
-        .unwrap_or_default()
+        .collect())
 }
 
 /// Trusted per-run read-only directories outside `cwd` that `agy` tasks may read: only the
 /// specific prepared external source directories recorded in `<run_dir>/state.json`
-/// (`context.sources.prepared[].dir`) strictly beneath the validated sources root.
-fn agy_extra_read_dirs(task: &Task, sources_root: Option<&Path>) -> Vec<PathBuf> {
-    let Some(sources_root) = sources_root else {
-        return Vec::new();
-    };
+/// (`context.sources.prepared[].dir`) strictly beneath the validated sources root, paired with a
+/// degraded note whenever `state.json` cannot be read or any prepared directory is withheld.
+fn agy_extra_read_dirs(task: &Task, sources_root: Option<&Path>) -> (Vec<PathBuf>, Option<String>) {
     let Some(run_dir) = resolved_run_dir(&task.prompt_file) else {
-        return Vec::new();
+        return (Vec::new(), None);
+    };
+    let raw_dirs = match read_prepared_source_dirs(&run_dir) {
+        Ok(dirs) => dirs,
+        Err(note) => return (Vec::new(), Some(note)),
+    };
+    if raw_dirs.is_empty() {
+        return (Vec::new(), None);
+    }
+    let Some(sources_root) = sources_root else {
+        return (
+            Vec::new(),
+            Some(format!(
+                "agy withheld --add-dir for {} prepared external source dir(s): sources root could not be resolved.",
+                raw_dirs.len()
+            )),
+        );
     };
     let mut out = Vec::new();
-    for raw_dir in read_prepared_source_dirs(&run_dir) {
+    let mut withheld = 0usize;
+    for raw_dir in raw_dirs {
         if let Some(dir) =
             craft_agent::agy::valid_prepared_source_dir(Path::new(&raw_dir), sources_root)
-            && !out.contains(&dir)
         {
-            out.push(dir);
+            if !out.contains(&dir) {
+                out.push(dir);
+            }
+        } else {
+            withheld += 1;
         }
     }
-    out
+    let note = (withheld > 0).then(|| {
+        format!(
+            "agy withheld --add-dir for {withheld} prepared external source dir(s): sources root is missing/untrusted or entry failed allowlist validation."
+        )
+    });
+    (out, note)
 }
 
-fn agy_extras(task: &Task) -> (Vec<PathBuf>, Vec<PathBuf>) {
+fn agy_extras(task: &Task) -> (Vec<PathBuf>, Vec<PathBuf>, Option<String>) {
     let sources_root = craft_agent::agy::resolve_sources_root();
-    (
-        agy_extra_read_files(task),
-        agy_extra_read_dirs(task, sources_root.as_deref()),
-    )
+    let (dirs, note) = agy_extra_read_dirs(task, sources_root.as_deref());
+    (agy_extra_read_files(task), dirs, note)
 }
 
 /// Shared by the model probe and the tasks (realm @nick/craft, node #995).

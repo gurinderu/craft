@@ -887,7 +887,37 @@ async fn agy_omits_untrusted_extra_read_dirs_and_probes() {
     clippy::unwrap_used,
     reason = "test child asserts valid fixture paths and agy invocation"
 )]
+async fn run_home_default_child(base: &Path) {
+    let home = base.join("home");
+    let home_sources = home.join(".craft").join("sources");
+    let home_repo = home_sources.join("github.com/org/repo.0123456789ab@v1");
+    let custom_repo = base.join("srv/custom-sources/github.com/org/repo.0123456789ab@v1");
+    let run_dir = base.join("run-home-default");
+    std::fs::create_dir_all(&run_dir).unwrap();
+    let agy = host(
+        &run_dir,
+        &format!("printf '%s\\n' \"$@\" > argv\necho '{GOOD}'"),
+    );
+    let mut req = request(&run_dir);
+    req.needs_skills = false;
+    req.extra_read_dirs = vec![home, home_sources, custom_repo, home_repo.clone()];
+    agy.run(&req).await.unwrap();
+    let flags = std::fs::read_to_string(run_dir.join("argv")).unwrap();
+    let expected = strip_windows_verbatim_for_test(&std::fs::canonicalize(&home_repo).unwrap());
+    assert_eq!(add_dirs(&flags), vec![expected]);
+    check_permissions(&flags);
+}
+
+#[expect(
+    clippy::unwrap_used,
+    reason = "test child asserts valid fixture paths and agy invocation"
+)]
 async fn run_sources_dir_child(mode: &std::ffi::OsStr, base: &Path) {
+    if mode == "home-default" {
+        run_home_default_child(base).await;
+        return;
+    }
+
     let srv = base.join("srv");
     let custom_sources = srv.join("custom-sources");
     let host_dir = custom_sources.join("github.com");
@@ -896,23 +926,31 @@ async fn run_sources_dir_child(mode: &std::ffi::OsStr, base: &Path) {
     let repo_a_src = repo_a.join("src");
     let repo_b = host_dir.join("solo.fedcba987654@v2");
     let repo_a_slash = std::path::PathBuf::from(format!("{}/", repo_a.display()));
+    let home_repo = base.join("home/.craft/sources/github.com/org/repo.0123456789ab@v1");
 
-    let mut candidates = vec![
+    #[cfg(unix)]
+    let unix_candidates = vec![
+        host_dir.join("public-org").join("secret.0123456789ab@v1"),
+        org_dir.join("leaf-link.0123456789ab@v1"),
+    ];
+    #[cfg(not(unix))]
+    let unix_candidates: Vec<std::path::PathBuf> = Vec::new();
+
+    let candidates: Vec<std::path::PathBuf> = [
         srv,
-        custom_sources.clone(),
-        host_dir.clone(),
-        org_dir.clone(),
+        custom_sources,
+        host_dir,
+        org_dir,
+        home_repo,
         repo_a_src,
         repo_a_slash,
         repo_a.clone(),
         repo_b.clone(),
         repo_b.clone(),
-    ];
-    #[cfg(unix)]
-    {
-        candidates.push(host_dir.join("public-org").join("secret.0123456789ab@v1"));
-        candidates.push(org_dir.join("leaf-link.0123456789ab@v1"));
-    }
+    ]
+    .into_iter()
+    .chain(unix_candidates)
+    .collect();
 
     let run_dir = base.join(if mode == "fail-closed" {
         "run-fail-closed"
@@ -977,9 +1015,12 @@ async fn agy_reads_craft_sources_dir_env_var() {
 
     let tmp = tempfile::tempdir().unwrap();
     let base = tmp.path();
+    let home = base.join("home");
+    let home_repo = home.join(".craft/sources/github.com/org/repo.0123456789ab@v1");
     let custom_sources = base.join("srv").join("custom-sources");
     let repo_a = custom_sources.join("github.com/org/repo.0123456789ab@v1");
     let repo_b = custom_sources.join("github.com/solo.fedcba987654@v2");
+    std::fs::create_dir_all(&home_repo).unwrap();
     std::fs::create_dir_all(repo_a.join("src")).unwrap();
     std::fs::create_dir_all(&repo_b).unwrap();
     #[cfg(unix)]
@@ -998,20 +1039,32 @@ async fn agy_reads_craft_sources_dir_env_var() {
 
     let exe = std::env::current_exe().unwrap();
     for (mode, sources_env) in [
-        ("valid", custom_sources.as_os_str()),
-        ("fail-closed", std::ffi::OsStr::new("relative/sources")),
+        ("valid", Some(custom_sources.as_os_str())),
+        (
+            "fail-closed",
+            Some(std::ffi::OsStr::new("relative/sources")),
+        ),
+        ("home-default", None),
     ] {
-        let output = std::process::Command::new(&exe)
-            .args(["--exact", "agy_reads_craft_sources_dir_env_var"])
+        let mut cmd = std::process::Command::new(&exe);
+        cmd.args(["--exact", "agy_reads_craft_sources_dir_env_var"])
             .env("CRAFT_TEST_SOURCES_DIR_CHILD", mode)
             .env("CRAFT_TEST_SOURCES_DIR_BASE", base)
-            .env("CRAFT_SOURCES_DIR", sources_env)
-            .output()
-            .unwrap();
+            .env("HOME", &home)
+            .env("USERPROFILE", &home);
+        match sources_env {
+            Some(val) => {
+                cmd.env("CRAFT_SOURCES_DIR", val);
+            }
+            None => {
+                cmd.env_remove("CRAFT_SOURCES_DIR");
+            }
+        }
+        let output = cmd.output().unwrap();
+        let stdout = String::from_utf8_lossy(&output.stdout);
         assert!(
-            output.status.success(),
-            "child mode={mode} failed:\nstdout:\n{}\nstderr:\n{}",
-            String::from_utf8_lossy(&output.stdout),
+            output.status.success() && stdout.contains("1 passed"),
+            "child mode={mode} failed:\nstdout:\n{stdout}\nstderr:\n{}",
             String::from_utf8_lossy(&output.stderr)
         );
     }
