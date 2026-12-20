@@ -21,6 +21,8 @@ mod fixture;
 #[expect(dead_code, reason = "each test crate uses its own part of it")]
 #[path = "../../../test-support/ours.rs"]
 mod ours;
+#[path = "run_interrupt/preflight.rs"]
+mod preflight;
 #[path = "../../../test-support/sigint.rs"]
 mod sigint;
 #[path = "run_interrupt/stdin.rs"]

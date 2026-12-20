@@ -917,3 +917,359 @@ async fn agy_refused_derived_tier_stops_at_preflight_before_any_task_runs() {
     assert!(bench.calls().is_empty(), "no task dispatched");
     assert!(fake.submits.borrow().is_empty(), "nothing submitted");
 }
+
+#[tokio::test]
+async fn an_inconclusive_probe_persists_its_degraded_note_before_the_first_task_runs() {
+    for (inconclusive, probe) in [(true, "echo boom >&2; exit 1;"), (false, "")] {
+        let mut bench = Bench::new(HostKind::Codex);
+        bench.preflight = true;
+        let (host, real, log, run) = (
+            bench.path("host"),
+            bench.path("host.real"),
+            bench.path("log"),
+            bench.path("run"),
+        );
+        std::fs::rename(&host, &real).unwrap();
+        let script = format!(
+            "#!/bin/sh\necho \"$@\" >> '{log}/invoked'\nif [ ! -f '{log}/probed' ]; then touch '{log}/probed'; {probe}\nelse\n  for f in '{run}'/host-degraded.aside-*.json; do\n    if [ -f \"$f\" ]; then cp \"$f\" '{log}/seen-before-task.json'; fi\n  done\nfi\nexec '{real}' \"$@\"\n",
+            log = log.display(),
+            run = run.display(),
+            real = real.display(),
+        );
+        write_executable(&host, &script).unwrap();
+        let fake = bench.fake(vec![Spec("a", "do a", None)]);
+        let answer = bench.drive(&fake).await;
+        assert!(answer.finished, "{inconclusive}: {}", answer.text);
+        let seen = bench.path("log/seen-before-task.json");
+        if inconclusive {
+            let text = std::fs::read_to_string(&seen).expect("set-aside note written before task");
+            assert!(
+                text.contains("preflight: big could not be checked before its first task"),
+                "{text}"
+            );
+        } else {
+            assert!(
+                !seen.exists(),
+                "a clean probe writes no degraded note before dispatch"
+            );
+            assert_eq!(fake.submits.borrow()[0].degraded, Vec::<String>::new());
+        }
+    }
+}
+
+/// [`Fake`] whose steps carry `degraded` (on pending steps too when `on_pending` is true) and can
+/// fail a chosen 1-based `submit` call so recovery ends the run, letting the shared driver's
+/// resume event replay be tested across every step and recovery shape.
+struct CarriedDegraded {
+    inner: Fake,
+    degraded: Vec<String>,
+    on_pending: bool,
+    fail_on_submit: Option<usize>,
+    calls: std::cell::Cell<usize>,
+}
+
+impl CarriedDegraded {
+    fn new(inner: Fake, degraded: Vec<String>, on_pending: bool) -> Self {
+        Self {
+            inner,
+            degraded,
+            on_pending,
+            fail_on_submit: None,
+            calls: std::cell::Cell::new(0),
+        }
+    }
+}
+
+impl Protocol for CarriedDegraded {
+    type Life = crate::run::protocol::Review;
+
+    fn start(&self, cancel: &Cancel) -> Result<Value> {
+        self.inner.start(cancel)
+    }
+
+    fn submit(&self, run: &Path, said: &Said) -> Stepped<Value> {
+        let call = self.calls.get() + 1;
+        self.calls.set(call);
+        if self.fail_on_submit == Some(call) {
+            return Err(anyhow::anyhow!("the step could not be read").into());
+        }
+        let mut step = self.inner.submit(run, said)?;
+        let done = step.get("done").and_then(Value::as_bool) == Some(true);
+        if !self.degraded.is_empty()
+            && (done || self.on_pending)
+            && let Some(obj) = step.as_object_mut()
+        {
+            obj.insert("degraded".into(), json!(self.degraded));
+        }
+        Ok(step)
+    }
+
+    fn recover(&self, run: &Path, seen: &Seen<'_>, held: Option<Held>) -> Result<Value> {
+        self.inner.recover(run, seen, held)
+    }
+
+    fn comment(&self, run: &Path) -> Result<Value> {
+        self.inner.comment(run)
+    }
+
+    fn unfinished(&self, run: &Path, not_run: &[&str]) -> Option<Vec<String>> {
+        self.inner.unfinished(run, not_run)
+    }
+}
+
+fn degraded_events(bench: &Bench) -> Vec<String> {
+    bench
+        .events
+        .borrow()
+        .iter()
+        .filter_map(|e| {
+            if let Event::Degraded { note } = e {
+                Some(note.clone())
+            } else {
+                None
+            }
+        })
+        .collect()
+}
+
+#[tokio::test]
+async fn a_resumed_run_emits_carried_over_degraded_notes_once_without_duplicating() {
+    let note = "preflight: big could not be checked before its first task (exited with Some(1): boom); a refusal of it shows only when its tasks fail".to_owned();
+    for (answered_before, on_pending, probe, carried, expected) in [
+        // All answers landed before crash -> immediate finish on resume, no probe runs.
+        (true, false, "", vec![note.clone()], 1usize),
+        // Remaining task on resume; probe succeeds -> carried note still emitted once.
+        (false, false, "", vec![note.clone()], 1usize),
+        // Remaining task on resume; pending and finished steps both carry it -> emitted once.
+        (false, true, "", vec![note.clone()], 1usize),
+        // Remaining task on resume; probe fails with the same note -> emitted once, not twice.
+        (
+            false,
+            false,
+            "echo boom >&2; exit 1;",
+            vec![note.clone()],
+            1usize,
+        ),
+        // Remaining task on resume; pending step carries it and probe fails with the same note ->
+        // emitted once, not duplicated by the probe or the finished step.
+        (
+            false,
+            true,
+            "echo boom >&2; exit 1;",
+            vec![note.clone()],
+            1usize,
+        ),
+        // Control: clean probe, no carried degraded note -> zero degraded events.
+        (false, false, "", Vec::new(), 0usize),
+    ] {
+        let bench = preflighted(HostKind::Codex, probe);
+        let run = bench.path("run");
+        let proto = CarriedDegraded::new(
+            bench.fake(vec![Spec("a", "do a", None)]),
+            carried,
+            on_pending,
+        );
+        proto.start(&Cancel::default()).unwrap();
+        if answered_before {
+            std::fs::create_dir_all(run.join("answers")).unwrap();
+            std::fs::write(run.join("answers/a.json"), r#"{"answer":"ok"}"#).unwrap();
+        }
+        let answer = bench.drive_from(&proto, Some(&run)).await;
+        assert!(answer.finished, "{}", answer.text);
+        let emitted = degraded_events(&bench);
+        assert_eq!(
+            emitted.len(),
+            expected,
+            "answered={answered_before} on_pending={on_pending} probe={probe:?}: {emitted:?}"
+        );
+        if expected == 1 {
+            assert!(
+                emitted[0].contains("preflight: big could not be checked"),
+                "{emitted:?}"
+            );
+        }
+    }
+}
+
+#[tokio::test]
+async fn a_resumed_run_recovered_as_finished_emits_carried_over_degraded_notes_once() {
+    let note = "preflight: big could not be checked before its first task (exited with Some(1): boom); a refusal of it shows only when its tasks fail".to_owned();
+    for (fail_on_submit, on_pending, probe) in [
+        // Initial resume submit fails on an already-finished degraded run (drive.rs recovery exit).
+        (1usize, false, ""),
+        // Post-save round submit fails during a resumed run; pending step omitted degraded.
+        (2usize, false, ""),
+        // Post-save round submit fails during a resumed run; pending step + failing probe both
+        // saw the same note -> emitted once, not duplicated.
+        (2usize, true, "echo boom >&2; exit 1;"),
+    ] {
+        let bench = preflighted(HostKind::Codex, probe);
+        let run = bench.path("run");
+        let mut fake = bench.fake(vec![Spec("a", "do a", None)]);
+        fake.ended = Some(crate::run::recovered::tests::finished(&json!({
+            "run": run,
+            "done": true,
+            "verdict": "Approve",
+            "line": "Approve — recovered",
+            "report": run.join("report.md"),
+            "findings": [],
+            "degraded": [note],
+            "filing": {"record": "filed", "lost": []},
+        })));
+        let mut proto = CarriedDegraded::new(fake, vec![note.clone()], on_pending);
+        proto.fail_on_submit = Some(fail_on_submit);
+        proto.start(&Cancel::default()).unwrap();
+        let answer = bench.drive_from(&proto, Some(&run)).await;
+        assert!(answer.finished, "{}", answer.text);
+        assert_eq!(
+            proto.inner.recovered.borrow().len(),
+            1,
+            "fail_on_submit={fail_on_submit} must exit via recovery"
+        );
+        let emitted = degraded_events(&bench);
+        assert_eq!(
+            emitted,
+            vec![note.clone()],
+            "fail_on_submit={fail_on_submit} on_pending={on_pending} probe={probe:?}: {emitted:?}"
+        );
+    }
+}
+
+/// [`Fake`] whose submit fails while holding the run's lock, after snapshotting set-aside notes
+/// as the real `submitting_told` step does.
+struct FailingUnderLock(Fake);
+
+impl Protocol for FailingUnderLock {
+    type Life = crate::run::protocol::Review;
+
+    fn start(&self, cancel: &Cancel) -> Result<Value> {
+        self.0.start(cancel)
+    }
+
+    fn submit(&self, run: &Path, _said: &Said) -> Stepped<Value> {
+        let held = craft_step::claude::lock::hold_within(run, Duration::from_secs(1))
+            .map_err(anyhow::Error::from)?;
+        craft_step::noted::snapshot(run);
+        Err(crate::run::lock::Failed {
+            error: anyhow::anyhow!("the step could not be read"),
+            held: Some(held),
+        })
+    }
+
+    fn recover(&self, run: &Path, seen: &Seen<'_>, held: Option<Held>) -> Result<Value> {
+        self.0.recover(run, seen, held)
+    }
+
+    fn comment(&self, run: &Path) -> Result<Value> {
+        self.0.comment(run)
+    }
+
+    fn unfinished(&self, run: &Path, not_run: &[&str]) -> Option<Vec<String>> {
+        self.0.unfinished(run, not_run)
+    }
+}
+
+fn aside_note_files(run: &Path) -> Vec<Vec<String>> {
+    let mut files: Vec<Vec<String>> = std::fs::read_dir(run)
+        .unwrap()
+        .filter_map(|e| {
+            let path = e.unwrap().path();
+            let name = path.file_name()?.to_string_lossy();
+            (name.starts_with("host-degraded.aside-") && name.ends_with(".json"))
+                .then(|| serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap())
+        })
+        .collect();
+    files.sort();
+    files
+}
+
+#[tokio::test]
+async fn keep_remaining_without_lock_adds_only_round_notes_without_duplicating_preflight() {
+    let mut bench = preflighted(HostKind::Codex, "echo boom >&2; exit 1;");
+    bench.concurrency = 1;
+    let fake = bench.fake(vec![
+        Spec("n", "do n", Some("nix-reviewer")),
+        Spec("a", "NOLOGIN", None),
+    ]);
+    let answer = bench.drive(&fake).await;
+    assert!(!answer.finished, "{}", answer.text);
+    assert_eq!(fake.submits.borrow().len(), 0, "nothing submitted");
+    let run = bench.path("run");
+    assert!(
+        !craft_step::noted::file(&run).exists(),
+        "unlocked stop writes set-aside files, not host-degraded.json"
+    );
+    let aside = aside_note_files(&run);
+    assert_eq!(
+        aside.len(),
+        2,
+        "one preflight aside + one round-only aside: {aside:?}"
+    );
+    assert_eq!(
+        aside
+            .iter()
+            .filter(|notes| notes.len() == 1
+                && notes[0].contains("preflight: big could not be checked"))
+            .count(),
+        1,
+        "preflight note must not be duplicated across aside files: {aside:?}"
+    );
+    assert_eq!(
+        aside
+            .iter()
+            .filter(|notes| notes.len() == 1 && notes[0].contains("`nix-reviewer`"))
+            .count(),
+        1,
+        "round note written alone to its own aside file: {aside:?}"
+    );
+    craft_step::noted::snapshot(&run);
+    let kept = craft_step::noted::kept(&run).unwrap();
+    assert_eq!(kept.len(), 2, "{kept:?}");
+    assert!(
+        kept.iter()
+            .any(|n| n.contains("preflight: big could not be checked")),
+        "{kept:?}"
+    );
+    assert!(
+        kept.iter().any(|n| n.contains("`nix-reviewer`")),
+        "{kept:?}"
+    );
+}
+
+#[tokio::test]
+async fn keep_remaining_under_lock_writes_all_notes_to_host_degraded_json() {
+    let bench = preflighted(HostKind::Codex, "echo boom >&2; exit 1;");
+    let proto = FailingUnderLock(bench.fake(vec![Spec("n", "do n", Some("nix-reviewer"))]));
+    let answer = bench.drive(&proto).await;
+    assert!(!answer.finished, "{}", answer.text);
+    assert_eq!(proto.0.recovered.borrow().len(), 1);
+    let run = bench.path("run");
+    let held_notes: Vec<String> = serde_json::from_str(
+        &std::fs::read_to_string(craft_step::noted::file(&run))
+            .expect("host-degraded.json written under lock"),
+    )
+    .unwrap();
+    assert_eq!(held_notes.len(), 2, "{held_notes:?}");
+    assert!(
+        held_notes
+            .iter()
+            .any(|n| n.contains("preflight: big could not be checked")),
+        "{held_notes:?}"
+    );
+    assert!(
+        held_notes.iter().any(|n| n.contains("`nix-reviewer`")),
+        "{held_notes:?}"
+    );
+    craft_step::noted::snapshot(&run);
+    let kept = craft_step::noted::kept(&run).unwrap();
+    assert_eq!(kept.len(), 2, "{kept:?}");
+    assert!(
+        kept.iter()
+            .any(|n| n.contains("preflight: big could not be checked")),
+        "{kept:?}"
+    );
+    assert!(
+        kept.iter().any(|n| n.contains("`nix-reviewer`")),
+        "{kept:?}"
+    );
+}

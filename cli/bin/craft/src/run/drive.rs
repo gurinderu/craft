@@ -2,8 +2,9 @@
 //! rounds of tasks and submits until the binary is done. It holds no review logic: what to ask,
 //! of which model, in which shape and what the answers mean are all the binary's.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
+use std::sync::{Mutex, PoisonError};
 
 use craft_agent::codex::Codex;
 use craft_agent::pace::Pace;
@@ -93,12 +94,66 @@ impl Running {
     }
 }
 
+/// Emits [`Event::Degraded`] for each note in `step["degraded"]`; the driver's emission wrapper
+/// suppresses notes already emitted in this process.
+fn emit_step_degraded<P>(d: &Driver<'_, P>, step: &Value) {
+    let Some(notes) = step.get("degraded").and_then(Value::as_array) else {
+        return;
+    };
+    for note in notes
+        .iter()
+        .filter_map(Value::as_str)
+        .map(str::trim)
+        .filter(|n| !n.is_empty())
+    {
+        d.emit(Event::Degraded {
+            note: note.to_owned(),
+        });
+    }
+}
+
 pub(crate) fn is_done(step: &Value) -> bool {
     step.get("done").and_then(Value::as_bool) == Some(true)
 }
 
 /// From the start (or the resume) to the step that ends the run.
 pub(crate) async fn steps<P: Protocol>(
+    d: &Driver<'_, P>,
+    resume: Option<&Path>,
+    r: &mut Running,
+) -> Ending {
+    let emitted_degraded = Mutex::new(HashSet::<String>::new());
+    let emit = |event: Event| {
+        if let Event::Degraded { note } = &event {
+            let fresh = emitted_degraded
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .insert(note.trim().to_owned());
+            if !fresh {
+                return;
+            }
+        }
+        (d.round.emit)(event);
+    };
+    let deduped = Driver {
+        proto: d.proto,
+        round: RoundCtx {
+            emit: &emit,
+            ..d.round.clone()
+        },
+        again: d.again,
+    };
+    let ending = run_steps(&deduped, resume, r).await;
+    if resume.is_some()
+        && let Ending::Finished(step) = &ending
+    {
+        emit_step_degraded(&deduped, step);
+    }
+    ending
+}
+
+/// [`steps`] behind its process-wide degraded-event deduplicator.
+async fn run_steps<P: Protocol>(
     d: &Driver<'_, P>,
     resume: Option<&Path>,
     r: &mut Running,
@@ -174,6 +229,9 @@ pub(crate) async fn steps<P: Protocol>(
         ),
     });
     r.run = Some(run.clone());
+    if resume.is_some() {
+        emit_step_degraded(d, &step);
+    }
     r.lost.heard(&step, &|l| d.log(l));
     if let Some(line) = step.get("worktree").and_then(Value::as_str) {
         d.log(line);
@@ -395,36 +453,31 @@ async fn rounds<P: Protocol>(
             // The step went through, its lock let go: the recovery takes the lock itself.
             Err(e) => return recovered(d, run, (&e, None), r),
         };
+        let phase = at.get("phase").and_then(Value::as_str).unwrap_or_default();
         // Each model the round's tasks name is tried before the first of them is dispatched
         // (realm @nick/craft, node #923).
-        let res = match preflight.check(&d.round, &tasks).await {
-            Checked::Stop(res, line) => {
-                r.stop_line = line;
-                *res
-            }
-            Checked::Go(notes) => {
-                if let Some(code) = *d.round.stop.borrow() {
-                    keep(d, run, &notes, None);
-                    return Ending::Signalled(code, Caught::Running);
-                }
-                let phase = at.get("phase").and_then(Value::as_str).unwrap_or_default();
-                announce(d, (round, phase), &tasks, &mut last_phase);
-                let mut res = dispatched(d, run, (&tasks, round), &mut pace, r).await;
-                res.degraded.splice(0..0, notes);
-                res
-            }
+        let (res, kept_preflight) = match run_checked(
+            d,
+            run,
+            (round, phase, &tasks),
+            (&mut preflight, &mut pace, &mut last_phase, r),
+        )
+        .await
+        {
+            Ok(done) => done,
+            Err(code) => return Ending::Signalled(code, Caught::Running),
         };
         // A stopping signal cut the round short (its tasks' groups stopped): nothing is submitted,
         // and the round's degraded notes wait in the run beside the answers that landed.
         if let Some(code) = *d.round.stop.borrow() {
-            keep(d, run, &res.degraded, None);
+            keep_remaining(d, run, &res.degraded, kept_preflight, None);
             return Ending::Signalled(code, Caught::Running);
         }
         let said = heard(r, res);
         // Not logged in: no task can answer, so nothing is submitted; a resume hands the step's
         // missing answers out again.
         if let Some(login) = said.1 {
-            keep(d, run, &said.0.degraded, None);
+            keep_remaining(d, run, &said.0.degraded, kept_preflight, None);
             let hint = d.hint(run);
             return Ending::Stopped(
                 format!("{login}. The run is in {}. {hint}", run.display()),
@@ -442,7 +495,7 @@ async fn rounds<P: Protocol>(
                 // the file its recovery's refiling and a resume take; another process holding the
                 // run (busy), set aside where no step holding it forgets them —, taken once with
                 // the answers that landed.
-                keep(d, run, &said.0.degraded, held.as_ref());
+                keep_remaining(d, run, &said.0.degraded, kept_preflight, held.as_ref());
                 if e.is::<Busy>() {
                     return busy_noting::<P>(run, "submit its round", &e, &said.0.degraded);
                 }
@@ -532,12 +585,75 @@ fn busy_text<P: Protocol>(run: &Path, doing: &str, why: &str, notes: &[String]) 
     ))
 }
 
+/// Runs preflight and, unless it stopped the round or a signal arrived, dispatches `tasks`.
+/// Persists any degraded preflight notes before dispatching so a hard stop after an answer
+/// reaches disk cannot lose them on resume (realm @nick/craft, node #996). Returns `Err(code)`
+/// when a stopping signal arrived before dispatch; otherwise the round's result and how many
+/// leading degraded notes are already on disk.
+async fn run_checked<P: Protocol>(
+    d: &Driver<'_, P>,
+    run: &Path,
+    (round, phase, tasks): (usize, &str, &[Task]),
+    state: (&mut Preflight, &mut Pace, &mut String, &mut Running),
+) -> Result<(RoundResult, usize), u8> {
+    let (preflight, pace, last_phase, r) = state;
+    match preflight.check(&d.round, tasks).await {
+        Checked::Stop(res, line) => {
+            let kept = keep_before_dispatch(d, run, &res.degraded);
+            r.stop_line = line;
+            Ok((*res, kept))
+        }
+        Checked::Go(notes) => {
+            let kept = keep_before_dispatch(d, run, &notes);
+            let stopped = *d.round.stop.borrow();
+            if let Some(code) = stopped {
+                return Err(code);
+            }
+            announce(d, (round, phase), tasks, last_phase);
+            let mut res = dispatched(d, run, (tasks, round), pace, r).await;
+            res.degraded.splice(0..0, notes);
+            Ok((res, kept))
+        }
+    }
+}
+
+/// Persists degraded preflight `notes` before dispatching tasks so a hard stop after an answer
+/// reaches disk cannot lose them on resume (realm @nick/craft, node #996); returns how many
+/// leading notes are now on disk.
+fn keep_before_dispatch<P>(d: &Driver<'_, P>, run: &Path, notes: &[String]) -> usize {
+    if notes.is_empty() {
+        return 0;
+    }
+    if keep(d, run, notes, None) {
+        notes.len()
+    } else {
+        0
+    }
+}
+
+/// Keeps only the notes in `notes` that were not already persisted before dispatch (`already`),
+/// unless `held` holds the run's lock (under which the run's own notes file takes every note).
+fn keep_remaining<P>(
+    d: &Driver<'_, P>,
+    run: &Path,
+    notes: &[String],
+    already: usize,
+    held: Option<&Held>,
+) {
+    let to_keep = if held.is_some() {
+        notes
+    } else {
+        notes.get(already..).unwrap_or_default()
+    };
+    let _kept = keep(d, run, to_keep, held);
+}
+
 /// The degraded notes of a round no submit carries, kept in the run for the next submit to take
 /// (realm @nick/craft, node #752); notes that cannot be kept are said, so they are not lost unseen.
 /// Under the run's lock (`held`), in the run's own notes file, which the next step holding it
 /// reads — a recovery's refiling too; with no lock, set aside in a file of their own, which no
-/// step holding the run forgets unread.
-fn keep<P>(d: &Driver<'_, P>, run: &Path, notes: &[String], held: Option<&Held>) {
+/// step holding the run forgets unread. Returns whether `notes` are empty or were written.
+fn keep<P>(d: &Driver<'_, P>, run: &Path, notes: &[String], held: Option<&Held>) -> bool {
     let kept = match held {
         Some(_) => craft_step::noted::keep(run, notes),
         None => craft_step::noted::set_aside(run, notes).map(drop),
@@ -548,7 +664,9 @@ fn keep<P>(d: &Driver<'_, P>, run: &Path, notes: &[String], held: Option<&Held>)
             "⚠️ the round's degraded notes could not be kept for the resume ({why}); a resumed run will not say them: {}",
             notes.join(" | ")
         ));
+        return false;
     }
+    true
 }
 
 /// A round's start, said: the phase when it moved, then the round and its tasks.
