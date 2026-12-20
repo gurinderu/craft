@@ -26,6 +26,7 @@ fn request(id: &str) -> AgentRequest {
         allowed_tools: Vec::new(),
         cwd: PathBuf::from("/repo"),
         needs_skills: true,
+        extra_read_files: Vec::new(),
     }
 }
 

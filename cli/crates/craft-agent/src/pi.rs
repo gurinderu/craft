@@ -183,6 +183,7 @@ mod tests {
             allowed_tools: Vec::new(),
             cwd: PathBuf::from("/repo"),
             needs_skills: true,
+            extra_read_files: Vec::new(),
         };
         let argv = Pi::argv(&request);
         assert_eq!(
@@ -230,6 +231,7 @@ mod tests {
             allowed_tools: Vec::new(),
             cwd: PathBuf::from("/repo"),
             needs_skills: true,
+            extra_read_files: Vec::new(),
         };
         let (argv, stdin) = Pi::invocation(&request);
         assert!(

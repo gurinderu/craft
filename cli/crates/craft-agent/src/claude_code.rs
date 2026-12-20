@@ -113,6 +113,7 @@ mod tests {
             allowed_tools: vec!["Read".into(), "Bash(git *)".into()],
             cwd: PathBuf::from("."),
             needs_skills: true,
+            extra_read_files: Vec::new(),
         }
     }
 

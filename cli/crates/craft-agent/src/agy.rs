@@ -8,7 +8,7 @@ mod watch;
 pub use page::pi_diagnostics;
 
 use std::io::Write;
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 use std::time::Duration;
 
 use serde_json::json;
@@ -52,13 +52,100 @@ pub struct Agy {
     pub skills: PathBuf,
 }
 
-fn settings() -> String {
+fn has_windows_drive_prefix(text: &str) -> bool {
+    let mut chars = text.chars();
+    matches!(
+        (chars.next(), chars.next(), chars.next()),
+        (Some(drive), Some(':'), Some('\\')) if drive.is_ascii_alphabetic()
+    )
+}
+
+/// Strip Windows `\\?\` verbatim prefixes emitted by `std::fs::canonicalize`
+/// (`\\?\UNC\server\share\...` -> `\\server\share\...`, `\\?\C:\...` -> `C:\...`),
+/// returning any other path unchanged.
+#[must_use]
+pub fn strip_windows_verbatim(path: &Path) -> PathBuf {
+    let Some(text) = path.to_str() else {
+        return path.to_path_buf();
+    };
+    let Some(rest) = text.strip_prefix(r"\\?\") else {
+        return path.to_path_buf();
+    };
+    if let Some(unc) = rest
+        .strip_prefix(r"UNC\")
+        .or_else(|| rest.strip_prefix(r"unc\"))
+    {
+        return PathBuf::from(format!(r"\\{unc}"));
+    }
+    if has_windows_drive_prefix(rest) {
+        return PathBuf::from(rest);
+    }
+    path.to_path_buf()
+}
+
+fn has_traversal_segment(path: &Path) -> bool {
+    if path
+        .components()
+        .any(|c| matches!(c, Component::ParentDir | Component::CurDir))
+    {
+        return true;
+    }
+    path.as_os_str()
+        .as_encoded_bytes()
+        .split(|&b| b == b'/' || (cfg!(windows) && b == b'\\'))
+        .any(|seg| seg == b"." || seg == b"..")
+}
+
+const fn is_unsafe_rule_char(c: char) -> bool {
+    c.is_control()
+        || matches!(c, '(' | ')' | '*' | '?' | '[' | ']' | '{' | '}')
+        || (cfg!(not(windows)) && c == '\\')
+}
+
+fn read_rule(path: &Path) -> Option<String> {
+    if !path.is_absolute() || has_traversal_segment(path) {
+        return None;
+    }
+    let text = path.to_str()?;
+    if text.is_empty() || text.chars().any(is_unsafe_rule_char) {
+        return None;
+    }
+    Some(format!("read_file({text})"))
+}
+
+fn resolved_ancestor_rule(path: &Path) -> Option<String> {
+    let parent = path.parent()?;
+    let file_name = path.file_name()?;
+    let canonical_parent = std::fs::canonicalize(parent).ok()?;
+    let resolved = strip_windows_verbatim(&canonical_parent).join(file_name);
+    read_rule(&resolved)
+}
+
+fn settings(extra_read_files: &[PathBuf]) -> String {
+    let mut allow = vec!["command(*)".to_owned()];
+    let mut push_unique = |rule: String| {
+        if !allow.contains(&rule) {
+            allow.push(rule);
+        }
+    };
+    for path in extra_read_files {
+        let Some(rule) = read_rule(path) else {
+            continue;
+        };
+        if !std::fs::symlink_metadata(path).is_ok_and(|m| m.is_file()) {
+            continue;
+        }
+        push_unique(rule);
+        if let Some(canon_rule) = resolved_ancestor_rule(path) {
+            push_unique(canon_rule);
+        }
+    }
     json!({
         "agentMode": "",
         "toolPermission": "request-review",
         "allowNonWorkspaceAccess": false,
         "permissions": {
-            "allow": ["command(*)"],
+            "allow": allow,
             "deny": [
                 "download_url(*)",
                 "execute_url(*)",
@@ -74,6 +161,11 @@ fn settings() -> String {
 
 impl AgentBackend for Agy {
     async fn run(&self, request: &AgentRequest) -> Result<AgentReply, AgentError> {
+        let extra_read_files = if request.schema.is_some() {
+            request.extra_read_files.as_slice()
+        } else {
+            &[]
+        };
         let mut args = vec![
             "--input-format".into(),
             "stream-json".into(),
@@ -82,7 +174,7 @@ impl AgentBackend for Agy {
             "--disable-slash-commands".into(),
             "--sandbox".into(),
             "--settings".into(),
-            settings(),
+            settings(extra_read_files),
         ];
         if let Some(model) = &request.model {
             args.extend(["--model".into(), model.clone()]);
@@ -120,3 +212,7 @@ impl AgentBackend for Agy {
         reply::read(&output, request.schema.is_some())
     }
 }
+
+#[cfg(test)]
+#[path = "agy/settings_tests.rs"]
+mod settings_tests;

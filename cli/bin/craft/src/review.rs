@@ -135,6 +135,7 @@ async fn run_one<B: AgentBackend + 'static>(
         allowed_tools: spec.allowed_tools,
         cwd,
         needs_skills: true,
+        extra_read_files: Vec::new(),
     };
     let stopped_with = Cell::new(INTERRUPTED);
     let batch = run_until(

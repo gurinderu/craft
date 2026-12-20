@@ -67,6 +67,7 @@ fn request() -> AgentRequest {
         allowed_tools: Vec::new(),
         cwd: PathBuf::from("."),
         needs_skills: true,
+        extra_read_files: Vec::new(),
     }
 }
 

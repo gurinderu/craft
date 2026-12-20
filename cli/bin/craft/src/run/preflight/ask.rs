@@ -57,6 +57,7 @@ fn probe(ctx: &RoundCtx<'_>, (model, thinking): Sent, name: &str) -> AgentReques
         allowed_tools: Vec::new(),
         cwd: ctx.repo.to_path_buf(),
         needs_skills: true,
+        extra_read_files: Vec::new(),
     }
 }
 
