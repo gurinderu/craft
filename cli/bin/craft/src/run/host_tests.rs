@@ -1270,7 +1270,7 @@ fn agy_extra_read_dirs_rejects_escaped_symlinked_or_untrusted_prepared_entries_a
 
         // Intermediate symlink inside `cache_root` collapsing to a depth-1 leaf dir directly under
         // `cache_root`: `rel_norm` (`mid/leaf.0123456789ab@v1`) passes `is_cache_rel_path`, while
-        // `rel_canon` (`leaf.0123456789ab@v1`) has depth 1 and is rejected at `is_cache_rel_path(rel_canon)`.
+        // `rel_canon` (`leaf.0123456789ab@v1`) differs and is rejected by `paths_equal(rel_norm, rel_canon)`.
         let shallow_leaf = cache_root.join("leaf.0123456789ab@v1");
         std::fs::create_dir_all(&shallow_leaf).unwrap();
         let loop_mid = cache_root.join("mid");
@@ -1282,8 +1282,9 @@ fn agy_extra_read_dirs_rejects_escaped_symlinked_or_untrusted_prepared_entries_a
         assert!(std::fs::symlink_metadata(&collapses_to_shallow).is_ok_and(|m| m.is_dir()));
         let canon_cache = std::fs::canonicalize(&cache_root).unwrap();
         let canon_shallow = std::fs::canonicalize(&collapses_to_shallow).unwrap();
-        assert!(!craft_review::sources::spec::is_cache_rel_path(
-            canon_shallow.strip_prefix(&canon_cache).unwrap()
+        assert!(!craft_agent::agy::paths_equal(
+            collapses_to_shallow.strip_prefix(&cache_root).unwrap(),
+            canon_shallow.strip_prefix(&canon_cache).unwrap(),
         ));
 
         rejected.extend([
@@ -1323,10 +1324,11 @@ fn agy_extra_read_dirs_rejects_escaped_symlinked_or_untrusted_prepared_entries_a
     }
 }
 
-/// Pin `host.rs` canonical-path checks (`paths_equal(rel_norm, rel_canon)` and
-/// `is_cache_rel_path(rel_canon)`) under a custom cache root outside `.craft` whose basename
+/// Pin `host.rs::valid_prepared_dir`'s canonical-tail check (`canon == canon_cache` and
+/// `paths_equal(rel_norm, rel_canon)`) under a custom cache root outside `.craft` whose basename
 /// itself matches `is_cache_leaf`, so `rel_norm` passes `is_cache_rel_path`, `symlink_metadata`
-/// sees a real dir, and `is_sensitive_dir` returns `false`.
+/// sees a real dir, and `is_sensitive_dir` returns `false`, making `paths_equal(rel_norm, rel_canon)`
+/// the sole gate.
 #[cfg(unix)]
 #[test]
 fn agy_extra_read_dirs_rejects_symlink_collapse_to_cache_root_or_shallow_leaf() {

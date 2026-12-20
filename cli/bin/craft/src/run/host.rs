@@ -313,9 +313,7 @@ fn valid_prepared_dir(
     }
     let canon = craft_agent::agy::strip_windows_verbatim(&std::fs::canonicalize(&normalized).ok()?);
     let rel_canon = canon.strip_prefix(canon_cache).ok()?;
-    if !craft_agent::agy::paths_equal(rel_norm, rel_canon)
-        || !craft_review::sources::spec::is_cache_rel_path(rel_canon)
-    {
+    if !craft_agent::agy::paths_equal(rel_norm, rel_canon) {
         return None;
     }
     if craft_agent::agy::is_sensitive_dir(&normalized, &canon, home) {

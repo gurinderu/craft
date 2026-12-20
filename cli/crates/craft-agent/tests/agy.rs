@@ -1012,3 +1012,83 @@ async fn agy_omits_sensitive_extra_read_dirs_and_allows_craft_sources_repo() {
     );
     check_permissions(&flags);
 }
+
+#[tokio::test]
+async fn agy_reads_craft_sources_dir_env_var() {
+    if let Some(mode) = std::env::var_os("CRAFT_TEST_SOURCES_DIR_CHILD") {
+        let base =
+            std::path::PathBuf::from(std::env::var_os("CRAFT_TEST_SOURCES_DIR_BASE").unwrap());
+        let srv = base.join("srv");
+        let custom_sources = srv.join("custom-sources");
+        let host_dir = custom_sources.join("github.com");
+        let org_dir = host_dir.join("org");
+        let repo_dir = org_dir.join("repo.0123456789ab@v1");
+
+        let mut candidates = vec![
+            srv,
+            custom_sources.clone(),
+            host_dir.clone(),
+            org_dir,
+            repo_dir.clone(),
+        ];
+        #[cfg(unix)]
+        candidates.push(host_dir.join("public-org").join("secret.0123456789ab@v1"));
+
+        let run_dir = base.join(if mode == "fail-closed" {
+            "run-fail-closed"
+        } else {
+            "run-valid"
+        });
+        std::fs::create_dir_all(&run_dir).unwrap();
+        let agy = host(
+            &run_dir,
+            &format!("printf '%s\\n' \"$@\" > argv\necho '{GOOD}'"),
+        );
+        let mut req = request(&run_dir);
+        req.needs_skills = false;
+        req.extra_read_dirs = candidates;
+        agy.run(&req).await.unwrap();
+        let flags = std::fs::read_to_string(run_dir.join("argv")).unwrap();
+        if mode == "fail-closed" {
+            assert_eq!(add_dirs(&flags), Vec::<std::path::PathBuf>::new());
+        } else {
+            assert_eq!(add_dirs(&flags), vec![repo_dir]);
+        }
+        check_permissions(&flags);
+        return;
+    }
+
+    let tmp = tempfile::tempdir().unwrap();
+    let base = tmp.path();
+    let custom_sources = base.join("srv").join("custom-sources");
+    let repo_dir = custom_sources.join("github.com/org/repo.0123456789ab@v1");
+    std::fs::create_dir_all(&repo_dir).unwrap();
+    #[cfg(unix)]
+    {
+        let private_org = custom_sources.join("github.com/private-org");
+        let private_secret = private_org.join("secret.0123456789ab@v1");
+        std::fs::create_dir_all(&private_secret).unwrap();
+        std::os::unix::fs::symlink(&private_org, custom_sources.join("github.com/public-org"))
+            .unwrap();
+    }
+
+    let exe = std::env::current_exe().unwrap();
+    for (mode, sources_env) in [
+        ("valid", custom_sources.as_os_str()),
+        ("fail-closed", std::ffi::OsStr::new("relative/sources")),
+    ] {
+        let output = std::process::Command::new(&exe)
+            .args(["--exact", "agy_reads_craft_sources_dir_env_var"])
+            .env("CRAFT_TEST_SOURCES_DIR_CHILD", mode)
+            .env("CRAFT_TEST_SOURCES_DIR_BASE", base)
+            .env("CRAFT_SOURCES_DIR", sources_env)
+            .output()
+            .unwrap();
+        assert!(
+            output.status.success(),
+            "child mode={mode} failed:\nstdout:\n{}\nstderr:\n{}",
+            String::from_utf8_lossy(&output.stdout),
+            String::from_utf8_lossy(&output.stderr)
+        );
+    }
+}
