@@ -586,10 +586,11 @@ fn busy_text<P: Protocol>(run: &Path, doing: &str, why: &str, notes: &[String]) 
 }
 
 /// Runs preflight and, unless it stopped the round or a signal arrived, dispatches `tasks`.
-/// Persists any degraded preflight and `prepare()` notes before dispatching so a hard stop after an
-/// answer reaches disk cannot lose them on resume (realm @nick/craft, nodes #996, #1051). Returns
-/// `Err(code)` when a stopping signal arrived before dispatch; otherwise the round's result and the
-/// pre-dispatch degraded notes already on disk.
+///
+/// Persists degraded preflight, `prepare()`, and `AnsweredRefused` notes before recoverable answers
+/// reach disk so a hard stop cannot lose them on resume (realm @nick/craft, nodes #996, #1051).
+/// Returns `Err(code)` when a stopping signal arrived before dispatch; otherwise the round's result
+/// and the degraded notes already on disk.
 async fn run_checked<P: Protocol>(
     d: &Driver<'_, P>,
     run: &Path,
@@ -632,8 +633,8 @@ fn keep_before_dispatch<P>(d: &Driver<'_, P>, run: &Path, notes: &[String]) -> V
     }
 }
 
-/// Keeps only the notes in `notes` that were not already persisted before dispatch (`already`),
-/// unless `held` holds the run's lock (under which the run's own notes file takes every note).
+/// Keeps only the notes in `notes` that were not already persisted (`already`), unless `held`
+/// holds the run's lock (under which the run's own notes file takes every note).
 fn keep_remaining<P>(
     d: &Driver<'_, P>,
     run: &Path,

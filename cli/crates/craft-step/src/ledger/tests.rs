@@ -261,6 +261,8 @@ fn unmatched_launches_returns_only_launches_without_a_matching_attempt_id() {
         launched("dup", "t4"),
         launched("dup", "t4"),
         attempt_with_id(Some("dup"), "t4"),
+        launched("shared", "t5"),
+        attempt_with_id(Some("shared"), "t6"),
     ];
     let missing: Vec<(&str, &str)> = unmatched_launches(&lines)
         .into_iter()
@@ -268,6 +270,12 @@ fn unmatched_launches_returns_only_launches_without_a_matching_attempt_id() {
         .collect();
     assert_eq!(
         missing,
-        [("a1", "t1"), ("a3", "t2"), ("", "t3"), ("dup", "t4")]
+        [
+            ("a1", "t1"),
+            ("a3", "t2"),
+            ("", "t3"),
+            ("dup", "t4"),
+            ("shared", "t5"),
+        ]
     );
 }

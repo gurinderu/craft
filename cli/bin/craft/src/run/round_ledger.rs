@@ -24,7 +24,7 @@ struct State {
     errors: Vec<String>,
 }
 
-pub(crate) struct RoundLedger {
+pub(super) struct RoundLedger {
     run: PathBuf,
     host: Host,
     meta: HashMap<String, (Task, Placed)>,
@@ -32,7 +32,7 @@ pub(crate) struct RoundLedger {
 }
 
 impl RoundLedger {
-    pub(crate) fn new(
+    pub(super) fn new(
         run: &Path,
         host: Host,
         tasks: &[Task],
@@ -64,7 +64,7 @@ impl RoundLedger {
     }
 
     /// Appends a durable `launched` line before the host spawns `task_id`'s process.
-    pub(crate) fn record_launch(&self, task_id: &str) {
+    pub(super) fn record_launch(&self, task_id: &str) {
         let Some((task, placed)) = self.meta.get(task_id) else {
             return;
         };
@@ -80,7 +80,7 @@ impl RoundLedger {
     }
 
     /// Appends the `refused` completion line for an attempt the pace is asking again.
-    pub(crate) fn record_refused(&self, task_id: &str, spent: Spent) {
+    pub(super) fn record_refused(&self, task_id: &str, spent: Spent) {
         let Some((task, placed)) = self.meta.get(task_id) else {
             return;
         };
@@ -94,7 +94,7 @@ impl RoundLedger {
     }
 
     /// Appends the final `attempt` line for `task` before any recoverable answer file is written.
-    pub(crate) fn record_completion(
+    pub(super) fn record_completion(
         &self,
         task: &Task,
         placed: &Placed,
@@ -115,7 +115,7 @@ impl RoundLedger {
     }
 
     /// Returns distinct ledger append errors seen during this round.
-    pub(crate) fn take_errors(&self) -> Vec<String> {
+    pub(super) fn take_errors(&self) -> Vec<String> {
         let mut state = self.state.lock().unwrap_or_else(PoisonError::into_inner);
         std::mem::take(&mut state.errors)
     }

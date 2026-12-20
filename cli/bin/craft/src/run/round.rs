@@ -24,7 +24,7 @@ use craft_agent::pace::Pace;
 use craft_agent::runner::{Batch, run_paced};
 use craft_agent::{AgentBackend, AgentError, AgentReply, AgentRequest, Spent};
 
-use super::attempt::Said;
+use super::attempt::{Placed, Said};
 use super::deadline::deadline_of;
 use super::events::Event;
 use super::host::Host;
@@ -78,7 +78,8 @@ pub(crate) struct RoundResult {
     pub(crate) host_errors: Vec<String>,
     /// No task of the round answered.
     pub(crate) all_died: bool,
-    /// Pre-dispatch `prepare()` degraded notes already persisted via `noted::set_aside`.
+    /// Round degraded notes already persisted via `noted::set_aside` (`prepare()` and
+    /// `AnsweredRefused`).
     pub(crate) kept_degraded: Vec<String>,
     /// Distinct task-ledger append failures seen during the round.
     pub(crate) ledger_errors: Vec<String>,
@@ -116,9 +117,9 @@ impl<B: AgentBackend> AgentBackend for Gated<B> {
     }
 }
 
-/// Persists pre-dispatch `prepare()` degraded notes before any task is spawned so a hard stop
-/// after an answer lands cannot lose them on resume (realm @nick/craft, node #1051).
-fn persist_prepared_notes(run: &Path, notes: &[String], log: &dyn Fn(&str)) -> Vec<String> {
+/// Persists degraded notes via `noted::set_aside` before any recoverable answer lands on disk so a
+/// hard stop cannot lose them on resume (realm @nick/craft, node #1051).
+fn persist_degraded_notes(run: &Path, notes: &[String], log: &dyn Fn(&str)) -> Vec<String> {
     if notes.is_empty() {
         return Vec::new();
     }
@@ -143,7 +144,7 @@ pub(crate) async fn run_round<B: AgentBackend + 'static>(
 ) -> RoundResult {
     let prepared = prepare(tasks, ctx);
     let notes = prepared.notes(round, ctx.host.name());
-    let kept_degraded = persist_prepared_notes(run, &notes, ctx.log);
+    let mut kept_degraded = persist_degraded_notes(run, &notes, ctx.log);
     let Prepared {
         requests,
         ran,
@@ -192,21 +193,14 @@ pub(crate) async fn run_round<B: AgentBackend + 'static>(
     );
     let replies = stopped_replies(batch, &heard.started);
     let gave_up = gave_up_of(&heard.refused, &ran);
-    let mut host_errors = Vec::new();
-    for ((i, reply), placed) in ran.into_iter().zip(replies).zip(&asked) {
-        if let Some(task) = tasks.get(i) {
-            let said = said_of(&reply, gave_up.get(&i));
-            let reported = reply
-                .as_ref()
-                .err()
-                .and_then(|e| super::provider::reported(ctx.host, e));
-            let planned = plan_outcome(task, reply, ctx.host);
-            ledger.record_completion(task, placed, &said, &planned.outcome);
-            let o = planned.write(task);
-            host_errors.extend(host_error(&task.id, &o, reported));
-            outcomes.insert(i, o);
-        }
-    }
+    let (host_errors, refused_kept) = finish_replies(
+        run,
+        tasks,
+        (ran, replies, &asked),
+        (&gave_up, &ledger, ctx),
+        &mut outcomes,
+    );
+    kept_degraded.extend(refused_kept);
     let mut r = gather(tasks, &outcomes, notes, ctx.host.name(), ctx.log);
     r.kept_degraded = kept_degraded;
     r.ledger_errors = ledger.take_errors();
@@ -218,6 +212,53 @@ pub(crate) async fn run_round<B: AgentBackend + 'static>(
         (ctx.emit)(Event::UsageLimit { text: text.clone() });
     }
     r
+}
+
+/// Records all completion attempts, persists `AnsweredRefused` degraded notes via
+/// `noted::set_aside`, and only then writes recoverable answer files to disk.
+fn finish_replies(
+    run: &Path,
+    tasks: &[Task],
+    (ran, replies, asked): (Vec<usize>, Vec<Result<AgentReply, AgentError>>, &[Placed]),
+    (gave_up, ledger, ctx): (&BTreeMap<usize, Spent>, &RoundLedger, &RoundCtx<'_>),
+    outcomes: &mut BTreeMap<usize, Outcome>,
+) -> (Vec<String>, Vec<String>) {
+    let mut planned = Vec::with_capacity(ran.len());
+    for ((i, reply), placed) in ran.into_iter().zip(replies).zip(asked) {
+        if let Some(task) = tasks.get(i) {
+            let said = said_of(&reply, gave_up.get(&i));
+            let reported = reply
+                .as_ref()
+                .err()
+                .and_then(|e| super::provider::reported(ctx.host, e));
+            let plan = plan_outcome(task, reply, ctx.host);
+            ledger.record_completion(task, placed, &said, &plan.outcome);
+            planned.push((i, task, plan, reported));
+        }
+    }
+    let refused: Vec<(&str, &[String])> = planned
+        .iter()
+        .filter_map(|(_, task, plan, _)| match &plan.outcome {
+            Outcome::AnsweredRefused(denials) => Some((task.label.as_str(), denials.as_slice())),
+            Outcome::Answered
+            | Outcome::Abandoned
+            | Outcome::Limit(_)
+            | Outcome::Login(_)
+            | Outcome::Gone(_)
+            | Outcome::Unanswered { .. }
+            | Outcome::NotStarted
+            | Outcome::Blocked(_) => None,
+        })
+        .collect();
+    let refused_kept =
+        persist_degraded_notes(run, &refused_notes(ctx.host.name(), &refused), ctx.log);
+    let mut host_errors = Vec::new();
+    for (i, task, plan, reported) in planned {
+        let o = plan.write(task);
+        host_errors.extend(host_error(&task.id, &o, reported));
+        outcomes.insert(i, o);
+    }
+    (host_errors, refused_kept)
 }
 
 /// Each request's outcome; when a stop cut the batch short, one whose run it cut off failed as

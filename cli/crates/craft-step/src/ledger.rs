@@ -55,19 +55,22 @@ pub fn append(dir: &Path, lines: &[Line]) -> std::io::Result<()> {
     f.sync_data()
 }
 
-/// Launches whose `attempt_id` has no matching `Attempt` line in `lines`, in appearance order.
+/// Launches whose `(id, attempt_id)` has no matching `Attempt` line in `lines`, in appearance
+/// order.
 ///
-/// Each non-empty [`Attempt::attempt_id`] cancels at most one [`Launched`] line carrying that id,
-/// so an interrupted process or lost completion append stays identifiable as an unknown spend even
-/// when a later retry succeeds (realm @nick/craft, node #954).
+/// Each non-empty [`Attempt::attempt_id`] cancels at most one [`Launched`] line carrying the same
+/// task `id` and `attempt_id`, so an interrupted process or lost completion append stays
+/// identifiable as an unknown spend even when a later retry succeeds — and a malformed ledger
+/// reusing an `attempt_id` across tasks cannot cancel the wrong task's launch (realm @nick/craft,
+/// node #954).
 #[must_use]
 pub fn unmatched_launches(lines: &[Line]) -> Vec<&Launched> {
-    let mut completed: HashMap<&str, usize> = HashMap::new();
+    let mut completed: HashMap<(&str, &str), usize> = HashMap::new();
     for line in lines {
         if let Line::Attempt(a) = line
-            && let Some(id) = a.attempt_id.as_deref().filter(|s| !s.is_empty())
+            && let Some(attempt_id) = a.attempt_id.as_deref().filter(|s| !s.is_empty())
         {
-            *completed.entry(id).or_default() += 1;
+            *completed.entry((a.id.as_str(), attempt_id)).or_default() += 1;
         }
     }
     lines
@@ -77,7 +80,7 @@ pub fn unmatched_launches(lines: &[Line]) -> Vec<&Launched> {
                 return None;
             };
             if !l.attempt_id.is_empty()
-                && let Some(left) = completed.get_mut(l.attempt_id.as_str())
+                && let Some(left) = completed.get_mut(&(l.id.as_str(), l.attempt_id.as_str()))
                 && *left > 0
             {
                 *left -= 1;

@@ -27,9 +27,10 @@ pub enum Line {
     Verified(Verified),
 }
 
-/// One process a host driver is about to start for a task, written before the process is spawned so
-/// a hard stop or a lost completion append leaves the attempt identifiable as an unknown spend
-/// (realm @nick/craft, node #954).
+/// One process a host driver is about to start for a task.
+///
+/// Written before the process is spawned so a hard stop or a lost completion append leaves the
+/// attempt identifiable as an unknown spend (realm @nick/craft, node #954).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Launched {
