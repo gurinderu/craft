@@ -67,7 +67,7 @@ fn thinking_of(
 fn host_with(args: &HostArgs, env: &dyn Fn(&str) -> Option<String>) -> Result<Host, String> {
     let (name, command) = match args.backend {
         HostKind::Codex => (r"^[\w.:/-]{1,80}$", "codex"),
-        HostKind::Agy => (r"^[a-zA-Z0-9][a-zA-Z0-9._:/-]{0,119}$", "agy"),
+        HostKind::Agy => (super::agy::MODEL_RE, "agy"),
         HostKind::Pi => (r"^[\w.:/@*-]{1,120}$", "pi"),
         // `provider/model`, a `#variant` allowed (opencode 2.x).
         HostKind::OpenCode => (r"^[\w.@-]{1,60}/[\w.:/@#-]{1,120}$", "opencode"),
@@ -92,7 +92,23 @@ fn host_with(args: &HostArgs, env: &dyn Fn(&str) -> Option<String>) -> Result<Ho
         delegate: None,
         opencode_server: None,
         identity: crate::run::identity::Identity::default(),
+        derived_models: Vec::new(),
     })
+}
+
+/// The raw `--models` value, else `CRAFT_<HOST>_MODELS`, when it names one bare model slug
+/// (no `tier=model` pairs) and is non-empty.
+pub(super) fn bare_model_spec(args: &HostArgs) -> Option<String> {
+    bare_model_spec_with(args, &|what| host_env(args.backend, what))
+}
+
+pub(super) fn bare_model_spec_with(
+    args: &HostArgs,
+    env: &dyn Fn(&str) -> Option<String>,
+) -> Option<String> {
+    let raw = args.models.clone().or_else(|| env("MODELS"))?;
+    let trimmed = raw.trim();
+    (!trimmed.is_empty() && !trimmed.contains('=')).then(|| trimmed.to_owned())
 }
 
 /// What finds the host's own copy, each copy it passes over said in the log it is given.

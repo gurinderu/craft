@@ -106,10 +106,10 @@ fn refused(sink: &Sink, why: &anyhow::Error) -> Result<ExitCode> {
 }
 
 /// A stop signal received before the loop started: nothing ran, exit with the signal's code.
-fn signalled(sink: &Sink, code: u8) -> Result<ExitCode> {
+fn stopped_before_start(sink: &Sink, code: u8) -> Result<ExitCode> {
     super::ended(
         sink,
-        &format!("Triage run was stopped by a signal (exit {code}). Nothing ran."),
+        &format!("Triage stopped: triage run was stopped by a signal (exit {code}). Nothing ran."),
         Event::TriageResult {
             plan_file: None,
             summary: None,
@@ -144,16 +144,17 @@ pub(crate) async fn run(args: RunArgs) -> Result<ExitCode> {
         Ok(o) => o,
         Err(e) => return refused(&sink, &e),
     };
-    // Registered after any stdin read (#735) and before `ready` can spawn an ephemeral server.
+    // Registered after any stdin read (#735) and before `ready` can spawn an ephemeral server or
+    // `agy models`.
     let stop = super::stopping();
     let p = match prepare::host(opts, &sink, &stop).await {
         Ok(p) => p,
         Err(super::ReadyError::Refused(why)) => return refused(&sink, &anyhow::Error::msg(why)),
-        Err(super::ReadyError::Signalled(code)) => return signalled(&sink, code),
+        Err(super::ReadyError::Signalled(code)) => return stopped_before_start(&sink, code),
     };
     if let Some(code) = *stop.borrow() {
         p.host.shutdown_server().await;
-        return signalled(&sink, code);
+        return stopped_before_start(&sink, code);
     }
     let again = |dir: &str| format!("`{}`", p.driven.command("triage", Path::new(dir)));
     let log = |line: &str| sink.log(line);

@@ -51,6 +51,9 @@ pub(crate) struct Host {
     pub(crate) opencode_server: Option<Arc<craft_agent::opencode::Server>>,
     /// What the host said of itself once for the run, which every attempt line carries.
     pub(crate) identity: super::identity::Identity,
+    /// Distinct model slugs auto-derived for `agy` tiers, probed together at preflight so an
+    /// unavailable derived tier stops the run before any task runs (realm `@nick/craft`, #1050).
+    pub(crate) derived_models: Vec<String>,
 }
 
 impl Host {

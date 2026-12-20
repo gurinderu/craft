@@ -175,6 +175,7 @@ fn a_run_asked_again_is_its_own_attempt_and_the_given_up_one_lends_its_spend() {
         delegate: None,
         opencode_server: None,
         identity: crate::run::identity::Identity::default(),
+        derived_models: Vec::new(),
     };
     let tasks: Vec<Task> = ["a", "b", "c"].into_iter().map(task).collect();
     let spent = |cost| Spent {
@@ -235,6 +236,7 @@ fn the_given_up_run_carries_its_refusal_s_spend() {
         delegate: None,
         opencode_server: None,
         identity: crate::run::identity::Identity::default(),
+        derived_models: Vec::new(),
     };
     let spent = Spent {
         usage: None,
@@ -341,6 +343,7 @@ fn a_stop_fails_the_run_it_cut_off_and_leaves_the_waiting_one_never_started() {
         delegate: None,
         opencode_server: None,
         identity: crate::run::identity::Identity::default(),
+        derived_models: Vec::new(),
     };
     let [cut, waiting]: [Result<AgentReply, AgentError>; 2] = replies.try_into().unwrap();
     let cut = outcome_of(&task("a"), cut, &host);

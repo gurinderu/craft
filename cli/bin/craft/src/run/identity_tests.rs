@@ -16,6 +16,7 @@ fn host(kind: HostKind, command: PathBuf) -> Host {
         delegate: None,
         opencode_server: None,
         identity: Identity::default(),
+        derived_models: Vec::new(),
     }
 }
 

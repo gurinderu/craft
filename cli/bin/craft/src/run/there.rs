@@ -86,6 +86,7 @@ esac
             delegate: None,
             opencode_server: None,
             identity: crate::run::identity::Identity::default(),
+            derived_models: Vec::new(),
         }
     }
 
@@ -164,6 +165,7 @@ esac
             delegate: None,
             opencode_server: None,
             identity: crate::run::identity::Identity::default(),
+            derived_models: Vec::new(),
         };
         let (_tx, stop) = tokio::sync::watch::channel(None);
         let there = host_in(

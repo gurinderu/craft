@@ -73,7 +73,8 @@ pub(super) fn start_options(mut a: RunArgs) -> Result<Options> {
     })
 }
 
-/// Prepares the host (including any ephemeral OpenCode 2.x server) under the installed stop watch.
+/// Prepares the host (including any ephemeral OpenCode 2.x server or `agy models` lookup) under
+/// the installed stop watch.
 pub(super) async fn host(
     opts: Options,
     sink: &Sink,
@@ -93,8 +94,18 @@ pub(super) async fn host(
     let saved =
         crate::run::rerun::saved_root(resumed.as_ref().and_then(|s| s.args.craft_root.as_deref()));
     let given = a.start.craft_root.as_deref();
-    let (concurrency, host, root) =
-        crate::run::ready(&a.host, (given, saved.as_deref()), &repo, sink, stop).await?;
+    let (concurrency, host, root) = crate::run::ready(
+        &a.host,
+        (given, saved.as_deref()),
+        &repo,
+        sink,
+        (&crate::run::models::OPUS_SONNET, stop),
+    )
+    .await?;
+    if let Some(code) = *stop.borrow() {
+        host.shutdown_server().await;
+        return Err(ReadyError::Signalled(code));
+    }
     let gave = a.start.no_recall || a.start.prior_decisions.is_some();
     let unreachable = match &resumed {
         None => crate::run::pinned::refusal_in(&host, &repo, gave),

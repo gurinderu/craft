@@ -184,8 +184,8 @@ async fn ready_with(
         (cli.run.start.craft_root.as_deref(), None),
         repo,
         &Sink::new(false),
+        (&super::super::models::TIERS, &stop),
         found,
-        &stop,
     )
     .await
     .unwrap();
@@ -357,8 +357,8 @@ async fn a_codex_pi_or_delegated_run_never_asks_for_opencode_s_package() {
             (None, None),
             d.path(),
             &Sink::new(json),
+            (&super::super::models::TIERS, &stop),
             found,
-            &stop,
         )
         .await
         .unwrap();

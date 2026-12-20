@@ -6,6 +6,7 @@
 //! had nothing to review), 1 on one cut short or stopped, 2 on an argument or a host refused
 //! before anything ran.
 
+mod agy;
 mod args;
 mod attempt;
 pub(crate) mod audit;
@@ -138,9 +139,10 @@ pub struct HostArgs {
     /// (`CODEX`, `PI`, `OPENCODE`, `AGY`), else 4.
     #[arg(long, value_parser = clap::value_parser!(u8).range(1..=16))]
     pub concurrency: Option<u8>,
-    /// The host's model for the binary's Claude tiers: one name for every tier, or
-    /// `opus=<model>,sonnet=<model>,haiku=<model>` (any of them; opencode's as
-    /// `provider/model`); absent, `CRAFT_<HOST>_MODELS`, else the host's own configured model.
+    /// The host's model for the binary's Claude tiers: one name for every tier (on agy, verified
+    /// lower tiers are derived from `agy models`), or `opus=<model>,sonnet=<model>,haiku=<model>`
+    /// (any of them; opencode's as `provider/model`); absent, `CRAFT_<HOST>_MODELS`, else the
+    /// host's own configured model.
     #[arg(long)]
     pub models: Option<String>,
     /// pi only: how hard each tier's model thinks — one level for every tier, or
@@ -219,8 +221,8 @@ fn refused(sink: &Sink, why: &str) -> Result<ExitCode> {
     )
 }
 
-/// A stop signal received before the loop started: nothing ran, exit with the signal's code.
-fn signalled(sink: &Sink, code: u8) -> Result<ExitCode> {
+/// A stop signal caught before anything ran: its answer and the last event, with the signal's exit.
+fn stopped_before_start(sink: &Sink, code: u8) -> Result<ExitCode> {
     ended(
         sink,
         &report::stopped_answer(&format!(
@@ -257,9 +259,9 @@ async fn ready(
     roots: (Option<&Path>, Option<&Path>),
     repo: &Path,
     sink: &Sink,
-    stop: &tokio::sync::watch::Receiver<Option<u8>>,
+    scope: (&[&str], &tokio::sync::watch::Receiver<Option<u8>>),
 ) -> Result<(NonZeroUsize, Host, PathBuf), ReadyError> {
-    ready_among(args, roots, repo, sink, args::FOUND, stop).await
+    ready_among(args, roots, repo, sink, scope, args::FOUND).await
 }
 
 /// [`ready`] with the roots above the executable and in Claude Code's cache found by `found`.
@@ -268,8 +270,8 @@ async fn ready_among(
     (given, saved): (Option<&Path>, Option<&Path>),
     repo: &Path,
     sink: &Sink,
+    (tiers, stop): (&[&str], &tokio::sync::watch::Receiver<Option<u8>>),
     found: args::Finders<'_>,
-    stop: &tokio::sync::watch::Receiver<Option<u8>>,
 ) -> Result<(NonZeroUsize, Host, PathBuf), ReadyError> {
     let (concurrency, mut host) = concurrency_of(args)
         .and_then(|c| Ok((c, host_of(args)?)))
@@ -305,10 +307,31 @@ async fn ready_among(
     } else {
         root_among(given, saved, None, found).map_err(ReadyError::Refused)?
     };
+    if host.kind == HostKind::Agy
+        && let Some(anchor) = args::bare_model_spec(args)
+    {
+        agy::resolve_tiers(&mut host, &anchor, repo, tiers, Some(stop)).await;
+    }
+    if let Some(code) = *stop.borrow() {
+        host.shutdown_server().await;
+        return Err(ReadyError::Signalled(code));
+    }
     host.identity = known;
     // Said once the host is ready, so a refusal before it stays the stream's one event.
     sink.log(&format!("craft plugin root: {}", root.display()));
+    if !host.derived_models.is_empty() {
+        sink.log(&agy::tiers_summary(&host.models, tiers));
+    }
     Ok((concurrency, host, root))
+}
+
+/// Why a start or resume is refused on pinned MCP memory, if it is.
+fn pinned_refusal(host: &Host, repo: &Path, here: &Path, args: &RunArgs) -> Option<String> {
+    let gave = args.start.no_recall || args.start.prior_decisions.is_some();
+    match args.run.as_deref() {
+        None => pinned::refusal_in(host, repo, gave),
+        Some(dir) => pinned::resumed::resume_refusal_in(host, here, pinned::resumed::review(dir)),
+    }
 }
 
 fn stopping() -> tokio::sync::watch::Receiver<Option<u8>> {
@@ -359,27 +382,29 @@ pub async fn run(mut args: RunArgs) -> Result<ExitCode> {
     // node #855).
     let saved = rerun::review_root(args.run.as_deref());
     let given = args.start.craft_root.as_deref();
-    let (concurrency, host, root) =
-        match ready(&args.host, (given, saved.as_deref()), &repo, &sink, &stop).await {
-            Ok(s) => s,
-            Err(ReadyError::Refused(why)) => return refused(&sink, &why),
-            Err(ReadyError::Signalled(code)) => return signalled(&sink, code),
-        };
+    let (concurrency, host, root) = match ready(
+        &args.host,
+        (given, saved.as_deref()),
+        &repo,
+        &sink,
+        (&models::TIERS, &stop),
+    )
+    .await
+    {
+        Ok(s) => s,
+        Err(ReadyError::Refused(why)) => return refused(&sink, &why),
+        Err(ReadyError::Signalled(code)) => return stopped_before_start(&sink, code),
+    };
     // A signal that arrived during or right after readiness stops the run before anything runs or
     // publishes (including `--run <dir> --comment`).
     if let Some(code) = *stop.borrow() {
         host.shutdown_server().await;
-        return signalled(&sink, code);
+        return stopped_before_start(&sink, code);
     }
     // The tasks start in the repository the run reviews: on a resume, the one it recorded
     // (drive.rs), wherever the resume is started from; a start roots its host binary itself.
     let here = rerun::review_repo(args.run.as_deref()).unwrap_or_else(|| repo.clone());
-    let gave = args.start.no_recall || args.start.prior_decisions.is_some();
-    let unreachable = match args.run.as_deref() {
-        None => pinned::refusal_in(&host, &repo, gave),
-        Some(dir) => pinned::resumed::resume_refusal_in(&host, &here, pinned::resumed::review(dir)),
-    };
-    if let Some(why) = unreachable {
+    if let Some(why) = pinned_refusal(&host, &repo, &here, &args) {
         host.shutdown_server().await;
         return refused(&sink, &why);
     }

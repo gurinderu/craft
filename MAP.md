@@ -666,7 +666,12 @@ the review footer's channel (`progress-rpc.ts`), an absent or failing binary onc
 `integrations/agy/package.sh` builds a local plugin directory with `plugin.json`, three public skills
 (`craft-review`, `craft-triage`, `craft-audit`), `launch.md` and `run.sh`. Its private `craft/` tree
 holds the versioned binary wrapper, agents, skills and content. `run.sh` sets that root before calling the
-shared native driver with `--backend agy`. `cli/crates/craft-agent/src/agy.rs` sends one user event on stdin
+shared native driver with `--backend agy`. For a single bare `--models <slug>` (or `CRAFT_AGY_MODELS`),
+`cli/bin/craft/src/run/agy.rs` (`agy/tiers.rs`) queries `agy models` once per run via `craft_agent::agy::models_output`
+and derives verified lower `sonnet`/`haiku` tiers within the same Gemini or Claude family (falling back monotonically
+`haiku` -> `sonnet` -> anchor when a candidate is absent from the catalog, or to the anchor if `agy models` fails;
+each distinct derived slug used by the command is probed up-front by `run/preflight.rs`, which stops the run on a
+refusal), while preserving explicit `tier=model` specs and omitted `--models` untouched (`agy_tests.rs`). `cli/crates/craft-agent/src/agy.rs` sends one user event on stdin
 and the schema by file; `agy/reply.rs` reads the terminal result, tool errors and usage; `agy/watch.rs`
 runs an incremental column-0 stderr login-prompt watcher (`agy/watch_tests.rs` exercises it).
 `agy/page.rs` filters proxy responses from diagnostics, with `agy::pi_diagnostics` for Pi's narrower page

@@ -28,6 +28,7 @@ fn host(kind: HostKind) -> Host {
         delegate: None,
         opencode_server: None,
         identity: crate::run::identity::Identity::default(),
+        derived_models: Vec::new(),
     }
 }
 

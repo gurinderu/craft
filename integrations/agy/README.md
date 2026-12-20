@@ -33,10 +33,15 @@ sh "$root/run.sh" triage --report "$PWD/report.md"
 sh "$root/run.sh" audit --path src
 ```
 
-Each command runs `craft <kind> run --backend agy`. Use `--models <slug>` from `agy models`, or omit it
-for the host default. Model probes and each attempt use a fresh process and your account. On interruption
-use `sh "$root/run.sh" <kind> --run <directory>` with the host options from the resume hint.
-For a pinned MCP store, supply the records from the calling session as [launch.md](launch.md) describes.
+Each command runs `craft <kind> run --backend agy`. Pass `--models <slug>` from `agy models` to pin the
+heavy (`opus`) tier and auto-derive verified cheaper `sonnet` and `haiku` tiers from `agy models` (falling
+back monotonically `haiku` -> `sonnet` -> `<slug>` when a candidate is absent from the catalog, or to `<slug>`
+if `agy models` is unavailable), pass explicit per-tier pairs `--models opus=<slug>,sonnet=<slug>,haiku=<slug>`
+to keep exact choices untouched, or omit `--models` for the host default. Preflight probes every distinct
+derived slug the command uses before the first task runs and stops the run if the provider refuses one.
+Model probes and each attempt use a fresh process and your account. On interruption use `sh "$root/run.sh" <kind> --run <directory>`
+with the host options from the resume hint. For a pinned MCP store, supply the records from the calling
+session as [launch.md](launch.md) describes.
 
 ## Permissions
 
