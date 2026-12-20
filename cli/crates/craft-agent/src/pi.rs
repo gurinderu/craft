@@ -113,6 +113,7 @@ impl AgentBackend for Pi {
             stderr: stderr(),
             stdout: said,
             errors: own.into_iter().collect(),
+            marks: Vec::new(),
             spent: Box::new(spent),
         };
         // A script can itself contain lines shaped like assistant events.

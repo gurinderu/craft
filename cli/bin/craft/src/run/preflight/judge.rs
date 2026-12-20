@@ -21,7 +21,9 @@ use super::super::host::Host;
 use super::super::limit::usage_limit_text;
 use super::super::outcome::{child_failure, one_line};
 use super::super::provider::{PAGE_MARK, balance_of, page, reported, status_line, usage_cap_of};
-use super::super::rate::{AGY_SELECTION, codex_own, codex_status, refusal_of, whole};
+use super::super::rate::{
+    AGY_SELECTION, codex_own, codex_own_lines, codex_status, refusal_of, whole,
+};
 
 /// What a probe came to.
 #[derive(Debug, PartialEq, Eq)]
@@ -185,23 +187,43 @@ fn marked(host: &Host, e: &AgentError, marks: &[Marks]) -> Option<Marked> {
                 page: kind.split("; ").any(|m| m == PAGE_MARK) || page(words),
             }
         }
-        (HostKind::OpenCode, AgentError::Quit { errors, .. }) => {
-            let mark = marks.last()?;
-            Marked {
-                status: mark.status.and_then(|s| u16::try_from(s).ok()),
-                typed: REFUSAL_TYPES.contains(&mark.kind.as_str()),
-                page: mark.page || page(errors.last().map_or("", String::as_str)),
+        (
+            HostKind::OpenCode,
+            AgentError::Quit {
+                errors,
+                marks: quit_marks,
+                ..
+            },
+        ) => {
+            let effective = if marks.is_empty() {
+                quit_marks.as_slice()
+            } else {
+                marks
+            };
+            let last_err = errors.last().map_or("", String::as_str);
+            match effective.last() {
+                Some(mark) => Marked {
+                    status: mark.status.and_then(|s| u16::try_from(s).ok()),
+                    typed: REFUSAL_TYPES.contains(&mark.kind.as_str()),
+                    page: mark.page || page(last_err),
+                },
+                None if page(last_err) => Marked {
+                    status: None,
+                    typed: false,
+                    page: true,
+                },
+                None => return None,
             }
         }
         (
             HostKind::Codex,
             AgentError::Quit { stderr, .. } | AgentError::NoAnswer { stderr, .. },
         ) => {
-            let line = plain::lines(stderr).rfind(|l| codex_own(l))?;
+            let (line, is_page) = codex_own_lines(stderr).pop()?;
             Marked {
                 status: codex_status(&line),
                 typed: false,
-                page: page(&line),
+                page: is_page,
             }
         }
         (HostKind::Agy, AgentError::Quit { errors, .. }) => {

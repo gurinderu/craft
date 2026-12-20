@@ -17,7 +17,9 @@ use super::HostKind;
 use super::host::Host;
 use super::limit::usage_limit_text;
 use super::outcome::{child_failure, one_line, runtime_words};
-use super::rate::{codex_own, codex_status, compiled, host_words, provider_line, whole};
+use super::rate::{
+    codex_own, codex_own_lines, codex_status, compiled, host_words, provider_line, whole,
+};
 
 /// How the stop names its cause, before the host's line.
 pub(crate) const BALANCE: &str = "the provider refused for its account's balance or quota: ";
@@ -91,6 +93,55 @@ fn continues_refusal(after: &str) -> bool {
     STARTERS.iter().any(|s| word.eq_ignore_ascii_case(s))
 }
 
+/// Whether `after` opens immediately with a plural count unit noun ("errors", "requests",
+/// "items", ...), distinguishing counted diagnostics ("402 Payment Required errors", "404 model
+/// not found errors") from genuine refusal tails ("402 Payment Required credits exhausted",
+/// "401 Invalid API key provided"; realm @nick/craft, nodes #1006, #1010).
+fn starts_with_count_unit(after: &str) -> bool {
+    const COUNT_UNITS: &[&str] = &[
+        "errors",
+        "requests",
+        "responses",
+        "events",
+        "failures",
+        "items",
+        "entries",
+        "lines",
+        "files",
+        "pages",
+        "calls",
+        "attempts",
+        "retries",
+        "checks",
+        "hits",
+        "counts",
+        "messages",
+        "records",
+        "results",
+        "cases",
+        "warnings",
+        "alerts",
+        "occurrences",
+        "instances",
+        "incidents",
+        "exceptions",
+        "faults",
+        "rejections",
+        "refusals",
+        "blocks",
+        "denials",
+    ];
+    let tail = after.trim_start();
+    if tail.is_empty() || !tail.starts_with(char::is_alphanumeric) {
+        return false;
+    }
+    let Some(first) = tail.split_whitespace().next() else {
+        return false;
+    };
+    let word = first.trim_end_matches(|c: char| !c.is_ascii_alphanumeric());
+    COUNT_UNITS.iter().any(|u| word.eq_ignore_ascii_case(u))
+}
+
 /// Strip an optional `HTTP` or `HTTP/<version>` prefix before a status line.
 fn without_http_prefix(line: &str) -> &str {
     let Some((prefix, rest)) = line.split_once(char::is_whitespace) else {
@@ -110,15 +161,23 @@ fn without_http_prefix(line: &str) -> &str {
 /// A number alone before arbitrary prose or counted units is not a status, even at the
 /// start of a failed message (realm @nick/craft, nodes #1006, #1010).
 fn leading_status(line: &str) -> Option<u16> {
-    static CLAUSE_REFUSAL: LazyLock<Option<Regex>> =
-        LazyLock::new(|| Regex::new(r"(?i)^you cannot\b").ok());
+    static CLAUSE_REFUSAL: LazyLock<Option<Regex>> = LazyLock::new(|| {
+        Regex::new(
+            r"(?ix) ^ (?:
+                you\ cannot |
+                invalid\ (?:api\ key|model|request) |
+                unknown\ model |
+                (?:the\ )?model\b.*\b(?:disabled|not\ (?:found|available|supported)|unavailable|does\ not\ exist)
+            )\b",
+        )
+        .ok()
+    });
     static REFUSAL: LazyLock<Option<Regex>> = LazyLock::new(|| {
         Regex::new(
             r"(?ix) ^ (?:
                 bad\ request | unauthorized | forbidden | (?:access|permission)\ denied |
                 not\ found | method\ not\ allowed | payload\ too\ large |
-                invalid\ (?:api\ key|model|request) | unknown\ model | unprocessable\ (?:content|entity) |
-                (?:the\ )?model\b.*\b(?:disabled|not\ (?:found|available|supported)|unavailable|does\ not\ exist)
+                unprocessable\ (?:content|entity)
             )\b",
         )
         .ok()
@@ -141,8 +200,11 @@ fn leading_status(line: &str) -> Option<u16> {
         402 => "payment required",
         429 => "too many requests",
         _ => {
-            if CLAUSE_REFUSAL.as_ref()?.is_match(rest) {
-                return Some(status);
+            if let Some(matched) = CLAUSE_REFUSAL.as_ref()?.find(rest) {
+                return rest
+                    .get(matched.end()..)
+                    .is_some_and(|after| !starts_with_count_unit(after))
+                    .then_some(status);
             }
             let matched = REFUSAL.as_ref()?.find(rest)?;
             return rest
@@ -154,7 +216,7 @@ fn leading_status(line: &str) -> Option<u16> {
     let (prefix, suffix) = rest.split_at_checked(reason.len())?;
     (prefix.eq_ignore_ascii_case(reason)
         && !suffix.starts_with(char::is_alphanumeric)
-        && continues_refusal(suffix))
+        && !starts_with_count_unit(suffix))
     .then_some(status)
 }
 
@@ -220,23 +282,19 @@ fn balance_status_line(host: &Host, e: &AgentError) -> Option<String> {
                 .flatten()
                 .map(|l| l.chars().take(200).collect())
         }
-        (HostKind::OpenCode, AgentError::Quit { errors, .. }) => errors.iter().find_map(|err| {
-            if page(err) {
-                return None;
-            }
-            let (_, marks) = err.rsplit_once(" (")?;
-            let marks = marks.strip_suffix(')')?;
-            marks
-                .split("; ")
-                .any(|m| m == craft_agent::opencode::stream::STATUS_402)
-                .then(|| plain::line(err).chars().take(200).collect())
-        }),
+        (HostKind::OpenCode, AgentError::Quit { errors, marks, .. }) => {
+            errors.iter().zip(marks.iter()).find_map(|(err, mark)| {
+                (!mark.page && !page(err) && mark.status == Some(402))
+                    .then(|| plain::line(err).chars().take(200).collect())
+            })
+        }
         (
             HostKind::Codex,
             AgentError::Quit { stderr, .. } | AgentError::NoAnswer { stderr, .. },
-        ) => plain::lines(stderr)
-            .find(|l| !page(l) && codex_status(l) == Some(402))
-            .map(|l| l.chars().take(200).collect()),
+        ) => codex_own_lines(stderr)
+            .into_iter()
+            .find(|(l, is_page)| !is_page && codex_status(l) == Some(402))
+            .map(|(l, _)| l.chars().take(200).collect()),
         (HostKind::Pi | HostKind::Agy, _) => status_line(host, e, |s| s == 402),
         _ => None,
     }

@@ -26,14 +26,22 @@ fn quit(stderr: &str, stdout: &str, errors: &[String]) -> AgentError {
         stderr: stderr.into(),
         stdout: stdout.into(),
         errors: errors.to_vec(),
+        marks: Vec::new(),
         spent: Box::default(),
     }
 }
 
 /// opencode's failed run printing `event`, as its backend reads it.
 fn opencode_quit(event: &str) -> AgentError {
-    let errors = stream::read(event).errors;
-    quit("", &errors.join("\n"), &errors)
+    let read = stream::read(event);
+    AgentError::Quit {
+        code: Some(1),
+        stderr: String::new(),
+        stdout: read.errors.join("\n"),
+        errors: read.errors,
+        marks: read.marks,
+        spent: Box::default(),
+    }
 }
 
 fn failed(subtype: &str) -> AgentError {
@@ -457,6 +465,27 @@ fn http_prefixed_statuses_are_parsed_without_matching_prose() {
         ("403 forbidden-widgets", None),
         ("403 forbidden and skipped files", None),
         ("402 Payment Required errors", None),
+        ("402 Payment Required requests", None),
+        ("404 model not found errors", None),
+        ("400 invalid request items", None),
+        ("400 invalid requests", None),
+        ("402 Payment Required credits exhausted", Some(402)),
+        ("402 Payment Required account suspended", Some(402)),
+        ("402 Payment Required: Insufficient Balance", Some(402)),
+        (
+            "404 The model `gpt-4` does not exist or you do not have access to it.",
+            Some(404),
+        ),
+        (
+            "403 The model `x` is disabled and cannot be used",
+            Some(403),
+        ),
+        ("401 Invalid API key provided", Some(401)),
+        ("400 Invalid model name", Some(400)),
+        ("400 Invalid request body", Some(400)),
+        ("400 Unknown model specified", Some(400)),
+        ("404 unknown model gpt-99", Some(404)),
+        ("400 invalid model foo", Some(400)),
         ("403 Forbidden", Some(403)),
         ("403 Forbidden after 3 attempts", Some(403)),
         ("403 Forbidden: invalid API key", Some(403)),
@@ -486,12 +515,24 @@ fn http_prefixed_statuses_are_parsed_without_matching_prose() {
 #[test]
 fn a_402_proxy_page_never_stops_normal_runs_as_a_balance_refusal() {
     let oc = host(OpenCode);
-    // OpenCode direct stream 402 HTML proxy page.
-    let event = r#"{"type":"error","error":{"type":"provider.quota","message":"Provider request failed with HTTP 402 (POST https://api.example/v1/messages)","status":402,"response":{"body":"<!DOCTYPE html><html><head><title>Proxy</title></head><body>402</body></html>"}}}"#;
-    let direct = opencode_quit(event);
-    assert_eq!(balance_of(&oc, &direct), None);
-    assert_eq!(usage_cap_of(&oc, &direct), None);
-    assert!(crate::run::rate::refusal_of(&oc, &Err(direct)).is_none());
+    // OpenCode direct stream HTML proxy pages where HTML lives only in `response.body`.
+    for event in [
+        r#"{"type":"error","error":{"type":"provider.quota","message":"Provider request failed with HTTP 402 (POST https://api.example/v1/messages)","status":402,"response":{"body":"<!DOCTYPE html><html><head><title>Proxy</title></head><body>402</body></html>"}}}"#,
+        r#"{"type":"error","error":{"type":"provider.quota","message":"","status":402,"response":{"body":"<!DOCTYPE html><html><body>Proxy</body></html>"}}}"#,
+        r#"{"type":"error","error":{"type":"provider.quota","status":402,"response":{"body":"<html><body>Proxy</body></html>"}}}"#,
+        r#"{"type":"error","error":{"type":"provider.budget-limit","message":"","response":{"body":"<!DOCTYPE html><html><body>Proxy</body></html>"}}}"#,
+        r#"{"type":"error","error":{"type":"provider.budget-limit","response":{"body":"<html><body>Proxy</body></html>"}}}"#,
+        r#"{"type":"error","error":{"type":"provider.quota","message":"Insufficient Balance","status":402,"response":{"body":"<!DOCTYPE html><html><body>Proxy</body></html>"}}}"#,
+        r#"{"type":"error","error":{"message":"Proxy error (status 402)","status":402,"response":{"body":"<html><body>Proxy</body></html>"}}}"#,
+    ] {
+        let direct = opencode_quit(event);
+        assert_eq!(balance_of(&oc, &direct), None, "{event}");
+        assert_eq!(usage_cap_of(&oc, &direct), None, "{event}");
+        assert!(
+            crate::run::rate::refusal_of(&oc, &Err(direct)).is_none(),
+            "{event}"
+        );
+    }
 
     // OpenCode direct Quit whose `errors` line itself contains HTML.
     let inline_html = quit(
@@ -516,14 +557,42 @@ fn a_402_proxy_page_never_stops_normal_runs_as_a_balance_refusal() {
             "{subtype}"
         );
     }
+}
 
-    // Codex 402 HTML proxy page.
-    let codex_page = quit(
+#[test]
+fn codex_single_and_multiline_402_proxy_pages_stop_nothing_while_bare_402_stops() {
+    for stderr in [
         "ERROR: unexpected status 402 Payment Required: <html><body>Proxy</body></html>, url: https://x",
-        "",
-        &[],
+        "ERROR: unexpected status 402 Payment Required:\n<!DOCTYPE html><html><body>Proxy</body></html>",
+        "ERROR: unexpected status 402 Payment Required: Insufficient Balance\n<!DOCTYPE html><html><body>Proxy</body></html>",
+    ] {
+        let codex_page = quit(stderr, "", &[]);
+        assert_eq!(stop(Codex, &codex_page), None, "{stderr}");
+        assert!(
+            crate::run::rate::refusal_of(&host(Codex), &Err(codex_page)).is_none(),
+            "{stderr}"
+        );
+        let no_answer_page = AgentError::NoAnswer {
+            stderr: stderr.into(),
+            stdout: String::new(),
+            spent: craft_agent::Spent::default(),
+        };
+        assert_eq!(stop(Codex, &no_answer_page), None, "{stderr}");
+        assert!(
+            crate::run::rate::refusal_of(&host(Codex), &Err(no_answer_page)).is_none(),
+            "{stderr}"
+        );
+    }
+
+    let codex_no_answer_402 = AgentError::NoAnswer {
+        stderr: codex_progress("ERROR: unexpected status 402 Payment Required"),
+        stdout: String::new(),
+        spent: craft_agent::Spent::default(),
+    };
+    assert_eq!(
+        stop(Codex, &codex_no_answer_402),
+        Some(said("ERROR: unexpected status 402 Payment Required"))
     );
-    assert_eq!(stop(Codex, &codex_page), None);
 }
 
 #[test]
@@ -534,6 +603,7 @@ fn a_402_prefix_or_quoted_status_does_not_stop_a_429_as_a_balance_refusal() {
         r#"{"type":"error","error":{"type":"provider.rate-limit","message":"throttled\n402: requests processed before throttling","status":429}}"#,
         r#"{"type":"error","error":{"type":"provider.rate-limit","message":"upstream reported status: 402 before throttling","status":429}}"#,
         r#"{"type":"error","error":{"type":"provider.rate-limit","message":"Upstream error (status 402)","status":429}}"#,
+        r#"{"type":"error","error":{"type":"provider.rate-limit","message":"Rate limit reached (status 402)"}}"#,
     ] {
         let e = opencode_quit(event);
         assert_eq!(balance_of(&oc, &e), None, "{event}");
@@ -541,6 +611,15 @@ fn a_402_prefix_or_quoted_status_does_not_stop_a_429_as_a_balance_refusal() {
             crate::run::rate::refusal_of(&oc, &Err(e)).is_some(),
             "{event}"
         );
+    }
+    // Untrusted "(status 402)" in message text without numeric status 402 never triggers balance_of.
+    for event in [
+        r#"{"type":"error","error":{"message":"Upstream error (status 402)"}}"#,
+        r#"{"type":"error","error":{"message":"Upstream error (status 402)","status":"429"}}"#,
+        r#"{"type":"error","error":{"type":"provider.rate-limit","message":"Upstream error (status 402)"}}"#,
+    ] {
+        let e = opencode_quit(event);
+        assert_eq!(balance_of(&oc, &e), None, "{event}");
     }
     for subtype in [
         "the child session failed (provider.quota; status 429): 402: requests processed before throttling",

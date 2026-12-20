@@ -78,6 +78,7 @@ impl AgentBackend for Provider {
                 stderr: "boom".into(),
                 stdout: String::new(),
                 errors: Vec::new(),
+                marks: Vec::new(),
                 spent: Box::default(),
             });
         }
@@ -93,6 +94,7 @@ impl AgentBackend for Provider {
                 stderr: format!("429 Too Many Requests{hint}"),
                 stdout: String::new(),
                 errors: Vec::new(),
+                marks: Vec::new(),
                 spent: Box::default(),
             });
         }

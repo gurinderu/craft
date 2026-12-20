@@ -224,6 +224,7 @@ impl OpenCode {
                 stderr: String::from_utf8_lossy(&output.stderr).trim().to_owned(),
                 stdout: said(&read.errors, &output.stdout),
                 errors: read.errors.clone(),
+                marks: read.marks,
                 spent: Box::new(spent),
             });
         }

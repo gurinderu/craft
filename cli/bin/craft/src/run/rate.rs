@@ -97,11 +97,32 @@ pub(super) fn codex_own(line: &str) -> bool {
     CODEX_ERROR.as_ref().is_some_and(|re| re.is_match(line))
 }
 
+/// Each of Codex's own provider error lines on `stderr` paired with whether that line or any
+/// non-`codex_own` continuation line before the next `codex_own` line carries an HTML proxy page
+/// (realm @nick/craft, node #1001).
+pub(super) fn codex_own_lines(stderr: &str) -> Vec<(String, bool)> {
+    let mut entries: Vec<(String, bool)> = Vec::new();
+    for line in plain::lines(stderr) {
+        if codex_own(&line) {
+            let is_page = page(&line);
+            entries.push((line, is_page));
+        } else if let Some((_, is_page)) = entries.last_mut()
+            && !*is_page
+            && page(&line)
+        {
+            *is_page = true;
+        }
+    }
+    entries
+}
+
 /// Codex's own provider errors in its stderr, where the rest is its progress: the agent's
-/// commands, their output and its prose, which quote the repository. Proxy HTML pages are excluded.
+/// commands, their output and its prose, which quote the repository. Proxy HTML pages — single-
+/// or multi-line — are excluded.
 fn codex_errors(stderr: &str) -> String {
-    plain::lines(stderr)
-        .filter(|l| codex_own(l) && !page(l))
+    codex_own_lines(stderr)
+        .into_iter()
+        .filter_map(|(line, is_page)| (!is_page).then_some(line))
         .collect::<Vec<_>>()
         .join("\n")
 }
@@ -138,11 +159,12 @@ pub(super) fn host_words(host: &Host, e: &AgentError) -> Option<String> {
         (_, AgentError::Failed { subtype }) => {
             (!child_is_page(subtype)).then(|| super::outcome::runtime_words(subtype))?
         }
-        (HostKind::OpenCode, AgentError::Quit { errors, .. }) => {
+        (HostKind::OpenCode, AgentError::Quit { errors, marks, .. }) => {
             let lines: Vec<&str> = errors
                 .iter()
-                .map(String::as_str)
-                .filter(|err| !page(err))
+                .enumerate()
+                .filter(|(i, err)| !marks.get(*i).is_some_and(|m| m.page) && !page(err))
+                .map(|(_, err)| err.as_str())
                 .collect();
             (!lines.is_empty()).then(|| lines.join("\n"))
         }

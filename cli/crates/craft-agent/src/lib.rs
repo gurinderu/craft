@@ -92,6 +92,9 @@ pub enum AgentError {
         /// error events; pi's failed final message, or on a failed exit what it printed with no
         /// event at all (no turn ran). Empty for another, and where it printed none.
         errors: Vec<String>,
+        /// What each opencode `error` event marked apart from its words, 1:1 beside `errors`
+        /// (`opencode::stream::Marks`). Empty for non-opencode hosts and where none was printed.
+        marks: Vec<opencode::stream::Marks>,
         /// What its host still said it spent before it failed; boxed, so the error stays small.
         spent: Box<Spent>,
     },

@@ -293,7 +293,18 @@ printf '%s\n' '{"type":"error","sessionID":"ses_of_the_failing_run","error":{"ty
         server: None,
     };
     let err = backend.run(&request(dir.path())).await.unwrap_err();
-    assert!(matches!(err, AgentError::Quit { .. }), "{err:?}");
+    assert!(
+        matches!(
+            &err,
+            AgentError::Quit { marks, .. }
+                if marks == &[craft_agent::opencode::stream::Marks {
+                    status: None,
+                    kind: "provider.no-route".into(),
+                    page: false,
+                }]
+        ),
+        "{err:?}"
+    );
     let deleted = std::fs::read_to_string(dir.path().join("deleted.txt")).unwrap();
     assert_eq!(deleted.trim(), "ses_of_the_failing_run");
 }
@@ -513,9 +524,9 @@ async fn check_pi_pages(output: fn(&str) -> String, tokens: Option<u64>) {
     ] {
         let result = pi_printing(&output(page)).await;
         assert!(
-            matches!(&result, Err(AgentError::Quit { code: Some(0), stdout, stderr, errors, spent })
+            matches!(&result, Err(AgentError::Quit { code: Some(0), stdout, stderr, errors, marks, spent })
                 if stdout == "a proxy returned a page" && stderr.is_empty() && errors.is_empty()
-                    && spent.usage.and_then(|u| u.total()) == tokens),
+                    && marks.is_empty() && spent.usage.and_then(|u| u.total()) == tokens),
             "{page}: {result:?}"
         );
     }

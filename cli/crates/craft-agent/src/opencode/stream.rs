@@ -179,15 +179,18 @@ pub const BALANCE_CODES: [&str; 5] = [
 
 /// An error event's words: its `message`, else the `message` under its `data` (how opencode 1.19.6
 /// prints a provider's refusal — realm @nick/craft, node #732), else its `type`, else the event as
-/// printed. After them, in brackets, what the event carries apart from its words and a refusal for
-/// the request rate is read by (realm @nick/craft, node #889): [`STATUS_429`] whenever the
-/// provider's status was a 429 — `error.status`, as opencode 2.4.3 prints it, or
-/// `data.statusCode`, as 1.x does — whatever the words say of it, so the reader judges the mark
-/// and never the words' own number; [`STATUS_402`] for a 402; `status <n>` for any other 4xx or
-/// 5xx, by which a model's preflight tells a refusal from an error that may pass (node #923);
-/// [`QUOTA`], a [`LIMIT_TYPES`] or a [`REFUSAL_TYPES`] for
-/// opencode's own quota or usage-limit type and the balance code its body names ([`balance_code_of`]), which a refusal of the account's
-/// balance or quota is read by (node #639); and the wait the provider asked for ([`wait_of`]).
+/// printed. When the provider's response body is a proxy's HTML page ([`is_page`]), those plain
+/// words are returned alone with no bracketed marks appended, while [`marks_of`] still records the
+/// raw status, type, and `page: true` for structured readers (nodes #923, #1001). Otherwise, after
+/// them in brackets, what the event carries apart from its words and a refusal for the request
+/// rate is read by (realm @nick/craft, node #889): [`STATUS_429`] whenever the provider's status
+/// was a 429 — `error.status`, as opencode 2.4.3 prints it, or `data.statusCode`, as 1.x does —
+/// whatever the words say of it, so the reader judges the mark and never the words' own number;
+/// [`STATUS_402`] for a 402; `status <n>` for any other 4xx or 5xx, by which a model's preflight
+/// tells a refusal from an error that may pass (node #923); [`QUOTA`], a [`LIMIT_TYPES`] or a
+/// [`REFUSAL_TYPES`] for opencode's own quota or usage-limit type and the balance code its body
+/// names ([`balance_code_of`]), which a refusal of the account's balance or quota is read by (node
+/// #639); and the wait the provider asked for ([`wait_of`]).
 fn error_of(event: &Value) -> String {
     let error = event.get("error").unwrap_or(&Value::Null);
     let data = error.get("data").unwrap_or(&Value::Null);

@@ -27,11 +27,20 @@ pub(super) fn host(kind: HostKind) -> Host {
 }
 
 pub(super) fn quit(stderr: &str, errors: &[String]) -> Result<AgentReply, AgentError> {
+    quit_marked(stderr, errors, &[])
+}
+
+fn quit_marked(
+    stderr: &str,
+    errors: &[String],
+    marks: &[stream::Marks],
+) -> Result<AgentReply, AgentError> {
     Err(AgentError::Quit {
         code: Some(1),
         stderr: stderr.into(),
         stdout: errors.join("\n"),
         errors: errors.to_vec(),
+        marks: marks.to_vec(),
         spent: Box::default(),
     })
 }
@@ -39,7 +48,7 @@ pub(super) fn quit(stderr: &str, errors: &[String]) -> Result<AgentReply, AgentE
 /// opencode's failed run on the one event `printed`, as its backend reads it, with its marks.
 pub(super) fn opencode_said(printed: &str) -> (Result<AgentReply, AgentError>, Vec<stream::Marks>) {
     let read = stream::read(printed);
-    (quit("", &read.errors), read.marks)
+    (quit_marked("", &read.errors, &read.marks), read.marks)
 }
 
 /// What the probe of one opencode event `printed` came to on `h`.
@@ -287,6 +296,7 @@ fn agy_does_not_classify_stdout_as_another_host_diagnostic() {
             stderr: "429: slow down".into(),
             stdout: stdout.into(),
             errors: Vec::new(),
+            marks: Vec::new(),
             spent: Box::default(),
         });
         assert!(
@@ -379,7 +389,10 @@ fn pi_and_agy_do_not_read_counts_as_statuses() {
         "403 forbidden and skipped files",
         "403 access denied events",
         "402 Payment Required errors",
+        "402 Payment Required requests",
         "404 model not found errors",
+        "400 invalid request items",
+        "400 invalid requests",
         "403 forbidden HTTP/2 requests",
         "402 requests",
         "403 requests processed",
@@ -420,6 +433,8 @@ fn pi_and_agy_read_an_independent_status_on_stderr_beside_a_failed_message() {
         for stderr in [
             "402",
             "402 Payment Required",
+            "402 Payment Required credits exhausted",
+            "402 Payment Required account suspended",
             "loading plugins\n402: payment required",
             "429: slow down\n402 Payment Required",
             "402 Payment Required\n429: slow down",
@@ -460,6 +475,14 @@ fn pi_and_agy_report_the_refusing_line_even_beside_an_unrelated_error() {
             "403 You cannot make requests",
             "403 access denied",
             "404 model not found",
+            "404 The model `gpt-4` does not exist or you do not have access to it.",
+            "403 The model `x` is disabled and cannot be used",
+            "401 Invalid API key provided",
+            "400 Invalid model name",
+            "400 Invalid request body",
+            "400 Unknown model specified",
+            "404 unknown model gpt-99",
+            "400 invalid model foo",
             "403 Forbidden",
             "403 Forbidden after 3 attempts",
             "403 Forbidden: invalid API key",
@@ -845,21 +868,48 @@ fn a_402_proxy_page_leaves_the_model_unchecked() {
         "",
         &["Provider request failed with HTTP 402 (status 402; provider.quota)".into()],
     );
+    let without_html_marked = quit_marked(
+        "",
+        &["Provider request failed with HTTP 402 (status 402; provider.quota)".into()],
+        &page_mark,
+    );
     let with_html = quit(
         "",
         &["<html><body>402 Insufficient Balance</body></html> (status 402)".into()],
     );
     for (outcome, marks) in [
         (&without_html, &page_mark[..]),
+        (&without_html_marked, &[][..]),
         (&with_html, &page_mark[..]),
         (&with_html, &[][..]),
     ] {
         assert!(matches!(judged(&oc, outcome, marks), Judged::Noted(_)));
     }
+}
+
+#[test]
+fn preflight_page_bypass_runs_before_limit_cap_and_login_checks() {
+    let oc = host(OpenCode);
+    for event in [
+        r#"{"type":"error","error":{"type":"provider.budget-limit","message":"You've hit your usage limit. Not logged in.","status":402,"response":{"body":"<!DOCTYPE html><html><body>Proxy</body></html>"}}}"#,
+        r#"{"type":"error","error":{"type":"provider.quota","message":"Insufficient Balance","status":402,"response":{"body":"<!DOCTYPE html><html><body>Proxy</body></html>"}}}"#,
+        r#"{"type":"error","error":{"type":"provider.budget-limit","message":"","response":{"body":"<!DOCTYPE html><html><body>Proxy</body></html>"}}}"#,
+    ] {
+        let (outcome, marks) = opencode_said(event);
+        assert!(
+            matches!(judged(&oc, &outcome, &marks), Judged::Noted(_)),
+            "{event}"
+        );
+        assert!(
+            matches!(judged(&oc, &outcome, &[]), Judged::Noted(_)),
+            "{event} (fallback to Quit.marks)"
+        );
+    }
 
     for subtype in [
         "the child session failed (provider.quota; status 402; page): Provider request failed with HTTP 402 (POST https://api.example/v1/messages)",
         "the child session failed (provider.quota; status 402): <html><body>402 Proxy</body></html>",
+        "the child session failed (provider.budget-limit; status 402; page): You've hit your usage limit. Not logged in.",
     ] {
         let child = Err(AgentError::Failed {
             subtype: subtype.into(),
@@ -870,13 +920,25 @@ fn a_402_proxy_page_leaves_the_model_unchecked() {
         );
     }
 
-    let codex_page = quit(
+    for stderr in [
         "ERROR: unexpected status 402 Payment Required: <html><title>Proxy</title></html>, url: https://x",
+        "ERROR: unexpected status 402 Payment Required:\n<!DOCTYPE html><html><head><title>Proxy</title></head><body>402</body></html>",
+        "ERROR: unexpected status 402 Payment Required: You've hit your usage limit\n<!DOCTYPE html><html><body>Not logged in</body></html>",
+    ] {
+        let codex_page = quit(stderr, &[]);
+        assert!(
+            matches!(judged(&host(Codex), &codex_page, &[]), Judged::Noted(_)),
+            "{stderr}"
+        );
+    }
+    // A real Codex 404 after an earlier multi-line HTML proxy page still refuses.
+    let codex_after_page = quit(
+        "ERROR: unexpected status 402 Payment Required:\n<!DOCTYPE html><html><body>Proxy</body></html>\nERROR: unexpected status 404 Not Found: The model `x` does not exist, url: https://x",
         &[],
     );
     assert!(matches!(
-        judged(&host(Codex), &codex_page, &[]),
-        Judged::Noted(_)
+        judged(&host(Codex), &codex_after_page, &[]),
+        Judged::Refused(_)
     ));
 }
 
@@ -889,9 +951,10 @@ fn a_non_page_402_still_stops_preflight_as_a_balance_limit() {
         kind: "provider.quota".into(),
         page: false,
     }];
-    let direct_quit = quit(
+    let direct_quit = quit_marked(
         "",
         &["Provider request failed with HTTP 402 (status 402; provider.quota)".into()],
+        &direct_mark,
     );
     let real_child = Err(AgentError::Failed {
         subtype: "the child session failed (provider.quota; status 402): Payment needed".into(),
@@ -899,6 +962,7 @@ fn a_non_page_402_still_stops_preflight_as_a_balance_limit() {
     for outcome in [
         opencode_judged(&oc, real_event),
         judged(&oc, &direct_quit, &direct_mark),
+        judged(&oc, &direct_quit, &[]),
         judged(&oc, &real_child, &[]),
     ] {
         assert!(
@@ -916,6 +980,7 @@ fn a_402_prefix_or_quoted_status_in_a_429_message_never_overrides_rate_pacing() 
         r#"{"type":"error","error":{"type":"provider.rate-limit","message":"throttled\n402: requests processed before throttling","status":429}}"#,
         r#"{"type":"error","error":{"type":"provider.rate-limit","message":"upstream reported status: 402 before throttling","status":429}}"#,
         r#"{"type":"error","error":{"type":"provider.rate-limit","message":"Upstream error (status 402)","status":429}}"#,
+        r#"{"type":"error","error":{"type":"provider.rate-limit","message":"Rate limit reached (status 402)"}}"#,
     ] {
         let (outcome, marks) = opencode_said(printed);
         assert!(
@@ -957,4 +1022,28 @@ fn a_402_prefix_or_quoted_status_in_a_429_message_never_overrides_rate_pacing() 
     ));
     assert!(balance_of(&host(Codex), codex_429.as_ref().unwrap_err()).is_none());
     assert!(refusal_of(&host(Codex), &codex_429).is_some());
+}
+
+#[test]
+fn untrusted_status_402_in_opencode_message_without_numeric_status_never_stops_preflight() {
+    let oc = host(OpenCode);
+    for printed in [
+        r#"{"type":"error","error":{"message":"Upstream error (status 402)"}}"#,
+        r#"{"type":"error","error":{"message":"Upstream error (status 402)","status":"429"}}"#,
+        r#"{"type":"error","error":{"type":"provider.rate-limit","message":"Upstream error (status 402)"}}"#,
+    ] {
+        let (outcome, marks) = opencode_said(printed);
+        assert!(
+            matches!(judged(&oc, &outcome, &marks), Judged::Noted(_)),
+            "{printed}"
+        );
+        assert!(
+            matches!(judged(&oc, &outcome, &[]), Judged::Noted(_)),
+            "{printed} (fallback to Quit.marks)"
+        );
+        assert!(
+            balance_of(&oc, outcome.as_ref().unwrap_err()).is_none(),
+            "{printed}"
+        );
+    }
 }

@@ -78,12 +78,13 @@ fn took(make: impl Fn() -> AgentError) -> Took {
 }
 
 fn event(line: &str) -> AgentError {
-    let errors = craft_agent::opencode::stream::read(line).errors;
+    let read = craft_agent::opencode::stream::read(line);
     AgentError::Quit {
         code: Some(1),
         stderr: String::new(),
-        stdout: errors.join("\n"),
-        errors,
+        stdout: read.errors.join("\n"),
+        errors: read.errors,
+        marks: read.marks,
         spent: Box::default(),
     }
 }

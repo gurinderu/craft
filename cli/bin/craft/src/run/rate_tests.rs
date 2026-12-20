@@ -26,6 +26,7 @@ fn quit(stderr: &str, stdout: &str, errors: &[&str]) -> Result<AgentReply, Agent
         stderr: stderr.into(),
         stdout: stdout.into(),
         errors: errors.iter().map(|e| (*e).to_owned()).collect(),
+        marks: Vec::new(),
         spent: Box::default(),
     })
 }
@@ -355,14 +356,20 @@ fn opencode_s_own_429_is_read_by_its_mark_whatever_its_words_say() {
     ];
     for (error, refused) in cases {
         let event = format!(r#"{{"type":"error","error":{error}}}"#);
-        let errors = craft_agent::opencode::stream::read(&event).errors;
-        let said: Vec<&str> = errors.iter().map(String::as_str).collect();
-        let joined = said.join("\n");
-        let outcome = quit("", &joined, &said);
+        let read = craft_agent::opencode::stream::read(&event);
+        let outcome = Err(AgentError::Quit {
+            code: Some(1),
+            stderr: String::new(),
+            stdout: read.errors.join("\n"),
+            errors: read.errors.clone(),
+            marks: read.marks,
+            spent: Box::default(),
+        });
         assert_eq!(
             refusal_of(&host(HostKind::OpenCode), &outcome).is_some(),
             refused,
-            "{error} → {said:?}"
+            "{error} → {:?}",
+            read.errors
         );
     }
 }
@@ -373,13 +380,17 @@ fn a_refusal_for_the_balance_or_quota_is_no_refusal_for_the_rate_whatever_its_st
     // marked a 429 and the body's balance code both — the balance's stop wins (realm @nick/craft,
     // node #639). Without the code it is a per-minute quota's 429, paced (`provider_tests.rs`).
     let event = r#"{"type":"error","error":{"type":"provider.quota","message":"You exceeded your current quota, please check your plan and billing details.","status":429,"response":{"body":"{\"error\": {\"type\": \"insufficient_quota\", \"code\": \"insufficient_quota\"}}"}}}"#;
-    let errors = craft_agent::opencode::stream::read(event).errors;
-    let said_by: Vec<&str> = errors.iter().map(String::as_str).collect();
-    assert!(errors[0].contains("status 429"), "{errors:?}");
-    assert_eq!(
-        said(HostKind::OpenCode, &quit("", &errors.join("\n"), &said_by)),
-        None
-    );
+    let read = craft_agent::opencode::stream::read(event);
+    assert!(read.errors[0].contains("status 429"), "{:?}", read.errors);
+    let outcome = Err(AgentError::Quit {
+        code: Some(1),
+        stderr: String::new(),
+        stdout: read.errors.join("\n"),
+        errors: read.errors,
+        marks: read.marks,
+        spent: Box::default(),
+    });
+    assert_eq!(said(HostKind::OpenCode, &outcome), None);
     // Codex's 429 for the same: its own `QuotaExceeded`, one of its provider error shapes.
     assert_eq!(
         said(
