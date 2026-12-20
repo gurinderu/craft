@@ -206,6 +206,11 @@ impl Host {
             }
         };
         let (model, thinking) = self.sent(&task.model);
+        let extra_read_files = if self.kind == HostKind::Agy {
+            agy_extra_read_files(task)
+        } else {
+            Vec::new()
+        };
         Ok(AgentRequest {
             label: task.id.clone(),
             agent,
@@ -216,7 +221,31 @@ impl Host {
             allowed_tools: Vec::new(),
             cwd: repo.to_path_buf(),
             needs_skills,
+            extra_read_files,
         })
+    }
+}
+
+/// Trusted per-run read-only files outside `cwd` that `agy` tasks may read individually:
+/// `<run_dir>/consumers.json`, derived only from `<run_dir>/tasks/<id>.md` and included only when
+/// it exists as a regular file (never a symlink).
+fn agy_extra_read_files(task: &Task) -> Vec<PathBuf> {
+    if !task.prompt_file.is_absolute() {
+        return Vec::new();
+    }
+    let Some(tasks_dir) = task.prompt_file.parent() else {
+        return Vec::new();
+    };
+    if tasks_dir.file_name() != Some(std::ffi::OsStr::new("tasks")) {
+        return Vec::new();
+    }
+    let Some(run_dir) = tasks_dir.parent() else {
+        return Vec::new();
+    };
+    let consumers = run_dir.join(craft_review::consumers::FILE);
+    match std::fs::symlink_metadata(&consumers) {
+        Ok(meta) if meta.is_file() => vec![consumers],
+        _ => Vec::new(),
     }
 }
 

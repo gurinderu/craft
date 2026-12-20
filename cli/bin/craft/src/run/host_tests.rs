@@ -585,3 +585,67 @@ fn explicit_wire_needs_skills_false_overrides_prompt_text_unless_consumer_agent_
         );
     }
 }
+
+#[test]
+fn agy_request_populates_extra_read_files_only_for_regular_run_consumers_file() {
+    let dir = tempfile::tempdir().unwrap();
+    let run_dir = dir.path().join("run");
+    let tasks_dir = run_dir.join("tasks");
+    std::fs::create_dir_all(&tasks_dir).unwrap();
+    let t = task(&tasks_dir, "review diff");
+    let root = (Path::new("/plugin"), dir.path());
+
+    // Absent `consumers.json` -> empty.
+    let r = host(HostKind::Agy).request(&t, "", root).unwrap();
+    assert!(r.extra_read_files.is_empty());
+
+    // Regular `<run>/consumers.json` -> included only for `HostKind::Agy`.
+    let consumers = run_dir.join(craft_review::consumers::FILE);
+    std::fs::write(&consumers, "{}").unwrap();
+    let r = host(HostKind::Agy).request(&t, "", root).unwrap();
+    assert_eq!(r.extra_read_files, vec![consumers.clone()]);
+
+    let mut oc_own = host(HostKind::OpenCode);
+    oc_own.agents = Some(vec!["review-task".into(), "rust-reviewer".into()]);
+    for (name, h, agent_type) in [
+        ("codex", host(HostKind::Codex), None),
+        ("pi", host(HostKind::Pi), None),
+        ("opencode review-task", host(HostKind::OpenCode), None),
+        ("opencode own", oc_own, Some("rust-reviewer")),
+    ] {
+        let mut other = t.clone();
+        other.agent_type = agent_type.map(str::to_owned);
+        let r = h.request(&other, "", root).unwrap();
+        assert!(
+            r.extra_read_files.is_empty(),
+            "{name}: non-agy host must not populate extra_read_files"
+        );
+    }
+
+    // Prompt file outside `<run>/tasks/` -> empty even when `<run>/consumers.json` exists.
+    let other_dir = run_dir.join("other");
+    std::fs::create_dir_all(&other_dir).unwrap();
+    let outside = task(&other_dir, "review diff");
+    let r = host(HostKind::Agy).request(&outside, "", root).unwrap();
+    assert!(r.extra_read_files.is_empty());
+
+    // Directory at `<run>/consumers.json` -> empty.
+    std::fs::remove_file(&consumers).unwrap();
+    std::fs::create_dir(&consumers).unwrap();
+    let r = host(HostKind::Agy).request(&t, "", root).unwrap();
+    assert!(r.extra_read_files.is_empty());
+
+    // Symlink at `<run>/consumers.json` -> empty (no symlink escape outside `<run>`).
+    #[cfg(unix)]
+    {
+        std::fs::remove_dir(&consumers).unwrap();
+        let secret = dir.path().join("outside-secret.json");
+        std::fs::write(&secret, "{}").unwrap();
+        std::os::unix::fs::symlink(&secret, &consumers).unwrap();
+        let r = host(HostKind::Agy).request(&t, "", root).unwrap();
+        assert!(
+            r.extra_read_files.is_empty(),
+            "symlinked consumers.json must not be allowed"
+        );
+    }
+}

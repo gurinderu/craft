@@ -32,6 +32,7 @@ fn request(cwd: &Path) -> AgentRequest {
         allowed_tools: vec!["Read".into()],
         cwd: cwd.to_path_buf(),
         needs_skills: true,
+        extra_read_files: Vec::new(),
     }
 }
 

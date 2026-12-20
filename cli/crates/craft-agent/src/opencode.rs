@@ -274,6 +274,7 @@ mod tests {
             allowed_tools: Vec::new(),
             cwd: PathBuf::from("/repo"),
             needs_skills: true,
+            extra_read_files: Vec::new(),
         };
         assert_eq!(
             OpenCode::argv(&request),

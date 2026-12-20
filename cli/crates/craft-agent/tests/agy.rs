@@ -563,3 +563,128 @@ async fn agy_omits_add_dir_when_needs_skills_is_false_and_includes_it_when_true(
     let flag = |name| flags.lines().skip_while(|l| *l != name).nth(1).unwrap();
     assert_eq!(Path::new(flag("--add-dir")), agy.skills);
 }
+
+#[expect(
+    clippy::unwrap_used,
+    reason = "missing or invalid settings fail the test"
+)]
+fn read_settings(dir: &Path) -> (String, Value) {
+    let flags = std::fs::read_to_string(dir.join("argv")).unwrap();
+    let raw = flags
+        .lines()
+        .skip_while(|a| *a != "--settings")
+        .nth(1)
+        .unwrap();
+    let settings: Value = serde_json::from_str(raw).unwrap();
+    (flags, settings)
+}
+
+#[tokio::test]
+async fn agy_allows_validated_extra_read_files_without_exposing_run_dir_or_weakening_deny() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    let run_dir = dir.join("run");
+    std::fs::create_dir_all(&run_dir).unwrap();
+    let consumers = run_dir.join("consumers.json");
+    std::fs::write(&consumers, "{}").unwrap();
+    let second = run_dir.join("other.json");
+    std::fs::write(&second, "{}").unwrap();
+
+    let agy = host(dir, &format!("printf '%s\\n' \"$@\" > argv\necho '{GOOD}'"));
+    let mut req = request(dir);
+    req.needs_skills = false;
+    req.extra_read_files = vec![
+        consumers.clone(),
+        std::path::PathBuf::from("relative/consumers.json"),
+        std::path::PathBuf::from("/tmp/bad)path/consumers.json"),
+        std::path::PathBuf::from("/tmp/bad(path/consumers.json"),
+        std::path::PathBuf::from("/tmp/bad*path/consumers.json"),
+        std::path::PathBuf::from("/tmp/bad\npath/consumers.json"),
+        std::path::PathBuf::from("/tmp/bad\rpath/consumers.json"),
+        std::path::PathBuf::from("/tmp/bad\0path/consumers.json"),
+        consumers.clone(),
+        second.clone(),
+    ];
+    agy.run(&req).await.unwrap();
+    let (flags, settings) = read_settings(dir);
+    assert!(
+        !flags.lines().any(|a| a == "--add-dir"),
+        "extra_read_files must never add --add-dir for the run dir: {flags}"
+    );
+    let mut expected_allow = vec!["command(*)".to_owned()];
+    for p in [&consumers, &second] {
+        let rule = format!("read_file({})", p.display());
+        if !expected_allow.contains(&rule) {
+            expected_allow.push(rule);
+        }
+        if let Ok(canon) = std::fs::canonicalize(p)
+            && canon != *p
+        {
+            let canon_rule = format!("read_file({})", canon.display());
+            if !expected_allow.contains(&canon_rule) {
+                expected_allow.push(canon_rule);
+            }
+        }
+    }
+    assert_eq!(
+        settings,
+        json!({
+            "agentMode": "",
+            "toolPermission": "request-review",
+            "allowNonWorkspaceAccess": false,
+            "permissions": {
+                "allow": expected_allow,
+                "deny": [
+                    "download_url(*)", "execute_url(*)", "mcp(*)", "read_url(*)",
+                    "unsandboxed(*)", "write_file(*)"
+                ]
+            }
+        })
+    );
+}
+
+#[tokio::test]
+async fn agy_extra_read_files_canonicalize_ancestors_and_skip_empty_or_probes() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    let run_dir = dir.join("run");
+    std::fs::create_dir_all(&run_dir).unwrap();
+    let consumers = run_dir.join("consumers.json");
+    std::fs::write(&consumers, "{}").unwrap();
+    let agy = host(dir, &format!("printf '%s\\n' \"$@\" > argv\necho '{GOOD}'"));
+
+    #[cfg(unix)]
+    {
+        let alias = dir.join("run-alias");
+        std::os::unix::fs::symlink(&run_dir, &alias).unwrap();
+        let aliased = alias.join("consumers.json");
+        let canonical = std::fs::canonicalize(&aliased).unwrap();
+        assert_ne!(aliased, canonical);
+        let mut sym_req = request(dir);
+        sym_req.needs_skills = false;
+        sym_req.extra_read_files = vec![aliased.clone()];
+        agy.run(&sym_req).await.unwrap();
+        let (_flags, settings) = read_settings(dir);
+        assert_eq!(
+            settings["permissions"]["allow"],
+            json!([
+                "command(*)",
+                format!("read_file({})", aliased.display()),
+                format!("read_file({})", canonical.display()),
+            ])
+        );
+    }
+
+    // Empty `extra_read_files` emits only `command(*)`.
+    agy.run(&request(dir)).await.unwrap();
+    check_permissions(&read_settings(dir).0);
+
+    // Schema-free preflight probes never receive extra `read_file` rules.
+    let ok = json!({"event":"result","result":{"status":"SUCCESS","response":"OK","error":""}});
+    let probe_agy = host(dir, &format!("printf '%s\\n' \"$@\" > argv\necho '{ok}'"));
+    let mut probe_req = request(dir);
+    probe_req.schema = None;
+    probe_req.extra_read_files = vec![consumers];
+    probe_agy.run(&probe_req).await.unwrap();
+    check_permissions(&read_settings(dir).0);
+}

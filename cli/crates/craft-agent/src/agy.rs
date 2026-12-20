@@ -52,13 +52,46 @@ pub struct Agy {
     pub skills: PathBuf,
 }
 
-fn settings() -> String {
+fn read_rule(path: &Path) -> Option<String> {
+    if !path.is_absolute() {
+        return None;
+    }
+    let text = path.to_str()?;
+    if text.is_empty()
+        || text
+            .chars()
+            .any(|c| c.is_control() || matches!(c, '(' | ')' | '*'))
+    {
+        return None;
+    }
+    Some(format!("read_file({text})"))
+}
+
+fn settings(extra_read_files: &[PathBuf]) -> String {
+    let mut allow = vec!["command(*)".to_owned()];
+    let mut push_unique = |rule: String| {
+        if !allow.contains(&rule) {
+            allow.push(rule);
+        }
+    };
+    for path in extra_read_files {
+        let Some(rule) = read_rule(path) else {
+            continue;
+        };
+        push_unique(rule);
+        if let Ok(canonical) = std::fs::canonicalize(path)
+            && canonical != *path
+            && let Some(canon_rule) = read_rule(&canonical)
+        {
+            push_unique(canon_rule);
+        }
+    }
     json!({
         "agentMode": "",
         "toolPermission": "request-review",
         "allowNonWorkspaceAccess": false,
         "permissions": {
-            "allow": ["command(*)"],
+            "allow": allow,
             "deny": [
                 "download_url(*)",
                 "execute_url(*)",
@@ -74,6 +107,11 @@ fn settings() -> String {
 
 impl AgentBackend for Agy {
     async fn run(&self, request: &AgentRequest) -> Result<AgentReply, AgentError> {
+        let extra_read_files = if request.schema.is_some() {
+            request.extra_read_files.as_slice()
+        } else {
+            &[]
+        };
         let mut args = vec![
             "--input-format".into(),
             "stream-json".into(),
@@ -82,7 +120,7 @@ impl AgentBackend for Agy {
             "--disable-slash-commands".into(),
             "--sandbox".into(),
             "--settings".into(),
-            settings(),
+            settings(extra_read_files),
         ];
         if let Some(model) = &request.model {
             args.extend(["--model".into(), model.clone()]);

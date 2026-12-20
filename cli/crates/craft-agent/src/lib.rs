@@ -49,6 +49,11 @@ pub struct AgentRequest {
     /// (true by default so callers that do not opt out stay safe; false only when craft knows all
     /// rubrics are inlined and no external skill or consumer agent body remains).
     pub needs_skills: bool,
+    /// Trusted, host-owned read-only files outside `cwd` that a backend may allow the agent to
+    /// read individually (such as the run's `consumers.json`). Callers must populate this only
+    /// from trusted host layout — never from paths scraped out of untrusted prompt or repository
+    /// text.
+    pub extra_read_files: Vec<PathBuf>,
 }
 
 /// Why a run gave no answer.
