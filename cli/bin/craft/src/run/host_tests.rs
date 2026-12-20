@@ -757,3 +757,62 @@ fn agy_extra_read_files_resolves_run_dir_traversal_and_rejects_trailing_or_relat
         );
     }
 }
+
+#[test]
+fn agy_sources_dir_resolves_trusted_env_or_home_and_rejects_relative_or_traversal() {
+    let dir = tempfile::tempdir().unwrap();
+    let custom = dir.path().join("custom-sources");
+    let home = dir.path().join("home");
+    let custom_str = custom.to_str().unwrap();
+
+    // Explicit absolute `CRAFT_SOURCES_DIR` wins over `home`.
+    assert_eq!(
+        agy_sources_dir(Some(custom_str), Some(&home)),
+        Some(custom.clone())
+    );
+    assert_eq!(agy_sources_dir(Some(custom_str), None), Some(custom));
+
+    // Unset or empty `CRAFT_SOURCES_DIR` falls back to `<home>/.craft/sources`.
+    assert_eq!(
+        agy_sources_dir(None, Some(&home)),
+        Some(home.join(".craft/sources"))
+    );
+    assert_eq!(
+        agy_sources_dir(Some(""), Some(&home)),
+        Some(home.join(".craft/sources"))
+    );
+
+    // Relative `CRAFT_SOURCES_DIR` is rejected (does not fall back to `home`).
+    assert_eq!(agy_sources_dir(Some("relative/sources"), Some(&home)), None);
+
+    // Traversal segments in `CRAFT_SOURCES_DIR` or `home` are rejected.
+    let parent_traversal = dir.path().join("a").join("..").join("sources");
+    let cur_traversal = dir.path().join(".").join("sources");
+    assert_eq!(
+        agy_sources_dir(parent_traversal.to_str(), Some(&home)),
+        None
+    );
+    assert_eq!(agy_sources_dir(cur_traversal.to_str(), Some(&home)), None);
+    assert_eq!(agy_sources_dir(None, Some(&parent_traversal)), None);
+    assert_eq!(
+        agy_sources_dir(None, Some(Path::new("relative/home"))),
+        None
+    );
+    assert_eq!(agy_sources_dir(None, None), None);
+}
+
+#[test]
+fn host_agy_populates_trusted_sources_from_env_and_home() {
+    let dir = tempfile::tempdir().unwrap();
+    let got = agy(PathBuf::from("agy"), dir.path());
+    assert_eq!(
+        got.skills,
+        craft_review::prompts::plugin_path(dir.path(), "skills")
+    );
+    let set = std::env::var("CRAFT_SOURCES_DIR").ok();
+    let home = craft_store::read::home();
+    assert_eq!(
+        got.sources,
+        agy_sources_dir(set.as_deref(), home.as_deref())
+    );
+}

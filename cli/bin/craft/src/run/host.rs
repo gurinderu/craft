@@ -284,12 +284,23 @@ fn agy_extra_read_files(task: &Task) -> Vec<PathBuf> {
     }
 }
 
+/// Trusted external sources cache root (`$CRAFT_SOURCES_DIR` or `<home>/.craft/sources`)
+/// when it is an absolute path without `.`/`..` traversal segments. Never derived from the
+/// reviewed repository or prompt text.
+fn agy_sources_dir(set: Option<&str>, home: Option<&Path>) -> Option<PathBuf> {
+    let dir = craft_review::sources::cache_root(set, home).ok()?;
+    (dir.is_absolute() && !has_traversal_segment(&dir)).then_some(dir)
+}
+
 /// Shared by the model probe and the tasks (realm @nick/craft, node #995).
 pub(super) fn agy(command: PathBuf, root: &Path) -> craft_agent::agy::Agy {
+    let set = std::env::var("CRAFT_SOURCES_DIR").ok();
+    let home = craft_store::read::home();
     craft_agent::agy::Agy {
         command,
         timeout: std::time::Duration::from_hours(2),
         skills: craft_review::prompts::plugin_path(root, "skills"),
+        sources: agy_sources_dir(set.as_deref(), home.as_deref()),
     }
 }
 

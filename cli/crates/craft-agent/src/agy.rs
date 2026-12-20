@@ -50,6 +50,10 @@ pub struct Agy {
     pub timeout: Duration,
     /// The installed rubrics may be outside the repository.
     pub skills: PathBuf,
+    /// Trusted read-only external sources cache root (e.g. `$CRAFT_SOURCES_DIR` or
+    /// `~/.craft/sources`), never `~/.craft/runs/` and never derived from untrusted prompt
+    /// or repository text.
+    pub sources: Option<PathBuf>,
 }
 
 fn has_windows_drive_prefix(text: &str) -> bool {
@@ -159,6 +163,18 @@ fn settings(extra_read_files: &[PathBuf]) -> String {
     .to_string()
 }
 
+fn valid_sources_dir(path: &Path) -> Option<PathBuf> {
+    if !path.is_absolute() || has_traversal_segment(path) {
+        return None;
+    }
+    // Strip trailing separators so POSIX `lstat` (`symlink_metadata`) never follows a symlink
+    // leaf via a trailing `/`.
+    let normalized: PathBuf = path.components().collect();
+    std::fs::symlink_metadata(&normalized)
+        .is_ok_and(|m| m.is_dir())
+        .then_some(normalized)
+}
+
 impl AgentBackend for Agy {
     async fn run(&self, request: &AgentRequest) -> Result<AgentReply, AgentError> {
         let extra_read_files = if request.schema.is_some() {
@@ -187,6 +203,11 @@ impl AgentBackend for Agy {
             args.extend(["--json-schema".into(), path.display().to_string()]);
             if request.needs_skills {
                 args.extend(["--add-dir".into(), self.skills.display().to_string()]);
+            }
+            if let Some(sources) = self.sources.as_deref().and_then(valid_sources_dir)
+                && (!request.needs_skills || sources != self.skills)
+            {
+                args.extend(["--add-dir".into(), sources.display().to_string()]);
             }
             Some(path)
         } else {

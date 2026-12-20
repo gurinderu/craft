@@ -15,6 +15,7 @@ pub(super) fn host(dir: &Path, script: &str) -> Agy {
         command,
         timeout: Duration::from_secs(10),
         skills: dir.join("installed skills"),
+        sources: None,
     }
 }
 

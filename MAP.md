@@ -672,7 +672,7 @@ and derives verified lower `sonnet`/`haiku` tiers within the same Gemini or Clau
 `haiku` -> `sonnet` -> anchor when a candidate is absent from the catalog, or to the anchor if `agy models` fails;
 each distinct derived slug used by the command is probed up-front by `run/preflight.rs`, which stops the run on a
 refusal), while preserving explicit `tier=model` specs and omitted `--models` untouched (`agy_tests.rs`). `cli/crates/craft-agent/src/agy.rs` sends one user event on stdin
-and the schema by file, and allows reading the run's trusted regular `consumers.json` without exposing the rest of the run directory (`agy/settings_tests.rs`); `agy/reply.rs` reads the terminal result, tool errors and usage; `agy/watch.rs`
+and the schema by file, passes `--add-dir` for the trusted external sources cache when present, and allows reading the run's trusted regular `consumers.json` without exposing the rest of the run directory (`agy/settings_tests.rs`); `agy/reply.rs` reads the terminal result, tool errors and usage; `agy/watch.rs`
 runs an incremental column-0 stderr login-prompt watcher (`agy/watch_tests.rs` exercises it).
 `agy/page.rs` filters proxy responses from diagnostics, with `agy::pi_diagnostics` for Pi's narrower page
 signatures. `agy/page/markup.rs` finds page boundaries; `agy/page/tests.rs` exercises the filter. Transport tests

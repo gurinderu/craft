@@ -796,3 +796,117 @@ async fn agy_extra_read_files_canonicalize_ancestors_and_skip_empty_or_probes() 
     probe_agy.run(&probe_req).await.unwrap();
     check_permissions(&read_settings(dir).0);
 }
+
+fn add_dirs(flags: &str) -> Vec<std::path::PathBuf> {
+    let mut dirs = Vec::new();
+    let mut lines = flags.lines();
+    while let Some(arg) = lines.next() {
+        if arg == "--add-dir"
+            && let Some(val) = lines.next()
+        {
+            dirs.push(std::path::PathBuf::from(val));
+        }
+    }
+    dirs
+}
+
+#[tokio::test]
+async fn agy_passes_add_dir_for_existing_trusted_sources_and_rechecks_at_run_time() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    let sources = dir.join("sources");
+    let mut agy = host(dir, &format!("printf '%s\\n' \"$@\" > argv\necho '{GOOD}'"));
+    agy.sources = Some(sources.clone());
+
+    // Absent at first run -> omitted, only skills passed when needs_skills is true.
+    let mut req = request(dir);
+    agy.run(&req).await.unwrap();
+    let flags = std::fs::read_to_string(dir.join("argv")).unwrap();
+    assert_eq!(add_dirs(&flags), vec![agy.skills.clone()]);
+    check_permissions(&flags);
+
+    // Once created on disk after construction, the same `Agy` picks it up on subsequent runs.
+    std::fs::create_dir_all(&sources).unwrap();
+    agy.run(&req).await.unwrap();
+    let flags = std::fs::read_to_string(dir.join("argv")).unwrap();
+    assert_eq!(add_dirs(&flags), vec![agy.skills.clone(), sources.clone()]);
+    check_permissions(&flags);
+
+    // `needs_skills == false` -> only `[sources]`.
+    req.needs_skills = false;
+    agy.run(&req).await.unwrap();
+    let flags = std::fs::read_to_string(dir.join("argv")).unwrap();
+    assert_eq!(add_dirs(&flags), vec![sources.clone()]);
+    check_permissions(&flags);
+
+    // Deduplicated when `sources == skills` and `needs_skills == true`.
+    std::fs::create_dir_all(&agy.skills).unwrap();
+    agy.sources = Some(agy.skills.clone());
+    req.needs_skills = true;
+    agy.run(&req).await.unwrap();
+    let flags = std::fs::read_to_string(dir.join("argv")).unwrap();
+    assert_eq!(add_dirs(&flags), vec![agy.skills.clone()]);
+
+    // When `needs_skills == false` and `sources == skills`, `sources` still passes it once.
+    req.needs_skills = false;
+    agy.run(&req).await.unwrap();
+    let flags = std::fs::read_to_string(dir.join("argv")).unwrap();
+    assert_eq!(add_dirs(&flags), vec![agy.skills.clone()]);
+}
+
+#[tokio::test]
+async fn agy_omits_sources_add_dir_for_invalid_paths_symlinks_files_or_probes() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    let real_sources = dir.join("sources");
+    let sub_dir = dir.join("sub");
+    std::fs::create_dir_all(&real_sources).unwrap();
+    std::fs::create_dir_all(&sub_dir).unwrap();
+    let regular_file = dir.join("sources.txt");
+    std::fs::write(&regular_file, "not a dir").unwrap();
+
+    let mut rejected = vec![
+        None,
+        Some(dir.join("missing")),
+        Some(regular_file),
+        Some(std::path::PathBuf::from("relative/sources")),
+        Some(dir.join(".").join("sources")),
+        Some(sub_dir.join("..").join("sources")),
+        Some(real_sources.join(".")),
+    ];
+    #[cfg(unix)]
+    {
+        let link = dir.join("sources-link");
+        std::os::unix::fs::symlink(&real_sources, &link).unwrap();
+        let with_slash = std::path::PathBuf::from(format!("{}/", link.display()));
+        rejected.push(Some(link));
+        rejected.push(Some(with_slash));
+    }
+
+    let mut agy = host(dir, &format!("printf '%s\\n' \"$@\" > argv\necho '{GOOD}'"));
+    let mut req = request(dir);
+    req.needs_skills = false;
+    for candidate in rejected {
+        agy.sources.clone_from(&candidate);
+        agy.run(&req).await.unwrap();
+        let flags = std::fs::read_to_string(dir.join("argv")).unwrap();
+        assert_eq!(
+            add_dirs(&flags),
+            Vec::<std::path::PathBuf>::new(),
+            "rejected sources must not add --add-dir: {candidate:?}"
+        );
+        check_permissions(&flags);
+    }
+
+    // Schema-free preflight probes never get `--add-dir`, even with a valid `sources` dir.
+    let ok = json!({"event":"result","result":{"status":"SUCCESS","response":"OK","error":""}});
+    let mut probe_agy = host(dir, &format!("printf '%s\\n' \"$@\" > argv\necho '{ok}'"));
+    probe_agy.sources = Some(real_sources);
+    let mut probe_req = request(dir);
+    probe_req.schema = None;
+    probe_req.needs_skills = true;
+    probe_agy.run(&probe_req).await.unwrap();
+    let flags = std::fs::read_to_string(dir.join("argv")).unwrap();
+    assert_eq!(add_dirs(&flags), Vec::<std::path::PathBuf>::new());
+    check_permissions(&flags);
+}
