@@ -1,4 +1,6 @@
-use std::path::{Component, Path, PathBuf};
+#[cfg(unix)]
+use std::path::Component;
+use std::path::{Path, PathBuf};
 
 use super::*;
 use crate::run::models::{ModelTable, thinking_table};
@@ -758,6 +760,10 @@ fn agy_extra_read_files_resolves_run_dir_traversal_and_rejects_trailing_or_relat
     }
 }
 
+fn canon(path: &Path) -> PathBuf {
+    craft_agent::agy::strip_windows_verbatim(&std::fs::canonicalize(path).unwrap())
+}
+
 fn write_prepared_state(run_dir: &Path, dirs: &[&Path]) {
     let prepared: Vec<serde_json::Value> = dirs
         .iter()
@@ -782,21 +788,21 @@ fn write_prepared_state(run_dir: &Path, dirs: &[&Path]) {
 }
 
 #[test]
-fn agy_extra_read_dirs_returns_only_run_prepared_leaf_dirs_beneath_cache_root() {
+fn agy_extra_read_dirs_returns_only_valid_prepared_leaves_deduplicated_in_order() {
     let dir = tempfile::tempdir().unwrap();
     let home = dir.path().join("home");
     let cache_root = home.join(".craft").join("sources");
     let repo_a = cache_root.join("github.com/org/repo-a.0123456789ab@v1.0.0");
     let repo_a_subdir = repo_a.join("src");
     let repo_b = cache_root.join("github.com/org/repo-b.fedcba987654@v2.0.0");
-    let bad_leaf_short_hash = cache_root.join("github.com/org/repo-bad.111@v1.0.0");
-    let bad_leaf_no_hash = cache_root.join("github.com/org/plain-repo");
+    let bad_leaf = cache_root.join("github.com/org/plain-repo");
     let sibling_private = cache_root.join("github.com/other-org/private.112233445566@v1.0.0");
     let prefix_collision = home
         .join(".craft")
         .join("sources-other")
         .join("github.com/org/repo.0123456789ab@v1.0.0");
 
+    // Parity check with `craft_review::sources::spec::cache_segments`.
     let spec_parts =
         craft_review::sources::spec::repo_parts("https://github.com/solo.git").unwrap();
     let spec_repo = craft_review::sources::spec::cache_segments(
@@ -806,12 +812,14 @@ fn agy_extra_read_dirs_returns_only_run_prepared_leaf_dirs_beneath_cache_root() 
     )
     .iter()
     .fold(cache_root.clone(), |d, s| d.join(s));
+    assert!(craft_review::sources::spec::is_cache_rel_path(
+        spec_repo.strip_prefix(&cache_root).unwrap()
+    ));
 
     for d in [
         &repo_a_subdir,
         &repo_b,
-        &bad_leaf_short_hash,
-        &bad_leaf_no_hash,
+        &bad_leaf,
         &sibling_private,
         &prefix_collision,
         &spec_repo,
@@ -824,10 +832,6 @@ fn agy_extra_read_dirs_returns_only_run_prepared_leaf_dirs_beneath_cache_root() 
     std::fs::create_dir_all(&tasks_dir).unwrap();
     let t = task(&tasks_dir, "review diff");
 
-    // Review run with prepared dirs: returns ONLY valid prepared leaf dirs (deduplicated, trailing
-    // `/` normalized), NEVER sibling private repos, NEVER `cache_root`, NEVER intermediate
-    // container dirs (`github.com`, `github.com/org`), NEVER repo subdirs, NEVER malformed leaves,
-    // and NEVER prefix-collision dirs.
     let repo_a_slash = PathBuf::from(format!("{}/", repo_a.display()));
     let host_container = cache_root.join("github.com");
     let org_container = host_container.join("org");
@@ -840,17 +844,14 @@ fn agy_extra_read_dirs_returns_only_run_prepared_leaf_dirs_beneath_cache_root() 
             &host_container,
             &org_container,
             &repo_a_subdir,
-            &bad_leaf_short_hash,
-            &bad_leaf_no_hash,
+            &bad_leaf,
             &prefix_collision,
             &repo_b,
             &spec_repo,
         ],
     );
-    assert_eq!(
-        agy_extra_read_dirs(&t, Some(&cache_root), Some(&home)),
-        vec![repo_a.clone(), repo_b.clone(), spec_repo.clone()]
-    );
+    let expected = vec![canon(&repo_a), canon(&repo_b), canon(&spec_repo)];
+    assert_eq!(agy_extra_read_dirs(&t, Some(&cache_root)), expected);
 
     // Ancestor `..` in `<run_dir>` (e.g. `--run ../cli/<id>`) still resolves `state.json`.
     let sub = dir.path().join("sub");
@@ -858,41 +859,46 @@ fn agy_extra_read_dirs_returns_only_run_prepared_leaf_dirs_beneath_cache_root() 
     let mut parent_in_run_dir = t;
     parent_in_run_dir.prompt_file = sub.join("..").join("run").join("tasks").join("t.md");
     assert_eq!(
-        agy_extra_read_dirs(&parent_in_run_dir, Some(&cache_root), Some(&home)),
-        vec![repo_a, repo_b, spec_repo]
+        agy_extra_read_dirs(&parent_in_run_dir, Some(&cache_root)),
+        expected
     );
 }
 
 #[test]
-fn agy_extra_read_dirs_empty_without_state_cache_or_agy_host() {
+fn agy_extra_read_dirs_empty_on_missing_malformed_symlinked_state_none_root_or_non_agy_host() {
     let dir = tempfile::tempdir().unwrap();
-    let home = dir.path().join("home");
-    let cache_root = home.join(".craft").join("sources");
-    std::fs::create_dir_all(&cache_root).unwrap();
+    let cache_root = dir.path().join("sources");
+    let repo = cache_root.join("github.com/org/repo.0123456789ab@v1.0.0");
+    std::fs::create_dir_all(&repo).unwrap();
     let run_dir = dir.path().join("run");
     let tasks_dir = run_dir.join("tasks");
     std::fs::create_dir_all(&tasks_dir).unwrap();
     let t = task(&tasks_dir, "review diff");
 
+    // Missing `state.json`.
     assert_eq!(
-        agy_extra_read_dirs(&t, Some(&cache_root), Some(&home)),
-        Vec::<PathBuf>::new()
-    );
-    for state in [
-        r#"{"version":7,"context":{"sources":{}}}"#,
-        r#"{"version":7}"#,
-    ] {
-        std::fs::write(run_dir.join("state.json"), state).unwrap();
-        assert_eq!(
-            agy_extra_read_dirs(&t, Some(&cache_root), Some(&home)),
-            Vec::<PathBuf>::new()
-        );
-    }
-    assert_eq!(
-        agy_extra_read_dirs(&t, None, Some(&home)),
+        agy_extra_read_dirs(&t, Some(&cache_root)),
         Vec::<PathBuf>::new()
     );
 
+    // Empty `sources`, missing `context`, and malformed JSON.
+    for state in [
+        r#"{"version":7,"context":{"sources":{}}}"#,
+        r#"{"version":7}"#,
+        "{not json",
+    ] {
+        std::fs::write(run_dir.join("state.json"), state).unwrap();
+        assert_eq!(
+            agy_extra_read_dirs(&t, Some(&cache_root)),
+            Vec::<PathBuf>::new()
+        );
+    }
+
+    // Valid `state.json`, but `sources_root == None` fails closed.
+    write_prepared_state(&run_dir, &[&repo]);
+    assert_eq!(agy_extra_read_dirs(&t, None), Vec::<PathBuf>::new());
+
+    // Non-Agy hosts never populate `extra_read_dirs`.
     let root = (Path::new("/plugin"), dir.path());
     for (kind, name) in [
         (HostKind::Codex, "codex"),
@@ -905,329 +911,28 @@ fn agy_extra_read_dirs_empty_without_state_cache_or_agy_host() {
             "{name}: non-agy host must not populate extra_read_dirs"
         );
     }
-}
 
-#[test]
-fn agy_extra_read_dirs_rejects_broad_or_sensitive_cache_roots() {
-    let dir = tempfile::tempdir().unwrap();
-    let home = dir.path().join("home");
-    let dot_craft = home.join(".craft");
-    let runs = dot_craft.join("runs");
-    let run_one = runs.join("r1");
-    let leaf_rel = Path::new("github.com/org/repo.0123456789ab@v1.0.0");
-    let nested_inside_run = run_one.join(leaf_rel);
-    let sensitive_dirs: Vec<PathBuf> = [
-        dot_craft.join("projects"),
-        dot_craft.join("worktrees"),
-        home.join(".ssh"),
-        home.join(".aws"),
-        home.join(".gnupg"),
-        home.join(".kube"),
-        home.join(".config"),
-    ]
-    .into_iter()
-    .collect();
-    std::fs::create_dir_all(&nested_inside_run).unwrap();
-    for d in &sensitive_dirs {
-        std::fs::create_dir_all(d.join(leaf_rel)).unwrap();
-    }
-
-    let run_dir = dir.path().join("run");
-    let tasks_dir = run_dir.join("tasks");
-    std::fs::create_dir_all(&tasks_dir).unwrap();
-    let t = task(&tasks_dir, "review diff");
-    write_prepared_state(&run_dir, &[&nested_inside_run]);
-
-    let existing_rel = Path::new("src");
-    assert!(existing_rel.is_dir() && !existing_rel.is_absolute());
-
-    let mut bad_caches = vec![
-        home.clone(),
-        dot_craft,
-        runs.clone(),
-        run_one,
-        dir.path().to_path_buf(),
-        existing_rel.to_path_buf(),
-        PathBuf::from("relative/sources"),
-        dir.path().join(".").join("home"),
-        runs.join("..").join("sources"),
-    ];
-    bad_caches.extend(sensitive_dirs);
-    #[cfg(not(windows))]
-    {
-        bad_caches.push(PathBuf::from("/"));
-        for sys in ["/etc", "/proc", "/sys", "/dev"] {
-            if Path::new(sys).is_dir() {
-                bad_caches.push(PathBuf::from(sys));
-            }
-        }
-    }
-    #[cfg(windows)]
-    bad_caches.extend([PathBuf::from(r"C:\"), PathBuf::from(r"\\server\share\")]);
-
-    for bad_cache in &bad_caches {
-        assert_eq!(
-            valid_cache_root(bad_cache, Some(&home)),
-            None,
-            "valid_cache_root must reject: {bad_cache:?}"
-        );
-        assert_eq!(
-            agy_extra_read_dirs(&t, Some(bad_cache), Some(&home)),
-            Vec::<PathBuf>::new(),
-            "cache_root must be rejected: {bad_cache:?}"
-        );
-    }
-}
-
-#[test]
-fn agy_extra_read_dirs_rejects_sensitive_cache_roots_with_home_none_and_symlinks() {
-    let dir = tempfile::tempdir().unwrap();
-    let home = dir.path().join("home");
-    let runs = home.join(".craft").join("runs");
-    let leaf_rel = Path::new("github.com/org/repo.0123456789ab@v1.0.0");
-    let sources_root = home.join(".craft").join("sources");
-    let sources_repo = sources_root.join(leaf_rel);
-    let nested_inside_run = runs.join("r1").join(leaf_rel);
-    std::fs::create_dir_all(&sources_repo).unwrap();
-    std::fs::create_dir_all(&nested_inside_run).unwrap();
-    std::fs::create_dir_all(home.join(".craft").join("projects")).unwrap();
-
-    let run_dir = dir.path().join("run");
-    let tasks_dir = run_dir.join("tasks");
-    std::fs::create_dir_all(&tasks_dir).unwrap();
-    let t = task(&tasks_dir, "review diff");
-    write_prepared_state(&run_dir, &[&nested_inside_run, &sources_repo]);
-
-    #[cfg(not(windows))]
-    assert_eq!(
-        agy_extra_read_dirs(&t, Some(Path::new("/")), None),
-        Vec::<PathBuf>::new()
-    );
-    for no_home_bad in [
-        home.join(".craft"),
-        runs.clone(),
-        runs.join("r1"),
-        home.join(".craft").join("projects"),
-    ] {
-        assert_eq!(
-            agy_extra_read_dirs(&t, Some(&no_home_bad), None),
-            Vec::<PathBuf>::new(),
-            "cache_root must be rejected even with home=None: {no_home_bad:?}"
-        );
-    }
-    assert_eq!(
-        agy_extra_read_dirs(&t, Some(&sources_root), None),
-        vec![sources_repo]
-    );
-
+    // Symlinked `state.json` is rejected even when targeting a valid state file.
     #[cfg(unix)]
     {
-        let real_sources = dir.path().join("real-sources");
-        let real_repo = real_sources.join(leaf_rel);
-        std::fs::create_dir_all(&real_repo).unwrap();
-        let sym_cache = dir.path().join("sym-sources");
-        std::os::unix::fs::symlink(&real_sources, &sym_cache).unwrap();
-        let via_sym = sym_cache.join(leaf_rel);
-        write_prepared_state(&run_dir, &[&via_sym]);
+        let real_state = dir.path().join("real-state.json");
+        std::fs::rename(run_dir.join("state.json"), &real_state).unwrap();
+        std::os::unix::fs::symlink(&real_state, run_dir.join("state.json")).unwrap();
         assert_eq!(
-            agy_extra_read_dirs(&t, Some(&sym_cache), Some(&home)),
+            agy_extra_read_dirs(&t, Some(&cache_root)),
             Vec::<PathBuf>::new()
         );
     }
 }
 
-#[cfg(unix)]
 #[test]
-fn valid_cache_root_rejects_canonical_ancestors_of_double_symlinked_and_missing_home() {
+fn agy_extra_read_dirs_rejects_escaped_traversal_and_symlinked_entries() {
     let dir = tempfile::tempdir().unwrap();
-    let base = dir.path();
-    let real_root = base.join("real-root");
-    let real_users = real_root.join("users");
-    let real_alice = base.join("real-homes").join("alice");
-    let alice_sources = real_alice.join(".craft").join("sources");
-    std::fs::create_dir_all(&real_users).unwrap();
-    std::fs::create_dir_all(&alice_sources).unwrap();
-    let mnt = base.join("mnt");
-    std::os::unix::fs::symlink(&real_root, &mnt).unwrap();
-    std::os::unix::fs::symlink(&real_alice, real_users.join("alice")).unwrap();
-
-    let double_sym_home = mnt.join("users").join("alice");
-    for blocked in [&real_root, &real_users] {
-        assert_eq!(valid_cache_root(blocked, Some(&double_sym_home)), None);
-    }
-    assert!(valid_cache_root(&alice_sources, Some(&double_sym_home)).is_some());
-
-    let missing_home = mnt.join("users").join("bob");
-    assert!(!missing_home.exists());
-    for blocked in [&real_root, &real_users] {
-        assert_eq!(valid_cache_root(blocked, Some(&missing_home)), None);
-    }
-}
-
-#[cfg(unix)]
-#[test]
-fn valid_cache_root_rejects_symlinked_home_and_symlinked_ancestor_to_canonical_runs() {
-    let dir = tempfile::tempdir().unwrap();
-    let real_parent = dir.path().join("real-parent");
-    let real_home = real_parent.join("alice");
-    let real_sources = real_home.join(".craft").join("sources");
-    let real_repo = real_sources.join("github.com/org/repo.0123456789ab@v1.0.0");
-    let external_parent = dir.path().join("external-parent");
-    let external_runs = external_parent.join("store");
-    let external_run_child = external_runs.join("r1");
-    for d in [&real_repo, &external_run_child] {
-        std::fs::create_dir_all(d).unwrap();
-    }
-    std::os::unix::fs::symlink(&external_runs, real_home.join(".craft").join("runs")).unwrap();
-    let sym_home = dir.path().join("sym-home");
-    std::os::unix::fs::symlink(&real_home, &sym_home).unwrap();
-
-    // Symlinked candidate ancestor reaching canonical `~/.craft/runs` via a regular non-symlink
-    // leaf whose lexical path contains neither `.craft` nor `runs`.
-    let ancestor_alias = dir.path().join("ancestor-alias");
-    std::os::unix::fs::symlink(&external_parent, &ancestor_alias).unwrap();
-    let aliased_runs = ancestor_alias.join("store");
-    assert!(std::fs::symlink_metadata(&aliased_runs).is_ok_and(|m| m.is_dir()));
-
-    for blocked in [&real_parent, &real_home, &external_runs, &aliased_runs] {
-        assert_eq!(
-            valid_cache_root(blocked, Some(&sym_home)),
-            None,
-            "valid_cache_root must reject {blocked:?}"
-        );
-    }
-    assert!(valid_cache_root(&real_sources, Some(&sym_home)).is_some());
-}
-
-#[test]
-fn resolve_home_from_handles_home_and_windows_userprofile_fallback() {
-    assert_eq!(
-        resolve_home_from(Some("/home/a".into()), Some(r"C:\Users\b".into()), true),
-        Some(PathBuf::from("/home/a"))
-    );
-    assert_eq!(
-        resolve_home_from(None, Some(r"C:\Users\b".into()), true),
-        Some(PathBuf::from(r"C:\Users\b"))
-    );
-    assert_eq!(
-        resolve_home_from(Some("".into()), Some(r"C:\Users\b".into()), true),
-        Some(PathBuf::from(r"C:\Users\b"))
-    );
-    assert_eq!(resolve_home_from(None, Some("".into()), true), None);
-    assert_eq!(resolve_home_from(None, None, true), None);
-
-    assert_eq!(
-        resolve_home_from(Some("/home/a".into()), Some(r"C:\Users\b".into()), false),
-        Some(PathBuf::from("/home/a"))
-    );
-    assert_eq!(
-        resolve_home_from(None, Some(r"C:\Users\b".into()), false),
-        craft_store::read::home_from(None)
-    );
-}
-
-#[test]
-fn agy_extra_read_dirs_fails_closed_on_bad_home_and_catches_symlinked_craft_dirs() {
-    let dir = tempfile::tempdir().unwrap();
-    let home = dir.path().join("home");
-    let sub = dir.path().join("sub");
-    let cache_root = home.join(".craft").join("sources");
-    let leaf_rel = Path::new("github.com/org/repo.0123456789ab@v1.0.0");
-    let repo = cache_root.join(leaf_rel);
-    let runs = home.join(".craft").join("runs");
-    let run_nested = runs.join("r1");
-    for d in [&sub, &repo, &run_nested] {
-        std::fs::create_dir_all(d).unwrap();
-    }
-
-    let run_dir = dir.path().join("run");
-    let tasks_dir = run_dir.join("tasks");
-    std::fs::create_dir_all(&tasks_dir).unwrap();
-    let t = task(&tasks_dir, "review diff");
-    write_prepared_state(&run_dir, &[&repo, &run_nested]);
-
-    // Relative or unresolvable traversal `HOME` must fail closed, never silently drop `home`.
-    let unresolvable_home = dir.path().join("missing").join("..").join("home");
-    for bad_home in [
-        Path::new("relative/home"),
-        Path::new("src"),
-        unresolvable_home.as_path(),
-    ] {
-        assert_eq!(
-            agy_extra_read_dirs(&t, Some(&cache_root), Some(bad_home)),
-            Vec::<PathBuf>::new(),
-            "bad home must fail closed: {bad_home:?}"
-        );
-    }
-
-    // Resolvable traversal `HOME` is canonicalized: still blocks `$HOME` and `~/.craft/runs`,
-    // while allowing `~/.craft/sources`.
-    let traversal_home = sub.join("..").join("home");
-    for blocked in [&home, &runs, &run_nested] {
-        assert_eq!(
-            agy_extra_read_dirs(&t, Some(blocked), Some(&traversal_home)),
-            Vec::<PathBuf>::new(),
-            "traversal home must still block {blocked:?}"
-        );
-    }
-    assert_eq!(
-        agy_extra_read_dirs(&t, Some(&cache_root), Some(&traversal_home)),
-        vec![repo]
-    );
-
-    #[cfg(unix)]
-    {
-        // Symlinked `~/.craft/runs -> <other>/real_runs` must reject `<other>/real_runs` as cache_root.
-        let sym_runs_home = dir.path().join("sym-runs-home");
-        std::fs::create_dir_all(sym_runs_home.join(".craft")).unwrap();
-        let other = dir.path().join("other");
-        let real_runs = other.join("real_runs");
-        let real_runs_child = real_runs.join(leaf_rel);
-        std::fs::create_dir_all(&real_runs_child).unwrap();
-        std::os::unix::fs::symlink(&real_runs, sym_runs_home.join(".craft").join("runs")).unwrap();
-        assert_eq!(valid_cache_root(&other, Some(&sym_runs_home)), None);
-        assert_eq!(valid_cache_root(&real_runs, Some(&sym_runs_home)), None);
-        write_prepared_state(&run_dir, &[&real_runs_child]);
-        for blocked in [&real_runs, &other] {
-            assert_eq!(
-                agy_extra_read_dirs(&t, Some(blocked), Some(&sym_runs_home)),
-                Vec::<PathBuf>::new(),
-                "symlinked ~/.craft/runs must reject {blocked:?}"
-            );
-        }
-
-        // Symlinked `~/.craft -> <other>/real_craft` with NO `runs` subdir yet must still reject
-        // `<other>/real_craft`, while allowing `<other>/real_craft/sources`.
-        let sym_craft_home = dir.path().join("sym-craft-home");
-        std::fs::create_dir_all(&sym_craft_home).unwrap();
-        let real_craft = dir.path().join("real_craft");
-        let real_craft_sources = real_craft.join("sources");
-        let real_craft_repo = real_craft_sources.join(leaf_rel);
-        std::fs::create_dir_all(&real_craft_repo).unwrap();
-        assert!(!real_craft.join("runs").exists());
-        std::os::unix::fs::symlink(&real_craft, sym_craft_home.join(".craft")).unwrap();
-        write_prepared_state(&run_dir, &[&real_craft_repo]);
-        assert_eq!(
-            agy_extra_read_dirs(&t, Some(&real_craft), Some(&sym_craft_home)),
-            Vec::<PathBuf>::new(),
-            "symlinked ~/.craft without runs/ must still reject real_craft"
-        );
-        assert_eq!(
-            agy_extra_read_dirs(&t, Some(&real_craft_sources), Some(&sym_craft_home)),
-            vec![real_craft_repo]
-        );
-    }
-}
-
-#[test]
-fn agy_extra_read_dirs_rejects_escaped_symlinked_or_untrusted_prepared_entries_and_state() {
-    let dir = tempfile::tempdir().unwrap();
-    let home = dir.path().join("home");
-    let cache_root = home.join(".craft").join("sources");
+    let cache_root = dir.path().join("sources");
     let outside = dir.path().join("outside-secret");
-    let outside_child = outside.join("nested.0123456789ab@v1.0.0");
+    let outside_leaf = outside.join("nested.0123456789ab@v1.0.0");
     let inside_real = cache_root.join("github.com/org/real.0123456789ab@v1.0.0");
-    std::fs::create_dir_all(&outside_child).unwrap();
+    std::fs::create_dir_all(&outside_leaf).unwrap();
     std::fs::create_dir_all(&inside_real).unwrap();
     let regular_file = cache_root.join("github.com/org/file.0123456789ab@v1.0.0");
     std::fs::write(&regular_file, "file").unwrap();
@@ -1256,36 +961,21 @@ fn agy_extra_read_dirs_rejects_escaped_symlinked_or_untrusted_prepared_entries_a
 
     #[cfg(unix)]
     {
-        // Symlinked repo leaf inside `cache_root` (pointing either outside or inside).
         let leaf_escape = cache_root.join("github.com/org/link-out.0123456789ab@v1.0.0");
         std::os::unix::fs::symlink(&outside, &leaf_escape).unwrap();
         let leaf_inside = cache_root.join("github.com/org/link-in.0123456789ab@v1.0.0");
         std::os::unix::fs::symlink(&inside_real, &leaf_inside).unwrap();
         let leaf_slash = PathBuf::from(format!("{}/", leaf_inside.display()));
 
-        // Symlinked intermediate directory inside `cache_root` escaping to `outside`.
         let esc_mid = cache_root.join("esc-mid");
         std::os::unix::fs::symlink(&outside, &esc_mid).unwrap();
         let through_esc_mid = esc_mid.join("nested.0123456789ab@v1.0.0");
 
-        // Intermediate symlink inside `cache_root` collapsing to a depth-1 leaf dir directly under
-        // `cache_root`: `rel_norm` (`mid/leaf.0123456789ab@v1`) passes `is_cache_rel_path`, while
-        // `rel_canon` (`leaf.0123456789ab@v1`) differs and is rejected by `paths_equal(rel_norm, rel_canon)`.
         let shallow_leaf = cache_root.join("leaf.0123456789ab@v1");
         std::fs::create_dir_all(&shallow_leaf).unwrap();
         let loop_mid = cache_root.join("mid");
         std::os::unix::fs::symlink(&cache_root, &loop_mid).unwrap();
         let collapses_to_shallow = loop_mid.join("leaf.0123456789ab@v1");
-        assert!(craft_review::sources::spec::is_cache_rel_path(
-            collapses_to_shallow.strip_prefix(&cache_root).unwrap()
-        ));
-        assert!(std::fs::symlink_metadata(&collapses_to_shallow).is_ok_and(|m| m.is_dir()));
-        let canon_cache = std::fs::canonicalize(&cache_root).unwrap();
-        let canon_shallow = std::fs::canonicalize(&collapses_to_shallow).unwrap();
-        assert!(!craft_agent::agy::paths_equal(
-            collapses_to_shallow.strip_prefix(&cache_root).unwrap(),
-            canon_shallow.strip_prefix(&canon_cache).unwrap(),
-        ));
 
         rejected.extend([
             leaf_escape,
@@ -1299,250 +989,27 @@ fn agy_extra_read_dirs_rejects_escaped_symlinked_or_untrusted_prepared_entries_a
     let refs: Vec<&Path> = rejected.iter().map(PathBuf::as_path).collect();
     write_prepared_state(&run_dir, &refs);
     assert_eq!(
-        agy_extra_read_dirs(&t, Some(&cache_root), Some(&home)),
+        agy_extra_read_dirs(&t, Some(&cache_root)),
         Vec::<PathBuf>::new()
     );
 
-    // Sanity check: the real leaf dir itself IS accepted.
-    write_prepared_state(&run_dir, &[&inside_real]);
-    assert_eq!(
-        agy_extra_read_dirs(&t, Some(&cache_root), Some(&home)),
-        vec![inside_real.clone()]
-    );
-
-    // Symlinked `state.json` must be rejected even when it points to a valid state file.
+    // Symlinked `sources_root` itself is rejected.
     #[cfg(unix)]
     {
-        let real_state = dir.path().join("real-state.json");
-        write_prepared_state(&run_dir, &[&inside_real]);
-        std::fs::rename(run_dir.join("state.json"), &real_state).unwrap();
-        std::os::unix::fs::symlink(&real_state, run_dir.join("state.json")).unwrap();
+        let sym_cache = dir.path().join("sym-sources");
+        std::os::unix::fs::symlink(&cache_root, &sym_cache).unwrap();
+        let via_sym = sym_cache.join("github.com/org/real.0123456789ab@v1.0.0");
+        write_prepared_state(&run_dir, &[&via_sym, &inside_real]);
         assert_eq!(
-            agy_extra_read_dirs(&t, Some(&cache_root), Some(&home)),
+            agy_extra_read_dirs(&t, Some(&sym_cache)),
             Vec::<PathBuf>::new()
         );
     }
-}
 
-/// Pin `host.rs::valid_prepared_dir`'s canonical-tail check (`canon == canon_cache` and
-/// `paths_equal(rel_norm, rel_canon)`) under a custom cache root outside `.craft` whose basename
-/// itself matches `is_cache_leaf`, so `rel_norm` passes `is_cache_rel_path`, `symlink_metadata`
-/// sees a real dir, and `is_sensitive_dir` returns `false`, making `paths_equal(rel_norm, rel_canon)`
-/// the sole gate.
-#[cfg(unix)]
-#[test]
-fn agy_extra_read_dirs_rejects_symlink_collapse_to_cache_root_or_shallow_leaf() {
-    let dir = tempfile::tempdir().unwrap();
-    let home = dir.path().join("home");
-    let leaf_cache = dir
-        .path()
-        .join("custom")
-        .join("sources.0123456789ab@v1.0.0");
-    let leaf_cache_real = leaf_cache.join("github.com/org/real.0123456789ab@v1.0.0");
-    let leaf_cache_shallow = leaf_cache.join("leaf.0123456789ab@v1");
-    let bad_dir = leaf_cache.join("bad dir");
-    let bad_dir_repo = bad_dir.join("repo.0123456789ab@v1.0.0");
-    std::fs::create_dir_all(&leaf_cache_real).unwrap();
-    std::fs::create_dir_all(&leaf_cache_shallow).unwrap();
-    std::fs::create_dir_all(&bad_dir_repo).unwrap();
-
-    let run_dir = dir.path().join("run");
-    let tasks_dir = run_dir.join("tasks");
-    std::fs::create_dir_all(&tasks_dir).unwrap();
-    let t = task(&tasks_dir, "review diff");
-
-    let back_mid = leaf_cache.join("back-mid");
-    std::os::unix::fs::symlink(leaf_cache.parent().unwrap(), &back_mid).unwrap();
-    let collapses_to_cache = back_mid.join("sources.0123456789ab@v1.0.0");
-
-    let loop_mid = leaf_cache.join("mid");
-    std::os::unix::fs::symlink(&leaf_cache, &loop_mid).unwrap();
-    let collapses_to_shallow = loop_mid.join("leaf.0123456789ab@v1");
-
-    let ok_mid = leaf_cache.join("ok-mid");
-    std::os::unix::fs::symlink(&bad_dir, &ok_mid).unwrap();
-    let collapses_to_bad_seg = ok_mid.join("repo.0123456789ab@v1.0.0");
-
-    let canon_leaf_cache =
-        craft_agent::agy::strip_windows_verbatim(&std::fs::canonicalize(&leaf_cache).unwrap());
-    for candidate in [
-        &collapses_to_cache,
-        &collapses_to_shallow,
-        &collapses_to_bad_seg,
-    ] {
-        let rel_norm = candidate.strip_prefix(&leaf_cache).unwrap();
-        assert!(
-            craft_review::sources::spec::is_cache_rel_path(rel_norm),
-            "rel_norm must pass lexical shape check: {rel_norm:?}"
-        );
-        assert!(
-            std::fs::symlink_metadata(candidate).is_ok_and(|m| m.is_dir()),
-            "candidate must be a real non-symlink dir: {candidate:?}"
-        );
-        let canon =
-            craft_agent::agy::strip_windows_verbatim(&std::fs::canonicalize(candidate).unwrap());
-        assert!(
-            !craft_agent::agy::is_sensitive_dir(candidate, &canon, Some(&home)),
-            "custom cache candidate must not be blocked by is_sensitive_dir: {candidate:?}"
-        );
-        let rel_canon = canon.strip_prefix(&canon_leaf_cache).unwrap();
-        assert!(!craft_agent::agy::paths_equal(rel_norm, rel_canon));
-        assert!(!craft_review::sources::spec::is_cache_rel_path(rel_canon));
-    }
+    // Real leaf dir itself is accepted.
+    write_prepared_state(&run_dir, &[&inside_real]);
     assert_eq!(
-        std::fs::canonicalize(&collapses_to_cache).unwrap(),
-        std::fs::canonicalize(&leaf_cache).unwrap()
-    );
-
-    write_prepared_state(
-        &run_dir,
-        &[
-            &collapses_to_cache,
-            &collapses_to_shallow,
-            &collapses_to_bad_seg,
-        ],
-    );
-    assert_eq!(
-        agy_extra_read_dirs(&t, Some(&leaf_cache), Some(&home)),
-        Vec::<PathBuf>::new()
-    );
-    write_prepared_state(&run_dir, &[&leaf_cache_real]);
-    assert_eq!(
-        agy_extra_read_dirs(&t, Some(&leaf_cache), Some(&home)),
-        vec![leaf_cache_real]
-    );
-}
-
-#[cfg(unix)]
-#[test]
-fn agy_extra_read_dirs_rejects_cross_project_intermediate_symlink_inside_cache_root() {
-    let dir = tempfile::tempdir().unwrap();
-    let home = dir.path().join("home");
-    let cache_root = dir.path().join("custom-sources");
-    let private_org = cache_root.join("github.com").join("private-org");
-    let private_secret = private_org.join("secret.0123456789ab@v1.0.0");
-    std::fs::create_dir_all(&private_secret).unwrap();
-
-    let public_org = cache_root.join("github.com").join("public-org");
-    std::os::unix::fs::symlink(&private_org, &public_org).unwrap();
-    let via_public = public_org.join("secret.0123456789ab@v1.0.0");
-
-    let canon_cache =
-        craft_agent::agy::strip_windows_verbatim(&std::fs::canonicalize(&cache_root).unwrap());
-    let canon_via_public =
-        craft_agent::agy::strip_windows_verbatim(&std::fs::canonicalize(&via_public).unwrap());
-    let rel_norm = via_public.strip_prefix(&cache_root).unwrap();
-    let rel_canon = canon_via_public.strip_prefix(&canon_cache).unwrap();
-    assert!(craft_review::sources::spec::is_cache_rel_path(rel_norm));
-    assert!(craft_review::sources::spec::is_cache_rel_path(rel_canon));
-    assert!(std::fs::symlink_metadata(&via_public).is_ok_and(|m| m.is_dir()));
-    assert!(!craft_agent::agy::is_sensitive_dir(
-        &via_public,
-        &canon_via_public,
-        Some(&home)
-    ));
-    assert!(!craft_agent::agy::paths_equal(rel_norm, rel_canon));
-
-    let run_dir = dir.path().join("run");
-    let tasks_dir = run_dir.join("tasks");
-    std::fs::create_dir_all(&tasks_dir).unwrap();
-    let t = task(&tasks_dir, "review diff");
-
-    write_prepared_state(&run_dir, &[&via_public]);
-    assert_eq!(
-        agy_extra_read_dirs(&t, Some(&cache_root), Some(&home)),
-        Vec::<PathBuf>::new(),
-        "intermediate symlink github.com/public-org -> private-org must be rejected"
-    );
-
-    write_prepared_state(&run_dir, &[&private_secret]);
-    assert_eq!(
-        agy_extra_read_dirs(&t, Some(&cache_root), Some(&home)),
-        vec![private_secret]
-    );
-}
-
-#[test]
-fn valid_prepared_dir_triggers_is_sensitive_dir_for_nested_dot_craft_runs_leaf() {
-    let dir = tempfile::tempdir().unwrap();
-    let home = dir.path().join("home");
-    let cache_root = dir.path().join("custom-cache");
-    let nested_sensitive = cache_root
-        .join(".craft")
-        .join("runs")
-        .join("repo.0123456789ab@v1.0.0");
-    let valid_repo = cache_root
-        .join("github.com")
-        .join("org")
-        .join("repo.0123456789ab@v1.0.0");
-    std::fs::create_dir_all(&nested_sensitive).unwrap();
-    std::fs::create_dir_all(&valid_repo).unwrap();
-
-    let (norm_cache, canon_cache) =
-        valid_cache_root(&cache_root, Some(&home)).expect("custom cache root must be valid");
-    let rel_norm = nested_sensitive.strip_prefix(&norm_cache).unwrap();
-    assert!(
-        craft_review::sources::spec::is_cache_rel_path(rel_norm),
-        "rel_norm must pass is_cache_rel_path so valid_prepared_dir reaches is_sensitive_dir"
-    );
-    let canon = craft_agent::agy::strip_windows_verbatim(
-        &std::fs::canonicalize(&nested_sensitive).unwrap(),
-    );
-    let rel_canon = canon.strip_prefix(&canon_cache).unwrap();
-    assert!(craft_review::sources::spec::is_cache_rel_path(rel_canon));
-    assert!(craft_agent::agy::is_sensitive_dir(
-        &nested_sensitive,
-        &canon,
-        Some(&home)
-    ));
-    assert_eq!(
-        valid_prepared_dir(
-            nested_sensitive.to_str().unwrap(),
-            &norm_cache,
-            &canon_cache,
-            Some(&home)
-        ),
-        None
-    );
-
-    let run_dir = dir.path().join("run");
-    let tasks_dir = run_dir.join("tasks");
-    std::fs::create_dir_all(&tasks_dir).unwrap();
-    let t = task(&tasks_dir, "review diff");
-    write_prepared_state(&run_dir, &[&nested_sensitive, &valid_repo]);
-    assert_eq!(
-        agy_extra_read_dirs(&t, Some(&cache_root), Some(&home)),
-        vec![valid_repo]
-    );
-}
-
-#[cfg(unix)]
-#[test]
-fn valid_cache_root_and_extra_read_dirs_handle_symlinked_dot_craft_sources() {
-    let dir = tempfile::tempdir().unwrap();
-    let home = dir.path().join("home");
-    std::fs::create_dir_all(home.join(".craft")).unwrap();
-
-    let other = dir.path().join("srv");
-    let shared_sources = other.join("shared-sources");
-    let shared_repo = shared_sources.join("github.com/org/repo.0123456789ab@v1.0.0");
-    std::fs::create_dir_all(&shared_repo).unwrap();
-    std::os::unix::fs::symlink(&shared_sources, home.join(".craft").join("sources")).unwrap();
-
-    assert_eq!(valid_cache_root(&other, Some(&home)), None);
-    assert!(valid_cache_root(&shared_sources, Some(&home)).is_some());
-
-    let run_dir = dir.path().join("run");
-    let tasks_dir = run_dir.join("tasks");
-    std::fs::create_dir_all(&tasks_dir).unwrap();
-    let t = task(&tasks_dir, "review diff");
-    write_prepared_state(&run_dir, &[&shared_repo]);
-    assert_eq!(
-        agy_extra_read_dirs(&t, Some(&other), Some(&home)),
-        Vec::<PathBuf>::new()
-    );
-    assert_eq!(
-        agy_extra_read_dirs(&t, Some(&shared_sources), Some(&home)),
-        vec![shared_repo]
+        agy_extra_read_dirs(&t, Some(&cache_root)),
+        vec![canon(&inside_real)]
     );
 }

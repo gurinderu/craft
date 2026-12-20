@@ -8,8 +8,7 @@ mod watch;
 
 pub use page::pi_diagnostics;
 pub use paths::{
-    has_traversal_segment, is_sensitive_cache_root, is_sensitive_dir, paths_equal,
-    strip_windows_verbatim,
+    has_traversal_segment, resolve_sources_root, strip_windows_verbatim, valid_prepared_source_dir,
 };
 
 use std::io::Write;
@@ -121,82 +120,57 @@ fn settings(extra_read_files: &[PathBuf]) -> String {
 }
 
 #[cfg(test)]
-fn valid_read_dir(path: &Path) -> Option<String> {
-    valid_read_dir_with_home_and_sources(
-        path,
-        paths::ambient_home().as_deref(),
-        paths::ambient_sources_dir().as_deref(),
-    )
+fn valid_read_dir(path: &Path) -> Option<PathBuf> {
+    let sources_root = paths::resolve_sources_root()?;
+    paths::valid_prepared_source_dir(path, &sources_root)
 }
 
-#[cfg(test)]
-fn valid_read_dir_with_home(path: &Path, home: Option<&Path>) -> Option<String> {
-    valid_read_dir_with_home_and_sources(path, home, None)
-}
-
-fn valid_read_dir_with_home_and_sources(
-    path: &Path,
-    home: Option<&Path>,
-    sources_root: Option<&Path>,
-) -> Option<String> {
-    if !path.is_absolute() || has_traversal_segment(path) {
-        return None;
+fn seen_skills(skills: &Path) -> Vec<PathBuf> {
+    let mut seen = vec![strip_windows_verbatim(skills).components().collect()];
+    if let Ok(canon) = std::fs::canonicalize(skills) {
+        let canon = strip_windows_verbatim(&canon);
+        if !seen.contains(&canon) {
+            seen.push(canon);
+        }
     }
-    // Strip trailing separators so POSIX `lstat` (`symlink_metadata`) never follows a symlink
-    // leaf via a trailing `/`.
-    let normalized: PathBuf = path.components().collect();
-    normalized.parent()?;
-    let text = normalized.to_str()?;
-    if !std::fs::symlink_metadata(&normalized).is_ok_and(|m| m.is_dir()) {
-        return None;
-    }
-    let canonical = strip_windows_verbatim(&std::fs::canonicalize(&normalized).ok()?);
-    if paths::is_sensitive_dir_with_case_and_sources(
-        &normalized,
-        &canonical,
-        home,
-        sources_root,
-        paths::CASE_INSENSITIVE_PATHS,
-    ) {
-        return None;
-    }
-    Some(text.to_owned())
+    seen
 }
 
 fn add_dir_args_with(
     skills: &Path,
     needs_skills: bool,
     extra_read_dirs: &[PathBuf],
-    home: Option<&Path>,
     sources_root: Option<&Path>,
 ) -> Vec<String> {
     let mut dirs = Vec::new();
     let mut seen: Vec<PathBuf> = Vec::new();
     if needs_skills {
         dirs.push(skills.display().to_string());
-        seen.push(skills.components().collect());
+        seen.extend(seen_skills(skills));
     }
+    let Some(root) = sources_root else {
+        return dirs;
+    };
     for dir in extra_read_dirs {
-        let Some(valid) = valid_read_dir_with_home_and_sources(dir, home, sources_root) else {
+        let Some(valid) = valid_prepared_source_dir(dir, root) else {
             continue;
         };
-        let norm = PathBuf::from(&valid);
-        if !seen.contains(&norm) {
-            seen.push(norm);
-            dirs.push(valid);
+        if !seen.contains(&valid)
+            && let Some(text) = valid.to_str()
+        {
+            dirs.push(text.to_owned());
+            seen.push(valid);
         }
     }
     dirs
 }
 
 fn add_dir_args(skills: &Path, needs_skills: bool, extra_read_dirs: &[PathBuf]) -> Vec<String> {
-    let home = paths::ambient_home();
-    let sources_root = paths::ambient_sources_dir();
+    let sources_root = paths::resolve_sources_root();
     add_dir_args_with(
         skills,
         needs_skills,
         extra_read_dirs,
-        home.as_deref(),
         sources_root.as_deref(),
     )
 }

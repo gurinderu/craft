@@ -3,7 +3,6 @@
 //! logged in, and how to log in. Each host's own command line is its backend's
 //! (`craft_agent::codex`, `craft_agent::pi`, `craft_agent::agy`, `craft_agent::opencode`).
 
-use std::ffi::OsString;
 use std::hash::{BuildHasher, Hasher, RandomState};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, LazyLock};
@@ -275,53 +274,6 @@ fn agy_extra_read_files(task: &Task) -> Vec<PathBuf> {
     }
 }
 
-fn valid_cache_root(cache_root: &Path, home: Option<&Path>) -> Option<(PathBuf, PathBuf)> {
-    if !cache_root.is_absolute() || craft_agent::agy::has_traversal_segment(cache_root) {
-        return None;
-    }
-    let norm_cache: PathBuf = cache_root.components().collect();
-    norm_cache.parent()?;
-    if !std::fs::symlink_metadata(&norm_cache).is_ok_and(|m| m.is_dir()) {
-        return None;
-    }
-    let canon_cache =
-        craft_agent::agy::strip_windows_verbatim(&std::fs::canonicalize(&norm_cache).ok()?);
-    if craft_agent::agy::is_sensitive_cache_root(&norm_cache, &canon_cache, home) {
-        return None;
-    }
-    Some((norm_cache, canon_cache))
-}
-
-fn valid_prepared_dir(
-    raw: &str,
-    norm_cache: &Path,
-    canon_cache: &Path,
-    home: Option<&Path>,
-) -> Option<PathBuf> {
-    let path = Path::new(raw);
-    if !path.is_absolute() || craft_agent::agy::has_traversal_segment(path) {
-        return None;
-    }
-    let normalized: PathBuf = path.components().collect();
-    normalized.parent()?;
-    let rel_norm = normalized.strip_prefix(norm_cache).ok()?;
-    if !craft_review::sources::spec::is_cache_rel_path(rel_norm) {
-        return None;
-    }
-    if !std::fs::symlink_metadata(&normalized).is_ok_and(|m| m.is_dir()) {
-        return None;
-    }
-    let canon = craft_agent::agy::strip_windows_verbatim(&std::fs::canonicalize(&normalized).ok()?);
-    let rel_canon = canon.strip_prefix(canon_cache).ok()?;
-    if !craft_agent::agy::paths_equal(rel_norm, rel_canon) {
-        return None;
-    }
-    if craft_agent::agy::is_sensitive_dir(&normalized, &canon, home) {
-        return None;
-    }
-    Some(normalized)
-}
-
 fn read_prepared_source_dirs(run_dir: &Path) -> Vec<String> {
     let state_path = run_dir.join("state.json");
     if !std::fs::symlink_metadata(&state_path).is_ok_and(|m| m.is_file()) {
@@ -347,15 +299,9 @@ fn read_prepared_source_dirs(run_dir: &Path) -> Vec<String> {
 
 /// Trusted per-run read-only directories outside `cwd` that `agy` tasks may read: only the
 /// specific prepared external source directories recorded in `<run_dir>/state.json`
-/// (`context.sources.prepared[].dir`) strictly beneath the validated sources cache root —
-/// never the shared cache root itself, never sibling private repos, and never `~/.craft/runs`.
-fn agy_extra_read_dirs(
-    task: &Task,
-    cache_root: Option<&Path>,
-    home: Option<&Path>,
-) -> Vec<PathBuf> {
-    let Some((norm_cache, canon_cache)) = cache_root.and_then(|root| valid_cache_root(root, home))
-    else {
+/// (`context.sources.prepared[].dir`) strictly beneath the validated sources root.
+fn agy_extra_read_dirs(task: &Task, sources_root: Option<&Path>) -> Vec<PathBuf> {
+    let Some(sources_root) = sources_root else {
         return Vec::new();
     };
     let Some(run_dir) = resolved_run_dir(&task.prompt_file) else {
@@ -363,7 +309,8 @@ fn agy_extra_read_dirs(
     };
     let mut out = Vec::new();
     for raw_dir in read_prepared_source_dirs(&run_dir) {
-        if let Some(dir) = valid_prepared_dir(&raw_dir, &norm_cache, &canon_cache, home)
+        if let Some(dir) =
+            craft_agent::agy::valid_prepared_source_dir(Path::new(&raw_dir), sources_root)
             && !out.contains(&dir)
         {
             out.push(dir);
@@ -372,35 +319,11 @@ fn agy_extra_read_dirs(
     out
 }
 
-fn resolve_home_from(
-    home_env: Option<OsString>,
-    userprofile_env: Option<OsString>,
-    windows: bool,
-) -> Option<PathBuf> {
-    if let Some(home) = home_env.filter(|h| !h.is_empty()) {
-        return Some(PathBuf::from(home));
-    }
-    if windows {
-        return userprofile_env.filter(|h| !h.is_empty()).map(PathBuf::from);
-    }
-    craft_store::read::home_from(None)
-}
-
-fn resolve_home() -> Option<PathBuf> {
-    resolve_home_from(
-        std::env::var_os("HOME"),
-        std::env::var_os("USERPROFILE"),
-        cfg!(windows),
-    )
-}
-
 fn agy_extras(task: &Task) -> (Vec<PathBuf>, Vec<PathBuf>) {
-    let set = std::env::var("CRAFT_SOURCES_DIR").ok();
-    let home = resolve_home();
-    let cache = craft_review::sources::cache_root(set.as_deref(), home.as_deref()).ok();
+    let sources_root = craft_agent::agy::resolve_sources_root();
     (
         agy_extra_read_files(task),
-        agy_extra_read_dirs(task, cache.as_deref(), home.as_deref()),
+        agy_extra_read_dirs(task, sources_root.as_deref()),
     )
 }
 

@@ -1,45 +1,7 @@
 use std::ffi::{OsStr, OsString};
-use std::path::{Component, Components, Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 
-pub(super) const CASE_INSENSITIVE_PATHS: bool = cfg!(any(windows, target_os = "macos"));
-
-const SENSITIVE_HOME_SUBDIRS: &[&str] = &[".ssh", ".aws", ".gnupg", ".kube", ".config"];
-
-const SENSITIVE_SYSTEM_ROOTS: &[&str] = &[
-    "/etc",
-    "/private/etc",
-    "/proc",
-    "/sys",
-    "/dev",
-    "/run",
-    "/private/var/run",
-    "/var/log",
-    "/private/var/log",
-    "/boot",
-    "/System",
-    "/Library",
-    "/private/var/db",
-];
-
-const SENSITIVE_HOME_CONTAINERS: &[&str] = &["/home", "/Users", "/var/home"];
-
-const SENSITIVE_ROOT_HOMES: &[&str] = &["/root", "/private/var/root"];
-
-const WINDOWS_SENSITIVE_SUBTREES: &[&str] = &["windows", "programdata"];
-
-const WINDOWS_HOME_CONTAINERS: &[&str] = &["users"];
-
-const SENSITIVE_CRAFT_SUBDIRS: &[&str] = &["runs", "projects", "worktrees"];
-
-#[derive(Clone, Copy)]
-pub(super) enum CraftRule {
-    /// `--add-dir` read target: under `.craft`, only `.craft/sources/<host>/.../<leaf>`
-    /// (depth >= 2, safe normal segments, canonical prepared-source leaf).
-    ReadDir,
-    /// Sources cache root (`CRAFT_SOURCES_DIR` / `~/.craft/sources`): under `.craft`,
-    /// `.craft/sources` and its subdirectories are permitted.
-    CacheRoot,
-}
+const CASE_INSENSITIVE_PATHS: bool = cfg!(any(windows, target_os = "macos"));
 
 fn has_windows_drive_prefix(text: &str) -> bool {
     let mut chars = text.chars();
@@ -89,18 +51,10 @@ pub fn has_traversal_segment(path: &Path) -> bool {
 }
 
 fn eq_os_str(a: &OsStr, b: &OsStr, case_insensitive: bool) -> bool {
-    if case_insensitive {
-        match (a.to_str(), b.to_str()) {
-            (Some(sa), Some(sb)) => sa.eq_ignore_ascii_case(sb),
-            _ => a == b,
-        }
-    } else {
-        a == b
+    if case_insensitive && let (Some(sa), Some(sb)) = (a.to_str(), b.to_str()) {
+        return sa.eq_ignore_ascii_case(sb);
     }
-}
-
-fn eq_path_segment(seg: &OsStr, expected: &str, case_insensitive: bool) -> bool {
-    eq_os_str(seg, OsStr::new(expected), case_insensitive)
+    a == b
 }
 
 fn components_equal(a: Component<'_>, b: Component<'_>, case_insensitive: bool) -> bool {
@@ -116,44 +70,20 @@ fn components_equal(a: Component<'_>, b: Component<'_>, case_insensitive: bool) 
     }
 }
 
-fn components_slice_equal(
-    a: &[Component<'_>],
-    b: &[Component<'_>],
-    case_insensitive: bool,
-) -> bool {
-    a.len() == b.len()
-        && a.iter()
-            .zip(b.iter())
-            .all(|(&ca, &cb)| components_equal(ca, cb, case_insensitive))
-}
-
-fn tail_after_prefix<'a>(
-    path: &'a Path,
-    prefix: &Path,
-    case_insensitive: bool,
-) -> Option<Vec<Component<'a>>> {
-    let mut path_iter = path.components();
-    for base_comp in prefix.components() {
-        let path_comp = path_iter.next()?;
-        if !components_equal(path_comp, base_comp, case_insensitive) {
+fn strip_prefix_with_case(path: &Path, prefix: &Path, case_insensitive: bool) -> Option<PathBuf> {
+    if !case_insensitive {
+        return path.strip_prefix(prefix).ok().map(Path::to_path_buf);
+    }
+    let mut pi = path.components();
+    for base in prefix.components() {
+        if !components_equal(pi.next()?, base, true) {
             return None;
         }
     }
-    Some(path_iter.collect())
+    Some(pi.collect())
 }
 
-pub(super) fn path_starts_with(path: &Path, base: &Path, case_insensitive: bool) -> bool {
-    if !case_insensitive {
-        return path.starts_with(base);
-    }
-    tail_after_prefix(path, base, true).is_some()
-}
-
-fn paths_overlap(a: &Path, b: &Path, case_insensitive: bool) -> bool {
-    path_starts_with(a, b, case_insensitive) || path_starts_with(b, a, case_insensitive)
-}
-
-pub(super) fn paths_equal_with_case(a: &Path, b: &Path, case_insensitive: bool) -> bool {
+fn paths_equal_with_case(a: &Path, b: &Path, case_insensitive: bool) -> bool {
     if !case_insensitive {
         return a == b;
     }
@@ -166,115 +96,6 @@ pub(super) fn paths_equal_with_case(a: &Path, b: &Path, case_insensitive: bool) 
             _ => return false,
         }
     }
-}
-
-/// True when `a` and `b` match component-for-component (ASCII case-insensitively on macOS and
-/// Windows, exact elsewhere).
-#[must_use]
-pub fn paths_equal(a: &Path, b: &Path) -> bool {
-    paths_equal_with_case(a, b, CASE_INSENSITIVE_PATHS)
-}
-
-fn is_sensitive_windows_tail(first: &str, second: Option<&str>, third: Option<&str>) -> bool {
-    if WINDOWS_SENSITIVE_SUBTREES
-        .iter()
-        .any(|root| first.eq_ignore_ascii_case(root))
-    {
-        return true;
-    }
-    if WINDOWS_HOME_CONTAINERS
-        .iter()
-        .any(|root| first.eq_ignore_ascii_case(root))
-    {
-        return match (second, third) {
-            (None, _) | (Some(_), None) => true,
-            (Some(_user), Some(subdir)) => SENSITIVE_HOME_SUBDIRS
-                .iter()
-                .any(|s| subdir.eq_ignore_ascii_case(s)),
-        };
-    }
-    false
-}
-
-fn strip_unc_host_and_share(rest: &str) -> Option<&str> {
-    let (host, after_host) = rest.split_once(['\\', '/'])?;
-    if host.is_empty() || host == "?" || host == "." {
-        return None;
-    }
-    match after_host.split_once(['\\', '/']) {
-        Some((share, tail)) if !share.is_empty() => Some(tail),
-        None if !after_host.is_empty() => Some(""),
-        _ => None,
-    }
-}
-
-fn strip_verbatim_unc_prefix(verbatim: &str) -> Option<&str> {
-    let (prefix, rest) = verbatim.split_once(['\\', '/'])?;
-    prefix.eq_ignore_ascii_case("unc").then_some(rest)
-}
-
-fn windows_drive_tail(text: &str) -> Option<&str> {
-    let mut chars = text.chars();
-    let is_drive = matches!(
-        (chars.next(), chars.next(), chars.next()),
-        (Some(drive), Some(':'), Some('\\' | '/')) if drive.is_ascii_alphabetic()
-    );
-    is_drive.then_some(chars.as_str())
-}
-
-fn windows_str_after_root(text: &str) -> Option<&str> {
-    if let Some(verbatim) = text.strip_prefix(r"\\?\") {
-        if let Some(unc) = strip_verbatim_unc_prefix(verbatim) {
-            return strip_unc_host_and_share(unc);
-        }
-        return windows_drive_tail(verbatim);
-    }
-    if let Some(unc) = text.strip_prefix(r"\\") {
-        return strip_unc_host_and_share(unc);
-    }
-    windows_drive_tail(text)
-}
-
-fn is_sensitive_windows_str(text: &str) -> bool {
-    let Some(rest) = windows_str_after_root(text) else {
-        return false;
-    };
-    let mut segs = rest
-        .split(['\\', '/'])
-        .filter(|s| !s.is_empty() && *s != ".");
-    match segs.next() {
-        None => true,
-        Some(first) => {
-            let second = segs.next();
-            let third = second.and_then(|_| segs.next());
-            is_sensitive_windows_tail(first, second, third)
-        }
-    }
-}
-
-fn next_normal_str<'a>(comps: &mut Components<'a>) -> Option<&'a str> {
-    match comps.next() {
-        Some(Component::Normal(seg)) => seg.to_str(),
-        _ => None,
-    }
-}
-
-fn is_sensitive_windows_dir(path: &Path) -> bool {
-    let mut comps = path.components();
-    if let Some(Component::Prefix(_)) = comps.next()
-        && matches!(comps.next(), Some(Component::RootDir))
-    {
-        return match comps.next() {
-            None => true,
-            Some(Component::Normal(seg)) => seg.to_str().is_some_and(|first| {
-                let second = next_normal_str(&mut comps);
-                let third = second.and_then(|_| next_normal_str(&mut comps));
-                is_sensitive_windows_tail(first, second, third)
-            }),
-            Some(_) => false,
-        };
-    }
-    path.to_str().is_some_and(is_sensitive_windows_str)
 }
 
 fn is_safe_source_segment(seg: &str) -> bool {
@@ -315,660 +136,90 @@ fn is_prepared_source_leaf(seg: &str) -> bool {
         && is_valid_source_rev(rev)
 }
 
-fn is_prepared_source_tail(rest: &[Component<'_>]) -> bool {
-    let Some((last, parents)) = rest.split_last() else {
-        return false;
-    };
-    if parents.is_empty() {
-        return false;
-    }
-    let parents_ok = parents.iter().all(|c| {
-        if let Component::Normal(s) = c {
-            s.to_str().is_some_and(is_safe_source_segment)
-        } else {
-            false
-        }
-    });
-    let leaf_ok = if let Component::Normal(s) = last {
-        s.to_str().is_some_and(is_prepared_source_leaf)
-    } else {
-        false
-    };
-    parents_ok && leaf_ok
-}
-
-fn is_allowed_sources_tail(rest: &[Component<'_>], rule: CraftRule) -> bool {
-    match rule {
-        CraftRule::CacheRoot => rest.iter().all(|c| matches!(c, Component::Normal(_))),
-        CraftRule::ReadDir => is_prepared_source_tail(rest),
-    }
-}
-
-fn is_allowed_dot_craft_tail(
-    tail: &[Component<'_>],
-    case_insensitive: bool,
-    rule: CraftRule,
-) -> bool {
-    let Some((Component::Normal(first), rest)) = tail.split_first() else {
-        return false;
-    };
-    eq_path_segment(first, "sources", case_insensitive) && is_allowed_sources_tail(rest, rule)
-}
-
-pub(super) fn is_sensitive_dot_craft_path(
-    path: &Path,
-    case_insensitive: bool,
-    rule: CraftRule,
-) -> bool {
-    let comps: Vec<Component<'_>> = path.components().collect();
-    for (i, comp) in comps.iter().enumerate() {
-        let tail = comps.get(i + 1..).unwrap_or(&[]);
-        if let Component::Normal(seg) = comp
-            && eq_path_segment(seg, ".craft", case_insensitive)
-            && !is_allowed_dot_craft_tail(tail, case_insensitive, rule)
-        {
-            return true;
-        }
-    }
-    false
-}
-
-fn lexical_collapse(path: &Path) -> PathBuf {
-    let mut out = PathBuf::new();
-    let mut normals = 0usize;
-    for component in path.components() {
-        match component {
-            Component::Prefix(_) | Component::RootDir => out.push(component),
-            Component::CurDir => {}
-            Component::ParentDir => {
-                if normals > 0 {
-                    out.pop();
-                    normals -= 1;
-                }
-            }
-            Component::Normal(seg) => {
-                out.push(seg);
-                normals += 1;
-            }
-        }
-    }
-    out
-}
-
-struct ExpandedPath {
-    targets: Vec<PathBuf>,
-    ancestors: Vec<PathBuf>,
-}
-
-fn push_unique_path(list: &mut Vec<PathBuf>, path: PathBuf) {
-    if !list.contains(&path) {
-        list.push(path);
-    }
-}
-
-fn expand_path_ancestors(norm: &Path) -> ExpandedPath {
-    let mut targets = vec![norm.to_path_buf()];
-    let mut ancestors = Vec::new();
-    let mut found_deepest_proper = false;
-    for anc in norm.ancestors() {
-        let Ok(raw_canon) = std::fs::canonicalize(anc) else {
-            continue;
+fn is_prepared_source_tail(rel: &Path) -> bool {
+    let mut segs = Vec::new();
+    for comp in rel.components() {
+        let Component::Normal(s) = comp else {
+            return false;
         };
-        let canon_anc = strip_windows_verbatim(&raw_canon);
-        if anc == norm {
-            push_unique_path(&mut targets, canon_anc);
-        } else {
-            if !found_deepest_proper {
-                found_deepest_proper = true;
-                if let Ok(rel) = norm.strip_prefix(anc) {
-                    push_unique_path(&mut targets, canon_anc.join(rel));
-                }
-            }
-            push_unique_path(&mut ancestors, canon_anc);
-        }
+        let Some(text) = s.to_str() else {
+            return false;
+        };
+        segs.push(text);
     }
-    ExpandedPath { targets, ancestors }
+    let Some((leaf, parents)) = segs.split_last() else {
+        return false;
+    };
+    !parents.is_empty()
+        && parents.iter().all(|s| is_safe_source_segment(s))
+        && is_prepared_source_leaf(leaf)
 }
 
-struct NormalizedHome {
-    allow_seed: PathBuf,
-    extra_deny_seed: Option<PathBuf>,
-}
-
-fn normalize_home(home: &Path) -> Option<NormalizedHome> {
-    if !home.is_absolute() {
+fn valid_sources_root(raw: &Path) -> Option<(PathBuf, PathBuf)> {
+    if !raw.is_absolute() || has_traversal_segment(raw) {
         return None;
     }
-    let stripped = strip_windows_verbatim(home);
-    if has_traversal_segment(home) {
-        let canonical = strip_windows_verbatim(&std::fs::canonicalize(home).ok()?);
-        let lexical = lexical_collapse(&stripped);
-        let extra_deny_seed = (lexical != canonical).then_some(lexical);
-        Some(NormalizedHome {
-            allow_seed: canonical,
-            extra_deny_seed,
-        })
-    } else {
-        Some(NormalizedHome {
-            allow_seed: stripped.components().collect(),
-            extra_deny_seed: None,
-        })
-    }
-}
-
-struct HomeScope {
-    deny_homes: Vec<PathBuf>,
-    allow_homes: Vec<PathBuf>,
-    ancestors: Vec<PathBuf>,
-}
-
-fn build_home_scope(home: &Path) -> Option<HomeScope> {
-    let normalized = normalize_home(home)?;
-    let mut scope = HomeScope {
-        deny_homes: Vec::new(),
-        allow_homes: Vec::new(),
-        ancestors: Vec::new(),
-    };
-    let allow_expanded = expand_path_ancestors(&normalized.allow_seed);
-    for target in allow_expanded.targets {
-        push_unique_path(&mut scope.allow_homes, target.clone());
-        push_unique_path(&mut scope.deny_homes, target);
-    }
-    for anc in allow_expanded.ancestors {
-        push_unique_path(&mut scope.ancestors, anc);
-    }
-    if let Some(extra_deny) = &normalized.extra_deny_seed {
-        let deny_expanded = expand_path_ancestors(extra_deny);
-        for target in deny_expanded.targets {
-            push_unique_path(&mut scope.deny_homes, target);
-        }
-        for anc in deny_expanded.ancestors {
-            push_unique_path(&mut scope.ancestors, anc);
-        }
-    }
-    Some(scope)
-}
-
-fn overlaps_dot_craft_root(
-    candidate: &Path,
-    dot_craft: &Path,
-    case_insensitive: bool,
-    rule: CraftRule,
-) -> bool {
-    if path_starts_with(dot_craft, candidate, case_insensitive) {
-        return true;
-    }
-    let Some(tail) = tail_after_prefix(candidate, dot_craft, case_insensitive) else {
-        return false;
-    };
-    !is_allowed_dot_craft_tail(&tail, case_insensitive, rule)
-}
-
-fn overlaps_canonical_dir(candidate: &Path, path: &Path, case_insensitive: bool) -> bool {
-    std::fs::canonicalize(path).is_ok_and(|canon| {
-        paths_overlap(candidate, &strip_windows_verbatim(&canon), case_insensitive)
-    })
-}
-
-fn overlaps_sources_root(
-    candidate: &Path,
-    sources: &Path,
-    case_insensitive: bool,
-    rule: CraftRule,
-) -> bool {
-    if let Some(rest) = tail_after_prefix(candidate, sources, case_insensitive) {
-        return !is_allowed_sources_tail(&rest, rule);
-    }
-    path_starts_with(sources, candidate, case_insensitive)
-}
-
-fn overlaps_home_craft(
-    candidate: &Path,
-    home: &Path,
-    case_insensitive: bool,
-    rule: CraftRule,
-) -> bool {
-    let dot_craft = home.join(".craft");
-    if overlaps_dot_craft_root(candidate, &dot_craft, case_insensitive, rule) {
-        return true;
-    }
-    if let Ok(canon_dc) = std::fs::canonicalize(&dot_craft)
-        && overlaps_dot_craft_root(
-            candidate,
-            &strip_windows_verbatim(&canon_dc),
-            case_insensitive,
-            rule,
-        )
-    {
-        return true;
-    }
-    if let Ok(canon_sources) = std::fs::canonicalize(dot_craft.join("sources"))
-        && overlaps_sources_root(
-            candidate,
-            &strip_windows_verbatim(&canon_sources),
-            case_insensitive,
-            rule,
-        )
-    {
-        return true;
-    }
-    SENSITIVE_CRAFT_SUBDIRS
-        .iter()
-        .any(|sub| overlaps_canonical_dir(candidate, &dot_craft.join(sub), case_insensitive))
-}
-
-fn overlaps_home_sensitive_subdirs(candidate: &Path, home: &Path, case_insensitive: bool) -> bool {
-    SENSITIVE_HOME_SUBDIRS.iter().any(|sub| {
-        let sub_path = home.join(sub);
-        path_starts_with(candidate, &sub_path, case_insensitive)
-            || overlaps_canonical_dir(candidate, &sub_path, case_insensitive)
-    })
-}
-
-fn overlaps_single_home(
-    candidate: &Path,
-    home: &Path,
-    case_insensitive: bool,
-    rule: CraftRule,
-) -> bool {
-    path_starts_with(home, candidate, case_insensitive)
-        || overlaps_home_craft(candidate, home, case_insensitive, rule)
-        || overlaps_home_sensitive_subdirs(candidate, home, case_insensitive)
-}
-
-fn overlaps_home_scope(
-    candidate: &Path,
-    scope: &HomeScope,
-    case_insensitive: bool,
-    rule: CraftRule,
-) -> bool {
-    if scope
-        .ancestors
-        .iter()
-        .any(|anc| path_starts_with(anc, candidate, case_insensitive))
-    {
-        return true;
-    }
-    scope
-        .deny_homes
-        .iter()
-        .any(|home| overlaps_single_home(candidate, home, case_insensitive, rule))
-}
-
-fn matches_root_or_canon(
-    path: &Path,
-    root: &Path,
-    case_insensitive: bool,
-    mut check: impl FnMut(&Path) -> bool,
-) -> bool {
-    if !root.is_absolute() {
-        return check(root);
-    }
-    let expanded = expand_path_ancestors(root);
-    expanded.targets.iter().any(|target| check(target))
-        || expanded
-            .ancestors
-            .iter()
-            .any(|anc| path_starts_with(anc, path, case_insensitive))
-}
-
-fn is_sensitive_home_container_tail(tail: &[Component<'_>], case_insensitive: bool) -> bool {
-    match tail {
-        [] | [Component::Normal(_)] => true,
-        [Component::Normal(_user), Component::Normal(subdir), ..] => SENSITIVE_HOME_SUBDIRS
-            .iter()
-            .any(|s| eq_path_segment(subdir, s, case_insensitive)),
-        _ => false,
-    }
-}
-
-fn is_sensitive_home_container_path(path: &Path, container: &Path, case_insensitive: bool) -> bool {
-    if path_starts_with(container, path, case_insensitive) {
-        return true;
-    }
-    tail_after_prefix(path, container, case_insensitive)
-        .is_some_and(|tail| is_sensitive_home_container_tail(&tail, case_insensitive))
-}
-
-fn path_is_under_home_within(
-    path: &Path,
-    home_scope: Option<&HomeScope>,
-    root: &Path,
-    case_insensitive: bool,
-) -> bool {
-    home_scope.is_some_and(|scope| {
-        scope.allow_homes.iter().any(|home| {
-            path_starts_with(home, root, case_insensitive)
-                && path_starts_with(path, home, case_insensitive)
-        })
-    })
-}
-
-fn is_sensitive_system_dir_with_roots<P: AsRef<Path>>(
-    path: &Path,
-    home_scope: Option<&HomeScope>,
-    case_insensitive: bool,
-    system_roots: &[P],
-    home_containers: &[P],
-    root_homes: &[P],
-) -> bool {
-    if system_roots.iter().any(|root| {
-        matches_root_or_canon(path, root.as_ref(), case_insensitive, |r| {
-            paths_overlap(path, r, case_insensitive)
-        })
-    }) {
-        return true;
-    }
-    if home_containers.iter().any(|container| {
-        matches_root_or_canon(path, container.as_ref(), case_insensitive, |c| {
-            is_sensitive_home_container_path(path, c, case_insensitive)
-        })
-    }) {
-        return true;
-    }
-    if root_homes.iter().any(|root| {
-        matches_root_or_canon(path, root.as_ref(), case_insensitive, |r| {
-            !path_is_under_home_within(path, home_scope, r, case_insensitive)
-                && paths_overlap(path, r, case_insensitive)
-        })
-    }) {
-        return true;
-    }
-    is_sensitive_windows_dir(path)
-}
-
-fn is_sensitive_system_dir(
-    path: &Path,
-    home_scope: Option<&HomeScope>,
-    case_insensitive: bool,
-) -> bool {
-    is_sensitive_system_dir_with_roots(
-        path,
-        home_scope,
-        case_insensitive,
-        SENSITIVE_SYSTEM_ROOTS,
-        SENSITIVE_HOME_CONTAINERS,
-        SENSITIVE_ROOT_HOMES,
-    )
-}
-
-#[cfg(all(test, unix))]
-pub(super) fn is_sensitive_system_dir_with_custom_roots(
-    path: &Path,
-    home: Option<&Path>,
-    case_insensitive: bool,
-    system_roots: &[&Path],
-    home_containers: &[&Path],
-    root_homes: &[&Path],
-) -> bool {
-    let scope = home.and_then(build_home_scope);
-    is_sensitive_system_dir_with_roots(
-        path,
-        scope.as_ref(),
-        case_insensitive,
-        system_roots,
-        home_containers,
-        root_homes,
-    )
-}
-
-struct SourcesScope {
-    roots: Vec<PathBuf>,
-    ancestors: Vec<PathBuf>,
-}
-
-fn sources_root_scope(raw_sources: &Path) -> Option<SourcesScope> {
-    if raw_sources.as_os_str().is_empty() {
-        return Some(SourcesScope {
-            roots: Vec::new(),
-            ancestors: Vec::new(),
-        });
-    }
-    if !raw_sources.is_absolute() {
+    // Strip trailing separators so POSIX `lstat` (`symlink_metadata`) never follows a symlink leaf.
+    let norm: PathBuf = strip_windows_verbatim(raw).components().collect();
+    norm.parent()?;
+    if !std::fs::symlink_metadata(&norm).is_ok_and(|m| m.file_type().is_dir()) {
         return None;
     }
-    let stripped = strip_windows_verbatim(raw_sources);
-    let seeds: Vec<PathBuf> = if has_traversal_segment(raw_sources) {
-        let canonical = strip_windows_verbatim(&std::fs::canonicalize(raw_sources).ok()?);
-        let lexical = lexical_collapse(&stripped);
-        if lexical == canonical {
-            vec![canonical]
-        } else {
-            vec![lexical, canonical]
-        }
-    } else {
-        vec![stripped.components().collect()]
-    };
-    let mut scope = SourcesScope {
-        roots: Vec::new(),
-        ancestors: Vec::new(),
-    };
-    for seed in &seeds {
-        let expanded = expand_path_ancestors(seed);
-        for target in expanded.targets {
-            push_unique_path(&mut scope.roots, target);
-        }
-        for anc in expanded.ancestors {
-            push_unique_path(&mut scope.ancestors, anc);
+    let canon_root = strip_windows_verbatim(&std::fs::canonicalize(&norm).ok()?);
+    canon_root.parent()?;
+    Some((norm, canon_root))
+}
+
+fn all_segments_real_dirs(base: &Path, rel: &Path) -> bool {
+    let mut cur = base.to_path_buf();
+    for comp in rel.components() {
+        let Component::Normal(seg) = comp else {
+            return false;
+        };
+        cur.push(seg);
+        if !std::fs::symlink_metadata(&cur).is_ok_and(|m| m.file_type().is_dir()) {
+            return false;
         }
     }
-    Some(scope)
+    true
 }
 
-fn overlaps_sources_scope(candidate: &Path, scope: &SourcesScope, case_insensitive: bool) -> bool {
-    if scope
-        .ancestors
-        .iter()
-        .any(|anc| path_starts_with(anc, candidate, case_insensitive))
-    {
-        return true;
-    }
-    scope
-        .roots
-        .iter()
-        .any(|root| overlaps_sources_root(candidate, root, case_insensitive, CraftRule::ReadDir))
-}
-
-fn sources_roots_tail_mismatch(
-    norm: &Path,
-    canon: &Path,
-    roots: &[PathBuf],
-    case_insensitive: bool,
-) -> bool {
-    let Some(norm_tail) = roots
-        .iter()
-        .find_map(|root| tail_after_prefix(norm, root, case_insensitive))
-    else {
-        return false;
-    };
-    let Some(canon_tail) = roots
-        .iter()
-        .find_map(|root| tail_after_prefix(canon, root, case_insensitive))
-    else {
-        return true;
-    };
-    !components_slice_equal(&norm_tail, &canon_tail, case_insensitive)
-}
-
-fn dot_craft_sources_tail(path: &Path, case_insensitive: bool) -> Option<Vec<Component<'_>>> {
-    let comps: Vec<Component<'_>> = path.components().collect();
-    for (i, comp) in comps.iter().enumerate() {
-        if let Component::Normal(seg) = comp
-            && eq_path_segment(seg, ".craft", case_insensitive)
-            && let Some(Component::Normal(next)) = comps.get(i + 1)
-            && eq_path_segment(next, "sources", case_insensitive)
-        {
-            return Some(comps.get(i + 2..).unwrap_or(&[]).to_vec());
-        }
-    }
-    None
-}
-
-fn dot_craft_sources_tail_mismatch(norm: &Path, canon: &Path, case_insensitive: bool) -> bool {
-    let Some(norm_tail) = dot_craft_sources_tail(norm, case_insensitive) else {
-        return false;
-    };
-    let Some(canon_tail) = dot_craft_sources_tail(canon, case_insensitive) else {
-        return false;
-    };
-    !components_slice_equal(&norm_tail, &canon_tail, case_insensitive)
-}
-
-fn home_sources_roots(scope: &HomeScope) -> Vec<PathBuf> {
-    let mut roots = Vec::new();
-    for home in &scope.deny_homes {
-        let dot_craft = home.join(".craft");
-        let sources = dot_craft.join("sources");
-        push_unique_path(&mut roots, sources.clone());
-        if let Ok(canon_dc) = std::fs::canonicalize(&dot_craft) {
-            push_unique_path(
-                &mut roots,
-                strip_windows_verbatim(&canon_dc).join("sources"),
-            );
-        }
-        if let Ok(canon_sources) = std::fs::canonicalize(&sources) {
-            push_unique_path(&mut roots, strip_windows_verbatim(&canon_sources));
-        }
-    }
-    roots
-}
-
-fn overlaps_custom_sources_root(
-    norm: &Path,
-    canon: &Path,
-    sources_root: &Path,
-    case_insensitive: bool,
-) -> bool {
-    let Some(scope) = sources_root_scope(sources_root) else {
-        return true;
-    };
-    overlaps_sources_scope(norm, &scope, case_insensitive)
-        || overlaps_sources_scope(canon, &scope, case_insensitive)
-        || sources_roots_tail_mismatch(norm, canon, &scope.roots, case_insensitive)
-}
-
-fn is_sensitive_path(
-    norm: &Path,
-    canon: &Path,
-    home: Option<&Path>,
-    case_insensitive: bool,
-    rule: CraftRule,
-) -> bool {
-    if norm.parent().is_none() || canon.parent().is_none() {
-        return true;
-    }
-    let scope = match home {
-        Some(h) => match build_home_scope(h) {
-            Some(s) => Some(s),
-            None => return true,
-        },
-        None => None,
-    };
-    if is_sensitive_system_dir(norm, scope.as_ref(), case_insensitive)
-        || is_sensitive_system_dir(canon, scope.as_ref(), case_insensitive)
-    {
-        return true;
-    }
-    if is_sensitive_dot_craft_path(norm, case_insensitive, rule)
-        || is_sensitive_dot_craft_path(canon, case_insensitive, rule)
-    {
-        return true;
-    }
-    if matches!(rule, CraftRule::ReadDir)
-        && dot_craft_sources_tail_mismatch(norm, canon, case_insensitive)
-    {
-        return true;
-    }
-    scope.as_ref().is_some_and(|s| {
-        overlaps_home_scope(norm, s, case_insensitive, rule)
-            || overlaps_home_scope(canon, s, case_insensitive, rule)
-            || (matches!(rule, CraftRule::ReadDir)
-                && sources_roots_tail_mismatch(
-                    norm,
-                    canon,
-                    &home_sources_roots(s),
-                    case_insensitive,
-                ))
-    })
-}
-
-pub(super) fn is_sensitive_dir_with_case_and_sources(
-    norm: &Path,
-    canon: &Path,
-    home: Option<&Path>,
-    sources_root: Option<&Path>,
-    case_insensitive: bool,
-) -> bool {
-    is_sensitive_path(norm, canon, home, case_insensitive, CraftRule::ReadDir)
-        || sources_root
-            .is_some_and(|root| overlaps_custom_sources_root(norm, canon, root, case_insensitive))
-}
-
-#[cfg(test)]
-pub(super) fn is_sensitive_dir_with_case(
-    norm: &Path,
-    canon: &Path,
-    home: Option<&Path>,
-    case_insensitive: bool,
-) -> bool {
-    is_sensitive_path(norm, canon, home, case_insensitive, CraftRule::ReadDir)
-}
-
-pub(super) fn is_sensitive_cache_root_with_case(
-    norm: &Path,
-    canon: &Path,
-    home: Option<&Path>,
-    case_insensitive: bool,
-) -> bool {
-    is_sensitive_path(norm, canon, home, case_insensitive, CraftRule::CacheRoot)
-}
-
-/// True when `norm` or `canon` is a sensitive directory for an `--add-dir` grant.
-///
-/// Rejects filesystem roots, sensitive system roots (and their canonical targets and canonicalized
-/// proper ancestors: `/etc`, `/private/etc`, `/proc`, `/sys`, `/dev`, `/run`, `/private/var/run`,
-/// `/var/log`, `/private/var/log`, `/boot`, `/System`, `/Library`, `/private/var/db`, `/root`,
-/// `/private/var/root` unless the candidate is under a resolved `$HOME` within them, Windows
-/// `<drive>:\Windows`, `<drive>:\ProgramData`, and UNC admin-share equivalents such as
-/// `\\<host>\<share>\Windows`, `\\<host>\<share>\ProgramData`, and `\\<host>\<share>\Users`),
-/// user-home container roots, depth-1 user home roots, and any user's sensitive subdirs beneath
-/// them (`/home`, `/Users`, `/var/home`, `<drive>:\Users`, `<container>/<user>`, and
-/// `<container>/<user>/{.ssh,.aws,.gnupg,.kube,.config}`), `$HOME` and all its lexical/canonical
-/// ancestors (even when `$HOME` does not yet exist beneath a symlinked parent),
-/// `$HOME/.ssh`/`.aws`/`.gnupg`/`.kube`/`.config`, intermediate symlinks that change the relative
-/// path beneath `.craft/sources`, and every path under `.craft` (including symlinked `.craft` and
-/// `.craft/sources`) except prepared repositories matching
-/// `.craft/sources/<host>/.../<name>.<12-hex>@<rev>`. Fails closed (`true`) when `home` is `Some`
-/// and relative or contains unresolvable `.`/`..` segments.
+/// Validate `candidate` as a prepared external source directory strictly beneath `sources_root`
+/// (`<sources_root>/<host>/.../<safe-name>.<12-lowercase-hex>@<valid-rev>`), returning its
+/// canonical path when `sources_root` and every segment beneath it are real non-symlink
+/// directories and canonicalization preserves the relative path.
 #[must_use]
-pub fn is_sensitive_dir(norm: &Path, canon: &Path, home: Option<&Path>) -> bool {
-    is_sensitive_path(
-        norm,
-        canon,
-        home,
-        CASE_INSENSITIVE_PATHS,
-        CraftRule::ReadDir,
-    )
-}
-
-/// True when `norm` or `canon` is too sensitive to serve as a sources cache root
-/// (`CRAFT_SOURCES_DIR` or `~/.craft/sources`).
-///
-/// Enforces the same protections as [`is_sensitive_dir`], while permitting `.craft/sources` itself
-/// (and subdirectories under it) as the cache root.
-#[must_use]
-pub fn is_sensitive_cache_root(norm: &Path, canon: &Path, home: Option<&Path>) -> bool {
-    is_sensitive_cache_root_with_case(norm, canon, home, CASE_INSENSITIVE_PATHS)
+pub fn valid_prepared_source_dir(candidate: &Path, sources_root: &Path) -> Option<PathBuf> {
+    let (root, canon_root) = valid_sources_root(sources_root)?;
+    if !candidate.is_absolute() || has_traversal_segment(candidate) {
+        return None;
+    }
+    let norm: PathBuf = strip_windows_verbatim(candidate).components().collect();
+    let (base, rel_norm) = strip_prefix_with_case(&norm, &root, CASE_INSENSITIVE_PATHS)
+        .map(|rel| (&root, rel))
+        .or_else(|| {
+            strip_prefix_with_case(&norm, &canon_root, CASE_INSENSITIVE_PATHS)
+                .map(|rel| (&canon_root, rel))
+        })?;
+    if !is_prepared_source_tail(&rel_norm) || !all_segments_real_dirs(base, &rel_norm) {
+        return None;
+    }
+    let canon_dir = strip_windows_verbatim(&std::fs::canonicalize(&norm).ok()?);
+    canon_dir.to_str()?;
+    let rel_canon = strip_prefix_with_case(&canon_dir, &canon_root, CASE_INSENSITIVE_PATHS)?;
+    (is_prepared_source_tail(&rel_canon)
+        && paths_equal_with_case(&rel_norm, &rel_canon, CASE_INSENSITIVE_PATHS))
+    .then_some(canon_dir)
 }
 
 #[cfg(unix)]
-pub(super) fn passwd_home() -> Option<PathBuf> {
+fn passwd_home() -> Option<PathBuf> {
     let user = nix::unistd::User::from_uid(nix::unistd::getuid()).ok()??;
     Some(user.dir).filter(|d| !d.as_os_str().is_empty())
 }
 
 #[cfg(not(unix))]
-pub(super) fn passwd_home() -> Option<PathBuf> {
+fn passwd_home() -> Option<PathBuf> {
     None
 }
 
@@ -987,19 +238,26 @@ pub(super) fn ambient_home_from(
     passwd()
 }
 
-pub(super) fn ambient_home() -> Option<PathBuf> {
-    ambient_home_from(
+pub(super) fn resolve_sources_root_from(
+    env_sources: Option<OsString>,
+    home: Option<PathBuf>,
+) -> Option<PathBuf> {
+    if let Some(dir) = env_sources.filter(|s| !s.is_empty()) {
+        return Some(PathBuf::from(dir));
+    }
+    home.filter(|h| !h.as_os_str().is_empty())
+        .map(|h| h.join(".craft").join("sources"))
+}
+
+/// Resolve the single trusted sources cache root: `CRAFT_SOURCES_DIR` when set and non-empty,
+/// otherwise `<home>/.craft/sources`, or `None` when neither is known.
+#[must_use]
+pub fn resolve_sources_root() -> Option<PathBuf> {
+    let home = ambient_home_from(
         std::env::var_os("HOME"),
         std::env::var_os("USERPROFILE"),
         cfg!(windows),
         passwd_home,
-    )
-}
-
-pub(super) fn ambient_sources_dir_from(raw: Option<OsString>) -> Option<PathBuf> {
-    raw.filter(|s| !s.is_empty()).map(PathBuf::from)
-}
-
-pub(super) fn ambient_sources_dir() -> Option<PathBuf> {
-    ambient_sources_dir_from(std::env::var_os("CRAFT_SOURCES_DIR"))
+    );
+    resolve_sources_root_from(std::env::var_os("CRAFT_SOURCES_DIR"), home)
 }
