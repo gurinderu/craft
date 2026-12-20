@@ -1,0 +1,19 @@
+[workspace]
+
+[package]
+name = "craft-proofs"
+description = "Standalone formal specifications and Kani proof harnesses for craft-kernel."
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+publish = false
+
+[dependencies]
+craft-kernel = { path = "../crates/craft-kernel" }
+
+[lints.rust]
+unsafe_code = "warn"
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(kani)'] }
+
+[lints.clippy]
+pedantic = { level = "warn", priority = -1 }

@@ -17,13 +17,9 @@ fn reduced(state: &RunState) -> Option<&'static str> {
     }
 }
 
-/// `worst` with a reduced round's cap: an Approve becomes a Warning, any other verdict stands.
-pub(super) fn cap<'a>(state: &RunState, worst: &'a str) -> &'a str {
-    if worst == "Approve" && reduced(state).is_some() {
-        "Warning"
-    } else {
-        worst
-    }
+/// Whether `state` is a reduced round (delta re-review or light pass).
+pub(super) fn is_reduced(state: &RunState) -> bool {
+    reduced(state).is_some()
 }
 
 /// Whether a reduced round overrides `exit`'s own Approve (nothing reviewable in the change): a

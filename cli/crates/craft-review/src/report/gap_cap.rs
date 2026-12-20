@@ -7,15 +7,6 @@
 
 use crate::state::RunState;
 
-/// `worst` with the gap's cap: an Approve becomes a Warning, any other verdict stands.
-pub(super) fn cap<'a>(state: &RunState, worst: &'a str) -> &'a str {
-    if worst == "Approve" && !state.capped.is_empty() {
-        "Warning"
-    } else {
-        worst
-    }
-}
-
 /// Why the gap holds the verdict, when it turned `uncapped` (the verdict before it, the gate's cap
 /// applied) from Approve into a Warning; `None` otherwise, and when something the review needed did
 /// not run: INCOMPLETE then names the cause.
