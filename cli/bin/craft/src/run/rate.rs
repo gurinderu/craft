@@ -18,7 +18,7 @@ use regex::Regex;
 use super::HostKind;
 use super::host::Host;
 use super::limit::usage_limit_text;
-use super::provider::{balance_text, channels, status_line, usage_cap_text};
+use super::provider::{balance_text, channels, child_is_page, page, status_line, usage_cap_text};
 
 pub(crate) use hint::retry_hint;
 
@@ -75,16 +75,33 @@ static CODEX_ERROR: LazyLock<Option<Regex>> = LazyLock::new(|| {
     .ok()
 });
 
+/// Codex's own line for a provider's HTTP status: `unexpected status <n>` or `last status: <n>`.
+static CODEX_STATUS: LazyLock<Option<Regex>> = LazyLock::new(|| {
+    Regex::new(
+        r"^(?:\[[^\]]*\]\s*)?ERROR: (?:unexpected status|exceeded retry limit, last status:) (\d{3})\b",
+    )
+    .ok()
+});
+
+/// The HTTP status on one of Codex's own provider error lines ([`CODEX_STATUS`]).
+pub(super) fn codex_status(line: &str) -> Option<u16> {
+    CODEX_STATUS
+        .as_ref()?
+        .captures(line)?
+        .get(1)
+        .and_then(|m| m.as_str().parse::<u16>().ok())
+}
+
 /// Whether `line` is one of Codex's own error lines ([`CODEX_ERROR`]).
 pub(super) fn codex_own(line: &str) -> bool {
     CODEX_ERROR.as_ref().is_some_and(|re| re.is_match(line))
 }
 
 /// Codex's own provider errors in its stderr, where the rest is its progress: the agent's
-/// commands, their output and its prose, which quote the repository.
+/// commands, their output and its prose, which quote the repository. Proxy HTML pages are excluded.
 fn codex_errors(stderr: &str) -> String {
     plain::lines(stderr)
-        .filter(|l| codex_own(l))
+        .filter(|l| codex_own(l) && !page(l))
         .collect::<Vec<_>>()
         .join("\n")
 }
@@ -118,8 +135,17 @@ fn provider_words(kind: HostKind, text: &str) -> Cow<'_, str> {
 /// a delegated task's runtime error.
 pub(super) fn host_words(host: &Host, e: &AgentError) -> Option<String> {
     match (host.kind, e) {
-        (_, AgentError::Failed { subtype }) => super::outcome::runtime_words(subtype),
-        (HostKind::OpenCode, AgentError::Quit { errors, .. }) => Some(errors.join("\n")),
+        (_, AgentError::Failed { subtype }) => {
+            (!child_is_page(subtype)).then(|| super::outcome::runtime_words(subtype))?
+        }
+        (HostKind::OpenCode, AgentError::Quit { errors, .. }) => {
+            let lines: Vec<&str> = errors
+                .iter()
+                .map(String::as_str)
+                .filter(|err| !page(err))
+                .collect();
+            (!lines.is_empty()).then(|| lines.join("\n"))
+        }
         (
             HostKind::Codex,
             AgentError::Quit { stderr, .. } | AgentError::NoAnswer { stderr, .. },

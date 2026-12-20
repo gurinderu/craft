@@ -445,6 +445,24 @@ fn http_prefixed_statuses_are_parsed_without_matching_prose() {
         ("HTTP/2 429 requests", None),
         ("step/1 403 Forbidden", None),
         ("ééé 403 Forbidden", None),
+        ("403 errors in the last minute", None),
+        ("404 items processed", None),
+        ("403 files skipped", None),
+        ("404 lines deleted", None),
+        ("403 forbidden widgets", None),
+        ("403 forbidden files", None),
+        ("404 not found pages", None),
+        ("403 unauthorized users", None),
+        ("403 failed checks", None),
+        ("403 forbidden-widgets", None),
+        ("403 forbidden and skipped files", None),
+        ("402 Payment Required errors", None),
+        ("403 Forbidden", Some(403)),
+        ("403 Forbidden after 3 attempts", Some(403)),
+        ("403 Forbidden: invalid API key", Some(403)),
+        ("403: Forbidden", Some(403)),
+        ("HTTP/1.1 403 Forbidden", Some(403)),
+        ("403 Access Denied", Some(403)),
     ] {
         assert_eq!(leading_status(line), expected, "{line}");
     }
@@ -463,4 +481,116 @@ fn http_prefixed_statuses_are_parsed_without_matching_prose() {
         status_line(&host(HostKind::Agy), &agy_html_model, |s| s == 403).as_deref(),
         Some("403 Forbidden for model <html>")
     );
+}
+
+#[test]
+fn a_402_proxy_page_never_stops_normal_runs_as_a_balance_refusal() {
+    let oc = host(OpenCode);
+    // OpenCode direct stream 402 HTML proxy page.
+    let event = r#"{"type":"error","error":{"type":"provider.quota","message":"Provider request failed with HTTP 402 (POST https://api.example/v1/messages)","status":402,"response":{"body":"<!DOCTYPE html><html><head><title>Proxy</title></head><body>402</body></html>"}}}"#;
+    let direct = opencode_quit(event);
+    assert_eq!(balance_of(&oc, &direct), None);
+    assert_eq!(usage_cap_of(&oc, &direct), None);
+    assert!(crate::run::rate::refusal_of(&oc, &Err(direct)).is_none());
+
+    // OpenCode direct Quit whose `errors` line itself contains HTML.
+    let inline_html = quit(
+        "",
+        "",
+        &["<html><body>402 Insufficient Balance</body></html> (status 402)".into()],
+    );
+    assert_eq!(balance_of(&oc, &inline_html), None);
+    assert!(crate::run::rate::refusal_of(&oc, &Err(inline_html)).is_none());
+
+    // Delegated child with `page` mark or HTML body still reports the error without stopping.
+    for subtype in [
+        "the child session failed (provider.quota; status 402; page): Provider request failed with HTTP 402 (POST https://api.example/v1/messages)",
+        "the child session failed (provider.quota; status 402): <!DOCTYPE html><html><body>402</body></html>",
+    ] {
+        let child = failed(subtype);
+        assert_eq!(balance_of(&oc, &child), None, "{subtype}");
+        assert_eq!(usage_cap_of(&oc, &child), None, "{subtype}");
+        assert!(reported(&oc, &child).is_some(), "{subtype}");
+        assert!(
+            crate::run::rate::refusal_of(&oc, &Err(child)).is_none(),
+            "{subtype}"
+        );
+    }
+
+    // Codex 402 HTML proxy page.
+    let codex_page = quit(
+        "ERROR: unexpected status 402 Payment Required: <html><body>Proxy</body></html>, url: https://x",
+        "",
+        &[],
+    );
+    assert_eq!(stop(Codex, &codex_page), None);
+}
+
+#[test]
+fn a_402_prefix_or_quoted_status_does_not_stop_a_429_as_a_balance_refusal() {
+    let oc = host(OpenCode);
+    for event in [
+        r#"{"type":"error","error":{"type":"provider.quota","message":"402: requests processed before throttling","status":429}}"#,
+        r#"{"type":"error","error":{"type":"provider.rate-limit","message":"throttled\n402: requests processed before throttling","status":429}}"#,
+        r#"{"type":"error","error":{"type":"provider.rate-limit","message":"upstream reported status: 402 before throttling","status":429}}"#,
+        r#"{"type":"error","error":{"type":"provider.rate-limit","message":"Upstream error (status 402)","status":429}}"#,
+    ] {
+        let e = opencode_quit(event);
+        assert_eq!(balance_of(&oc, &e), None, "{event}");
+        assert!(
+            crate::run::rate::refusal_of(&oc, &Err(e)).is_some(),
+            "{event}"
+        );
+    }
+    for subtype in [
+        "the child session failed (provider.quota; status 429): 402: requests processed before throttling",
+        "the child session failed (unknown; status 429): 402: requests processed before throttling",
+        "the child session failed (provider.rate-limit; status 429): throttled\n402: requests processed before throttling",
+        "the child session failed (provider.rate-limit; status 429): upstream reported status: 402",
+    ] {
+        let child = failed(subtype);
+        assert_eq!(balance_of(&oc, &child), None, "{subtype}");
+        assert!(
+            crate::run::rate::refusal_of(&oc, &Err(child)).is_some(),
+            "{subtype}"
+        );
+    }
+    let codex_429 = quit(
+        &codex_progress(
+            "ERROR: exceeded retry limit, last status: 429 Too Many Requests: upstream status: 402",
+        ),
+        "",
+        &[],
+    );
+    assert_eq!(stop(Codex, &codex_429), None);
+    assert!(crate::run::rate::refusal_of(&host(Codex), &Err(codex_429)).is_some());
+
+    // Genuine 402 refusals across all hosts still stop as balance refusals.
+    for (kind, e) in [
+        (OpenCode, opencode_quit(OPENCODE_402)),
+        (
+            OpenCode,
+            failed("the child session failed (provider.quota; status 402): Payment needed"),
+        ),
+        (Codex, quit(&codex_progress(CODEX_402), "", &[])),
+        (Pi, quit("", PI_402, &[PI_402.into()])),
+        (
+            Pi,
+            quit("", "402 Payment Required", &["402 Payment Required".into()]),
+        ),
+        (
+            HostKind::Agy,
+            quit(
+                "",
+                "402: payment required",
+                &["402: payment required".into()],
+            ),
+        ),
+        (
+            HostKind::Agy,
+            quit("", "402 Payment Required", &["402 Payment Required".into()]),
+        ),
+    ] {
+        assert!(stop(kind, &e).is_some(), "{kind:?} {e:?}");
+    }
 }

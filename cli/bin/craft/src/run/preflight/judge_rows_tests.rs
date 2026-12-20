@@ -423,6 +423,27 @@ const ROWS: &[(&str, HostKind, Form, &str, Want)] = &[
         Noted,
     ),
     (
+        "oc 402 page",
+        OpenCode,
+        Raw,
+        r#"{"type":"error","error":{"type":"provider.quota","message":"Provider request failed with HTTP 402 (POST https://x/v1/messages)","status":402,"response":{"body":"<!DOCTYPE html><html><head><title>402</title></head><body>proxy</body></html>"}}}"#,
+        Noted,
+    ),
+    (
+        "child 402 page",
+        OpenCode,
+        Child,
+        "(provider.quota; status 402; page): Provider request failed with HTTP 402 (POST https://x/v1/messages)",
+        Noted,
+    ),
+    (
+        "codex 402 page",
+        Codex,
+        Stderr,
+        "ERROR: unexpected status 402 Payment Required: <html><head><title>402</title></head><body>Proxy</body></html>, url: https://x",
+        Noted,
+    ),
+    (
         "codex tool line",
         Codex,
         Stderr,

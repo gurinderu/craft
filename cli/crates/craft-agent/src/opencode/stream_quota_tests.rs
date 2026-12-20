@@ -187,4 +187,20 @@ fn a_page_the_provider_s_body_holds_is_marked() {
     for body in ["", "  ", "\u{feff}{\"a\":1}", "text <html>"] {
         assert!(!is_page(body), "{body:?}");
     }
+    // A 402 HTML proxy page marks `page: true` and keeps its message words without appending
+    // `status 402` or `provider.quota`, so normal runs do not stop as a balance refusal (#1001).
+    let page_402 = r#"{"type":"error","error":{"type":"provider.quota","message":"Provider request failed with HTTP 402 (POST https://api.example/v1/messages)","status":402,"response":{"body":"<!DOCTYPE html><html><head><title>402</title></head><body>proxy</body></html>"}}}"#;
+    let s = read(page_402);
+    assert_eq!(
+        s.marks,
+        [Marks {
+            status: Some(402),
+            kind: "provider.quota".into(),
+            page: true,
+        }]
+    );
+    assert_eq!(
+        s.errors,
+        ["Provider request failed with HTTP 402 (POST https://api.example/v1/messages)"]
+    );
 }

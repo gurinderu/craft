@@ -16,29 +16,31 @@ use regex::Regex;
 use super::HostKind;
 use super::host::Host;
 use super::limit::usage_limit_text;
-use super::outcome::{one_line, runtime_words};
-use super::rate::{codex_own, compiled, host_words, provider_line, whole};
+use super::outcome::{child_failure, one_line, runtime_words};
+use super::rate::{codex_own, codex_status, compiled, host_words, provider_line, whole};
 
 /// How the stop names its cause, before the host's line.
 pub(crate) const BALANCE: &str = "the provider refused for its account's balance or quota: ";
 
+/// The mark the opencode plugin writes into a failed child's kind when the provider's body was a
+/// page (`integrations/opencode/plugin/child-failure.ts`).
+pub(super) const PAGE_MARK: &str = "page";
+
 /// A refusal for the account's balance or quota as the hosts word it — only by a sign that names
-/// the account's balance: a 402 itself, by its status (opencode's mark of it,
-/// `craft_agent::opencode::stream::STATUS_402`; Codex's `unexpected status 402 Payment Required`
-/// or `last status: 402`; pi's or agy's status line), a balance code (deepseek's
-/// `insufficient_balance_error`, openai's `insufficient_quota` — in pi's body, or opencode's mark of
-/// it from its body, `craft_agent::opencode::stream::BALANCE_CODES`, an account cap among them, or a
-/// delegated child's error as the opencode plugin marks it), deepseek's words
-/// "Insufficient Balance", and Codex's own `ERROR: Quota exceeded.`, its line for an
-/// `insufficient_quota` code alone. Never the words "exceeded your current quota" or "check your
+/// the account's balance: a balance code (deepseek's `insufficient_balance_error`, openai's
+/// `insufficient_quota` — in pi's body, or opencode's mark of it from its body,
+/// `craft_agent::opencode::stream::BALANCE_CODES`, an account cap among them, or a delegated
+/// child's error as the opencode plugin marks it), deepseek's words "Insufficient Balance", and
+/// Codex's own `ERROR: Quota exceeded.`, its line for an `insufficient_quota` code alone. An HTTP
+/// 402 status is read separately from each host's own structured status slot
+/// ([`balance_status_line`]), never from a bare `402:` or quoted `status: 402` in message text
+/// (realm @nick/craft, node #1004). Never the words "exceeded your current quota" or "check your
 /// plan and billing details", nor opencode's `provider.quota` type: a free tier's per-minute quota
 /// says them on a 429 that asks for a wait, and is paced as a refusal for the rate (`rate.rs`).
 static BALANCE_WORDS: LazyLock<Vec<Regex>> = LazyLock::new(|| {
     compiled(&[
         r"(?i)\binsufficient[ _-]?balance",
         r"(?i)\binsufficient[ _-]?quota",
-        r"(?i)\bstatus:? 402\b",
-        r"^402:",
         r"^(?:\[[^\]]*\]\s*)?ERROR: Quota exceeded\.",
         // The account caps opencode 2.4.3's own classifier names, by code or words, which no wait
         // cures (`craft_agent::opencode::stream::BALANCE_CODES`).
@@ -55,29 +57,38 @@ pub(super) fn page(words: &str) -> bool {
     PAGE.as_ref().is_some_and(|re| re.is_match(words))
 }
 
-/// Only after a recognizable refusal: a clause or another number before
-/// the first unit makes it part of the explanation ("Forbidden after 3
-/// attempts"), not a count ("forbidden requests after 3 attempts", #1010).
-fn quantity(rest: &str) -> bool {
-    const CLAUSE_WORDS: &[&str] = &[
-        "you", "cannot", "for", "to", "on", "while", "when", "because", "since", "as",
+/// Whether a delegated child's failure carries the plugin's `page` mark or an HTML page body.
+pub(super) fn child_is_page(subtype: &str) -> bool {
+    child_failure(subtype)
+        .is_some_and(|(kind, words)| kind.split("; ").any(|m| m == PAGE_MARK) || page(words))
+}
+
+/// After a recognizable refusal phrase ("Forbidden", "Not Found", "Access denied"), a genuine
+/// refusal ends, opens with punctuation (": invalid API key", " - ...", " (...)"), or continues
+/// with a preposition, subordinating conjunction, or clause starter ("for model <x>", "after 3
+/// attempts", "while processing requests"), never with an arbitrary counted noun ("forbidden
+/// widgets", "not found pages", "unauthorized users"; realm @nick/craft, nodes #1006, #1010).
+fn continues_refusal(after: &str) -> bool {
+    const STARTERS: &[&str] = &[
+        "for", "on", "in", "at", "to", "from", "by", "with", "without", "after", "before",
+        "beyond", "during", "under", "via", "due", "until", "since", "as", "while", "when",
+        "because", "if", "unless", "you", "your", "please", "cannot", "the",
     ];
-    static COUNT: LazyLock<Option<Regex>> = LazyLock::new(|| {
-        Regex::new(
-            r"(?ix) ^ (?:[\w/-]+\s+)*?
-                (?:requests|responses|tokens|calls|attempts|bytes|ms|seconds|errors|items|jobs)\b",
-        )
-        .ok()
-    });
-    COUNT
-        .as_ref()
-        .and_then(|re| re.find(rest))
-        .is_some_and(|m| {
-            !m.as_str().split_whitespace().any(|word| {
-                word.bytes().all(|b| b.is_ascii_digit())
-                    || CLAUSE_WORDS.iter().any(|w| word.eq_ignore_ascii_case(w))
-            })
-        })
+    if after
+        .strip_prefix(['-', '/'])
+        .is_some_and(|rest| rest.starts_with(char::is_alphanumeric))
+    {
+        return false;
+    }
+    let tail = after.trim_start();
+    if tail.is_empty() || !tail.starts_with(char::is_alphanumeric) {
+        return true;
+    }
+    let Some(first) = tail.split_whitespace().next() else {
+        return true;
+    };
+    let word = first.trim_end_matches(|c: char| !c.is_ascii_alphanumeric());
+    STARTERS.iter().any(|s| word.eq_ignore_ascii_case(s))
 }
 
 /// Strip an optional `HTTP` or `HTTP/<version>` prefix before a status line.
@@ -96,13 +107,15 @@ fn without_http_prefix(line: &str) -> &str {
 }
 
 /// A bare status, one introducing a body, or a recognizable refusal.
-/// A number alone before arbitrary prose is not a status, even at the
+/// A number alone before arbitrary prose or counted units is not a status, even at the
 /// start of a failed message (realm @nick/craft, nodes #1006, #1010).
 fn leading_status(line: &str) -> Option<u16> {
+    static CLAUSE_REFUSAL: LazyLock<Option<Regex>> =
+        LazyLock::new(|| Regex::new(r"(?i)^you cannot\b").ok());
     static REFUSAL: LazyLock<Option<Regex>> = LazyLock::new(|| {
         Regex::new(
             r"(?ix) ^ (?:
-                you\ cannot | bad\ request | unauthorized | forbidden | (?:access|permission)\ denied |
+                bad\ request | unauthorized | forbidden | (?:access|permission)\ denied |
                 not\ found | method\ not\ allowed | payload\ too\ large |
                 invalid\ (?:api\ key|model|request) | unknown\ model | unprocessable\ (?:content|entity) |
                 (?:the\ )?model\b.*\b(?:disabled|not\ (?:found|available|supported)|unavailable|does\ not\ exist)
@@ -127,11 +140,22 @@ fn leading_status(line: &str) -> Option<u16> {
     let reason = match status {
         402 => "payment required",
         429 => "too many requests",
-        _ => return (REFUSAL.as_ref()?.is_match(rest) && !quantity(rest)).then_some(status),
+        _ => {
+            if CLAUSE_REFUSAL.as_ref()?.is_match(rest) {
+                return Some(status);
+            }
+            let matched = REFUSAL.as_ref()?.find(rest)?;
+            return rest
+                .get(matched.end()..)
+                .is_some_and(continues_refusal)
+                .then_some(status);
+        }
     };
     let (prefix, suffix) = rest.split_at_checked(reason.len())?;
-    (prefix.eq_ignore_ascii_case(reason) && !suffix.starts_with(char::is_alphanumeric))
-        .then_some(status)
+    (prefix.eq_ignore_ascii_case(reason)
+        && !suffix.starts_with(char::is_alphanumeric)
+        && continues_refusal(suffix))
+    .then_some(status)
 }
 
 /// Each diagnostic channel separately. Strip pages before both status and word
@@ -177,9 +201,50 @@ pub(super) fn status_line(
     })
 }
 
+/// A 402 status read only from `host`'s own structured status slot — never from a bare `402:`
+/// prefix or quoted `status: 402` inside a 429/5xx message, and never from a proxy's HTML page
+/// (realm @nick/craft, nodes #639, #1001, #1004).
+fn balance_status_line(host: &Host, e: &AgentError) -> Option<String> {
+    match (host.kind, e) {
+        (_, AgentError::Failed { subtype }) => {
+            let (kind, words) = child_failure(subtype)?;
+            if kind.starts_with("outcome ")
+                || kind.split("; ").any(|m| m == PAGE_MARK)
+                || page(words)
+            {
+                return None;
+            }
+            kind.split("; ")
+                .any(|m| m == craft_agent::opencode::stream::STATUS_402)
+                .then(|| runtime_words(subtype))
+                .flatten()
+                .map(|l| l.chars().take(200).collect())
+        }
+        (HostKind::OpenCode, AgentError::Quit { errors, .. }) => errors.iter().find_map(|err| {
+            if page(err) {
+                return None;
+            }
+            let (_, marks) = err.rsplit_once(" (")?;
+            let marks = marks.strip_suffix(')')?;
+            marks
+                .split("; ")
+                .any(|m| m == craft_agent::opencode::stream::STATUS_402)
+                .then(|| plain::line(err).chars().take(200).collect())
+        }),
+        (
+            HostKind::Codex,
+            AgentError::Quit { stderr, .. } | AgentError::NoAnswer { stderr, .. },
+        ) => plain::lines(stderr)
+            .find(|l| !page(l) && codex_status(l) == Some(402))
+            .map(|l| l.chars().take(200).collect()),
+        (HostKind::Pi | HostKind::Agy, _) => status_line(host, e, |s| s == 402),
+        _ => None,
+    }
+}
+
 /// The balance refusal, plain as it reaches a terminal and cut to 200 characters.
 pub(super) fn balance_text(host: &Host, e: &AgentError, text: &str) -> Option<String> {
-    status_line(host, e, |s| s == 402).or_else(|| provider_line(host.kind, text, &BALANCE_WORDS))
+    balance_status_line(host, e).or_else(|| provider_line(host.kind, text, &BALANCE_WORDS))
 }
 
 /// The stop's text for a failure `e` the provider refused for its account's balance or quota, read

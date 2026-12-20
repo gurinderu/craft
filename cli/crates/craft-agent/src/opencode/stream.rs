@@ -199,6 +199,12 @@ fn error_of(event: &Value) -> String {
     .into_iter()
     .find(|s| !s.is_empty())
     .map_or_else(|| event.to_string(), str::to_owned);
+    // A proxy's HTML page carries no provider status, quota or balance mark of its own: keep
+    // only the message words so neither preflight nor a normal run stops on a proxy's 402/4xx
+    // (realm @nick/craft, nodes #923, #1001).
+    if is_page(body_of(error, data)) {
+        return words;
+    }
     let status = status_of(error, data);
     let mut more = Vec::new();
     // `status 429` and `status 402` are [`STATUS_429`] and [`STATUS_402`].

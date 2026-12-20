@@ -20,8 +20,8 @@ use super::super::HostKind;
 use super::super::host::Host;
 use super::super::limit::usage_limit_text;
 use super::super::outcome::{child_failure, one_line};
-use super::super::provider::{balance_of, page, reported, status_line, usage_cap_of};
-use super::super::rate::{AGY_SELECTION, codex_own, refusal_of, whole};
+use super::super::provider::{PAGE_MARK, balance_of, page, reported, status_line, usage_cap_of};
+use super::super::rate::{AGY_SELECTION, codex_own, codex_status, refusal_of, whole};
 
 /// What a probe came to.
 #[derive(Debug, PartialEq, Eq)]
@@ -59,21 +59,9 @@ static OWN_REFUSAL: LazyLock<Option<Regex>> = LazyLock::new(|| {
     .ok()
 });
 
-/// Codex's own line for a provider's answer: `unexpected status <n>` or `last status: <n>`.
-static CODEX_STATUS: LazyLock<Option<Regex>> = LazyLock::new(|| {
-    Regex::new(
-        r"^(?:\[[^\]]*\]\s*)?ERROR: (?:unexpected status|exceeded retry limit, last status:) (\d{3})\b",
-    )
-    .ok()
-});
-
 /// The status in a delegated child's kind, as the plugin writes it: `status <n>`.
 static MARKED_STATUS: LazyLock<Option<Regex>> =
     LazyLock::new(|| Regex::new(r"\bstatus (\d{3})\b").ok());
-
-/// The mark the opencode plugin writes into a failed child's kind when the provider's body was a
-/// page (`integrations/opencode/plugin/child-failure.ts`).
-const PAGE_MARK: &str = "page";
 
 /// opencode's refusal types ([`REFUSAL_TYPES`]), as a delegated child's kind says them.
 static REFUSAL_TYPE: LazyLock<Option<Regex>> =
@@ -85,6 +73,15 @@ const PASSING_4XX: [u16; 5] = [408, 409, 425, 429, 499];
 
 fn lasting(status: u16) -> bool {
     (400..500).contains(&status) && !PASSING_4XX.contains(&status)
+}
+
+fn noted(host: &Host, e: &AgentError) -> Judged {
+    match reported(host, e) {
+        Some(w) => Judged::Noted(format!(
+            "its provider's error names no refusal of the model: {w}"
+        )),
+        None => Judged::Noted(one_line(&e.to_string()).unwrap_or_else(|| "no reply".into())),
+    }
 }
 
 /// What the probe's `outcome` came to on `host`, `marks` what an opencode probe's error events
@@ -105,6 +102,12 @@ pub(crate) fn judged(
         }
         Err(e) => e,
     };
+    let mark = marked(host, e, marks);
+    // A proxy's HTML page answers in the provider's place: never stop preflight on a balance,
+    // usage cap, login, rate, or model refusal read from a page (realm @nick/craft, #1001).
+    if mark.as_ref().is_some_and(|m| m.page) {
+        return noted(host, e);
+    }
     let all = whole(host, e);
     if let Some(limit) = usage_cap_of(host, e).or_else(|| usage_limit_text(&all)) {
         return Judged::Limit(limit);
@@ -130,14 +133,12 @@ pub(crate) fn judged(
     if let Some(line) = status_line(host, e, lasting) {
         return Judged::Refused(line);
     }
-    let refuses = marked(host, e, marks).is_some_and(|m| m.refuses());
-    match reported(host, e) {
-        Some(w) if refuses => Judged::Refused(w),
-        Some(w) => Judged::Noted(format!(
-            "its provider's error names no refusal of the model: {w}"
-        )),
-        None => Judged::Noted(one_line(&e.to_string()).unwrap_or_else(|| "no reply".into())),
+    if mark.is_some_and(|m| m.refuses())
+        && let Some(w) = reported(host, e)
+    {
+        return Judged::Refused(w);
     }
+    noted(host, e)
 }
 
 /// What a host marked of the provider's answer, apart from its words.
@@ -198,7 +199,7 @@ fn marked(host: &Host, e: &AgentError, marks: &[Marks]) -> Option<Marked> {
         ) => {
             let line = plain::lines(stderr).rfind(|l| codex_own(l))?;
             Marked {
-                status: first(&CODEX_STATUS, &line),
+                status: codex_status(&line),
                 typed: false,
                 page: page(&line),
             }
