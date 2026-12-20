@@ -456,7 +456,7 @@ async fn rounds<P: Protocol>(
         let phase = at.get("phase").and_then(Value::as_str).unwrap_or_default();
         // Each model the round's tasks name is tried before the first of them is dispatched
         // (realm @nick/craft, node #923).
-        let (res, kept_preflight) = match run_checked(
+        let (res, kept_before) = match run_checked(
             d,
             run,
             (round, phase, &tasks),
@@ -470,14 +470,14 @@ async fn rounds<P: Protocol>(
         // A stopping signal cut the round short (its tasks' groups stopped): nothing is submitted,
         // and the round's degraded notes wait in the run beside the answers that landed.
         if let Some(code) = *d.round.stop.borrow() {
-            keep_remaining(d, run, &res.degraded, kept_preflight, None);
+            keep_remaining(d, run, &res.degraded, &kept_before, None);
             return Ending::Signalled(code, Caught::Running);
         }
         let said = heard(r, res);
         // Not logged in: no task can answer, so nothing is submitted; a resume hands the step's
         // missing answers out again.
         if let Some(login) = said.1 {
-            keep_remaining(d, run, &said.0.degraded, kept_preflight, None);
+            keep_remaining(d, run, &said.0.degraded, &kept_before, None);
             let hint = d.hint(run);
             return Ending::Stopped(
                 format!("{login}. The run is in {}. {hint}", run.display()),
@@ -495,7 +495,7 @@ async fn rounds<P: Protocol>(
                 // the file its recovery's refiling and a resume take; another process holding the
                 // run (busy), set aside where no step holding it forgets them —, taken once with
                 // the answers that landed.
-                keep_remaining(d, run, &said.0.degraded, kept_preflight, held.as_ref());
+                keep_remaining(d, run, &said.0.degraded, &kept_before, held.as_ref());
                 if e.is::<Busy>() {
                     return busy_noting::<P>(run, "submit its round", &e, &said.0.degraded);
                 }
@@ -529,9 +529,9 @@ async fn dispatched<P>(
     r: &mut Running,
 ) -> RoundResult {
     let before = pace.widths();
-    let res = round_of(&d.round, round, pace).await;
-    if let Some(why) = craft_step::ledger::unwritten(run, &res.attempts) {
-        r.lost.note_line(why, &|l| d.log(l));
+    let res = round_of(&d.round, run, round, pace).await;
+    for why in &res.ledger_errors {
+        r.lost.note_line(why.clone(), &|l| d.log(l));
     }
     if pace.widths() != before
         && let Err(e) = super::paced::save(run, pace)
@@ -586,16 +586,16 @@ fn busy_text<P: Protocol>(run: &Path, doing: &str, why: &str, notes: &[String]) 
 }
 
 /// Runs preflight and, unless it stopped the round or a signal arrived, dispatches `tasks`.
-/// Persists any degraded preflight notes before dispatching so a hard stop after an answer
-/// reaches disk cannot lose them on resume (realm @nick/craft, node #996). Returns `Err(code)`
-/// when a stopping signal arrived before dispatch; otherwise the round's result and how many
-/// leading degraded notes are already on disk.
+/// Persists any degraded preflight and `prepare()` notes before dispatching so a hard stop after an
+/// answer reaches disk cannot lose them on resume (realm @nick/craft, nodes #996, #1051). Returns
+/// `Err(code)` when a stopping signal arrived before dispatch; otherwise the round's result and the
+/// pre-dispatch degraded notes already on disk.
 async fn run_checked<P: Protocol>(
     d: &Driver<'_, P>,
     run: &Path,
     (round, phase, tasks): (usize, &str, &[Task]),
     state: (&mut Preflight, &mut Pace, &mut String, &mut Running),
-) -> Result<(RoundResult, usize), u8> {
+) -> Result<(RoundResult, Vec<String>), u8> {
     let (preflight, pace, last_phase, r) = state;
     match preflight.check(&d.round, tasks).await {
         Checked::Stop(res, line) => {
@@ -604,13 +604,14 @@ async fn run_checked<P: Protocol>(
             Ok((*res, kept))
         }
         Checked::Go(notes) => {
-            let kept = keep_before_dispatch(d, run, &notes);
+            let mut kept = keep_before_dispatch(d, run, &notes);
             let stopped = *d.round.stop.borrow();
             if let Some(code) = stopped {
                 return Err(code);
             }
             announce(d, (round, phase), tasks, last_phase);
             let mut res = dispatched(d, run, (tasks, round), pace, r).await;
+            kept.extend(std::mem::take(&mut res.kept_degraded));
             res.degraded.splice(0..0, notes);
             Ok((res, kept))
         }
@@ -618,16 +619,16 @@ async fn run_checked<P: Protocol>(
 }
 
 /// Persists degraded preflight `notes` before dispatching tasks so a hard stop after an answer
-/// reaches disk cannot lose them on resume (realm @nick/craft, node #996); returns how many
-/// leading notes are now on disk.
-fn keep_before_dispatch<P>(d: &Driver<'_, P>, run: &Path, notes: &[String]) -> usize {
+/// reaches disk cannot lose them on resume (realm @nick/craft, node #996); returns the notes now on
+/// disk.
+fn keep_before_dispatch<P>(d: &Driver<'_, P>, run: &Path, notes: &[String]) -> Vec<String> {
     if notes.is_empty() {
-        return 0;
+        return Vec::new();
     }
     if keep(d, run, notes, None) {
-        notes.len()
+        notes.to_vec()
     } else {
-        0
+        Vec::new()
     }
 }
 
@@ -637,15 +638,19 @@ fn keep_remaining<P>(
     d: &Driver<'_, P>,
     run: &Path,
     notes: &[String],
-    already: usize,
+    already: &[String],
     held: Option<&Held>,
 ) {
-    let to_keep = if held.is_some() {
-        notes
-    } else {
-        notes.get(already..).unwrap_or_default()
-    };
-    let _kept = keep(d, run, to_keep, held);
+    if held.is_some() {
+        let _kept = keep(d, run, notes, held);
+        return;
+    }
+    let remaining: Vec<String> = notes
+        .iter()
+        .filter(|n| !already.iter().any(|k| k.trim() == n.trim()))
+        .cloned()
+        .collect();
+    let _kept = keep(d, run, &remaining, None);
 }
 
 /// The degraded notes of a round no submit carries, kept in the run for the next submit to take
@@ -726,19 +731,26 @@ fn heard(r: &mut Running, res: RoundResult) -> (Said, Option<String>) {
 }
 
 /// A round through the host's backend under `pace`, each process told the plugin root.
-async fn round_of(ctx: &RoundCtx<'_>, round: (&[Task], usize), pace: &mut Pace) -> RoundResult {
+async fn round_of(
+    ctx: &RoundCtx<'_>,
+    run: &Path,
+    round: (&[Task], usize),
+    pace: &mut Pace,
+) -> RoundResult {
     let tasks = round.0;
     let env = super::identity::task_env(ctx.root);
     let command = ctx.host.command.clone();
     match ctx.host.kind {
-        HostKind::Agy => run_round(super::host::agy(command, ctx.root), round, ctx, pace).await,
+        HostKind::Agy => {
+            run_round(super::host::agy(command, ctx.root), run, round, ctx, pace).await
+        }
         HostKind::Codex => {
             let codex = Codex {
                 command,
                 env,
                 ..Codex::default()
             };
-            run_round(codex, round, ctx, pace).await
+            run_round(codex, run, round, ctx, pace).await
         }
         HostKind::Pi => {
             let pi = Pi {
@@ -746,16 +758,16 @@ async fn round_of(ctx: &RoundCtx<'_>, round: (&[Task], usize), pace: &mut Pace) 
                 env,
                 ..Pi::default()
             };
-            run_round(pi, round, ctx, pace).await
+            run_round(pi, run, round, ctx, pace).await
         }
         HostKind::OpenCode if let Some(delegate) = &ctx.host.delegate => {
             delegate.name(tasks);
-            run_round(delegate.clone(), round, ctx, pace).await
+            run_round(delegate.clone(), run, round, ctx, pace).await
         }
         HostKind::OpenCode => {
             // Its tasks run as the host was asked what it is (`identity::Via`).
             let opencode = super::identity::Via::tasks(ctx.host, ctx.root, ctx.repo).opencode();
-            run_round(opencode, round, ctx, pace).await
+            run_round(opencode, run, round, ctx, pace).await
         }
     }
 }

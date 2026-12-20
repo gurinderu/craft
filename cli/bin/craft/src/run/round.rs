@@ -24,12 +24,13 @@ use craft_agent::pace::Pace;
 use craft_agent::runner::{Batch, run_paced};
 use craft_agent::{AgentBackend, AgentError, AgentReply, AgentRequest, Spent};
 
-use super::attempt::{Placed, Said, attempt, refused};
+use super::attempt::Said;
 use super::deadline::deadline_of;
 use super::events::Event;
 use super::host::Host;
-use super::outcome::{Outcome, outcome_of, refused_notes};
+use super::outcome::{Outcome, plan_outcome, refused_notes};
 use super::prepare::{Prepared, prepare};
+use super::round_ledger::RoundLedger;
 use super::task::Task;
 use super::watch::{Named, Refused, watch};
 
@@ -77,8 +78,10 @@ pub(crate) struct RoundResult {
     pub(crate) host_errors: Vec<String>,
     /// No task of the round answered.
     pub(crate) all_died: bool,
-    /// Each process it ran, as the run's task ledger keeps it ([`attempt`]).
-    pub(crate) attempts: Vec<craft_step::ledger::Line>,
+    /// Pre-dispatch `prepare()` degraded notes already persisted via `noted::set_aside`.
+    pub(crate) kept_degraded: Vec<String>,
+    /// Distinct task-ledger append failures seen during the round.
+    pub(crate) ledger_errors: Vec<String>,
 }
 
 /// The host's backend with each request's deadline, started only while no task has stopped the run.
@@ -86,6 +89,7 @@ struct Gated<B> {
     inner: B,
     host: Host,
     deadlines: HashMap<String, Duration>,
+    ledger: Arc<RoundLedger>,
     stopped: AtomicBool,
 }
 
@@ -94,6 +98,7 @@ impl<B: AgentBackend> AgentBackend for Gated<B> {
         if self.stopped.load(Ordering::SeqCst) {
             return Err(AgentError::NotStarted);
         }
+        self.ledger.record_launch(&request.label);
         let deadline = self
             .deadlines
             .get(&request.label)
@@ -111,15 +116,34 @@ impl<B: AgentBackend> AgentBackend for Gated<B> {
     }
 }
 
+/// Persists pre-dispatch `prepare()` degraded notes before any task is spawned so a hard stop
+/// after an answer lands cannot lose them on resume (realm @nick/craft, node #1051).
+fn persist_prepared_notes(run: &Path, notes: &[String], log: &dyn Fn(&str)) -> Vec<String> {
+    if notes.is_empty() {
+        return Vec::new();
+    }
+    if let Err(e) = craft_step::noted::set_aside(run, notes) {
+        let why = craft_step::left::chain(&e);
+        log(&format!(
+            "⚠️ the round's degraded notes could not be kept for the resume ({why}); a resumed run will not say them: {}",
+            notes.join(" | ")
+        ));
+        return Vec::new();
+    }
+    notes.to_vec()
+}
+
 /// Runs `tasks` through `backend` under `pace`, their answers written to their answer files.
 pub(crate) async fn run_round<B: AgentBackend + 'static>(
     backend: B,
+    run: &Path,
     (tasks, round): (&[Task], usize),
     ctx: &RoundCtx<'_>,
     pace: &mut Pace,
 ) -> RoundResult {
     let prepared = prepare(tasks, ctx);
     let notes = prepared.notes(round, ctx.host.name());
+    let kept_degraded = persist_prepared_notes(run, &notes, ctx.log);
     let Prepared {
         requests,
         ran,
@@ -136,10 +160,12 @@ pub(crate) async fn run_round<B: AgentBackend + 'static>(
             (t.id.clone(), d)
         })
         .collect();
+    let ledger = RoundLedger::new(run, ctx.host.clone(), tasks, &ran, &asked);
     let gated = Arc::new(Gated {
         inner: backend,
         host: ctx.host.clone(),
         deadlines,
+        ledger: Arc::clone(&ledger),
         stopped: AtomicBool::new(false),
     });
     let named = Named::of(&requests, &ran, tasks);
@@ -153,12 +179,19 @@ pub(crate) async fn run_round<B: AgentBackend + 'static>(
     };
     let host = ctx.host;
     let refused = |o: &Result<AgentReply, AgentError>| super::rate::refusal_of(host, o);
+    let on_refused = |index: usize, spent: Spent| {
+        if let Some(&i) = ran.get(index)
+            && let Some(task) = tasks.get(i)
+        {
+            ledger.record_refused(&task.id, spent);
+        }
+    };
     let (batch, heard) = tokio::join!(
         run_paced(gated, requests, pace, &refused, events, stopped),
-        watch(heard, &named, ctx.emit, ctx.log)
+        watch(heard, &named, ctx.emit, ctx.log, &on_refused)
     );
     let replies = stopped_replies(batch, &heard.started);
-    let (mut attempts, gave_up) = asked_again(&heard.refused, (&ran, tasks), (ctx.host, &asked));
+    let gave_up = gave_up_of(&heard.refused, &ran);
     let mut host_errors = Vec::new();
     for ((i, reply), placed) in ran.into_iter().zip(replies).zip(&asked) {
         if let Some(task) = tasks.get(i) {
@@ -167,14 +200,16 @@ pub(crate) async fn run_round<B: AgentBackend + 'static>(
                 .as_ref()
                 .err()
                 .and_then(|e| super::provider::reported(ctx.host, e));
-            let o = outcome_of(task, reply, ctx.host);
-            attempts.extend(attempt(task, (ctx.host, placed), &said, &o));
+            let planned = plan_outcome(task, reply, ctx.host);
+            ledger.record_completion(task, placed, &said, &planned.outcome);
+            let o = planned.write(task);
             host_errors.extend(host_error(&task.id, &o, reported));
             outcomes.insert(i, o);
         }
     }
     let mut r = gather(tasks, &outcomes, notes, ctx.host.name(), ctx.log);
-    r.attempts = attempts;
+    r.kept_degraded = kept_degraded;
+    r.ledger_errors = ledger.take_errors();
     r.host_errors = host_errors;
     for note in &r.degraded {
         (ctx.emit)(Event::Degraded { note: note.clone() });
@@ -218,28 +253,15 @@ fn said_of(reply: &Result<AgentReply, AgentError>, gave_up: Option<&Spent>) -> S
     }
 }
 
-/// The `refused` attempts of the runs the batch asked again, in the order refused, each of the
-/// task its request `ran` for; and what the run the pace gave up on spent, by the index of the task
-/// its request ran for.
-fn asked_again(
-    set_aside: &[Refused],
-    (ran, tasks): (&[usize], &[Task]),
-    (host, asked): (&Host, &[Placed]),
-) -> (Vec<craft_step::ledger::Line>, BTreeMap<usize, Spent>) {
-    let mut lines = Vec::new();
+/// What the run the pace gave up on spent, by the index of the task its request ran for.
+fn gave_up_of(set_aside: &[Refused], ran: &[usize]) -> BTreeMap<usize, Spent> {
     let mut gave_up = BTreeMap::new();
     for &(index, spent, again) in set_aside {
-        let Some(&i) = ran.get(index) else { continue };
-        if !again {
+        if !again && let Some(&i) = ran.get(index) {
             gave_up.insert(i, spent);
-            continue;
-        }
-        if let Some(task) = tasks.get(i) {
-            let placed = asked.get(index).cloned().unwrap_or_default();
-            lines.push(refused(task, (host, &placed), spent));
         }
     }
-    (lines, gave_up)
+    gave_up
 }
 
 /// The `<task id>=<line>` the binary is told of the error `reported` for task `id`, only when it

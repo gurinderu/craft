@@ -18,7 +18,7 @@ use craft_review::blocked;
 
 use super::super::host::Host;
 use super::super::task::Task;
-use super::{Outcome, last_line, one_line, tail, write_answer};
+use super::{Outcome, Planned, last_line, one_line, plan_answer, tail};
 
 /// How many characters of one refused tool use a note keeps.
 const KEPT: usize = 200;
@@ -36,7 +36,7 @@ pub(super) struct Refusal<'a> {
 }
 
 /// The outcome of `task`'s run that gave no answer after the host refused it.
-pub(super) fn no_answer(task: &Task, r: &Refusal<'_>, host: &Host) -> Outcome {
+pub(super) fn no_answer(task: &Task, r: &Refusal<'_>, host: &Host) -> Planned {
     let said = listed(&said_once(r.denials));
     let home = std::env::var_os("HOME").map(PathBuf::from);
     if could_not_look(task, r, home.as_deref()) {
@@ -46,7 +46,7 @@ pub(super) fn no_answer(task: &Task, r: &Refusal<'_>, host: &Host) -> Outcome {
     // opencode writes nothing on stderr: the refusal is then the words it gave no answer with.
     let words =
         || last_line(r.stderr).or_else(|| one_line(&format!("{} refused {refused}", host.name())));
-    Outcome::Unanswered {
+    Planned::plain(Outcome::Unanswered {
         why: format!(
             "{} gave no answer: {}; it also refused {refused}, none of them the task's own files",
             host.name(),
@@ -55,7 +55,7 @@ pub(super) fn no_answer(task: &Task, r: &Refusal<'_>, host: &Host) -> Outcome {
         said: words(),
         // Its stdout is the agent's reply text, not why it gave none.
         wrote: words(),
-    }
+    })
 }
 
 /// Whether a run with no answer could not look: none of its tool uses went through, or one refused
@@ -97,7 +97,7 @@ fn listed(refusals: &[String]) -> Vec<String> {
 /// it meets the same refusal. Where the task's schema lets an answer say so, that is its answer, in
 /// the host's words, for the binary to fail the task with; elsewhere it is left unanswered with
 /// those words.
-fn denied(task: &Task, denials: &[String], host: &Host) -> Outcome {
+fn denied(task: &Task, denials: &[String], host: &Host) -> Planned {
     let what = format!("{} denied {}", host.name(), denials.join("; "));
     let answer = serde_json::json!({ blocked::FIELD: {"couldNotLook": true, "what": what} });
     let says = std::fs::read_to_string(&task.schema_file)
@@ -113,13 +113,13 @@ fn denied(task: &Task, denials: &[String], host: &Host) -> Outcome {
             denials: denials.to_vec(),
             identity: None,
         };
-        return write_answer(task, &reply);
+        return plan_answer(&reply);
     }
-    Outcome::Unanswered {
+    Planned::plain(Outcome::Unanswered {
         why: format!("{what} and gave no answer"),
         said: one_line(&what),
         wrote: one_line(&what),
-    }
+    })
 }
 
 #[cfg(test)]

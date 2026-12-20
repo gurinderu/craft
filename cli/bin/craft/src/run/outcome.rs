@@ -250,45 +250,87 @@ fn quit(
     }
 }
 
+/// A task's planned outcome and any answer text waiting to be written to its answer file, so the
+/// driver can append the task's completion `attempt` to the ledger before any recoverable answer
+/// lands on disk (realm @nick/craft, node #954).
+pub(crate) struct Planned {
+    pub(crate) outcome: Outcome,
+    answer: Option<String>,
+}
+
+impl Planned {
+    pub(super) const fn plain(outcome: Outcome) -> Self {
+        Self {
+            outcome,
+            answer: None,
+        }
+    }
+
+    /// Writes any pending answer file to disk, turning an I/O failure into `Outcome::Unanswered`.
+    pub(crate) fn write(self, task: &Task) -> Outcome {
+        let Some(text) = self.answer else {
+            return self.outcome;
+        };
+        let written = task
+            .answer_file
+            .parent()
+            .map_or(Ok(()), craft_store::home_dir::create_dir_all)
+            .and_then(|()| std::fs::write(&task.answer_file, text));
+        match written {
+            Ok(()) => self.outcome,
+            Err(e) => Outcome::Unanswered {
+                why: format!("its answer could not be written: {e}"),
+                said: None,
+                wrote: None,
+            },
+        }
+    }
+}
+
 /// The outcome of `task`'s run, its answer written when it gave one.
+#[cfg(test)]
 pub(crate) fn outcome_of(
     task: &Task,
     reply: Result<AgentReply, AgentError>,
     host: &Host,
 ) -> Outcome {
+    plan_outcome(task, reply, host).write(task)
+}
+
+/// Plans `task`'s outcome and any answer payload without touching `task.answer_file` yet.
+pub(crate) fn plan_outcome(
+    task: &Task,
+    reply: Result<AgentReply, AgentError>,
+    host: &Host,
+) -> Planned {
     match reply {
-        Ok(r) => {
-            let written = write_answer(task, &r);
-            if written == Outcome::Answered && !r.denials.is_empty() {
-                Outcome::AnsweredRefused(refused::refused_once(&r.denials))
-            } else {
-                written
-            }
-        }
-        Err(AgentError::NotStarted) => Outcome::NotStarted,
+        Ok(r) => plan_answer(&r),
+        Err(AgentError::NotStarted) => Planned::plain(Outcome::NotStarted),
         // No later task can answer: the run stops as on a missing login, to be resumed (round.rs).
-        Err(e @ AgentError::HostGone(_)) => Outcome::Gone(e.to_string()),
-        Err(AgentError::TimedOut(_)) => Outcome::Abandoned,
+        Err(e @ AgentError::HostGone(_)) => Planned::plain(Outcome::Gone(e.to_string())),
+        Err(AgentError::TimedOut(_)) => Planned::plain(Outcome::Abandoned),
         // Refused for the request rate past the pace's bound: the run stops on the limit's way, its
         // text naming the rate (`craft_step::stop::RATE_GIVE_UP`), never the usage limit, to be
         // resumed (realm @nick/craft, node #889).
-        Err(e @ AgentError::RateRefused(_)) => Outcome::Limit(e.to_string()),
+        Err(e @ AgentError::RateRefused(_)) => Planned::plain(Outcome::Limit(e.to_string())),
         // Refused for the account's balance or quota, in the host's own words: every later task
         // meets the same, so the run stops as on the usage limit, its cause named, to be resumed
         // once the account is paid (realm @nick/craft, node #639).
         // A usage limit of opencode's own service, which resets: the usage limit's stop, in its
         // words (realm @nick/craft, node #639).
-        Err(ref e) if let Some(limit) = usage_cap_of(host, e) => Outcome::Limit(limit),
-        Err(ref e) if let Some(stop) = balance_of(host, e) => Outcome::Limit(stop),
+        Err(ref e) if let Some(limit) = usage_cap_of(host, e) => {
+            Planned::plain(Outcome::Limit(limit))
+        }
+        Err(ref e) if let Some(stop) = balance_of(host, e) => Planned::plain(Outcome::Limit(stop)),
         Err(AgentError::Quit {
             code,
             stderr,
             stdout,
             errors,
             ..
-        }) => quit(host, code, (&stderr, &stdout), &errors),
+        }) => Planned::plain(quit(host, code, (&stderr, &stdout), &errors)),
         Err(AgentError::Failed { subtype }) if let Some(limit) = usage_limit_text(&subtype) => {
-            Outcome::Limit(limit)
+            Planned::plain(Outcome::Limit(limit))
         }
         Err(AgentError::Denied {
             denials,
@@ -308,20 +350,20 @@ pub(crate) fn outcome_of(
             },
             host,
         ),
-        Err(AgentError::NoAnswer { stderr, stdout, .. }) => Outcome::Unanswered {
+        Err(AgentError::NoAnswer { stderr, stdout, .. }) => Planned::plain(Outcome::Unanswered {
             why: format!("{} gave no answer: {}", host.name(), tail(&stderr, &stdout)),
             said: last_words(host, &stderr, &stdout),
             // The binary is told only stderr: the reply text is not why it gave none (#666).
             wrote: last_line(&stderr),
-        },
+        }),
         Err(e) => {
             let wrote = own_words(&e);
             let why = e.to_string();
-            Outcome::Unanswered {
+            Planned::plain(Outcome::Unanswered {
                 said: last_line(&why),
                 why: plain::plain(&why),
                 wrote,
-            }
+            })
         }
     }
 }
@@ -341,26 +383,24 @@ pub(crate) fn blocked_in(reply: &AgentReply) -> Option<String> {
         .and_then(blocked::reason)
 }
 
-/// The answer written to the task's file: the shaped one as JSON, else the text as it stands, for
-/// the binary to refuse in its own words.
-fn write_answer(task: &Task, reply: &AgentReply) -> Outcome {
+/// The answer to be written to the task's file: the shaped one as JSON, else the text as it stands,
+/// for the binary to refuse in its own words.
+pub(super) fn plan_answer(reply: &AgentReply) -> Planned {
     let text = match (&reply.structured, &reply.text) {
         (Some(v), _) => format!("{v}\n"),
         (None, Some(t)) => t.clone(),
         (None, None) => String::new(),
     };
-    let written = task
-        .answer_file
-        .parent()
-        .map_or(Ok(()), craft_store::home_dir::create_dir_all)
-        .and_then(|()| std::fs::write(&task.answer_file, text));
-    match written {
-        Ok(()) => blocked_in(reply).map_or(Outcome::Answered, Outcome::Blocked),
-        Err(e) => Outcome::Unanswered {
-            why: format!("its answer could not be written: {e}"),
-            said: None,
-            wrote: None,
-        },
+    let outcome = match blocked_in(reply) {
+        Some(why) => Outcome::Blocked(why),
+        None if !reply.denials.is_empty() => {
+            Outcome::AnsweredRefused(refused::refused_once(&reply.denials))
+        }
+        None => Outcome::Answered,
+    };
+    Planned {
+        outcome,
+        answer: Some(text),
     }
 }
 

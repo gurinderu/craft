@@ -3,7 +3,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use craft_step::ledger::{Attempt, Settled, Tokens, Verified};
+use craft_step::ledger::{Attempt, Launched, Settled, Tokens, Verified};
 use serde::Serialize;
 use serde_json::Value;
 
@@ -83,42 +83,69 @@ fn field<'v>(task: &'v Value, k: &str) -> Option<&'v str> {
     task.get(k).and_then(Value::as_str)
 }
 
-/// The row of one task, from its `settled` line and its attempts.
+/// The row of one task, from its `settled` line, its completed `attempts`, and any unmatched
+/// `launches` whose completion was never recorded (realm @nick/craft, node #954).
 pub(super) fn row_of(
     s: &Source,
-    (settled, attempts): (Option<&Settled>, &[&Attempt]),
+    (settled, attempts, unmatched): (Option<&Settled>, &[&Attempt], &[&Launched]),
     tiers: Option<&Verified>,
 ) -> Row {
     let task = settled.map(|x| &x.task);
-    let (tokens, cost_usd) = sum(attempts);
+    let (tokens, cost_usd) = if unmatched.is_empty() {
+        sum(attempts)
+    } else {
+        (None, None)
+    };
     let said: BTreeSet<String> = attempts.iter().flat_map(|a| a.models.clone()).collect();
-    let asked: BTreeSet<String> = attempts.iter().filter_map(|a| a.model.clone()).collect();
+    let asked: BTreeSet<String> = attempts
+        .iter()
+        .filter_map(|a| a.model.clone())
+        .chain(unmatched.iter().filter_map(|l| l.model.clone()))
+        .collect();
     let found = settled.and_then(|x| x.findings.as_ref());
-    let first = attempts.first();
+    let first_attempt = attempts.first();
+    let first_launch = unmatched.first();
     Row {
         run: s.dir.display().to_string(),
         record: s.record.clone(),
         id: settled.map_or_else(
-            || first.map(|a| a.id.clone()).unwrap_or_default(),
+            || {
+                first_attempt
+                    .map(|a| a.id.clone())
+                    .or_else(|| first_launch.map(|l| l.id.clone()))
+                    .unwrap_or_default()
+            },
             |x| x.id.clone(),
         ),
         label: settled.map_or_else(
-            || first.map(|a| a.label.clone()).unwrap_or_default(),
+            || {
+                first_attempt
+                    .map(|a| a.label.clone())
+                    .or_else(|| first_launch.map(|l| l.label.clone()))
+                    .unwrap_or_default()
+            },
             |x| x.label.clone(),
         ),
         kind: task.and_then(|t| field(t, "kind")).map(str::to_owned),
         lens: task.and_then(|t| Some(format!("{}:{}", field(t, "profile")?, field(t, "lens")?))),
         round: task.and_then(|t| t.get("round")?.as_u64()),
-        backend: joined(attempts.iter().map(|a| a.backend.clone()).collect())
-            .or_else(|| s.runtime.clone()),
+        backend: joined(
+            attempts
+                .iter()
+                .map(|a| a.backend.clone())
+                .chain(unmatched.iter().map(|l| l.backend.clone()))
+                .collect(),
+        )
+        .or_else(|| s.runtime.clone()),
         model: joined(said)
             .or_else(|| joined(asked))
             .or_else(|| settled.map(|x| x.tier.clone()))
-            .or_else(|| first.map(|a| a.tier.clone())),
+            .or_else(|| first_attempt.map(|a| a.tier.clone()))
+            .or_else(|| first_launch.map(|l| l.tier.clone())),
         files: settled.and_then(|x| x.size).map(|z| z.files),
         lines: settled.and_then(|x| x.size).and_then(|z| z.lines),
         prompt_bytes: settled.map(|x| x.prompt_bytes),
-        attempts: count(attempts.len()),
+        attempts: count(attempts.len() + unmatched.len()),
         tokens,
         cost_usd,
         outcome: settled.and_then(|x| {

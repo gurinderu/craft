@@ -70,7 +70,9 @@ async fn an_own_task_runs_on_its_agent_bare_and_every_other_on_review_task_with_
             craft_step::ledger::Line::Attempt(a) => {
                 Some((a.id.clone(), a.tokens.map(|t| t.total), a.backend.clone()))
             }
-            craft_step::ledger::Line::Settled(_) | craft_step::ledger::Line::Verified(_) => None,
+            craft_step::ledger::Line::Launched(_)
+            | craft_step::ledger::Line::Settled(_)
+            | craft_step::ledger::Line::Verified(_) => None,
         })
         .collect();
     spent.sort();
@@ -314,7 +316,9 @@ async fn each_attempt_names_the_model_asked_for_and_its_tier() {
         .into_iter()
         .filter_map(|l| match l {
             craft_step::ledger::Line::Attempt(a) => Some((a.id, a.model, a.tier, a.got)),
-            craft_step::ledger::Line::Settled(_) | craft_step::ledger::Line::Verified(_) => None,
+            craft_step::ledger::Line::Launched(_)
+            | craft_step::ledger::Line::Settled(_)
+            | craft_step::ledger::Line::Verified(_) => None,
         })
         .collect();
     asked.sort();

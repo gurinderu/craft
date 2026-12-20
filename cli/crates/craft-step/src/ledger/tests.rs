@@ -27,6 +27,7 @@ fn every_line_reads_back_as_written_and_unknown_stays_null() {
     let dir = tempfile::tempdir().unwrap();
     let attempt = |tokens| {
         Line::Attempt(Attempt {
+            attempt_id: None,
             id: "t".into(),
             label: "lens".into(),
             backend: "codex".into(),
@@ -187,4 +188,86 @@ fn a_ledger_that_is_there_and_cannot_be_read_is_an_error_not_none() {
     let dir = tempfile::tempdir().unwrap();
     std::fs::create_dir(file(dir.path())).unwrap();
     read(dir.path()).unwrap_err();
+}
+
+fn launched(attempt_id: &str, id: &str) -> Line {
+    Line::Launched(Launched {
+        attempt_id: attempt_id.into(),
+        id: id.into(),
+        label: id.into(),
+        backend: "opencode".into(),
+        tier: "opus".into(),
+        model: Some("m".into()),
+        at_ms: Some(1),
+    })
+}
+
+fn attempt_with_id(attempt_id: Option<&str>, id: &str) -> Line {
+    Line::Attempt(Attempt {
+        attempt_id: attempt_id.map(str::to_owned),
+        id: id.into(),
+        label: id.into(),
+        backend: "opencode".into(),
+        tier: "opus".into(),
+        model: Some("m".into()),
+        host_version: None,
+        default_model: None,
+        agent: None,
+        body: None,
+        models: Vec::new(),
+        tokens: None,
+        cost_usd: None,
+        got: "answered".into(),
+        at_ms: Some(2),
+    })
+}
+
+#[test]
+fn launched_lines_round_trip_and_legacy_attempts_without_attempt_id_still_parse() {
+    let dir = tempfile::tempdir().unwrap();
+    let lines = vec![
+        launched("a1", "t1"),
+        attempt_with_id(Some("a1"), "t1"),
+        attempt_with_id(None, "t2"),
+    ];
+    append(dir.path(), &lines).unwrap();
+    let raw = std::fs::read_to_string(file(dir.path())).unwrap();
+    let json_lines: Vec<Value> = raw
+        .lines()
+        .map(|l| serde_json::from_str(l).unwrap())
+        .collect();
+    assert_eq!(json_lines[0]["type"], "launched");
+    assert_eq!(json_lines[0]["attemptId"], "a1");
+    assert_eq!(json_lines[1]["type"], "attempt");
+    assert_eq!(json_lines[1]["attemptId"], "a1");
+    assert!(
+        json_lines[2].get("attemptId").is_none(),
+        "absent attemptId is omitted for backwards compatibility: {}",
+        json_lines[2]
+    );
+    assert_eq!(read(dir.path()).unwrap(), Read { lines, skipped: 0 });
+}
+
+#[test]
+fn unmatched_launches_returns_only_launches_without_a_matching_attempt_id() {
+    let lines = vec![
+        launched("a1", "t1"),
+        launched("a2", "t1"),
+        attempt_with_id(Some("a2"), "t1"),
+        launched("a3", "t2"),
+        launched("", "t3"),
+        attempt_with_id(Some(""), "t3"),
+        attempt_with_id(None, "legacy"),
+        launched("dup", "t4"),
+        launched("dup", "t4"),
+        attempt_with_id(Some("dup"), "t4"),
+    ];
+    let missing: Vec<(&str, &str)> = unmatched_launches(&lines)
+        .into_iter()
+        .map(|l| (l.attempt_id.as_str(), l.id.as_str()))
+        .collect();
+    assert_eq!(
+        missing,
+        [("a1", "t1"), ("a3", "t2"), ("", "t3"), ("dup", "t4")]
+    );
 }

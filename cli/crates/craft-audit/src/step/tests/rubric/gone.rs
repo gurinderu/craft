@@ -152,7 +152,7 @@ fn a_pending_task_failed_by_the_move_settles_in_the_task_ledger_as_died() {
         .iter()
         .filter_map(|l| match l {
             Line::Settled(x) if x.id == id => Some(x),
-            Line::Settled(_) | Line::Attempt(_) | Line::Verified(_) => None,
+            Line::Launched(_) | Line::Settled(_) | Line::Attempt(_) | Line::Verified(_) => None,
         })
         .collect();
     assert_eq!(mine.len(), 1, "{:?}", read.lines);

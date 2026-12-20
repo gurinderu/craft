@@ -1,4 +1,4 @@
-use craft_step::ledger::{Attempt, Line, Outcome, Settled, Tokens, append};
+use craft_step::ledger::{Attempt, Launched, Line, Outcome, Settled, Tokens, append};
 use craft_store::read::Skipped;
 use serde_json::json;
 
@@ -9,7 +9,17 @@ fn attempt(tokens: Option<[u64; 4]>, usd: Option<f64>) -> Line {
 }
 
 fn attempt_got(tokens: Option<[u64; 4]>, usd: Option<f64>, got: &str) -> Line {
+    attempt_with(None, tokens, usd, got)
+}
+
+fn attempt_with(
+    attempt_id: Option<&str>,
+    tokens: Option<[u64; 4]>,
+    usd: Option<f64>,
+    got: &str,
+) -> Line {
     Line::Attempt(Attempt {
+        attempt_id: attempt_id.map(str::to_owned),
         id: "t".into(),
         label: "t".into(),
         backend: "opencode".into(),
@@ -29,6 +39,18 @@ fn attempt_got(tokens: Option<[u64; 4]>, usd: Option<f64>, got: &str) -> Line {
         }),
         cost_usd: usd,
         got: got.into(),
+        at_ms: None,
+    })
+}
+
+fn launched(attempt_id: &str) -> Line {
+    Line::Launched(Launched {
+        attempt_id: attempt_id.into(),
+        id: "t".into(),
+        label: "t".into(),
+        backend: "opencode".into(),
+        tier: "opus".into(),
+        model: None,
         at_ms: None,
     })
 }
@@ -217,4 +239,59 @@ fn a_task_settled_twice_with_every_attempt_keeps_its_dollars() {
     let s = s.unwrap();
     assert_eq!((s.attempts, s.unknown, s.usd), (2, 0, Some(1.0)));
     assert_eq!(s.parts, [2.0, 4.0, 6.0, 8.0]);
+}
+
+#[test]
+fn matched_launches_keep_exact_known_spend_including_normal_retries() {
+    let (s, skipped) = read(&[
+        launched("a1"),
+        attempt_with(Some("a1"), Some([1, 2, 3, 4]), Some(0.25), "unanswered"),
+        launched("a2"),
+        attempt_with(Some("a2"), Some([10, 20, 30, 40]), Some(0.75), "answered"),
+        retried("t", 1),
+    ]);
+    assert!(skipped.records.is_empty(), "{:?}", skipped.records);
+    let s = s.unwrap();
+    assert_eq!((s.attempts, s.unknown, s.usd), (2, 0, Some(1.0)));
+    assert_eq!(s.parts, [11.0, 22.0, 33.0, 44.0]);
+    assert_eq!(s.problem(), None);
+}
+
+#[test]
+fn an_unmatched_launch_with_a_recovered_answer_marks_spend_unknown() {
+    let (s, _) = read(&[launched("a1"), settled()]);
+    let s = s.unwrap();
+    assert_eq!((s.attempts, s.unknown, s.usd), (1, 1, None));
+    assert_eq!(
+        s.problem(),
+        Some(craft_store::cost::problem::Problem::Partial)
+    );
+}
+
+#[test]
+fn an_unmatched_launch_before_a_priced_retry_marks_total_spend_unknown() {
+    let (s, _) = read(&[
+        launched("a1"),
+        launched("a2"),
+        attempt_with(Some("a2"), Some([10, 20, 30, 40]), Some(0.75), "answered"),
+        settled(),
+    ]);
+    let s = s.unwrap();
+    assert_eq!((s.attempts, s.unknown, s.usd), (2, 1, None));
+    assert_eq!(s.parts, [10.0, 20.0, 30.0, 40.0]);
+    assert_eq!(
+        s.problem(),
+        Some(craft_store::cost::problem::Problem::Partial)
+    );
+}
+
+#[test]
+fn an_unmatched_launch_alone_marks_an_unsettled_run_unknown() {
+    let (s, _) = read(&[launched("a1")]);
+    let s = s.unwrap();
+    assert_eq!((s.attempts, s.unknown, s.usd), (1, 1, None));
+    assert_eq!(
+        s.problem(),
+        Some(craft_store::cost::problem::Problem::Partial)
+    );
 }

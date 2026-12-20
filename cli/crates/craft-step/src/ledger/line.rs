@@ -21,15 +21,41 @@ pub struct Tokens {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "camelCase")]
 pub enum Line {
+    Launched(Launched),
     Attempt(Attempt),
     Settled(Settled),
     Verified(Verified),
+}
+
+/// One process a host driver is about to start for a task, written before the process is spawned so
+/// a hard stop or a lost completion append leaves the attempt identifiable as an unknown spend
+/// (realm @nick/craft, node #954).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Launched {
+    /// Unique across processes and restarts; matched by the completing [`Attempt::attempt_id`].
+    pub attempt_id: String,
+    pub id: String,
+    pub label: String,
+    /// The host that ran it: `opencode`, `opencode-delegated`, `codex`, `pi`, `agy`.
+    pub backend: String,
+    /// The tier the binary asked for (`opus`, `sonnet`, `haiku`).
+    pub tier: String,
+    /// The model the request named; `None`, the host's default.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model: Option<String>,
+    #[serde(default)]
+    pub at_ms: Option<u64>,
 }
 
 /// One process a host ran for a task.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Attempt {
+    /// Matches the [`Launched::attempt_id`] written before this process started; `None` on ledgers
+    /// written before launch markers.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub attempt_id: Option<String>,
     pub id: String,
     pub label: String,
     /// The host that ran it: `opencode`, `codex`, `pi`.
