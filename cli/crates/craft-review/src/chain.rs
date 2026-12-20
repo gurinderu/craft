@@ -49,13 +49,15 @@ pub struct RoundRecord {
     /// change, as a record written before it reads.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub scope: String,
-    /// The run ended INCOMPLETE — stopped before its verdict — and left this link with what it had,
-    /// so the next round builds on it rather than on an older one (realm @nick/craft, node #982).
-    /// Absent, false, in a finished run's record and one written before it.
+    /// The run ended INCOMPLETE — stopped before its verdict, or finished with an INCOMPLETE
+    /// verdict (for example a lens or verifier that never returned) — and left this link with what
+    /// it had, so the next round builds on it rather than on an older one and closes no prior
+    /// findings (realm @nick/craft, nodes #982, #993). Absent, false, in a complete run's record
+    /// and one written before it.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub incomplete: bool,
     /// In an incomplete round's record, the commit its lenses read from: the next round reads
-    /// again from here. Empty when it read the whole branch, or in a finished run's record.
+    /// again from here. Empty when it read the whole branch, or in a complete run's record.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub from: String,
     /// In an incomplete re-scan's record, the prior commit carry-checks compare against when
@@ -259,10 +261,36 @@ pub fn periodic_rescan(round: u32, full_every: u32) -> bool {
 /// Monotonic counter so concurrent writers in one process never pick the same temporary name.
 static TMP_SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
-/// Writes `body` to `path` atomically through a unique temporary file in `dir`, cleaning up the
-/// temporary file on error so lockless readers never observe truncated JSON.
+/// Best-effort parent directory fsync after an atomic rename so the directory entry reaches
+/// stable storage.
+#[cfg(unix)]
+fn sync_dir(dir: &Path) {
+    if let Ok(d) = std::fs::File::open(dir) {
+        drop(d.sync_all());
+    }
+}
+
+#[cfg(not(unix))]
+const fn sync_dir(_dir: &Path) {}
+
+/// Writes `body` to `path` atomically through a unique temporary file in `dir`, syncing it before
+/// renaming over `path` and cleaning up the temporary file on error so lockless readers never
+/// observe truncated JSON (realm @nick/craft, node #991).
 fn atomic_write(dir: &Path, path: &Path, body: &[u8]) -> std::io::Result<()> {
-    use std::io::Write;
+    atomic_write_with(dir, path, body, |f, bytes| {
+        use std::io::Write;
+        f.write_all(bytes)
+    })
+}
+
+/// [`atomic_write`] with an injectable write closure so tests can simulate a mid-write failure
+/// before rename.
+fn atomic_write_with(
+    dir: &Path,
+    path: &Path,
+    body: &[u8],
+    write: impl FnOnce(&mut std::fs::File, &[u8]) -> std::io::Result<()>,
+) -> std::io::Result<()> {
     let pid = std::process::id();
     for _ in 0..60 {
         let n = TMP_SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
@@ -273,11 +301,15 @@ fn atomic_write(dir: &Path, path: &Path, body: &[u8]) -> std::io::Result<()> {
             .open(&tmp)
         {
             Ok(mut f) => {
-                let done = f.write_all(body).and_then(|()| f.flush()).and_then(|()| {
-                    drop(f);
-                    std::fs::rename(&tmp, path)
-                });
-                if done.is_err() {
+                let done = write(&mut f, body)
+                    .and_then(|()| f.sync_all())
+                    .and_then(|()| {
+                        drop(f);
+                        std::fs::rename(&tmp, path)
+                    });
+                if done.is_ok() {
+                    sync_dir(dir);
+                } else {
                     drop(std::fs::remove_file(&tmp));
                 }
                 return done;
@@ -410,6 +442,74 @@ mod tests {
             ["round.json"],
             "tmp file cleaned on error: {entries:?}"
         );
+    }
+
+    #[test]
+    fn interrupted_write_leaves_previous_round_json_intact_and_locatable() {
+        use std::io::Write;
+        let repo = tempfile::tempdir().unwrap();
+        let runs = tempfile::tempdir().unwrap();
+        let git = |args: &[&str]| {
+            let out = std::process::Command::new("git")
+                .arg("-C")
+                .arg(repo.path())
+                .args(args)
+                .env("GIT_AUTHOR_NAME", "t")
+                .env("GIT_AUTHOR_EMAIL", "t@example.com")
+                .env("GIT_COMMITTER_NAME", "t")
+                .env("GIT_COMMITTER_EMAIL", "t@example.com")
+                .output()
+                .unwrap();
+            assert!(out.status.success(), "git {args:?}");
+            String::from_utf8(out.stdout).unwrap().trim().to_owned()
+        };
+        git(&["init", "-q", "-b", "main"]);
+        std::fs::write(repo.path().join("a.rs"), "1\n").unwrap();
+        git(&["add", "."]);
+        git(&["commit", "-qm", "init"]);
+        let head = git(&["rev-parse", "HEAD"]);
+        let common = crate::git::common_dir(repo.path()).unwrap();
+        let r1 = runs.path().join("r1");
+        std::fs::create_dir(&r1).unwrap();
+        let valid = record(&common, "main", &head, 1, Vec::new());
+        file_record(&r1, &valid).unwrap();
+
+        // Simulate a write that writes truncated JSON and fails before rename.
+        let err = super::atomic_write_with(
+            &r1,
+            &super::record_path(&r1),
+            b"{\"version\":1",
+            |f, bytes| {
+                f.write_all(bytes)?;
+                Err(std::io::Error::new(
+                    std::io::ErrorKind::Interrupted,
+                    "simulated crash mid-write",
+                ))
+            },
+        )
+        .unwrap_err();
+        assert_eq!(err.kind(), std::io::ErrorKind::Interrupted);
+
+        // No temporary file was left behind and the previous valid record is still located.
+        let entries: Vec<String> = std::fs::read_dir(&r1)
+            .unwrap()
+            .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+            .collect();
+        assert_eq!(entries, ["round.json"], "tmp file cleaned up: {entries:?}");
+
+        // Even if a hard kill left a stray torn tmp file beside round.json, locate still reads
+        // the intact previous round.json cleanly.
+        std::fs::write(r1.join(".round.json.tmp.99999.0"), "{\"version\":1").unwrap();
+        let located = super::locate(
+            runs.path(),
+            repo.path(),
+            (&common, Some("main"), ""),
+            false,
+            None,
+        )
+        .expect("previous valid round.json must remain locatable");
+        assert_eq!(located.record.head, head);
+        assert_eq!(located.record.round, 1);
     }
 
     #[test]

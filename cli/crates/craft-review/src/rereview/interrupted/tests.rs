@@ -413,3 +413,71 @@ fn carry_from_preserves_commit_even_when_repo_is_gone_and_omits_uncheckable() {
     );
     assert_eq!(link_fixes["carryFrom"], json!(preserved), "{link_fixes}");
 }
+
+#[test]
+fn finished_ledger_preserves_skipped_reverify_when_verifier_failed_and_drops_refuted() {
+    let mut failed_prior = prior("missing bounds check on index", "open", Fate::Reverify);
+    failed_prior.row.tier = crate::memory::SKIPPED.into();
+    let mut refuted_prior = prior("unwrap on empty config", "open", Fate::Reverify);
+    refuted_prior.row.tier = crate::memory::SKIPPED.into();
+    let chain = Chain {
+        priors: vec![failed_prior, refuted_prior],
+        ..Chain::default()
+    };
+    let settled = [
+        json!({
+            "file": "src/lib.rs", "line": 0, "severity": "High",
+            "title": "missing bounds check on index", "tier": "unverified"
+        }),
+        json!({
+            "file": "src/lib.rs", "line": 0, "severity": "High",
+            "title": "unwrap on empty config", "tier": "refuted"
+        }),
+    ];
+    let rows = super::finished_ledger(&chain, &settled, &[]);
+    assert_eq!(
+        rows.len(),
+        1,
+        "only failed-verifier prior preserved: {rows:?}"
+    );
+    assert_eq!(rows[0].title, "missing bounds check on index");
+    assert_eq!(rows[0].tier, crate::memory::SKIPPED);
+    assert_eq!(rows[0].disposition, "open");
+}
+
+#[test]
+fn finished_ledger_preserves_skipped_reverify_on_thinned_refutation_and_drops_unthinned() {
+    let mut thinned_prior = prior("thinned panel refutation", "open", Fate::Reverify);
+    thinned_prior.row.tier = crate::memory::SKIPPED.into();
+    let mut decisive_prior = prior("decisive refutation", "open", Fate::Reverify);
+    decisive_prior.row.tier = crate::memory::SKIPPED.into();
+    let mut zero_discarded_prior = prior("zero discarded refutation", "open", Fate::Reverify);
+    zero_discarded_prior.row.tier = crate::memory::SKIPPED.into();
+    let chain = Chain {
+        priors: vec![thinned_prior, decisive_prior, zero_discarded_prior],
+        ..Chain::default()
+    };
+    let settled = [
+        json!({
+            "file": "src/lib.rs", "line": 0, "severity": "High",
+            "title": "thinned panel refutation", "tier": "refuted", "votesDiscarded": 1
+        }),
+        json!({
+            "file": "src/lib.rs", "line": 0, "severity": "High",
+            "title": "decisive refutation", "tier": "refuted"
+        }),
+        json!({
+            "file": "src/lib.rs", "line": 0, "severity": "High",
+            "title": "zero discarded refutation", "tier": "refuted", "votesDiscarded": 0
+        }),
+    ];
+    let rows = super::finished_ledger(&chain, &settled, &[]);
+    assert_eq!(
+        rows.len(),
+        1,
+        "only thinned-refutation prior must be preserved: {rows:?}"
+    );
+    assert_eq!(rows[0].title, "thinned panel refutation");
+    assert_eq!(rows[0].tier, crate::memory::SKIPPED);
+    assert_eq!(rows[0].disposition, "open");
+}
