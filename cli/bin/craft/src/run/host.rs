@@ -3,6 +3,7 @@
 //! logged in, and how to log in. Each host's own command line is its backend's
 //! (`craft_agent::codex`, `craft_agent::pi`, `craft_agent::agy`, `craft_agent::opencode`).
 
+use std::ffi::OsString;
 use std::hash::{BuildHasher, Hasher, RandomState};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, LazyLock};
@@ -361,15 +362,26 @@ fn agy_extra_read_dirs(
     out
 }
 
-fn resolve_home() -> Option<PathBuf> {
-    if let Some(home) = craft_store::read::home() {
-        return Some(home);
-    }
-    #[cfg(windows)]
-    if let Some(home) = std::env::var_os("USERPROFILE").filter(|h| !h.is_empty()) {
+fn resolve_home_from(
+    home_env: Option<OsString>,
+    userprofile_env: Option<OsString>,
+    windows: bool,
+) -> Option<PathBuf> {
+    if let Some(home) = home_env.filter(|h| !h.is_empty()) {
         return Some(PathBuf::from(home));
     }
-    None
+    if windows {
+        return userprofile_env.filter(|h| !h.is_empty()).map(PathBuf::from);
+    }
+    craft_store::read::home_from(None)
+}
+
+fn resolve_home() -> Option<PathBuf> {
+    resolve_home_from(
+        std::env::var_os("HOME"),
+        std::env::var_os("USERPROFILE"),
+        cfg!(windows),
+    )
 }
 
 fn agy_extras(task: &Task) -> (Vec<PathBuf>, Vec<PathBuf>) {

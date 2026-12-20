@@ -1,5 +1,6 @@
 use std::path::{Path, PathBuf};
 
+use super::paths::{is_dot_craft_or_runs_path, path_starts_with};
 use super::{
     add_dir_args, is_sensitive_dir, read_rule, strip_windows_verbatim, valid_read_dir,
     valid_read_dir_with_home,
@@ -386,4 +387,143 @@ fn valid_read_dir_rejects_symlinked_craft_runs_and_home_aliases() {
         valid_read_dir_with_home(&aliased_home, Some(&home_craft)),
         None
     );
+}
+
+#[cfg(unix)]
+#[test]
+fn valid_read_dir_traversal_symlink_home_blocks_both_lexical_and_canonical_parents() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mnt_sub = tmp.path().join("mnt").join("homes").join("sub");
+    let real_users = tmp.path().join("real").join("users");
+    let real_alice = real_users.join("alice");
+    let real_runs = real_alice.join(".craft").join("runs");
+    let real_run_one = real_runs.join("r1");
+    let real_sources_repo = real_alice.join(".craft").join("sources").join("repo");
+    let real_nested = real_alice.join("nested");
+    for d in [&mnt_sub, &real_run_one, &real_sources_repo, &real_nested] {
+        std::fs::create_dir_all(d).unwrap();
+    }
+    let sym_alice = mnt_sub.join("alice");
+    std::os::unix::fs::symlink(&real_alice, &sym_alice).unwrap();
+
+    for traversal_home in [sym_alice.join("."), sym_alice.join("nested").join("..")] {
+        for blocked in [
+            &mnt_sub,
+            &real_users,
+            &real_alice,
+            &real_runs,
+            &real_run_one,
+        ] {
+            let canon = strip_windows_verbatim(&std::fs::canonicalize(blocked).unwrap());
+            assert!(
+                is_sensitive_dir(blocked, &canon, Some(&traversal_home)),
+                "must be sensitive for traversal symlink HOME {traversal_home:?}: {blocked:?}"
+            );
+            assert_eq!(
+                valid_read_dir_with_home(blocked, Some(&traversal_home)),
+                None,
+                "must be rejected for traversal symlink HOME {traversal_home:?}: {blocked:?}"
+            );
+        }
+
+        assert_eq!(
+            valid_read_dir_with_home(&real_sources_repo, Some(&traversal_home)),
+            Some(real_sources_repo.to_str().unwrap().to_owned())
+        );
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn valid_read_dir_symlink_home_rejects_canonical_home_and_runs() {
+    let tmp = tempfile::tempdir().unwrap();
+    let sym_parent = tmp.path().join("sym-parent");
+    let real_parent = tmp.path().join("real-parent");
+    let real_home = real_parent.join("alice");
+    let real_sources_repo = real_home.join(".craft").join("sources").join("repo");
+    let external_runs = tmp.path().join("external-store");
+    let external_run_one = external_runs.join("r1");
+    for d in [&sym_parent, &real_sources_repo, &external_run_one] {
+        std::fs::create_dir_all(d).unwrap();
+    }
+    std::os::unix::fs::symlink(&external_runs, real_home.join(".craft").join("runs")).unwrap();
+    let sym_home = sym_parent.join("alice");
+    std::os::unix::fs::symlink(&real_home, &sym_home).unwrap();
+
+    for blocked in [
+        &sym_parent,
+        &real_parent,
+        &real_home,
+        &external_runs,
+        &external_run_one,
+    ] {
+        let canon = strip_windows_verbatim(&std::fs::canonicalize(blocked).unwrap());
+        assert!(
+            is_sensitive_dir(blocked, &canon, Some(&sym_home)),
+            "must be sensitive for symlinked HOME: {blocked:?}"
+        );
+        assert_eq!(
+            valid_read_dir_with_home(blocked, Some(&sym_home)),
+            None,
+            "must be rejected for symlinked HOME: {blocked:?}"
+        );
+    }
+
+    assert_eq!(
+        valid_read_dir_with_home(&real_sources_repo, Some(&sym_home)),
+        Some(real_sources_repo.to_str().unwrap().to_owned())
+    );
+}
+
+#[test]
+fn case_insensitive_dot_craft_runs_and_path_starts_with_helpers() {
+    for sensitive in [
+        "/tmp/.CRAFT",
+        "/tmp/.Craft/Runs",
+        "/tmp/.CRAFT/RUNS/r1",
+        "/tmp/.craft/RUNS",
+    ] {
+        assert!(
+            is_dot_craft_or_runs_path(Path::new(sensitive), true),
+            "case-insensitive check must match: {sensitive}"
+        );
+        assert!(
+            !is_dot_craft_or_runs_path(Path::new(sensitive), false),
+            "case-sensitive check must not match mixed-case path: {sensitive}"
+        );
+    }
+    assert!(is_dot_craft_or_runs_path(
+        Path::new("/tmp/.craft/runs/r1"),
+        false
+    ));
+    assert!(!is_dot_craft_or_runs_path(
+        Path::new("/tmp/.CRAFT/sources/repo"),
+        true
+    ));
+
+    assert!(path_starts_with(
+        Path::new("/users/ephemeral"),
+        Path::new("/Users"),
+        true
+    ));
+    assert!(!path_starts_with(
+        Path::new("/users/ephemeral"),
+        Path::new("/Users"),
+        false
+    ));
+    assert!(!path_starts_with(
+        Path::new("/Users"),
+        Path::new("/users/ephemeral"),
+        true
+    ));
+    assert!(!path_starts_with(
+        Path::new("/users2/ephemeral"),
+        Path::new("/Users"),
+        true
+    ));
+    assert!(path_starts_with(
+        Path::new("/Users/ephemeral/.CRAFT/RUNS/r1"),
+        Path::new("/users/ephemeral/.craft/runs"),
+        true
+    ));
 }

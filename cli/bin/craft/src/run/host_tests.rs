@@ -959,6 +959,68 @@ fn agy_extra_read_dirs_rejects_broad_or_invalid_cache_roots() {
     }
 }
 
+#[cfg(unix)]
+#[test]
+fn valid_cache_root_rejects_symlinked_home_and_symlinked_ancestor_to_canonical_runs() {
+    let dir = tempfile::tempdir().unwrap();
+    let real_parent = dir.path().join("real-parent");
+    let real_home = real_parent.join("alice");
+    let real_sources = real_home.join(".craft").join("sources");
+    let real_repo = real_sources.join("repo");
+    let external_parent = dir.path().join("external-parent");
+    let external_runs = external_parent.join("store");
+    let external_run_child = external_runs.join("r1");
+    for d in [&real_repo, &external_run_child] {
+        std::fs::create_dir_all(d).unwrap();
+    }
+    std::os::unix::fs::symlink(&external_runs, real_home.join(".craft").join("runs")).unwrap();
+    let sym_home = dir.path().join("sym-home");
+    std::os::unix::fs::symlink(&real_home, &sym_home).unwrap();
+
+    // Symlinked candidate ancestor reaching canonical `~/.craft/runs` via a regular non-symlink
+    // leaf whose lexical path contains neither `.craft` nor `runs`.
+    let ancestor_alias = dir.path().join("ancestor-alias");
+    std::os::unix::fs::symlink(&external_parent, &ancestor_alias).unwrap();
+    let aliased_runs = ancestor_alias.join("store");
+    assert!(std::fs::symlink_metadata(&aliased_runs).is_ok_and(|m| m.is_dir()));
+
+    for blocked in [&real_parent, &real_home, &external_runs, &aliased_runs] {
+        assert_eq!(
+            valid_cache_root(blocked, Some(&sym_home)),
+            None,
+            "valid_cache_root must reject {blocked:?}"
+        );
+    }
+    assert!(valid_cache_root(&real_sources, Some(&sym_home)).is_some());
+}
+
+#[test]
+fn resolve_home_from_handles_home_and_windows_userprofile_fallback() {
+    assert_eq!(
+        resolve_home_from(Some("/home/a".into()), Some(r"C:\Users\b".into()), true),
+        Some(PathBuf::from("/home/a"))
+    );
+    assert_eq!(
+        resolve_home_from(None, Some(r"C:\Users\b".into()), true),
+        Some(PathBuf::from(r"C:\Users\b"))
+    );
+    assert_eq!(
+        resolve_home_from(Some("".into()), Some(r"C:\Users\b".into()), true),
+        Some(PathBuf::from(r"C:\Users\b"))
+    );
+    assert_eq!(resolve_home_from(None, Some("".into()), true), None);
+    assert_eq!(resolve_home_from(None, None, true), None);
+
+    assert_eq!(
+        resolve_home_from(Some("/home/a".into()), Some(r"C:\Users\b".into()), false),
+        Some(PathBuf::from("/home/a"))
+    );
+    assert_eq!(
+        resolve_home_from(None, Some(r"C:\Users\b".into()), false),
+        craft_store::read::home_from(None)
+    );
+}
+
 #[test]
 fn agy_extra_read_dirs_fails_closed_on_bad_home_and_catches_symlinked_craft_dirs() {
     let dir = tempfile::tempdir().unwrap();
