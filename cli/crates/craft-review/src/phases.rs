@@ -492,12 +492,20 @@ fn remove_stale_record(dir: &Path) -> Result<(), Error> {
 }
 
 /// Files the run's round record, which a later run of its branch builds on; a run on no branch,
-/// or one a parent engine launched (`nested`), files none. Neither does a run its red gate ended before any lens: no lens read its head, so a
-/// later round reviewing only the commits since it would leave the branch's own changes unread;
-/// the next round builds on the last round that did review, its ledger as it stands — unless the
-/// red run was started `fresh`: it files a marker that restarts the chain with nothing to build
-/// on, so the next run does not quietly resume the chain `fresh` set aside.
-fn file_round(dir: &Path, run: &mut RunState, read: Option<Read>) -> Result<(), Error> {
+/// or one a parent engine launched (`nested`), files none. Neither does a run its red gate ended
+/// before any lens: no lens read its head, so a later round reviewing only the commits since it
+/// would leave the branch's own changes unread; the next round builds on the last round that did
+/// review, its ledger as it stands — unless the red run was started `fresh`: it files a marker
+/// that restarts the chain with nothing to build on, so the next run does not quietly resume the
+/// chain `fresh` set aside. A run that finishes with an `INCOMPLETE` verdict (for example a lens
+/// or verifier that never returned) files an incomplete link (`incomplete: true`, carrying its
+/// `from` and `carry_from` bases and closing no prior findings; realm @nick/craft, node #993).
+fn file_round(
+    dir: &Path,
+    run: &mut RunState,
+    read: Option<Read>,
+    incomplete: bool,
+) -> Result<(), Error> {
     let Some(branch) = run.chain.branch.as_ref().filter(|_| !run.chain.nested) else {
         return Ok(());
     };
@@ -521,6 +529,10 @@ fn file_round(dir: &Path, run: &mut RunState, read: Option<Read>) -> Result<(), 
         record.ledger = Vec::new();
         record.read = None;
         record.restart = true;
+    } else if incomplete {
+        record.incomplete = true;
+        record.from = rereview::interrupted::read_from(run);
+        record.carry_from = rereview::interrupted::carry_from(run, &record.from);
     }
     chain::file_record(dir, &record).map_err(|source| {
         let path = chain::record_path(dir);
@@ -536,7 +548,13 @@ pub(crate) fn finish(dir: &Path, run: &mut RunState) -> Result<(), Error> {
     // A run that ended before its rounds did leaves no worker running past it.
     let abandoned = crate::gate::mutants::abandon(&mut run.gate.mutants);
     run.notes.extend(abandoned);
-    run.chain.ledger = rereview::ledger(&run.chain, &run.settled);
+    let verdict = report::verdict(run);
+    let incomplete = run.gate.exit().is_none() && verdict.contains("INCOMPLETE");
+    run.chain.ledger = if incomplete {
+        rereview::interrupted::finished_ledger(&run.chain, &run.settled, &run.memory.set_aside)
+    } else {
+        rereview::ledger(&run.chain, &run.settled)
+    };
     run.chain.ledger.extend(run.memory.ledger_rows());
     // What the lenses read, filed for the next round, and what a narrowing round would have
     // skipped of it (realm @nick/craft, node #89); none for a run that ended before any lens.
@@ -548,9 +566,8 @@ pub(crate) fn finish(dir: &Path, run: &mut RunState) -> Result<(), Error> {
     if let Some(r) = &read {
         crate::read::shadow::judge(dir, run, r);
     }
-    file_round(dir, run, read)?;
+    file_round(dir, run, read, incomplete)?;
     crate::publish::settle(run);
-    let verdict = report::verdict(run);
     report::write(dir, run, &verdict)?;
     run.verdict = Some(verdict);
     run.phase = Phase::Done;

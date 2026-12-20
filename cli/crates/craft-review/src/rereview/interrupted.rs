@@ -1,11 +1,14 @@
-//! The round link a run leaves when it ends INCOMPLETE — stopped on a limit, or stopped by its
-//! driver before the binary finished it: the findings it has, marked incomplete, so the branch's
-//! next round builds on it rather than silently on an older round (realm @nick/craft, node #982).
+//! The round link a run leaves when it ends INCOMPLETE — stopped on a limit, stopped by its
+//! driver before the binary finished it, or finished with an INCOMPLETE verdict (for example a
+//! lens or verifier that never returned): the findings it has, marked incomplete, so the branch's
+//! next round builds on it rather than silently on an older round (realm @nick/craft, nodes #982,
+//! #993).
 //!
-//! What it has is held conservatively: no prior is closed by a round that did not finish — one its
-//! adjudicator judged resolved stays open, as its red team may never have attacked it — and the next
-//! round reads again from where this one's lenses started ([`crate::chain::RoundRecord::from`]), so
-//! what it never read, and what its lenses found but no verifier judged, is read again.
+//! What it has is held conservatively: no prior is closed by an INCOMPLETE round — one its
+//! adjudicator judged resolved stays open, and one its carry-check judged unchanged stays
+//! dismissed — and the next round reads again from where this one's lenses started
+//! ([`crate::chain::RoundRecord::from`]), so what it never read, and what its lenses found but no
+//! verifier judged, is read again.
 
 use std::path::Path;
 
@@ -63,27 +66,57 @@ fn superseded(settled: &[Value], aside: &[Value], host: &Value) -> bool {
         .any(|f| found_again(f, host))
 }
 
-/// The ledger an incomplete round leaves: each prior once, as it came in — open unless its
-/// author's word set it aside, a resolved one without the note of a round that did not finish —,
-/// the carried tombstones, the findings its verifiers settled, and the open findings of the round a
-/// new chain dropped that it did not verify again ([`found_again`]); [`file`] adds what its memory
-/// set aside. When `verifying` is true (stopped before the first verification pass finished),
-/// reopened `Fate::Reverify` priors keep their `tier: "skipped"` rows unless already verified or
-/// set aside, rather than turning into permanent `unverified` rows.
-fn ledger(chain: &Chain, settled: &[Value], aside: &[Value], verifying: bool) -> Vec<LedgerRow> {
-    let preserved: Vec<usize> = if verifying {
-        chain
-            .priors
+/// Whether a reopened `Fate::Reverify` prior should keep its `tier: "skipped"` row in the
+/// incomplete link instead of being dropped or downgraded to permanent `unverified`: always before
+/// verification finishes (`verifying`), or after verification finishes when its verifier failed to
+/// judge it (it sits in `settled` as `Tier::Unverified`) and its row was never verified.
+fn keep_reverify(
+    p: &super::PriorFinding,
+    settled: &[Value],
+    aside: &[Value],
+    verifying: bool,
+) -> bool {
+    let host = p.row.finding();
+    if p.fate != Fate::Reverify || superseded(settled, aside, &host) {
+        return false;
+    }
+    if verifying {
+        return true;
+    }
+    let refuted = settled
+        .iter()
+        .any(|f| Tier::of(f) == Tier::Refuted && found_again(f, &host));
+    !refuted
+        && p.row.tier == crate::memory::SKIPPED
+        && settled
             .iter()
-            .enumerate()
-            .filter(|(_, p)| {
-                p.fate == Fate::Reverify && !superseded(settled, aside, &p.row.finding())
-            })
-            .map(|(i, _)| i)
-            .collect()
-    } else {
-        Vec::new()
-    };
+            .any(|f| Tier::of(f) == Tier::Unverified && found_again(f, &host))
+}
+
+/// The conservative ledger of a run that reached `finish` with an `INCOMPLETE` verdict: closes no
+/// prior finding, keeps newly settled findings, preserves `dropped` findings from an incomplete
+/// `fresh` run, and keeps reopened `skipped` priors whose verifiers failed (realm @nick/craft,
+/// node #993).
+#[must_use]
+pub(crate) fn finished_ledger(chain: &Chain, settled: &[Value], aside: &[Value]) -> Vec<LedgerRow> {
+    ledger(chain, settled, aside, false)
+}
+
+/// The ledger an incomplete round leaves: each prior once, as it came in — open unless its
+/// author's word set it aside, a resolved one without the note of an incomplete round —,
+/// the carried tombstones, the findings its verifiers settled, and the open findings of the round a
+/// new chain dropped that it did not verify again ([`found_again`]); callers add what memory set
+/// aside. Reopened `Fate::Reverify` priors keep their `tier: "skipped"` rows when stopped before
+/// verification finishes or when their verifier failed to judge them, rather than turning into
+/// permanent `unverified` rows.
+fn ledger(chain: &Chain, settled: &[Value], aside: &[Value], verifying: bool) -> Vec<LedgerRow> {
+    let preserved: Vec<usize> = chain
+        .priors
+        .iter()
+        .enumerate()
+        .filter(|(_, p)| keep_reverify(p, settled, aside, verifying))
+        .map(|(i, _)| i)
+        .collect();
     let kept_dropped: Vec<&LedgerRow> = chain
         .dropped
         .iter()
@@ -136,7 +169,7 @@ fn ledger(chain: &Chain, settled: &[Value], aside: &[Value], verifying: bool) ->
 /// branch. Never a ref resolved again now, which may have moved since. If `run.context.repo` is
 /// unavailable (e.g. a deleted PR worktree), keeps the recorded commit verbatim rather than
 /// erasing it so the next round can still resolve it or fail closed.
-fn read_from(run: &RunState) -> String {
+pub(crate) fn read_from(run: &RunState) -> String {
     let from = match run.context.re_review {
         ReScope::Fixes => run.chain.prior.as_ref().map(|p| p.read_from().to_owned()),
         ReScope::First if run.delta => Some(run.diff.merge_base.clone()),
@@ -152,7 +185,7 @@ fn read_from(run: &RunState) -> String {
 /// the next round's carry-checks never skip changes before an incomplete re-scan stopped. If
 /// `run.context.repo` is unavailable (e.g. a deleted PR worktree), keeps `base` verbatim rather
 /// than dropping it so the next round can still resolve it or fail closed if it was pruned.
-fn carry_from(run: &RunState, from: &str) -> String {
+pub(crate) fn carry_from(run: &RunState, from: &str) -> String {
     let Some(base) = run
         .chain
         .prior
