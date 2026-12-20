@@ -36,9 +36,10 @@ pub(super) const PAGE_MARK: &str = "page";
 /// `craft_agent::opencode::stream::BALANCE_CODES`, an account cap among them, or a delegated
 /// child's error as the opencode plugin marks it), deepseek's words "Insufficient Balance", and
 /// Codex's own `ERROR: Quota exceeded.`, its line for an `insufficient_quota` code alone. An HTTP
-/// 402 status is read separately ([`balance_status_line`]): from the structured status slot on
-/// OpenCode and Codex (never from a bare `402:` or quoted `status: 402` in message text), and
-/// from leading 402 status lines on Pi and agy (excluding counted prose such as
+/// 402 status is read separately ([`balance_status_line`]): OpenCode and Codex read it
+/// exclusively from their structured status slots (never from free-text `402:` or quoted
+/// `status: 402`), while Pi and agy read independent leading 402 status lines from their
+/// sanitized channels via [`leading_status`] (excluding counted prose such as
 /// `402: requests processed before throttling`; realm @nick/craft, node #1004). Never the words
 /// "exceeded your current quota" or "check your plan and billing details", nor opencode's
 /// `provider.quota` type: a free tier's per-minute quota says them on a 429 that asks for a wait,
@@ -271,11 +272,11 @@ pub(super) fn status_line(
     })
 }
 
-/// A 402 status read from `host`'s own status channel — structured status slots on OpenCode and
-/// Codex (never a bare `402:` prefix or quoted `status: 402` inside a 429/5xx message), and
-/// leading 402 status lines on Pi and agy (excluding counted prose like
-/// `402: requests processed before throttling`), never from a proxy's HTML page
-/// (realm @nick/craft, nodes #639, #1001, #1004).
+/// A 402 status read from `host`'s own status channel: OpenCode and Codex read it exclusively
+/// from their structured status slots (never from free-text `402:` or quoted `status: 402`),
+/// while Pi and agy read independent leading 402 status lines from their sanitized channels via
+/// [`leading_status`] (excluding counted prose like `402: requests processed before throttling`),
+/// never from a proxy's HTML page (realm @nick/craft, nodes #639, #1001, #1004).
 fn balance_status_line(host: &Host, e: &AgentError, extra_marks: &[Marks]) -> Option<String> {
     match (host.kind, e) {
         (_, AgentError::Failed { subtype }) => {

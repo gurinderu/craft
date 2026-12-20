@@ -1112,7 +1112,7 @@ fn pi_html_proxy_page_with_limit_or_login_words_leaves_model_unchecked() {
     for page in [
         "503 <html><body>You've hit your usage limit. Not logged in.</body></html>",
         "<!doctype html><html><head><title>Portal</title></head><body>You've hit your usage limit\nNo API key found for openai.</body></html>",
-        "403 <html><body>Error: Model \"x\" not found.\nNo API key found</body></html>",
+        "403 <html><body>\nError: Model \"x\" not found.\nNo API key found\n</body></html>",
     ] {
         for answer in [quit(page, &[]), quit("", &[page.into()])] {
             assert!(
@@ -1123,6 +1123,111 @@ fn pi_html_proxy_page_with_limit_or_login_words_leaves_model_unchecked() {
             assert!(refusal_of(&pi, &answer).is_none());
         }
     }
+
+    let oc = host(OpenCode);
+    let oc_stderr_page = quit(
+        "<!doctype html>\n<html><body>\nError: Model \"x\" not found.\n</body></html>",
+        &[],
+    );
+    assert!(matches!(
+        judged(&oc, &oc_stderr_page, &[]),
+        Judged::Noted(_)
+    ));
+}
+
+#[test]
+fn genuine_stop_followed_by_trailing_proxy_page_is_not_swallowed() {
+    let oc = host(OpenCode);
+    let oc_402 = r#"{"type":"error","error":{"type":"provider.quota","message":"Insufficient Balance","status":402,"response":{"body":"{\"error\":{\"message\":\"Insufficient Balance\",\"type\":\"insufficient_balance_error\"}}"}}}"#;
+    let oc_limit = r#"{"type":"error","error":{"type":"provider.rate-limit","message":"You've hit your usage limit. Try again in 3 hours.","status":429}}"#;
+    let oc_page = r#"{"type":"error","error":{"type":"provider.auth","message":"Provider request failed with HTTP 403","status":403,"response":{"body":"<!DOCTYPE html><html><body>Cloudflare</body></html>"}}}"#;
+
+    let (both_402, marks_402) = opencode_said(&format!("{oc_402}\n{oc_page}"));
+    for m in [&marks_402[..], &[][..]] {
+        assert!(
+            matches!(judged(&oc, &both_402, m), Judged::Limit(ref t) if t.starts_with(crate::run::provider::BALANCE)),
+            "oc 402 + trailing page: {:?}",
+            judged(&oc, &both_402, m)
+        );
+    }
+
+    let (both_limit, marks_limit) = opencode_said(&format!("{oc_limit}\n{oc_page}"));
+    for m in [&marks_limit[..], &[][..]] {
+        assert!(
+            matches!(judged(&oc, &both_limit, m), Judged::Limit(_)),
+            "oc usage limit + trailing page: {:?}",
+            judged(&oc, &both_limit, m)
+        );
+    }
+
+    let codex = host(Codex);
+    let codex_402_then_page = quit(
+        "ERROR: unexpected status 402 Payment Required: Insufficient Balance, url: https://x\nERROR: unexpected status 502 Bad Gateway: <html><body>Proxy</body></html>, url: https://x",
+        &[],
+    );
+    assert!(
+        matches!(judged(&codex, &codex_402_then_page, &[]), Judged::Limit(ref t) if t.starts_with(crate::run::provider::BALANCE))
+    );
+
+    let codex_page_stderr_login_stdout = Err(AgentError::Quit {
+        code: Some(1),
+        stderr: "ERROR: unexpected status 502 Bad Gateway: <html><body>Proxy</body></html>".into(),
+        stdout: "Not logged in".into(),
+        errors: Vec::new(),
+        marks: Vec::new(),
+        spent: Box::default(),
+    });
+    let judged_login = judged(&codex, &codex_page_stderr_login_stdout, &[]);
+    assert!(refused(&judged_login).contains("not logged in"));
+}
+
+#[test]
+fn codex_diagnostics_after_closed_html_page_are_preserved_and_non_page_402_is_not_tainted() {
+    let codex = host(Codex);
+    for stderr in [
+        "ERROR: unexpected status 502 Bad Gateway: <html><body>Proxy</body></html>\nNot logged in",
+        "ERROR: unexpected status 402 Payment Required:\n<!DOCTYPE html><html><body>Proxy</body></html>\nNot logged in",
+    ] {
+        let out = quit(stderr, &[]);
+        let res = judged(&codex, &out, &[]);
+        assert!(
+            refused(&res).contains("not logged in"),
+            "{stderr} -> {res:?}"
+        );
+    }
+
+    let model_after_page = quit(
+        "ERROR: unexpected status 402 Payment Required:\n<!-- proxy -->\n<!DOCTYPE html>\n<html>\n<body>You've hit your usage limit</body>\n</html>\nERROR: The 'o9' model is not supported when using Codex with a ChatGPT account.",
+        &[],
+    );
+    let model_res = judged(&codex, &model_after_page, &[]);
+    assert!(
+        refused(&model_res).contains("The 'o9' model is not supported"),
+        "{model_res:?}"
+    );
+
+    // An unrelated later HTML page after a non-HTML diagnostic must never retroactively taint an
+    // earlier genuine 402 line.
+    let login_then_html = "ERROR: unexpected status 402 Payment Required: Insufficient Balance\nNot logged in\n<html>later page</html>";
+    assert_eq!(
+        codex_own_lines(login_then_html),
+        vec![(
+            "ERROR: unexpected status 402 Payment Required: Insufficient Balance".to_owned(),
+            false
+        )]
+    );
+    let login_res = judged(&codex, &quit(login_then_html, &[]), &[]);
+    assert!(
+        refused(&login_res).contains("not logged in"),
+        "{login_res:?}"
+    );
+
+    let info_then_html = "ERROR: unexpected status 402 Payment Required: Insufficient Balance\nINFO: retrying\n<html>later page</html>";
+    let info_quit = quit(info_then_html, &[]);
+    assert!(balance_of(&codex, info_quit.as_ref().unwrap_err()).is_some());
+    assert!(
+        matches!(judged(&codex, &info_quit, &[]), Judged::Limit(ref t) if t.starts_with(crate::run::provider::BALANCE))
+    );
 }
 
 #[test]

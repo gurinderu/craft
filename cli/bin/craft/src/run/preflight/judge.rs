@@ -108,11 +108,6 @@ pub(crate) fn judged(
         Err(e) => e,
     };
     let mark = marked(host, e, marks);
-    // A proxy's HTML page answers in the provider's place: never stop preflight on a balance,
-    // usage cap, login, rate, or model refusal read from a page (realm @nick/craft, #1001).
-    if mark.as_ref().is_some_and(|m| m.page) {
-        return noted(host, e);
-    }
     let all = whole_with_marks(host, e, marks);
     if let Some(limit) = usage_cap_of_with_marks(host, e, marks).or_else(|| usage_limit_text(&all))
     {
@@ -250,9 +245,9 @@ fn own_refusal(kind: HostKind, e: &AgentError) -> Option<String> {
         HostKind::Pi | HostKind::Agy | HostKind::OpenCode => OWN_REFUSAL.as_ref()?,
     };
     let stderr = match kind {
-        HostKind::Pi => strip_html(stderr),
+        HostKind::Pi | HostKind::OpenCode => strip_html(stderr),
         HostKind::Codex => std::borrow::Cow::Owned(codex_non_page_stderr(stderr)),
-        HostKind::Agy | HostKind::OpenCode => std::borrow::Cow::Borrowed(stderr.as_str()),
+        HostKind::Agy => std::borrow::Cow::Borrowed(stderr.as_str()),
     };
     plain::lines(&stderr)
         .rfind(|l| re.is_match(l) && !codex_own(l))

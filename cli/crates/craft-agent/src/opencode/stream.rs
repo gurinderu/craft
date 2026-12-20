@@ -130,9 +130,10 @@ fn spent(s: &mut Stream, tally: &mut Tally, part: &Value) {
 /// How an error event's words say the provider's own status was a 429 ([`error_of`]): the mark a
 /// refusal for the request rate is read by, whatever the words say.
 pub const STATUS_429: &str = "status 429";
-/// How an error event's words say the provider's own status was a 402, payment required
-/// ([`error_of`]): a mark a refusal for the account's balance is read by (realm @nick/craft, node
-/// #639).
+/// How an error event's words and a delegated child's kind mark say the provider's own status was
+/// a 402, payment required ([`error_of`]): delegated children are matched by this mark in their
+/// structured kind, while direct opencode error events drive structured 402 detection from
+/// [`Marks::status`] (realm @nick/craft, nodes #639, #1004).
 pub const STATUS_402: &str = "status 402";
 /// How an error event's words say opencode typed it a refusal for a quota (`error.type`, as 2.2.7
 /// and 2.4.3 print it). 2.4.3 types so a 402, a balance or quota code in the body, and any 429

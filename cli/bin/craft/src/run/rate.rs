@@ -98,23 +98,127 @@ pub(super) fn codex_own(line: &str) -> bool {
     CODEX_ERROR.as_ref().is_some_and(|re| re.is_match(line))
 }
 
-/// Each of Codex's own provider error lines on `stderr` paired with whether that line or any
-/// non-`codex_own` continuation line before the next `codex_own` line carries an HTML proxy page
-/// (realm @nick/craft, node #1001).
-pub(super) fn codex_own_lines(stderr: &str) -> Vec<(String, bool)> {
-    let mut entries: Vec<(String, bool)> = Vec::new();
-    for line in plain::lines(stderr) {
-        if codex_own(&line) {
-            let is_page = page(&line);
-            entries.push((line, is_page));
-        } else if let Some((_, is_page)) = entries.last_mut()
-            && !*is_page
-            && page(&line)
+enum PreambleStep {
+    /// Line holds only whitespace, XML prologs, and/or HTML comments.
+    Continue,
+    /// Line opens an HTML proxy document (`<html` or `<!doctype`) after optional preamble tokens.
+    Page,
+    /// Line carries non-preamble, non-page diagnostic text.
+    Text,
+}
+
+/// Inspect one line of a potential HTML preamble after a `codex_own` line,
+/// tracking multi-line `<!-- ... -->` comments across lines.
+fn preamble_step(line: &str, in_comment: &mut bool) -> PreambleStep {
+    let mut rest = line;
+    loop {
+        if *in_comment {
+            let Some((_, after)) = rest.split_once("-->") else {
+                return PreambleStep::Continue;
+            };
+            *in_comment = false;
+            rest = after;
+        }
+        rest = rest.trim_start_matches(|c: char| c.is_whitespace() || c == '\u{feff}');
+        if rest.is_empty() {
+            return PreambleStep::Continue;
+        }
+        if let Some(after) = rest.strip_prefix("<!--") {
+            *in_comment = true;
+            rest = after;
+            continue;
+        }
+        if rest
+            .get(..5)
+            .is_some_and(|head| head.eq_ignore_ascii_case("<?xml"))
         {
-            *is_page = true;
+            let Some((_, after)) = rest.split_once("?>") else {
+                return PreambleStep::Text;
+            };
+            rest = after;
+            continue;
+        }
+        let lower = rest.to_ascii_lowercase();
+        return if lower.starts_with("<html") || lower.starts_with("<!doctype") {
+            PreambleStep::Page
+        } else {
+            PreambleStep::Text
+        };
+    }
+}
+
+fn codex_page_tail(tail: &[String]) -> Option<&[String]> {
+    let mut in_comment = false;
+    for (idx, line) in tail.iter().enumerate() {
+        match preamble_step(line, &mut in_comment) {
+            PreambleStep::Continue => {}
+            PreambleStep::Page => return tail.get(idx..),
+            PreambleStep::Text => return None,
         }
     }
-    entries
+    None
+}
+
+fn finish_codex_chunk(
+    header: String,
+    tail: &[String],
+    own: &mut Vec<(String, bool)>,
+    kept: &mut Vec<String>,
+) {
+    if page(&header) {
+        own.push((header.clone(), true));
+        let mut chunk = header;
+        for line in tail {
+            chunk.push('\n');
+            chunk.push_str(line);
+        }
+        kept.push(strip_html(&chunk).into_owned());
+    } else if let Some(page_tail) = codex_page_tail(tail) {
+        own.push((header, true));
+        kept.push(strip_html(&page_tail.join("\n")).into_owned());
+    } else {
+        own.push((header.clone(), false));
+        kept.push(header);
+        if !tail.is_empty() {
+            kept.push(strip_html(&tail.join("\n")).into_owned());
+        }
+    }
+}
+
+/// Partition Codex's `stderr` at `codex_own` boundaries: each `codex_own` line paired with
+/// whether it opens an inline or immediately-adjacent HTML proxy page, and all non-page lines
+/// with proxy HTML documents stripped (realm @nick/craft, node #1001).
+fn scan_codex_stderr(stderr: &str) -> (Vec<(String, bool)>, String) {
+    let mut own = Vec::new();
+    let mut kept = Vec::new();
+    let mut pending: Option<(String, Vec<String>)> = None;
+    let mut leading = Vec::new();
+    for line in plain::lines(stderr) {
+        if codex_own(&line) {
+            if let Some((header, tail)) = pending.replace((line, Vec::new())) {
+                finish_codex_chunk(header, &tail, &mut own, &mut kept);
+            } else if !leading.is_empty() {
+                kept.push(strip_html(&leading.join("\n")).into_owned());
+                leading.clear();
+            }
+        } else if let Some((_, tail)) = &mut pending {
+            tail.push(line);
+        } else {
+            leading.push(line);
+        }
+    }
+    if let Some((header, tail)) = pending {
+        finish_codex_chunk(header, &tail, &mut own, &mut kept);
+    } else if !leading.is_empty() {
+        kept.push(strip_html(&leading.join("\n")).into_owned());
+    }
+    (own, kept.join("\n"))
+}
+
+/// Each of Codex's own provider error lines on `stderr` paired with whether that line or its
+/// immediately-adjacent HTML body carries an HTML proxy page (realm @nick/craft, node #1001).
+pub(super) fn codex_own_lines(stderr: &str) -> Vec<(String, bool)> {
+    scan_codex_stderr(stderr).0
 }
 
 /// Codex's own provider errors in its stderr, where the rest is its progress: the agent's
@@ -137,31 +241,11 @@ pub(super) fn strip_html(text: &str) -> Cow<'_, str> {
     }
 }
 
-/// Codex's stderr with any `codex_own` provider-error block marked as an HTML proxy page
-/// (single- or multi-line, up to the next `codex_own` line) removed, plus any standalone HTML
-/// proxy document stripped (realm @nick/craft, node #1001).
+/// Codex's stderr with any `codex_own` provider-error line whose inline or immediately-adjacent
+/// body is an HTML proxy page removed, while preserving non-HTML diagnostics after the closed
+/// HTML page and stripping any standalone HTML proxy documents (realm @nick/craft, node #1001).
 pub(super) fn codex_non_page_stderr(stderr: &str) -> String {
-    let mut blocks: Vec<(Vec<String>, bool)> = Vec::new();
-    let mut kept: Vec<String> = Vec::new();
-    for line in plain::lines(stderr) {
-        if codex_own(&line) {
-            let is_page = page(&line);
-            blocks.push((vec![line], is_page));
-        } else if let Some((lines, is_page)) = blocks.last_mut() {
-            if !*is_page && page(&line) {
-                *is_page = true;
-            }
-            lines.push(line);
-        } else {
-            kept.push(line);
-        }
-    }
-    for (lines, is_page) in blocks {
-        if !is_page {
-            kept.extend(lines);
-        }
-    }
-    strip_html(&kept.join("\n")).into_owned()
+    scan_codex_stderr(stderr).1
 }
 
 /// Antigravity's own refusal before it contacts the provider (realm @nick/craft, node #994).
