@@ -1,6 +1,6 @@
 use std::path::{Path, PathBuf};
 
-use super::{read_rule, strip_windows_verbatim};
+use super::{add_dir_args, read_rule, strip_windows_verbatim, valid_read_dir};
 
 #[test]
 fn strip_windows_verbatim_handles_drive_unc_and_regular_paths() {
@@ -132,5 +132,125 @@ fn read_rule_accepts_clean_absolute_paths_and_rejects_traversal_and_unsafe_chars
         read_rule(Path::new(r"/tmp/bad\path/consumers.json")),
         None,
         "backslash glob escape must be rejected on non-Windows"
+    );
+}
+
+#[test]
+fn valid_read_dir_accepts_regular_dir_and_rejects_roots_symlinks_relative_traversal_and_non_utf8() {
+    let tmp = tempfile::tempdir().unwrap();
+    let base = tmp.path();
+    let real = base.join("repo");
+    let sub = base.join("sub");
+    std::fs::create_dir_all(&real).unwrap();
+    std::fs::create_dir_all(&sub).unwrap();
+    let file = base.join("file.txt");
+    std::fs::write(&file, "hello").unwrap();
+
+    let expected = real.to_str().unwrap().to_owned();
+    assert_eq!(valid_read_dir(&real), Some(expected.clone()));
+    let with_slash = PathBuf::from(format!("{expected}/"));
+    assert_eq!(valid_read_dir(&with_slash), Some(expected));
+
+    // Filesystem roots must be rejected.
+    #[cfg(not(windows))]
+    for root in ["/", "///"] {
+        assert_eq!(
+            valid_read_dir(Path::new(root)),
+            None,
+            "root must be rejected: {root:?}"
+        );
+    }
+    #[cfg(windows)]
+    for root in [r"C:\", r"\\server\share\"] {
+        assert_eq!(
+            valid_read_dir(Path::new(root)),
+            None,
+            "root must be rejected: {root:?}"
+        );
+    }
+
+    // Existing relative directory without `.`/`..` segments must be rejected.
+    let existing_rel = Path::new("src");
+    assert!(
+        existing_rel.is_dir() && !existing_rel.is_absolute(),
+        "test requires an existing relative directory without traversal segments"
+    );
+    assert_eq!(valid_read_dir(existing_rel), None);
+    assert_eq!(valid_read_dir(Path::new(".")), None);
+
+    // Regular file, missing path, and traversal segments must be rejected.
+    for rejected in [
+        file,
+        base.join("missing"),
+        base.join(".").join("repo"),
+        sub.join("..").join("repo"),
+        real.join("."),
+        real.join(".."),
+    ] {
+        assert_eq!(
+            valid_read_dir(&rejected),
+            None,
+            "path must be rejected: {rejected:?}"
+        );
+    }
+
+    // Symlink (with and without trailing `/`) and non-UTF-8 existing directory must be rejected.
+    #[cfg(unix)]
+    {
+        use std::ffi::OsStr;
+        use std::os::unix::ffi::OsStrExt;
+
+        let link = base.join("repo-link");
+        std::os::unix::fs::symlink(&real, &link).unwrap();
+        let link_with_slash = PathBuf::from(format!("{}/", link.display()));
+        assert_eq!(valid_read_dir(&link), None);
+        assert_eq!(valid_read_dir(&link_with_slash), None);
+
+        let non_utf8 = base.join(OsStr::from_bytes(b"bad-\xff-dir"));
+        if cfg!(target_os = "linux") {
+            std::fs::create_dir(&non_utf8).unwrap();
+            assert!(std::fs::symlink_metadata(&non_utf8).is_ok_and(|m| m.is_dir()));
+        } else {
+            drop(std::fs::create_dir(&non_utf8));
+        }
+        assert_eq!(valid_read_dir(&non_utf8), None);
+    }
+}
+
+#[test]
+fn add_dir_args_deduplicates_against_skills_and_preserves_order() {
+    let tmp = tempfile::tempdir().unwrap();
+    let skills = tmp.path().join("skills");
+    let dir1 = tmp.path().join("dir1");
+    let dir2 = tmp.path().join("dir2");
+    std::fs::create_dir_all(&skills).unwrap();
+    std::fs::create_dir_all(&dir1).unwrap();
+    std::fs::create_dir_all(&dir2).unwrap();
+
+    let skills_slash = PathBuf::from(format!("{}/", skills.display()));
+    let dir1_slash = PathBuf::from(format!("{}/", dir1.display()));
+    let extras = vec![
+        skills_slash,
+        dir1_slash,
+        dir1.clone(),
+        tmp.path().join("missing"),
+        dir2.clone(),
+    ];
+
+    assert_eq!(
+        add_dir_args(&skills, true, &extras),
+        vec![
+            skills.display().to_string(),
+            dir1.display().to_string(),
+            dir2.display().to_string(),
+        ]
+    );
+    assert_eq!(
+        add_dir_args(&skills, false, &extras),
+        vec![
+            skills.display().to_string(),
+            dir1.display().to_string(),
+            dir2.display().to_string(),
+        ]
     );
 }

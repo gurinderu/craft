@@ -15,7 +15,6 @@ pub(super) fn host(dir: &Path, script: &str) -> Agy {
         command,
         timeout: Duration::from_secs(10),
         skills: dir.join("installed skills"),
-        sources: None,
     }
 }
 
@@ -31,6 +30,7 @@ pub(super) fn request(dir: &Path) -> AgentRequest {
         cwd: dir.to_owned(),
         needs_skills: true,
         extra_read_files: Vec::new(),
+        extra_read_dirs: Vec::new(),
     }
 }
 

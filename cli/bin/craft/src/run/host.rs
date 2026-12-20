@@ -206,10 +206,10 @@ impl Host {
             }
         };
         let (model, thinking) = self.sent(&task.model);
-        let extra_read_files = if self.kind == HostKind::Agy {
-            agy_extra_read_files(task)
+        let (extra_read_files, extra_read_dirs) = if self.kind == HostKind::Agy {
+            agy_extras(task)
         } else {
-            Vec::new()
+            (Vec::new(), Vec::new())
         };
         Ok(AgentRequest {
             label: task.id.clone(),
@@ -222,6 +222,7 @@ impl Host {
             cwd: repo.to_path_buf(),
             needs_skills,
             extra_read_files,
+            extra_read_dirs,
         })
     }
 }
@@ -261,21 +262,23 @@ fn prompt_run_dir(prompt_file: &Path) -> Option<&Path> {
     tasks_dir.parent()
 }
 
+fn resolved_run_dir(prompt_file: &Path) -> Option<PathBuf> {
+    let run_dir = prompt_run_dir(prompt_file)?;
+    if has_traversal_segment(run_dir) {
+        let canonical = std::fs::canonicalize(run_dir).ok()?;
+        Some(craft_agent::agy::strip_windows_verbatim(&canonical))
+    } else {
+        Some(run_dir.to_path_buf())
+    }
+}
+
 /// Trusted per-run read-only files outside `cwd` that `agy` tasks may read individually:
 /// `<run_dir>/consumers.json`, derived only from `<run_dir>/tasks/<id>.md` and included only when
 /// it exists as a regular file (never a symlink). Ancestor `..`/`.` segments in `<run_dir>` (e.g.
 /// from `--run ../cli/<id>`) are canonicalized so the emitted path carries no traversal segments.
 fn agy_extra_read_files(task: &Task) -> Vec<PathBuf> {
-    let Some(run_dir) = prompt_run_dir(&task.prompt_file) else {
+    let Some(resolved_run_dir) = resolved_run_dir(&task.prompt_file) else {
         return Vec::new();
-    };
-    let resolved_run_dir = if has_traversal_segment(run_dir) {
-        let Ok(canonical) = std::fs::canonicalize(run_dir) else {
-            return Vec::new();
-        };
-        craft_agent::agy::strip_windows_verbatim(&canonical)
-    } else {
-        run_dir.to_path_buf()
     };
     let consumers = resolved_run_dir.join(craft_review::consumers::FILE);
     match std::fs::symlink_metadata(&consumers) {
@@ -284,23 +287,140 @@ fn agy_extra_read_files(task: &Task) -> Vec<PathBuf> {
     }
 }
 
-/// Trusted external sources cache root (`$CRAFT_SOURCES_DIR` or `<home>/.craft/sources`)
-/// when it is an absolute path without `.`/`..` traversal segments. Never derived from the
-/// reviewed repository or prompt text.
-fn agy_sources_dir(set: Option<&str>, home: Option<&Path>) -> Option<PathBuf> {
-    let dir = craft_review::sources::cache_root(set, home).ok()?;
-    (dir.is_absolute() && !has_traversal_segment(&dir)).then_some(dir)
+fn overlaps_runs(cache: &Path, home: &Path) -> bool {
+    let runs = home.join(".craft").join("runs");
+    runs.starts_with(cache) || cache.starts_with(&runs)
+}
+
+fn canonical_overlaps_runs(canon_cache: &Path, norm_home: &Path) -> bool {
+    if let Ok(ch) = std::fs::canonicalize(norm_home)
+        && overlaps_runs(canon_cache, &craft_agent::agy::strip_windows_verbatim(&ch))
+    {
+        return true;
+    }
+    if let Ok(cr) = std::fs::canonicalize(norm_home.join(".craft").join("runs")) {
+        let cr = craft_agent::agy::strip_windows_verbatim(&cr);
+        if cr.starts_with(canon_cache) || canon_cache.starts_with(&cr) {
+            return true;
+        }
+    }
+    false
+}
+
+fn valid_cache_root(cache_root: &Path, home: Option<&Path>) -> Option<(PathBuf, PathBuf)> {
+    if !cache_root.is_absolute() || has_traversal_segment(cache_root) {
+        return None;
+    }
+    let norm_cache: PathBuf = cache_root.components().collect();
+    norm_cache.parent()?;
+    let norm_home = home
+        .filter(|h| h.is_absolute() && !has_traversal_segment(h))
+        .map(|h| h.components().collect::<PathBuf>());
+    if let Some(ref h) = norm_home
+        && overlaps_runs(&norm_cache, h)
+    {
+        return None;
+    }
+    if !std::fs::symlink_metadata(&norm_cache).is_ok_and(|m| m.is_dir()) {
+        return None;
+    }
+    let canon_cache =
+        craft_agent::agy::strip_windows_verbatim(&std::fs::canonicalize(&norm_cache).ok()?);
+    canon_cache.parent()?;
+    if let Some(ref h) = norm_home
+        && canonical_overlaps_runs(&canon_cache, h)
+    {
+        return None;
+    }
+    Some((norm_cache, canon_cache))
+}
+
+fn valid_prepared_dir(raw: &str, norm_cache: &Path, canon_cache: &Path) -> Option<PathBuf> {
+    let path = Path::new(raw);
+    if !path.is_absolute() || has_traversal_segment(path) {
+        return None;
+    }
+    let normalized: PathBuf = path.components().collect();
+    normalized.parent()?;
+    if !normalized.starts_with(norm_cache) || normalized == norm_cache {
+        return None;
+    }
+    if !std::fs::symlink_metadata(&normalized).is_ok_and(|m| m.is_dir()) {
+        return None;
+    }
+    let canon = craft_agent::agy::strip_windows_verbatim(&std::fs::canonicalize(&normalized).ok()?);
+    if !canon.starts_with(canon_cache) || canon == canon_cache {
+        return None;
+    }
+    Some(normalized)
+}
+
+fn read_prepared_source_dirs(run_dir: &Path) -> Vec<String> {
+    let state_path = run_dir.join("state.json");
+    if !std::fs::symlink_metadata(&state_path).is_ok_and(|m| m.is_file()) {
+        return Vec::new();
+    }
+    let Ok(raw) = std::fs::read_to_string(&state_path) else {
+        return Vec::new();
+    };
+    let Ok(state) = serde_json::from_str::<Value>(&raw) else {
+        return Vec::new();
+    };
+    state
+        .pointer("/context/sources/prepared")
+        .and_then(Value::as_array)
+        .map(|items| {
+            items
+                .iter()
+                .filter_map(|entry| entry.get("dir").and_then(Value::as_str).map(str::to_owned))
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+/// Trusted per-run read-only directories outside `cwd` that `agy` tasks may read: only the
+/// specific prepared external source directories recorded in `<run_dir>/state.json`
+/// (`context.sources.prepared[].dir`) strictly beneath the validated sources cache root —
+/// never the shared cache root itself, never sibling private repos, and never `~/.craft/runs`.
+fn agy_extra_read_dirs(
+    task: &Task,
+    cache_root: Option<&Path>,
+    home: Option<&Path>,
+) -> Vec<PathBuf> {
+    let Some((norm_cache, canon_cache)) = cache_root.and_then(|root| valid_cache_root(root, home))
+    else {
+        return Vec::new();
+    };
+    let Some(run_dir) = resolved_run_dir(&task.prompt_file) else {
+        return Vec::new();
+    };
+    let mut out = Vec::new();
+    for raw_dir in read_prepared_source_dirs(&run_dir) {
+        if let Some(dir) = valid_prepared_dir(&raw_dir, &norm_cache, &canon_cache)
+            && !out.contains(&dir)
+        {
+            out.push(dir);
+        }
+    }
+    out
+}
+
+fn agy_extras(task: &Task) -> (Vec<PathBuf>, Vec<PathBuf>) {
+    let set = std::env::var("CRAFT_SOURCES_DIR").ok();
+    let home = craft_store::read::home();
+    let cache = craft_review::sources::cache_root(set.as_deref(), home.as_deref()).ok();
+    (
+        agy_extra_read_files(task),
+        agy_extra_read_dirs(task, cache.as_deref(), home.as_deref()),
+    )
 }
 
 /// Shared by the model probe and the tasks (realm @nick/craft, node #995).
 pub(super) fn agy(command: PathBuf, root: &Path) -> craft_agent::agy::Agy {
-    let set = std::env::var("CRAFT_SOURCES_DIR").ok();
-    let home = craft_store::read::home();
     craft_agent::agy::Agy {
         command,
         timeout: std::time::Duration::from_hours(2),
         skills: craft_review::prompts::plugin_path(root, "skills"),
-        sources: agy_sources_dir(set.as_deref(), home.as_deref()),
     }
 }
 

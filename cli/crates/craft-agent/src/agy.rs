@@ -50,10 +50,6 @@ pub struct Agy {
     pub timeout: Duration,
     /// The installed rubrics may be outside the repository.
     pub skills: PathBuf,
-    /// Trusted read-only external sources cache root (e.g. `$CRAFT_SOURCES_DIR` or
-    /// `~/.craft/sources`), never `~/.craft/runs/` and never derived from untrusted prompt
-    /// or repository text.
-    pub sources: Option<PathBuf>,
 }
 
 fn has_windows_drive_prefix(text: &str) -> bool {
@@ -163,16 +159,38 @@ fn settings(extra_read_files: &[PathBuf]) -> String {
     .to_string()
 }
 
-fn valid_sources_dir(path: &Path) -> Option<PathBuf> {
+fn valid_read_dir(path: &Path) -> Option<String> {
     if !path.is_absolute() || has_traversal_segment(path) {
         return None;
     }
     // Strip trailing separators so POSIX `lstat` (`symlink_metadata`) never follows a symlink
     // leaf via a trailing `/`.
     let normalized: PathBuf = path.components().collect();
+    normalized.parent()?;
+    let text = normalized.to_str()?;
     std::fs::symlink_metadata(&normalized)
         .is_ok_and(|m| m.is_dir())
-        .then_some(normalized)
+        .then(|| text.to_owned())
+}
+
+fn add_dir_args(skills: &Path, needs_skills: bool, extra_read_dirs: &[PathBuf]) -> Vec<String> {
+    let mut dirs = Vec::new();
+    let mut seen: Vec<PathBuf> = Vec::new();
+    if needs_skills {
+        dirs.push(skills.display().to_string());
+        seen.push(skills.components().collect());
+    }
+    for dir in extra_read_dirs {
+        let Some(valid) = valid_read_dir(dir) else {
+            continue;
+        };
+        let norm = PathBuf::from(&valid);
+        if !seen.contains(&norm) {
+            seen.push(norm);
+            dirs.push(valid);
+        }
+    }
+    dirs
 }
 
 impl AgentBackend for Agy {
@@ -201,13 +219,8 @@ impl AgentBackend for Agy {
             file.write_all(schema.to_string().as_bytes())?;
             let path = file.into_temp_path();
             args.extend(["--json-schema".into(), path.display().to_string()]);
-            if request.needs_skills {
-                args.extend(["--add-dir".into(), self.skills.display().to_string()]);
-            }
-            if let Some(sources) = self.sources.as_deref().and_then(valid_sources_dir)
-                && (!request.needs_skills || sources != self.skills)
-            {
-                args.extend(["--add-dir".into(), sources.display().to_string()]);
+            for dir in add_dir_args(&self.skills, request.needs_skills, &request.extra_read_dirs) {
+                args.extend(["--add-dir".into(), dir]);
             }
             Some(path)
         } else {

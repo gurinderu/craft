@@ -811,100 +811,129 @@ fn add_dirs(flags: &str) -> Vec<std::path::PathBuf> {
 }
 
 #[tokio::test]
-async fn agy_passes_add_dir_for_existing_trusted_sources_and_rechecks_at_run_time() {
+async fn agy_passes_add_dir_for_valid_extra_read_dirs_deduplicated_in_order() {
     let tmp = tempfile::tempdir().unwrap();
     let dir = tmp.path();
-    let sources = dir.join("sources");
-    let mut agy = host(dir, &format!("printf '%s\\n' \"$@\" > argv\necho '{GOOD}'"));
-    agy.sources = Some(sources.clone());
+    let dir1 = dir.join("source-one");
+    let dir2 = dir.join("source-two");
+    std::fs::create_dir_all(&dir1).unwrap();
+    std::fs::create_dir_all(&dir2).unwrap();
+    let agy = host(dir, &format!("printf '%s\\n' \"$@\" > argv\necho '{GOOD}'"));
+    std::fs::create_dir_all(&agy.skills).unwrap();
 
-    // Absent at first run -> omitted, only skills passed when needs_skills is true.
+    // Empty `extra_read_dirs` with `needs_skills: true` -> only `[skills]`.
     let mut req = request(dir);
     agy.run(&req).await.unwrap();
     let flags = std::fs::read_to_string(dir.join("argv")).unwrap();
     assert_eq!(add_dirs(&flags), vec![agy.skills.clone()]);
     check_permissions(&flags);
 
-    // Once created on disk after construction, the same `Agy` picks it up on subsequent runs.
-    std::fs::create_dir_all(&sources).unwrap();
-    agy.run(&req).await.unwrap();
-    let flags = std::fs::read_to_string(dir.join("argv")).unwrap();
-    assert_eq!(add_dirs(&flags), vec![agy.skills.clone(), sources.clone()]);
-    check_permissions(&flags);
-
-    // `needs_skills == false` -> only `[sources]`.
-    req.needs_skills = false;
-    agy.run(&req).await.unwrap();
-    let flags = std::fs::read_to_string(dir.join("argv")).unwrap();
-    assert_eq!(add_dirs(&flags), vec![sources.clone()]);
-    check_permissions(&flags);
-
-    // Deduplicated when `sources == skills` and `needs_skills == true`.
-    std::fs::create_dir_all(&agy.skills).unwrap();
-    agy.sources = Some(agy.skills.clone());
+    // Trailing `/` normalized, duplicates and `skills` deduplicated, order preserved.
+    let dir1_slash = std::path::PathBuf::from(format!("{}/", dir1.display()));
+    let skills_slash = std::path::PathBuf::from(format!("{}/", agy.skills.display()));
+    req.extra_read_dirs = vec![
+        skills_slash,
+        dir1_slash,
+        dir1.clone(),
+        dir2.clone(),
+        dir2.clone(),
+    ];
     req.needs_skills = true;
     agy.run(&req).await.unwrap();
     let flags = std::fs::read_to_string(dir.join("argv")).unwrap();
-    assert_eq!(add_dirs(&flags), vec![agy.skills.clone()]);
+    assert_eq!(
+        add_dirs(&flags),
+        vec![agy.skills.clone(), dir1.clone(), dir2.clone()]
+    );
+    check_permissions(&flags);
 
-    // When `needs_skills == false` and `sources == skills`, `sources` still passes it once.
+    // `needs_skills == false` -> only valid `extra_read_dirs` (`[dir1, dir2]`).
     req.needs_skills = false;
+    req.extra_read_dirs = vec![dir1.clone(), dir2.clone()];
+    agy.run(&req).await.unwrap();
+    let flags = std::fs::read_to_string(dir.join("argv")).unwrap();
+    assert_eq!(add_dirs(&flags), vec![dir1.clone(), dir2.clone()]);
+    check_permissions(&flags);
+
+    // When `needs_skills == false`, an explicit `extra_read_dirs` matching `skills` still passes once.
+    req.extra_read_dirs = vec![agy.skills.clone(), agy.skills.clone()];
     agy.run(&req).await.unwrap();
     let flags = std::fs::read_to_string(dir.join("argv")).unwrap();
     assert_eq!(add_dirs(&flags), vec![agy.skills.clone()]);
 }
 
 #[tokio::test]
-async fn agy_omits_sources_add_dir_for_invalid_paths_symlinks_files_or_probes() {
+async fn agy_omits_extra_read_dirs_for_invalid_root_symlink_file_relative_traversal_or_probes() {
     let tmp = tempfile::tempdir().unwrap();
     let dir = tmp.path();
-    let real_sources = dir.join("sources");
+    let real_source = dir.join("source");
     let sub_dir = dir.join("sub");
-    std::fs::create_dir_all(&real_sources).unwrap();
+    std::fs::create_dir_all(&real_source).unwrap();
     std::fs::create_dir_all(&sub_dir).unwrap();
-    let regular_file = dir.join("sources.txt");
+    let regular_file = dir.join("source.txt");
     std::fs::write(&regular_file, "not a dir").unwrap();
 
+    // Use an existing relative directory without `.`/`..` segments so `!is_absolute()` is exercised.
+    let existing_rel = std::path::PathBuf::from("src");
+    assert!(
+        existing_rel.is_dir() && !existing_rel.is_absolute(),
+        "test requires an existing relative directory"
+    );
+
     let mut rejected = vec![
-        None,
-        Some(dir.join("missing")),
-        Some(regular_file),
-        Some(std::path::PathBuf::from("relative/sources")),
-        Some(dir.join(".").join("sources")),
-        Some(sub_dir.join("..").join("sources")),
-        Some(real_sources.join(".")),
+        dir.join("missing"),
+        regular_file,
+        existing_rel,
+        std::path::PathBuf::from("."),
+        dir.join(".").join("source"),
+        sub_dir.join("..").join("source"),
+        real_source.join("."),
+        real_source.join(".."),
     ];
+    #[cfg(not(windows))]
+    rejected.push(std::path::PathBuf::from("/"));
+    #[cfg(windows)]
+    {
+        rejected.push(std::path::PathBuf::from(r"C:\"));
+        rejected.push(std::path::PathBuf::from(r"\\server\share\"));
+    }
     #[cfg(unix)]
     {
-        let link = dir.join("sources-link");
-        std::os::unix::fs::symlink(&real_sources, &link).unwrap();
+        use std::ffi::OsStr;
+        use std::os::unix::ffi::OsStrExt;
+
+        let link = dir.join("source-link");
+        std::os::unix::fs::symlink(&real_source, &link).unwrap();
         let with_slash = std::path::PathBuf::from(format!("{}/", link.display()));
-        rejected.push(Some(link));
-        rejected.push(Some(with_slash));
+        rejected.push(link);
+        rejected.push(with_slash);
+
+        let non_utf8 = dir.join(OsStr::from_bytes(b"bad-\xff-source"));
+        if cfg!(target_os = "linux") {
+            std::fs::create_dir(&non_utf8).unwrap();
+            assert!(std::fs::symlink_metadata(&non_utf8).is_ok_and(|m| m.is_dir()));
+        } else {
+            drop(std::fs::create_dir(&non_utf8));
+        }
+        rejected.push(non_utf8);
     }
 
-    let mut agy = host(dir, &format!("printf '%s\\n' \"$@\" > argv\necho '{GOOD}'"));
+    let agy = host(dir, &format!("printf '%s\\n' \"$@\" > argv\necho '{GOOD}'"));
     let mut req = request(dir);
     req.needs_skills = false;
-    for candidate in rejected {
-        agy.sources.clone_from(&candidate);
-        agy.run(&req).await.unwrap();
-        let flags = std::fs::read_to_string(dir.join("argv")).unwrap();
-        assert_eq!(
-            add_dirs(&flags),
-            Vec::<std::path::PathBuf>::new(),
-            "rejected sources must not add --add-dir: {candidate:?}"
-        );
-        check_permissions(&flags);
-    }
+    req.extra_read_dirs = rejected;
+    agy.run(&req).await.unwrap();
+    let flags = std::fs::read_to_string(dir.join("argv")).unwrap();
+    assert_eq!(add_dirs(&flags), Vec::<std::path::PathBuf>::new());
+    check_permissions(&flags);
 
-    // Schema-free preflight probes never get `--add-dir`, even with a valid `sources` dir.
+    // Schema-free preflight probes never get `--add-dir`, even with valid `extra_read_dirs`.
     let ok = json!({"event":"result","result":{"status":"SUCCESS","response":"OK","error":""}});
-    let mut probe_agy = host(dir, &format!("printf '%s\\n' \"$@\" > argv\necho '{ok}'"));
-    probe_agy.sources = Some(real_sources);
+    let probe_agy = host(dir, &format!("printf '%s\\n' \"$@\" > argv\necho '{ok}'"));
     let mut probe_req = request(dir);
     probe_req.schema = None;
     probe_req.needs_skills = true;
+    probe_req.extra_read_dirs = vec![real_source];
     probe_agy.run(&probe_req).await.unwrap();
     let flags = std::fs::read_to_string(dir.join("argv")).unwrap();
     assert_eq!(add_dirs(&flags), Vec::<std::path::PathBuf>::new());
