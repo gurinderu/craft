@@ -26,6 +26,14 @@ test('step 7 checks for a merge since the reviewed commit before a light re-revi
   }
 })
 
+// No frozen hook text — a case's output, a classified prompt, an OpenCode case — pairs `fresh` with a delta
+// re-review: a fresh run whose base is not a round's head starts a new chain (realm @nick/craft, node #1056).
+test('no frozen hook text advises a fresh delta re-review', () => {
+  const raw = fs.readFileSync(new URL('../../content/parity/hook-cases.json', import.meta.url), 'utf8')
+  const texts = raw.split('\n').filter(l => /delta/.test(l))
+  for (const t of texts) assert.doesNotMatch(t, /fresh: true|--fresh|\bfresh,|, fresh\b/)
+})
+
 // A re-review round over fix commits runs at depth light (the diff-scoped lenses once, Medium and above verified,
 // every prior the chain left open adjudicated whatever the depth), chained to the branch's last craft:review round,
 // never fresh; full depth is for a first review and the final full review.
