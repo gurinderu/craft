@@ -34,8 +34,21 @@ in `structured_output`; a tool error (other than a recovered missing-path `TOOL_
 ## Rounds of one branch
 
 A review of a branch builds on the branch's newest earlier round whose head is on `HEAD`'s history: its lenses
-read the commits since that round's head, and every finding that round left open is judged again. A re-review of
-fix commits is `--base <the last reviewed commit> --delta --full-every 0 --depth light`, with no `--fresh`.
+read the commits since that round's head, and every finding that round left open is judged again. Every
+`--full-every`-th round (default 3) reads the whole diff again instead.
+
+A run with nothing new since that round starts no agent: that round's verdict and findings stand, and the run files
+no round of its own. It does so only when all of this holds: that round finished, and `HEAD` is the very commit it
+read, with no uncommitted change then or now; the branch's rounds read from at least as far back as this run's
+base, and as closely as it asks (full depth, `--strict`, the lenses, unit mode, the gate and the mutants on this
+commit); no finding was edited in that round's link since; and `--prior-decisions` holds no record that round did
+not have. Otherwise the run reads the whole diff again and its report says which of these failed. The
+`--full-every` re-read of 2 or more waits for a round with something new; `--full-every 1` always reads the whole
+diff and still judges the open findings. Records added to the project's memory since that round are not applied by
+a run that starts no agent.
+
+A re-review of fix commits is `--base <the last reviewed commit> --delta --full-every 0 --depth light`, with no
+`--fresh`.
 `--fresh` starts a new chain — unless it comes with `--delta` and the base is the head of a round of the branch:
 then the run continues the branch's chain from its newest round, reading from that base, and its report says so. A run that does start a new chain names, in
 its report's Re-review section and its record's `reReview.notCarried`, the open findings of the newest round it

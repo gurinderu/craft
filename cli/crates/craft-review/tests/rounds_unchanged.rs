@@ -61,6 +61,8 @@ fn an_unchanged_round_runs_no_agent_and_keeps_the_prior_verdict_and_findings() {
     assert!(rows(&done["ledger"]).iter().all(|(_, d)| d == "open"));
     // No link of its own: the next round still builds on round 1.
     assert!(!runs.path().join("r2/round.json").exists());
+    let said = "this round is not filed for the branch's next round: nothing changed";
+    assert!(report(&done).contains(said));
     let text = report(&done);
     assert!(text.contains("NOTHING CHANGED since round 1"), "{text}");
     assert!(text.contains("Still open"), "{text}");
@@ -149,39 +151,38 @@ fn the_ledger_is_carried_whole_whatever_its_rows_say() {
     );
 }
 
-/// Records given again are judged against no finding: the round had them.
+/// The records the last round had, given again, are judged against none of its findings: of the two
+/// a light pass left unverified, which a judge would be asked about again, the one a question
+/// deferred stays deferred and the other open.
 #[test]
 fn an_unchanged_round_given_the_records_the_last_one_had_asks_no_judge() {
     let repo = repo();
     let runs = tempfile::tempdir().unwrap();
+    let head = common::remembered::git_out(repo.path(), &["rev-parse", "HEAD"]);
     let given = |name: &str| StartOptions {
         prior_decisions: Some(Ok(json!([{
-            "id": "d-1", "kind": "decision", "title": "f returns 1 on purpose",
-            "scope": "src/lib.rs", "reason": "the caller wants 1", "when": "2026-01-02"
+            "id": "question-abcdef0123", "kind": "question", "title": "retry budget of fetch",
+            "body": "decide after the load test", "scope": "src/lib.rs", "deferred": true,
+            "commit": head, "line": 1, "lens": "errors", "author": "nick"
         }]))),
+        light: true,
         ..at(repo.path(), runs.path(), name)
     };
-    let s = step::start(&given("r1")).unwrap();
-    let mut s = s;
-    while s["done"] == json!(false) {
-        let mut answers = serde_json::Map::new();
-        for id in common::ids(&s) {
-            let a = if id.starts_with("scout-") {
-                common::scout("small", &["errors"])
-            } else if id.starts_with("lens-") {
-                let found = [common::rounds::found("High", "RS-X", "X: f returns 1")];
-                let errors = id.contains("-errors-");
-                common::lens("errors", if errors { &found } else { &[] })
-            } else if id.starts_with("verify-") {
-                common::verdict(false)
-            } else {
-                json!({"groups": [], "matches": []})
-            };
-            answers.insert(id, a);
-        }
-        s = common::submit(&runs.path().join("r1"), Value::Object(answers));
-    }
-    ended_at_once(&step::start(&given("r2")).unwrap());
+    let found = [
+        common::titled("Low", 1, "retry budget of fetch is unbounded"),
+        common::titled("Low", 40, "an unrelated defect"),
+    ];
+    let first = step::start(&given("r1")).unwrap();
+    let (one, asked) =
+        common::remembered::drive(&runs.path().join("r1"), first, &found, &json!({}));
+    assert!(asked.ids.contains(&"match-judge".to_owned()));
+    let disposed: Vec<String> = rows(&one["ledger"]).into_iter().map(|(_, d)| d).collect();
+    assert_eq!(disposed, ["open", "deferred"], "{}", one["ledger"]);
+
+    let two = step::start(&given("r2")).unwrap();
+    ended_at_once(&two);
+    assert_eq!(rows(&two["ledger"]), rows(&one["ledger"]));
+    assert_eq!(two["verdict"], one["verdict"]);
 }
 
 #[test]

@@ -157,6 +157,12 @@ fn a_run_ended_on_nothing_to_review_needs_no_extra_lens_held_or_not() {
         exit_reason(&run(&[], "INCOMPLETE (empty diff)")),
         ("the diff is empty", false)
     );
+    let mut kept = run(&[], "Approve");
+    kept.chain.unchanged = Some(crate::rereview::unchanged::Unchanged::default());
+    assert_eq!(
+        exit_reason(&kept),
+        ("nothing changed since the round it builds on", false)
+    );
 }
 
 /// A state saved before the run's own reviewers were kept apart (no `asked`): under a list, each

@@ -184,3 +184,6 @@ pub fn ledger(chain: &Chain) -> Vec<LedgerRow> {
     let priors = chain.priors.iter().map(|p| p.row.clone());
     priors.chain(chain.tombstones.iter().cloned()).collect()
 }
+
+#[cfg(test)]
+mod tests;

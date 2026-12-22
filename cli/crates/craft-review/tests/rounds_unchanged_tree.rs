@@ -121,7 +121,13 @@ fn a_commit_outside_the_path_reviewed_is_read_again() {
     };
     clean_round(&only("r1"));
     ended_at_once(&step::start(&only("r2")).unwrap());
-    commit(repo.path(), "src/other.rs", "pub fn g() -> u8 { 1 }\n");
+    // Nor is a tree with edits outside it the commit the round read.
+    std::fs::write(repo.path().join("src/other.rs"), "pub fn g() -> u8 { 1 }\n").unwrap();
+    read_again(
+        &only("edited"),
+        "the working tree holds uncommitted changes",
+    );
+    git(repo.path(), &["commit", "-qam", "fix: g"]);
     read_again(&only("r3"), "HEAD is another commit");
 }
 
@@ -209,4 +215,51 @@ fn every_round_reads_it_all_when_asked_to_and_a_period_waits_for_the_next_commit
     commit(repo.path(), "src/lib.rs", "pub fn f() -> u8 { 3 }\n");
     let s = read_again(&every(3, "r5"), "every 3th round");
     assert_eq!(s["round"], json!(3), "{s}");
+}
+
+/// Drives the run in `run` to its end, its errors lens never answering.
+fn with_a_dead_lens(run: &Path, mut s: Value) -> Value {
+    while s["done"] == json!(false) {
+        let mut answers = serde_json::Map::new();
+        for id in common::ids(&s) {
+            let a = if id.starts_with("scout-") {
+                common::scout("small", &["errors"])
+            } else if id.contains("-errors-") {
+                continue;
+            } else {
+                let lens = id.strip_prefix("lens-rust-").unwrap();
+                common::lens(lens.split('-').next().unwrap(), &[])
+            };
+            answers.insert(id, a);
+        }
+        s = common::submit(run, Value::Object(answers));
+    }
+    s
+}
+
+/// A round stopped over the fixes, or finished without a verdict, leaves what the rounds before it
+/// covered to the round that reads its commits again.
+#[test]
+fn an_unfinished_round_keeps_what_the_ones_before_it_covered() {
+    for stopped in [true, false] {
+        let repo = repo();
+        let runs = tempfile::tempdir().unwrap();
+        clean_round(&at(repo.path(), runs.path(), "r1"));
+        commit(repo.path(), "src/lib.rs", FIXED);
+        let r2 = runs.path().join("r2");
+        let mut s = step::start(&at(repo.path(), runs.path(), "r2")).unwrap();
+        if stopped {
+            let said = step::Said {
+                limit: Some("You've hit your limit"),
+                ..step::Said::default()
+            };
+            step::submit_with(&r2, None, &said).unwrap();
+        } else {
+            s = with_a_dead_lens(&r2, s);
+            assert!(s["verdict"].as_str().unwrap().contains("INCOMPLETE"), "{s}");
+        }
+        assert_eq!(link_of(&r2)["incomplete"], json!(true), "{s}");
+        clean_round(&at(repo.path(), runs.path(), "r3"));
+        ended_at_once(&step::start(&at(repo.path(), runs.path(), "r4")).unwrap());
+    }
 }

@@ -181,3 +181,6 @@ pub fn composition(
     }
     hash(&(lenses, allowed))
 }
+
+#[cfg(test)]
+mod tests;

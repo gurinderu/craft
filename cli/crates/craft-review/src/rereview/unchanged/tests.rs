@@ -1,0 +1,126 @@
+use serde_json::json;
+
+use super::{Unchanged, exit, held_by, moved, new_records};
+use crate::git::Diff;
+use crate::ledger::LedgerRow;
+use crate::read::{Held, Read};
+use crate::rereview::{Chain, Fate, PriorFinding, PriorRun};
+
+fn branch(head: &str, dirty: bool) -> Diff {
+    serde_json::from_value(json!({
+        "base": "origin/main", "mergeBase": "m", "head": head, "dirty": dirty,
+        "files": ["a.rs"], "stat": "", "log": ""
+    }))
+    .unwrap()
+}
+
+fn prior() -> PriorRun {
+    PriorRun {
+        dir: "/runs/r1".into(),
+        round: 1,
+        head: "h".into(),
+        ..PriorRun::default()
+    }
+}
+
+#[test]
+fn only_the_commit_a_finished_round_read_to_its_head_is_the_same_one() {
+    assert_eq!(moved(&prior(), &branch("h", false)), None);
+    let unfinished = PriorRun {
+        incomplete: true,
+        ..prior()
+    };
+    let earlier = PriorRun {
+        since: "g".into(),
+        ..prior()
+    };
+    for (p, b, why) in [
+        (unfinished, branch("h", false), "round 1 ended INCOMPLETE"),
+        (earlier, branch("h", false), "from an earlier round's head"),
+        (prior(), branch("i", false), "HEAD is another commit"),
+        (prior(), branch("h", true), "uncommitted changes"),
+    ] {
+        let said = moved(&p, &b).unwrap();
+        assert!(said.contains(why), "{why}: {said}");
+    }
+}
+
+fn held(id: &str, text: &str) -> Held {
+    Held {
+        id: id.into(),
+        text: text.into(),
+        ..Held::default()
+    }
+}
+
+#[test]
+fn a_record_the_round_had_as_it_stands_is_no_new_one() {
+    let mut chain = Chain {
+        given: Some(vec![held("a", "1"), held("b", "1"), held("c", "1")]),
+        prior_read: Some(Read {
+            memory: Some(vec![held("a", "1"), held("b", "1"), held("c", "1")]),
+            ..Read::default()
+        }),
+        ..Chain::default()
+    };
+    assert_eq!(new_records(&chain, 1), None);
+    if let Some(r) = &mut chain.prior_read {
+        r.memory = Some(vec![held("a", "1"), held("b", "2")]);
+    }
+    let said = new_records(&chain, 1).unwrap();
+    assert!(said.contains("(`b` and 1 more)"), "{said}");
+    let wider = Held {
+        scope: "src".into(),
+        ..held("a", "1")
+    };
+    chain.given = Some(vec![wider]);
+    let said = new_records(&chain, 1).unwrap();
+    assert!(said.contains("(`a`)"), "{said}");
+    chain.given = None;
+    assert!(
+        new_records(&chain, 1)
+            .unwrap()
+            .contains("could not be read")
+    );
+}
+
+#[test]
+fn an_inherited_verdict_names_its_report_its_gaps_and_only_findings_it_has() {
+    let mut chain = Chain {
+        prior: Some(prior()),
+        unchanged: Some(Unchanged {
+            round: 1,
+            head: "h".into(),
+            verdict: "Approve".into(),
+            gaps: Vec::new(),
+        }),
+        ..Chain::default()
+    };
+    let line = exit(&chain).unwrap().line;
+    assert!(line.starts_with("Approve — NOTHING CHANGED since round 1"));
+    assert!(line.contains("`/runs/r1/report.md`"), "{line}");
+    assert!(
+        !line.contains("open findings") && !line.contains("it named"),
+        "{line}"
+    );
+    chain.priors.push(PriorFinding {
+        row: LedgerRow {
+            disposition: "open".into(),
+            ..LedgerRow::default()
+        },
+        fate: Fate::Pending,
+        located: false,
+        contradicts: None,
+    });
+    assert!(
+        exit(&chain)
+            .unwrap()
+            .line
+            .contains("its open findings stay open")
+    );
+    let u = Unchanged {
+        gaps: vec!["a.zig unread".into(), "b".into()],
+        ..Unchanged::default()
+    };
+    assert!(held_by(&chain, &u).contains("it named: a.zig unread; b"));
+}
