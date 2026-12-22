@@ -119,9 +119,7 @@ pub fn start(opts: &StartOptions) -> Result<Value, Error> {
         opts.chain_lookup(dir),
     )?;
     chain.worktree = laid.map(|l| l.line);
-    chain.depth = Some(opts.depth(&profiles));
-    chain.given = crate::read::given(&opts.memory());
-    chain.untracked = crate::git::untracked(&cwd).unwrap_or_default();
+    keep_ask(&mut chain, &cwd, opts, &profiles);
     let pr_note = chain.worktree.clone().into_iter().chain(pr_note);
     let resolved = resolve_scope(&cwd, &mut chain, branch_diff, opts)?;
     let (diff, re_review) = (resolved.diff, resolved.re_review);
@@ -209,6 +207,14 @@ pub fn start(opts: &StartOptions) -> Result<Value, Error> {
     )?;
     run.tasks.extend(adjudicators);
     first_step(dir, &mut run)
+}
+
+/// Keeps in `chain` what the run is asked and the tree in `cwd` it starts beside, which decide
+/// whether an earlier round answers it (realm @nick/craft, node #1054).
+fn keep_ask(chain: &mut rereview::Chain, cwd: &Path, opts: &StartOptions, profiles: &[Profile]) {
+    chain.depth = Some(opts.depth(profiles));
+    chain.given = crate::read::given(&opts.memory());
+    chain.untracked = crate::git::untracked(cwd).unwrap_or_default();
 }
 
 /// Builds the [`PromptContext`] for a new run.
