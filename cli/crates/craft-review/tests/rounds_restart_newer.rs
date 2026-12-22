@@ -333,3 +333,109 @@ fn a_round_past_the_marker_that_named_none_of_what_it_kept_hides_none_of_it() {
     past_a_delta_that_stepped_over_the_marker(false);
     past_a_delta_that_stepped_over_the_marker(true);
 }
+
+/// Two rounds still running on two old heads while a red `fresh` run files its marker: finished
+/// after it, neither having seen the other, both are named, the later started first.
+fn past_two_late_rounds(fresh: bool) {
+    let (repo, runs, gate) = (package(), tempfile::tempdir().unwrap(), red());
+    let (repo, runs) = (repo.path(), runs.path());
+    let first = step::start(&at(repo, runs, "r1")).unwrap();
+    rewrite(repo, "feat: add f, reworded");
+    let second = step::start(&at(repo, runs, "r2")).unwrap();
+    rewrite(repo, "feat: add f, reworded again");
+    red_fresh(repo, runs, "r3", gate.path());
+    let own = [found("High", "RS-S", "S: f is slow")];
+    let r1 = drive(&runs.join("r1"), first, &own)["head"].clone();
+    let r2 = drive(&runs.join("r2"), second, &high())["head"].clone();
+    let (done, text) = finished(repo, runs, "r4", fresh, &[]);
+    let (r1, r2) = (r1.as_str().unwrap(), r2.as_str().unwrap());
+    names(&done, &text, &[(1, r2, 1), (1, r1, 1)]);
+    assert_contains_all(&text, &[HIGH, "- **High** `src/lib.rs:1` — S: f is slow"]);
+}
+
+#[test]
+fn a_run_past_a_marker_names_every_round_off_the_history_filed_after_it() {
+    past_two_late_rounds(false);
+    past_two_late_rounds(true);
+}
+
+/// A round built on a stopped one, both off the history and filed again after the marker, the
+/// stopped one resumed to a finding the other never saw: both are named.
+fn past_a_resumed_round_and_the_one_built_on_it(fresh: bool) {
+    let (repo, runs, gate) = (package(), tempfile::tempdir().unwrap(), red());
+    let (repo, runs) = (repo.path(), runs.path());
+    let slow = step::start(&at(repo, runs, "r1")).unwrap();
+    assert_eq!(file_saved(&runs.join("r1")), None);
+    commit(repo, "src/lib.rs", "pub fn f() -> u8 { 0 }\n");
+    stopped(repo, runs, "r2", false, true, Stop::Killed);
+    let r2 = link_of(&runs.join("r2"))["head"].clone();
+    git(repo, &["reset", "-q", "--soft", "HEAD~1"]);
+    rewrite(repo, "feat: add f, reworded");
+    red_fresh(repo, runs, "r3", gate.path());
+    let r1 = drive(&runs.join("r1"), slow, &high())["head"].clone();
+    assert_eq!(file_saved(&runs.join("r2")), None);
+    let (done, text) = finished(repo, runs, "r4", fresh, &[]);
+    let (r1, r2) = (r1.as_str().unwrap(), r2.as_str().unwrap());
+    names(&done, &text, &[(2, r2, 1), (1, r1, 1)]);
+    assert_contains_all(&text, &[HIGH, "W: f overflows"]);
+}
+
+#[test]
+fn a_round_resumed_after_another_was_built_on_it_is_named_beside_that_one() {
+    past_a_resumed_round_and_the_one_built_on_it(false);
+    past_a_resumed_round_and_the_one_built_on_it(true);
+}
+
+/// Two rounds past the marker, the second judging the first's High again, then the branch reset
+/// before them: the High is named once, as the second left it.
+fn past_a_round_built_on_another(fresh: bool) {
+    let (repo, runs, gate) = (package(), tempfile::tempdir().unwrap(), red());
+    let (repo, runs) = (repo.path(), runs.path());
+    let marker = red_fresh(repo, runs, "r1", gate.path());
+    commit(repo, "src/lib.rs", "pub fn f() -> u8 { 0 }\n");
+    finished(repo, runs, "r2", false, &high());
+    let r3 = commit(repo, "src/lib.rs", "pub fn f() -> u8 { 3 }\n");
+    let s = step::start(&at(repo, runs, "r3")).unwrap();
+    drive(&runs.join("r3"), s, &[]);
+    let head = marker["head"].as_str().unwrap();
+    git(repo, &["reset", "-q", "--hard", head]);
+    let (done, text) = finished(repo, runs, "r4", fresh, &[]);
+    names(&done, &text, &[(2, &r3, 1)]);
+    assert_eq!(text.matches(HIGH).count(), 1, "{text}");
+}
+
+#[test]
+fn a_round_a_later_one_was_built_on_is_not_named_beside_it() {
+    past_a_round_built_on_another(false);
+    past_a_round_built_on_another(true);
+}
+
+/// A `fresh` delta past the marker continues the very round the marker kept, judging its findings
+/// again, and is amended away: they are named once, as that delta left them.
+fn past_a_delta_that_judged_what_the_marker_kept(fresh: bool) {
+    let (repo, runs, gate) = (package(), tempfile::tempdir().unwrap(), red());
+    let (repo, runs) = (repo.path(), runs.path());
+    let (done, _) = finished(repo, runs, "r1", false, &high());
+    let r1 = done["head"].as_str().unwrap().to_owned();
+    let marker = red_fresh(repo, runs, "r2", gate.path());
+    assert_eq!(marker["notCarried"]["head"], json!(r1), "{marker}");
+    let r3 = commit(repo, "src/lib.rs", "pub fn f() -> u8 { 0 }\n");
+    let s = step::start(&StartOptions {
+        fresh: true,
+        delta: true,
+        base: Some(r1),
+        ..at(repo, runs, "r3")
+    })
+    .unwrap();
+    let done = drive(&runs.join("r3"), s, &[]);
+    assert_eq!(done["reReview"]["joined"], json!(true));
+    rewrite(repo, "fix, reworded");
+    let (done, text) = finished(repo, runs, "r4", fresh, &[]);
+    names(&done, &text, &[(2, &r3, 1)]);
+}
+
+#[test]
+fn what_a_marker_kept_is_not_named_beside_the_round_that_judged_it_again() {
+    past_a_delta_that_judged_what_the_marker_kept(false);
+    past_a_delta_that_judged_what_the_marker_kept(true);
+}

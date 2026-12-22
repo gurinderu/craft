@@ -210,72 +210,83 @@ fn newest_where(
 
 /// The newest round under `runs` of the chain `key` whose head is off the history of `cwd`'s
 /// `HEAD` — restart markers aside, as a `fresh` delta steps past them: its branch was rewritten (a
-/// rebase, a force-push, a reused name) under its chain (realm @nick/craft, node #1059). With
-/// `filed_after`, in milliseconds since the epoch, only a round filed later than that.
+/// rebase, a force-push, a reused name) under its chain (realm @nick/craft, node #1059).
 #[must_use]
-pub fn newest_off_history(
-    runs: &Path,
-    cwd: &Path,
-    key: Key<'_>,
-    filed_after: Option<u64>,
-) -> Option<Prior> {
-    newest_of(runs, key, |r| {
-        !r.restart
-            && filed_after.is_none_or(|t| r.finished_at_ms > t)
-            && !git::is_ancestor(cwd, &r.head)
-    })
+pub fn newest_off_history(runs: &Path, cwd: &Path, key: Key<'_>) -> Option<Prior> {
+    newest_of(runs, key, |r| off_history(cwd, r))
+}
+
+/// Whether `r` is a round, not a restart marker, whose head is off the history of `cwd`'s `HEAD`.
+fn off_history(cwd: &Path, r: &RoundRecord) -> bool {
+    !r.restart && !git::is_ancestor(cwd, &r.head)
 }
 
 /// The round a chain last left for a run, by where its head stands to `HEAD`.
 pub(crate) enum Last {
     /// On `HEAD`'s history: a round to build on, or a restart marker.
-    On(Prior),
+    On(Box<Prior>),
     /// Off it: named, never built on.
     Off {
-        round: Prior,
-        /// The restart marker on `HEAD`'s history that gave way to it, whose kept names are still
-        /// to be named; `None` when nothing is on the history.
+        /// Newest first, never empty: past a restart marker, every round its run could not see;
+        /// with nothing on the history, the newest alone.
+        rounds: Vec<Prior>,
+        /// The restart marker on `HEAD`'s history that gave way to them, whose kept names are
+        /// still to be named; `None` when nothing is on the history.
         marker: Option<Box<Prior>>,
     },
 }
 
 /// The round of the chain `key` under `runs` a run in `cwd` starts from: the newest one on `HEAD`'s
 /// history, or the newest one off it when none is on it, or when the newest on it is a restart
-/// marker, which reviewed nothing and names only the rounds filed before its run started: then the
-/// newest one filed since, with the marker beside it for the names it kept (realm @nick/craft, node
-/// #1059). A round on the history filed since a marker's run started, though its own started
-/// before, stays hidden by that marker: only rounds off the history are looked for past one.
+/// marker, which reviewed nothing and names only the rounds filed before its run started: then every
+/// one filed since, as none need have seen another, with the marker beside them for the names it
+/// kept (realm @nick/craft, node #1059). A round on the history filed since a marker's run started,
+/// though its own started before, stays hidden by that marker: only rounds off the history are
+/// looked for past one.
 pub(crate) fn last(runs: &Path, cwd: &Path, key: Key<'_>) -> Option<Last> {
-    let on = newest(runs, cwd, key);
+    let on = newest(runs, cwd, key).map(Box::new);
     if on.as_ref().is_some_and(|p| !p.record.restart) {
         return on.map(Last::On);
     }
-    let since = on.as_ref().map(|marker| marker.record.order());
-    match newest_off_history(runs, cwd, key, since) {
-        Some(round) => Some(Last::Off {
-            round,
-            marker: on.map(Box::new),
-        }),
-        None => on.map(Last::On),
+    let rounds = on.as_ref().map_or_else(
+        || Vec::from_iter(newest_off_history(runs, cwd, key)),
+        |marker| {
+            let since = marker.record.order();
+            rounds_of(runs, key, |r| {
+                r.finished_at_ms > since && off_history(cwd, r)
+            })
+        },
+    );
+    if rounds.is_empty() {
+        return on.map(Last::On);
     }
+    Some(Last::Off { rounds, marker: on })
 }
 
 /// The newest round under `runs` of the chain `key` that `keep` keeps.
 fn newest_of(runs: &Path, key: Key<'_>, keep: impl Fn(&RoundRecord) -> bool) -> Option<Prior> {
-    let entries = std::fs::read_dir(runs).ok()?;
-    entries
+    rounds_of(runs, key, keep).into_iter().next()
+}
+
+/// Every round under `runs` of the chain `key` that `keep` keeps, newest first.
+fn rounds_of(runs: &Path, key: Key<'_>, keep: impl Fn(&RoundRecord) -> bool) -> Vec<Prior> {
+    let mut rounds: Vec<Prior> = std::fs::read_dir(runs)
+        .into_iter()
+        .flatten()
         .filter_map(Result::ok)
         .map(|e| e.path())
         .filter_map(|dir| Some((read_record(&dir)?, dir)))
         .filter(|(r, _)| r.repo == key.repo && r.branch == key.branch && r.scope == key.scope)
         .filter(|(r, _)| keep(r))
-        .max_by_key(|(r, _)| r.order())
         .map(|(record, dir)| Prior {
             dir,
             record,
             joined: false,
             asked_from: None,
         })
+        .collect();
+    rounds.sort_by_key(|p| std::cmp::Reverse(p.record.order()));
+    rounds
 }
 
 /// The prior round of `cwd`'s branch under `runs`, or why there is none. A `fresh` run starts a
@@ -322,7 +333,7 @@ pub fn locate(
         None => Err(Unchained::NoPriorRound),
         Some(Last::Off { .. }) => Err(Unchained::OffHistory),
         Some(Last::On(prior)) if prior.record.restart => Err(Unchained::Restarted),
-        Some(Last::On(prior)) => Ok(prior),
+        Some(Last::On(prior)) => Ok(*prior),
     }
 }
 

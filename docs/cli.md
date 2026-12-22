@@ -47,9 +47,9 @@ keeps those names, and the round building on it names them again, until a finish
 build on that link — `--fresh`, or past another rewrite —, beside that link's own open findings. A `--fresh` run its red
 gate ended judged nothing and leaves only a restart marker, which keeps every name that run held — the open findings of
 the round it set aside, on `HEAD`'s history or off it, and what that round itself kept —, and the next run whose lenses
-read the branch names them, judging none; when a round left off `HEAD`'s history finished after that red run had started,
-the next run names that round's open findings first, then what the marker kept, each round once and none that round or the
-rounds it was built on had already named. A run that builds on an older round still on `HEAD`'s history, or a `--fresh` run that sets
+read the branch names them, judging none; when rounds left off `HEAD`'s history finished after that red run had started,
+the next run names their open findings first, then what the marker kept, each round once and none that a later of those
+rounds, or a round it was built on, had already named or judged again. A run that builds on an older round still on `HEAD`'s history, or a `--fresh` run that sets
 such a round aside, does not mention a newer round left off it; a restart marker is no such round.
 A delta round lists the earlier findings still
 standing in files it did not read. A run that stops INCOMPLETE leaves its round link with what it has, in a format a craft that predates it skips (it

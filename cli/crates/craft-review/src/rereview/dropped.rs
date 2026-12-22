@@ -65,14 +65,14 @@ pub fn severe(severity: &str) -> bool {
 
 /// The open findings a run of `key` that starts a new chain names, of the round the chain last left
 /// under `runs` ([`chain::last`]): on `cwd`'s history, named and as their rows, or the names a
-/// restart marker there kept; off it, named only, followed by the names a marker that gave way to
-/// it kept ([`past_marker::names`]; realm @nick/craft, node #1059). `None` when neither holds any,
-/// or there is no round.
+/// restart marker there kept; off it, named only — past a restart marker, every round its
+/// run could not see, followed by the names that marker kept ([`past_marker::names`]; realm
+/// @nick/craft, node #1059). `None` when none of them holds any, or there is no round.
 pub(super) fn of(runs: &Path, cwd: &Path, key: Key<'_>) -> Option<(NotCarried, Vec<LedgerRow>)> {
     match chain::last(runs, cwd, key)? {
         Last::On(prior) => named(&prior),
-        Last::Off { round, marker } => {
-            past_marker::names(&round, marker.as_deref()).map(|n| (n, Vec::new()))
+        Last::Off { rounds, marker } => {
+            past_marker::names(&rounds, marker.as_deref()).map(|n| (n, Vec::new()))
         }
     }
 }

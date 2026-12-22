@@ -90,7 +90,7 @@ fn a_branch_whose_only_rounds_are_off_its_history_says_so_and_names_the_newest_p
         branch: "main",
         scope: "",
     };
-    let named = newest_off_history(runs.path(), repo.path(), key, None).unwrap();
+    let named = newest_off_history(runs.path(), repo.path(), key).unwrap();
     assert_eq!((named.record.round, named.record.head), (2, older));
     assert_eq!(named.dir, runs.path().join("r2"));
 }
@@ -115,7 +115,7 @@ fn a_round_on_the_history_is_still_built_on_past_a_newer_one_off_it() {
         branch: "main",
         scope: "",
     };
-    let off = newest_off_history(runs.path(), repo.path(), key, None).unwrap();
+    let off = newest_off_history(runs.path(), repo.path(), key).unwrap();
     assert_eq!((off.record.round, off.record.head), (2, gone));
 }
 
@@ -171,13 +171,23 @@ fn a_round_the_marker_saw_does_not_hide_one_it_could_not() {
         scope: "",
     };
     let off = || match super::last(runs.path(), repo.path(), key) {
-        Some(super::Last::Off { round, marker }) => (round.record.round, marker.map(|m| m.dir)),
+        Some(super::Last::Off { rounds, marker }) => {
+            let rounds: Vec<u32> = rounds.iter().map(|r| r.record.round).collect();
+            (rounds, marker.map(|m| m.dir))
+        }
         _ => panic!("the round it names is off the history"),
     };
-    assert_eq!(off(), (2, Some(runs.path().join("marker"))));
+    assert_eq!(off(), (vec![2], Some(runs.path().join("marker"))));
+    // Every round filed since comes, the later started first.
+    let late = RoundRecord {
+        finished_at_ms: 22,
+        ..round(&common, "main", &old, 4, 12)
+    };
+    file(runs.path(), "r4", &late);
+    assert_eq!(off().0, [4, 2]);
     // With no marker on the history, none comes with the newest round off it.
     std::fs::remove_dir_all(runs.path().join("marker")).unwrap();
-    assert_eq!(off(), (3, None));
+    assert_eq!(off(), (vec![3], None));
 }
 
 #[test]
@@ -204,7 +214,7 @@ fn with_no_round_off_the_history_but_restart_markers_there_is_no_prior_round() {
         branch: "main",
         scope: "",
     };
-    assert!(newest_off_history(runs.path(), repo.path(), key, None).is_none());
+    assert!(newest_off_history(runs.path(), repo.path(), key).is_none());
 }
 
 #[test]
