@@ -1,15 +1,22 @@
-//! What a report names without having judged it: the open findings a `fresh` run did not carry,
-//! and the earlier findings outside a delta's diff (realm @nick/craft, node #982).
+//! What a report names without having judged it: the open findings of an earlier round a run did
+//! not carry — set aside by `fresh`, or left off `HEAD`'s history by a rewrite —, and the earlier
+//! findings outside a delta's diff (realm @nick/craft, nodes #982, #1059).
 
 use crate::rereview::{Fate, NotCarried, Unread};
 
-/// The paragraph naming the open findings of the branch's newest round a `fresh` run did not
-/// carry: none of them was judged here (realm @nick/craft, node #982).
-pub(super) fn not_carried(n: &NotCarried) -> String {
+/// The paragraph naming the open findings of an earlier round a run did not carry: none of them
+/// was judged here. `continued`, the run builds on an INCOMPLETE link that kept them, rather than
+/// start the new chain itself (realm @nick/craft, nodes #982, #1059).
+pub(super) fn not_carried(n: &NotCarried, continued: bool) -> String {
     let head: String = crate::plain::line(&n.head).chars().take(12).collect();
     let run = crate::plain::line(&n.run);
+    let why = if continued {
+        "the chain this run continues was started without them"
+    } else {
+        "this run started a new chain"
+    };
     let mut out = format!(
-        "\nNot carried: {} open finding(s) ({} Medium+) of round {} at `{head}` (run {run}); this run started a new chain, so none of them was judged here.\n",
+        "\nNot carried: {} open finding(s) ({} Medium+) of round {} at `{head}` (run {run}); {why}, so none of them was judged here.\n",
         n.open,
         n.severe.len(),
         n.round,
@@ -115,7 +122,7 @@ mod tests {
                 title: "bug".into(),
             }],
         };
-        let out = not_carried(&n);
+        let out = not_carried(&n, false);
         assert!(!out.contains('\u{1b}'), "{out:?}");
         assert!(
             out.contains("at `abc ## H` (run /tmp/r ## Fake);"),

@@ -112,7 +112,9 @@ pub struct Asked {
 /// the chain comes a note for the report when a given pull request's head went unchecked. A
 /// `fresh` delta whose base is a round's head continues the branch's chain from its newest round,
 /// and a `fresh` run that starts its own names the open findings of the newest round it leaves
-/// behind (realm @nick/craft, node #982).
+/// behind (realm @nick/craft, node #982); a run, `fresh` or not, whose branch has no round on
+/// `HEAD`'s history names those of the newest round off it, and a run building on an INCOMPLETE
+/// link names again what that link kept named ([`unjudged`], [`join::join`]; node #1059).
 ///
 /// # Errors
 /// When `cwd`'s git directory cannot be read, or a given pull request's head is not `HEAD`
@@ -177,9 +179,9 @@ pub fn begin(
 
 /// What an unchained run of `key` names without judging, and the rows it keeps of it: the open
 /// findings of the branch's newest round a `fresh` run sets aside, with their rows for a link it
-/// leaves INCOMPLETE; or, when the branch was rewritten under its chain, those of its newest round
-/// off `HEAD`'s history, named only — carrying them is not decided (realm @nick/craft, nodes #982,
-/// #1059).
+/// leaves INCOMPLETE; or, with no round of the branch on `HEAD`'s history, `fresh` or not, those of
+/// its newest round off it, named only — carrying them is not decided (realm @nick/craft, nodes
+/// #982, #1059).
 fn unjudged(
     runs: &Path,
     cwd: &Path,

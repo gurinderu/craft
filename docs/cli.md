@@ -39,9 +39,12 @@ fix commits is `--base <the last reviewed commit> --delta --full-every 0 --depth
 `--fresh` starts a new chain — unless it comes with `--delta` and the base is the head of a round of the branch:
 then the run continues the branch's chain from its newest round, reading from that base, and its report says so. A run that does start a new chain names, in
 its report's Re-review section and its record's `reReview.notCarried`, the open findings of the newest round it
-did not carry, those at Medium and above by title and file. So does a run whose branch has no earlier round on `HEAD`'s
-history but one off it — the branch was rebased, force-pushed or its name reused: it names that round's open findings,
-which it neither judged nor carries, and its reason says the round's head is not on `HEAD`'s history. A delta round lists the earlier findings still
+did not carry, those at Medium and above by title and file. So does a run, `--fresh` or not, whose branch has no earlier
+round on `HEAD`'s history but one off it — the branch was rebased, force-pushed or its name reused, or `HEAD` is checked out
+behind that round's head: it names that round's open findings, which it neither judged nor carries, and a run not started
+`--fresh` says in its reason that the round's head is not on `HEAD`'s history. If that run stops INCOMPLETE, its round link
+keeps those names, and the round building on it names them again, until a finished round has. A run that builds on an
+older round still on `HEAD`'s history does not mention a newer round left off it. A delta round lists the earlier findings still
 standing in files it did not read. A run that stops INCOMPLETE leaves its round link with what it has, in a format a craft that predates it skips (it
 builds on an older round instead): the next
 round builds on it, judges again every finding it carried and every finding its own lenses had found, and reads

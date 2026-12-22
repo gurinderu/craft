@@ -64,6 +64,9 @@ fn a_round_off_the_history_is_named_and_none_of_its_rows_kept() {
     );
     assert_eq!(named.severe[0].title, "open-high");
     assert!(rows.is_empty(), "named only, never carried: {rows:?}");
+    let (named, rows) = unjudged(runs.path(), repo.path(), key, Unchained::Fresh);
+    assert_eq!(named.map(|n| n.head), Some(head), "fresh names it too");
+    assert!(rows.is_empty(), "named only, never carried: {rows:?}");
     for why in [
         Unchained::NoBranch,
         Unchained::NoPriorRound,

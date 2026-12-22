@@ -32,8 +32,9 @@ impl Unread {
     }
 }
 
-/// The open findings a `fresh` run left behind: the round that holds them and those at Medium or
-/// above, by name.
+/// The open findings of an earlier round a run names without judging — one a `fresh` run set
+/// aside, or one a rewrite of the branch left off `HEAD`'s history: the round that holds them and
+/// those at Medium or above, by name.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct NotCarried {
@@ -56,10 +57,15 @@ pub fn severe(severity: &str) -> bool {
     )
 }
 
-/// The open findings of the newest round of `key` under `runs` on `cwd`'s history, named and as
-/// their rows; `None` when it holds none, or there is no such round.
+/// The open findings a `fresh` run of `key` sets aside: those of the newest round under `runs` on
+/// `cwd`'s history, named and as their rows; with no round of the branch on the history, those of
+/// the newest one off it, named only (realm @nick/craft, node #1059). `None` when that round holds
+/// none, or there is no round.
 pub(super) fn of(runs: &Path, cwd: &Path, key: Key<'_>) -> Option<(NotCarried, Vec<LedgerRow>)> {
-    named(&chain::newest(runs, cwd, key)?)
+    match chain::newest(runs, cwd, key) {
+        Some(prior) => named(&prior),
+        None => off_history(runs, cwd, key).map(|n| (n, Vec::new())),
+    }
 }
 
 /// The open findings of the newest round of `key` under `runs` off `cwd`'s history, named only:
@@ -138,6 +144,7 @@ mod tests {
         };
         let ledger = vec![
             row("open-high", "open", "High"),
+            row("open-medium", "open", "Medium"),
             row("open-low", "open", "Low"),
             row("closed", "closed", "High"),
             row("rejected", "rejected", "High"),
@@ -154,10 +161,63 @@ mod tests {
             scope: "",
         };
         let (named, rows) = of(runs.path(), repo.path(), key).unwrap();
-        assert_eq!(named.open, 2);
-        assert_eq!(named.severe.len(), 1);
-        assert_eq!(named.severe[0].title, "open-high");
+        assert_eq!(named.open, 3);
+        let severe: Vec<&str> = named.severe.iter().map(|u| u.title.as_str()).collect();
+        assert_eq!(severe, ["open-high", "open-medium"]);
         let titles: Vec<&str> = rows.iter().map(|r| r.title.as_str()).collect();
-        assert_eq!(titles, ["open-high", "open-low"]);
+        assert_eq!(titles, ["open-high", "open-medium", "open-low"]);
+    }
+
+    /// With no round of the branch on the history, a `fresh` run names the newest one off it,
+    /// keeping none of its rows; with one on the history — open findings or none —, that one.
+    #[test]
+    fn dropped_of_names_the_round_off_the_history_only_when_none_is_on_it() {
+        let repo = tempfile::tempdir().unwrap();
+        let runs = tempfile::tempdir().unwrap();
+        git(repo.path(), &["init", "-q", "-b", "main"]);
+        std::fs::write(repo.path().join("a.rs"), "fn f() {}\n").unwrap();
+        git(repo.path(), &["add", "."]);
+        git(repo.path(), &["commit", "-qm", "init"]);
+        let old = git(repo.path(), &["rev-parse", "HEAD"]);
+        let common = crate::git::common_dir(repo.path()).unwrap();
+        let open = LedgerRow {
+            file: "a.rs".into(),
+            line: 1,
+            severity: "High".into(),
+            disposition: "open".into(),
+            title: "open-high".into(),
+            ..LedgerRow::default()
+        };
+        let r1 = runs.path().join("r1");
+        std::fs::create_dir(&r1).unwrap();
+        let rec = chain::RoundRecord {
+            started_at_ms: 10,
+            ..chain::record(&common, "main", &old, 1, vec![open])
+        };
+        chain::file_record(&r1, &rec).unwrap();
+        git(repo.path(), &["commit", "--amend", "-qm", "rewritten"]);
+        let key = Key {
+            repo: &common,
+            branch: "main",
+            scope: "",
+        };
+        let (named, rows) = of(runs.path(), repo.path(), key).unwrap();
+        assert_eq!(
+            (named.round, named.head.as_str(), named.open),
+            (1, old.as_str(), 1)
+        );
+        assert!(rows.is_empty(), "named only: {rows:?}");
+        let head = git(repo.path(), &["rev-parse", "HEAD"]);
+        let r2 = runs.path().join("r2");
+        std::fs::create_dir(&r2).unwrap();
+        let clean = chain::RoundRecord {
+            started_at_ms: 5,
+            ..chain::record(&common, "main", &head, 1, Vec::new())
+        };
+        chain::file_record(&r2, &clean).unwrap();
+        assert!(
+            of(runs.path(), repo.path(), key).is_none(),
+            "a round on the history with nothing open names nothing, however new one off it is"
+        );
     }
 }

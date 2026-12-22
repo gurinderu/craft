@@ -107,6 +107,9 @@ pub(super) fn join(cwd: &Path, chain: &mut Chain, prior: Prior, full_every: u32)
     let mut quiet = quiet_deferrals(cwd, &record.ledger);
     quiet.extend(super::super::covered::quiet(cwd, &base, &record.ledger));
     chain.prior_read = record.read;
+    // What a link left INCOMPLETE named without carrying is named again here, until a finished
+    // round has (realm @nick/craft, node #1059).
+    chain.not_carried = record.not_carried;
     chain.prior = Some(PriorRun {
         dir: dir.display().to_string(),
         round: record.round,

@@ -533,6 +533,7 @@ fn file_round(
         record.incomplete = true;
         record.from = rereview::interrupted::read_from(run);
         record.carry_from = rereview::interrupted::carry_from(run, &record.from);
+        record.not_carried = rereview::interrupted::named_only(&run.chain);
     }
     chain::file_record(dir, &record).map_err(|source| {
         let path = chain::record_path(dir);

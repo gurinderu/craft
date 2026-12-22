@@ -151,9 +151,45 @@ fn the_off_history_reason_names_the_rewrite_and_the_unjudged_findings() {
     let why = Unchained::OffHistory.reason();
     for part in [
         "the head of this branch's newest earlier round is not on HEAD's history",
-        "a rebase, a force-push, or a reused branch name",
-        "open findings were not judged",
+        "a rebase, a force-push, a reused branch name, or a HEAD checked out behind it",
+        "any open findings of that round were not judged here",
     ] {
         assert!(why.contains(part), "{why}");
     }
+}
+
+/// A link written before the summary was kept reads as one that keeps none; one keeping it
+/// writes it beside the fields a binary that knows none of it reads, and reads it back.
+#[test]
+fn a_link_reads_with_and_without_the_kept_summary() {
+    let old = serde_json::json!({
+        "version": 2, "repo": "/r", "branch": "b", "head": "h", "round": 1,
+        "finishedAtMs": 1, "ledger": [], "incomplete": true
+    });
+    let read: RoundRecord = serde_json::from_value(old).unwrap();
+    assert!(read.not_carried.is_none());
+    let named = crate::rereview::NotCarried {
+        run: "/runs/r1".into(),
+        round: 1,
+        head: "abc".into(),
+        open: 2,
+        severe: Vec::new(),
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let rec = RoundRecord {
+        incomplete: true,
+        not_carried: Some(named.clone()),
+        ..record("/r", "b", "h", 2, Vec::new())
+    };
+    file_record(dir.path(), &rec).unwrap();
+    let text = std::fs::read_to_string(super::record_path(dir.path())).unwrap();
+    let raw: serde_json::Value = serde_json::from_str(&text).unwrap();
+    assert_eq!(raw["notCarried"]["open"], serde_json::json!(2), "{raw}");
+    assert_eq!(
+        super::read_record(dir.path()).unwrap().not_carried,
+        Some(named)
+    );
+    let plain = record("/r", "b", "h", 2, Vec::new());
+    let raw = serde_json::to_value(&plain).unwrap();
+    assert!(raw.get("notCarried").is_none(), "{raw}");
 }

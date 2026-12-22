@@ -69,6 +69,12 @@ pub struct RoundRecord {
     /// none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub read: Option<crate::read::Read>,
+    /// In an incomplete round's record, the open findings of a round left off `HEAD`'s history
+    /// that its run named without carrying them: the round building on this link names them
+    /// again, until a finished round has (realm @nick/craft, node #1059). Absent otherwise, and in
+    /// a record written before it; a binary that predates it ignores it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub not_carried: Option<crate::rereview::NotCarried>,
 }
 
 #[expect(
@@ -128,10 +134,12 @@ pub enum Unchained {
     /// `HEAD` is on no branch (detached) and no pull request named one, so there is no chain to
     /// key it on.
     NoBranch,
-    /// No finished round of this branch is on `HEAD`'s history.
+    /// No round of this branch is on `HEAD`'s history, and none is off it but restart markers:
+    /// there is nothing to build on and nothing to name.
     NoPriorRound,
     /// No round of this branch is on `HEAD`'s history, but one is off it: the branch was
-    /// rewritten under its chain ([`newest_off_history`]; realm @nick/craft, node #1059).
+    /// rewritten under its chain, or `HEAD` is behind that round's head ([`newest_off_history`];
+    /// realm @nick/craft, node #1059).
     OffHistory,
     /// The newest round restarted the chain with no base (a fresh run its red gate ended).
     Restarted,
@@ -151,7 +159,7 @@ impl Unchained {
             }
             Self::NoPriorRound => "no earlier round of this branch is on HEAD's history",
             Self::OffHistory => {
-                "the head of this branch's newest earlier round is not on HEAD's history (a rebase, a force-push, or a reused branch name): this run started a new chain, and that round's open findings were not judged here"
+                "the head of this branch's newest earlier round is not on HEAD's history (a rebase, a force-push, a reused branch name, or a HEAD checked out behind it): this run started a new chain, and any open findings of that round were not judged here"
             }
             Self::Restarted => {
                 "the newest round of this branch started a new chain (fresh) and its gate was red: nothing to build on"
@@ -396,6 +404,7 @@ pub fn record(
         from: String::new(),
         carry_from: String::new(),
         read: None,
+        not_carried: None,
     }
 }
 
