@@ -140,7 +140,8 @@ pub enum Unchained {
     NoPriorRound,
     /// This branch has a round off `HEAD`'s history, and none on it or a restart marker for its
     /// newest there whose run could not see that round: the branch was rewritten under its chain,
-    /// or `HEAD` is behind that round's head ([`last`]; realm @nick/craft, node #1059).
+    /// or `HEAD` is behind that round's head ([`last`]; realm @nick/craft, node #1059). That round
+    /// need not be the branch's newest: one started before the marker's run may be filed after it.
     OffHistory,
     /// The newest round restarted the chain with no base (a fresh run its red gate ended), and no
     /// round off `HEAD`'s history was filed since that run started.
@@ -161,7 +162,7 @@ impl Unchained {
             }
             Self::NoPriorRound => "no earlier round of this branch is on HEAD's history",
             Self::OffHistory => {
-                "the head of this branch's newest earlier round is not on HEAD's history (a rebase, a force-push, a reused branch name, or a HEAD checked out behind it): this run started a new chain, and any open findings of that round were not judged here"
+                "this branch has an earlier round whose head is not on HEAD's history (a rebase, a force-push, a reused branch name, or a HEAD checked out behind it) and none on it to build on: this run started a new chain, and any open findings of that round were not judged here"
             }
             Self::Restarted => {
                 "the newest round of this branch started a new chain (fresh) and its gate was red: nothing to build on"
@@ -230,22 +231,33 @@ pub(crate) enum Last {
     /// On `HEAD`'s history: a round to build on, or a restart marker.
     On(Prior),
     /// Off it: named, never built on.
-    Off(Prior),
+    Off {
+        round: Prior,
+        /// The restart marker on `HEAD`'s history that gave way to it, whose kept names are still
+        /// to be named; `None` when nothing is on the history.
+        marker: Option<Box<Prior>>,
+    },
 }
 
 /// The round of the chain `key` under `runs` a run in `cwd` starts from: the newest one on `HEAD`'s
 /// history, or the newest one off it when none is on it, or when the newest on it is a restart
-/// marker, which reviewed nothing and names only the rounds filed before its run started (realm
-/// @nick/craft, node #1059).
+/// marker, which reviewed nothing and names only the rounds filed before its run started: then the
+/// newest one filed since, with the marker beside it for the names it kept (realm @nick/craft, node
+/// #1059). A round on the history filed since a marker's run started, though its own started
+/// before, stays hidden by that marker: only rounds off the history are looked for past one.
 pub(crate) fn last(runs: &Path, cwd: &Path, key: Key<'_>) -> Option<Last> {
     let on = newest(runs, cwd, key);
     if on.as_ref().is_some_and(|p| !p.record.restart) {
         return on.map(Last::On);
     }
     let since = on.as_ref().map(|marker| marker.record.order());
-    newest_off_history(runs, cwd, key, since)
-        .map(Last::Off)
-        .or_else(|| on.map(Last::On))
+    match newest_off_history(runs, cwd, key, since) {
+        Some(round) => Some(Last::Off {
+            round,
+            marker: on.map(Box::new),
+        }),
+        None => on.map(Last::On),
+    }
 }
 
 /// The newest round under `runs` of the chain `key` that `keep` keeps.
@@ -308,7 +320,7 @@ pub fn locate(
     let branch = branch.ok_or(Unchained::NoBranch)?;
     match last(runs, cwd, key(branch)) {
         None => Err(Unchained::NoPriorRound),
-        Some(Last::Off(_)) => Err(Unchained::OffHistory),
+        Some(Last::Off { .. }) => Err(Unchained::OffHistory),
         Some(Last::On(prior)) if prior.record.restart => Err(Unchained::Restarted),
         Some(Last::On(prior)) => Ok(prior),
     }

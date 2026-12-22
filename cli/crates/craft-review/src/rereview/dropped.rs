@@ -47,8 +47,9 @@ pub struct NotCarried {
     /// Those at Medium or above.
     pub severe: Vec<Unread>,
     /// The summary that round itself was still keeping, of an earlier round it named without
-    /// judging: the names travel until a finished round has named them (realm @nick/craft, node
-    /// #1059). Absent when it kept none, and in a summary written before it.
+    /// judging, or, after those, what a restart marker that gave way to that round was: the names
+    /// travel until a finished round has named them (realm @nick/craft, node #1059). Absent when
+    /// neither kept any, and in a summary written before it.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub earlier: Option<Box<NotCarried>>,
 }
@@ -64,12 +65,15 @@ pub fn severe(severity: &str) -> bool {
 
 /// The open findings a run of `key` that starts a new chain names, of the round the chain last left
 /// under `runs` ([`chain::last`]): on `cwd`'s history, named and as their rows, or the names a
-/// restart marker there kept; off it, named only (realm @nick/craft, node #1059). `None` when that
-/// round holds none, or there is no round.
+/// restart marker there kept; off it, named only, followed by the names a marker that gave way to
+/// it kept ([`past_marker::names`]; realm @nick/craft, node #1059). `None` when neither holds any,
+/// or there is no round.
 pub(super) fn of(runs: &Path, cwd: &Path, key: Key<'_>) -> Option<(NotCarried, Vec<LedgerRow>)> {
     match chain::last(runs, cwd, key)? {
         Last::On(prior) => named(&prior),
-        Last::Off(prior) => named(&prior).map(|(n, _)| (n, Vec::new())),
+        Last::Off { round, marker } => {
+            past_marker::names(&round, marker.as_deref()).map(|n| (n, Vec::new()))
+        }
     }
 }
 
@@ -103,6 +107,8 @@ fn named(prior: &chain::Prior) -> Option<(NotCarried, Vec<LedgerRow>)> {
     };
     Some((named, open.into_iter().cloned().collect()))
 }
+
+mod past_marker;
 
 #[cfg(test)]
 mod tests {

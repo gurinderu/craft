@@ -170,10 +170,14 @@ fn a_round_the_marker_saw_does_not_hide_one_it_could_not() {
         branch: "main",
         scope: "",
     };
-    let Some(super::Last::Off(off)) = super::last(runs.path(), repo.path(), key) else {
-        panic!("the round filed after the marker's run started is off the history");
+    let off = || match super::last(runs.path(), repo.path(), key) {
+        Some(super::Last::Off { round, marker }) => (round.record.round, marker.map(|m| m.dir)),
+        _ => panic!("the round it names is off the history"),
     };
-    assert_eq!(off.record.round, 2);
+    assert_eq!(off(), (2, Some(runs.path().join("marker"))));
+    // With no marker on the history, none comes with the newest round off it.
+    std::fs::remove_dir_all(runs.path().join("marker")).unwrap();
+    assert_eq!(off(), (3, None));
 }
 
 #[test]
@@ -207,12 +211,14 @@ fn with_no_round_off_the_history_but_restart_markers_there_is_no_prior_round() {
 fn the_off_history_reason_names_the_rewrite_and_the_unjudged_findings() {
     let why = Unchained::OffHistory.reason();
     for part in [
-        "the head of this branch's newest earlier round is not on HEAD's history",
+        "this branch has an earlier round whose head is not on HEAD's history",
         "a rebase, a force-push, a reused branch name, or a HEAD checked out behind it",
+        "and none on it to build on",
         "any open findings of that round were not judged here",
     ] {
         assert!(why.contains(part), "{why}");
     }
+    assert!(!why.contains("newest"), "one filed late is not: {why}");
 }
 
 /// A link written before the summary was kept reads as one that keeps none; one keeping it

@@ -181,7 +181,7 @@ pub fn begin(
 /// What an unchained run of `key` names without judging, and the rows it keeps of it
 /// ([`super::dropped::of`]): the open findings of the round on `HEAD`'s history a `fresh` run sets
 /// aside, with their rows for a link it leaves INCOMPLETE; or, `fresh` or not, those of a round off
-/// it, or the names a restart marker kept, with no rows — carrying them is not decided (realm
+/// it, the names a restart marker kept, or both, with no rows — carrying them is not decided (realm
 /// @nick/craft, nodes #982, #1059).
 fn unjudged(
     runs: &Path,
