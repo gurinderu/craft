@@ -304,17 +304,19 @@ pub fn scope(
         return rescan_diff(cwd, chain, branch, delta_base, cancel);
     }
     if chain.period > 0 {
-        chain.rescan = Some(period_why(chain.period, prior));
-        chain.periodic = true;
+        // The heads, not the delta: uncommitted edits, or a start before the prior's head, fill the
+        // delta on an unchanged head.
+        chain.periodic = delta.head != prior.head;
+        chain.rescan = Some(period_why(chain.period, prior, chain.periodic));
         return rescan_diff(cwd, chain, branch, delta_base, cancel);
     }
     Ok((delta, ReScope::Fixes, None))
 }
 
 /// Why the period (`fullEvery` = `every`) reads the whole diff again after `prior`: `fullEvery: 1`
-/// asks it of every round, and a round after an unfinished one keeps the depth asked (realm
-/// @nick/craft, node #1057).
-fn period_why(every: u32, prior: &super::PriorRun) -> String {
+/// asks it of every round, and a round after an unfinished one, or with `HEAD` not `moved` from
+/// `prior`'s head, keeps the depth asked (realm @nick/craft, node #1057).
+fn period_why(every: u32, prior: &super::PriorRun, moved: bool) -> String {
     let why = format!(
         "every {every}th round (fullEvery={every}) reviews the whole diff again, so a defect an earlier round missed in code no fix touched is found"
     );
@@ -323,6 +325,11 @@ fn period_why(every: u32, prior: &super::PriorRun) -> String {
     } else if prior.incomplete {
         format!(
             "{why}; round {} ended INCOMPLETE, so this round reads at the depth asked",
+            prior.round
+        )
+    } else if !moved {
+        format!(
+            "{why}; HEAD is still round {}'s head, so this round reads at the depth asked",
             prior.round
         )
     } else {

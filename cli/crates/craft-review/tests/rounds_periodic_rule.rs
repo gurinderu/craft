@@ -1,13 +1,13 @@
 //! The period lowers a round's depth only when it really re-reads the whole diff after a finished
-//! round, something having changed since that round's head; otherwise the round keeps the depth
-//! asked (realm @nick/craft, node #1057).
+//! round, `HEAD` having moved from that round's head; otherwise the round keeps the depth asked
+//! (realm @nick/craft, node #1057).
 
 mod common;
 
-use common::periodic::{assert_full, at, fix, run, stop_on_limit};
+use common::periodic::{assert_full, at, edit, fix, run, stop_on_limit};
 use common::{fixture, git};
 use craft_review::step::StartOptions;
-use serde_json::json;
+use serde_json::{Value, json};
 
 #[test]
 fn a_period_whose_whole_read_falls_back_to_the_fix_commits_keeps_the_depth_asked() {
@@ -75,6 +75,87 @@ fn a_period_on_an_unchanged_head_keeps_the_depth_asked() {
         "{done}"
     );
     assert_full(&started, &done, &runs.join("r2"));
+}
+
+/// Uncommitted edits on the prior round's head are no change of the head: the period reads the whole
+/// diff again, at the depth asked, and says why the depth stands.
+#[test]
+fn a_period_over_uncommitted_edits_on_an_unchanged_head_keeps_the_depth_asked() {
+    let repo = fixture(true);
+    let runs = tempfile::tempdir().unwrap();
+    let runs = runs.path();
+    let every = |name| StartOptions {
+        full_every: 2,
+        ..at(repo.path(), runs, name)
+    };
+    run(&every("r1"));
+    edit(repo.path(), 2);
+    let (started, done) = run(&every("r2"));
+    assert_eq!(started["diff"]["dirty"], json!(true), "{started}");
+    assert_full(&started, &done, &runs.join("r2"));
+    assert_unmoved(&done, "fullEvery=2", 1);
+}
+
+/// A `fresh` delta from an older round's head reads from that head, so its delta is not empty
+/// though `HEAD` is still the newest round's.
+#[test]
+fn a_period_of_a_delta_from_an_older_round_on_an_unchanged_head_keeps_the_depth_asked() {
+    let repo = fixture(true);
+    let runs = tempfile::tempdir().unwrap();
+    let runs = runs.path();
+    let every = |name| StartOptions {
+        full_every: 3,
+        ..at(repo.path(), runs, name)
+    };
+    let (_, r1) = run(&every("r1"));
+    fix(repo.path(), 2);
+    run(&every("r2"));
+    let (started, done) = run(&StartOptions {
+        fresh: true,
+        delta: true,
+        base: Some(r1["head"].as_str().unwrap().to_owned()),
+        ..every("r3")
+    });
+    assert_full(&started, &done, &runs.join("r3"));
+    assert_unmoved(&done, "fullEvery=3", 2);
+}
+
+#[test]
+fn a_period_over_a_new_commit_with_uncommitted_edits_on_top_runs_light() {
+    let repo = fixture(true);
+    let runs = tempfile::tempdir().unwrap();
+    let runs = runs.path();
+    let every = |name| StartOptions {
+        full_every: 2,
+        ..at(repo.path(), runs, name)
+    };
+    run(&every("r1"));
+    fix(repo.path(), 2);
+    edit(repo.path(), 3);
+    let (started, done) = run(&every("r2"));
+    assert_eq!(started["diff"]["dirty"], json!(true), "{started}");
+    assert_eq!(started["light"], json!(true), "{started}");
+    assert_eq!(done["reReview"]["lightened"], json!(true), "{done}");
+    let why = done["reReview"]["rescan"].as_str().unwrap();
+    assert!(
+        why.contains("fullEvery=2") && !why.contains("depth asked"),
+        "{why}"
+    );
+}
+
+/// The finished round `done` re-read the whole diff on the period `every` with `HEAD` still at round
+/// `prior`'s head, and its reason says so and that the depth asked stands.
+fn assert_unmoved(done: &Value, every: &str, prior: u32) {
+    let said = |key| done.pointer(key).and_then(Value::as_str);
+    assert_eq!(said("/reReview/scope"), Some("rescan"), "{done}");
+    let why = said("/reReview/rescan").unwrap_or_default();
+    assert!(
+        why.contains(every)
+            && why.ends_with(&format!(
+                "; HEAD is still round {prior}'s head, so this round reads at the depth asked"
+            )),
+        "{why}"
+    );
 }
 
 /// A full round, a light delta of the fix commits, then a full re-run on the same head, as the

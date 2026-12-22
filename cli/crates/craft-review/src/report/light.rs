@@ -91,7 +91,7 @@ pub(super) fn section(state: &RunState) -> String {
     if plans.is_empty() || state.exit.is_some() {
         return if state.chain.lightened {
             format!(
-                "\n\n## Light pass -- no lens ran\n⚠️ {PERIODIC_WHAT}, and it ended before any lens ran, so it makes no statement about the code. Re-run once the cause above is fixed; {PERIODIC_FULL}.\n"
+                "\n\n## Light pass -- no lens ran\n⚠️ {PERIODIC_WHAT}, and it ended before any lens ran, so it makes no statement about the code. Re-run once the cause above is fixed; for a {PERIODIC_FULL}.\n"
             )
         } else {
             "\n\n## Light pass -- no lens ran\n⚠️ This was a LIGHT pass (depth=light), and it ended before any lens ran, so it makes no statement about the code. Re-run once the cause above is fixed.\n".into()

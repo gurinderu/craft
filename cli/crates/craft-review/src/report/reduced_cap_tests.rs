@@ -155,6 +155,10 @@ fn a_lowered_round_names_the_period_and_the_way_to_a_full_review() {
         );
     }
     assert!(section.contains("ended before any lens ran"), "{section}");
+    assert!(
+        section.contains("Re-run once the cause above is fixed; for a full review of the whole diff that still judges the chain's open findings, run the next round with `fullEvery=1` at full depth.\n"),
+        "{section}"
+    );
     // No plan with no exit either: no lens ran, whatever ended the run.
     s.exit = None;
     let section = super::light::section(&s);

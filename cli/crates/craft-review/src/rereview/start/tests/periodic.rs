@@ -92,7 +92,7 @@ fn only_the_periods_whole_read_after_a_finished_round_lowers_the_depth() {
         (
             chain(false, 2, Some(false)),
             ReScope::Rescan,
-            "another reason came first",
+            "another reason came first, or HEAD has not moved",
         ),
         (
             chain(true, 2, Some(false)),

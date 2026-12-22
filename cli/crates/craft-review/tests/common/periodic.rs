@@ -92,10 +92,15 @@ pub fn assert_full(started: &Value, done: &Value, run: &Path) {
 
 /// A fix commit, so the round after the last has commits of its own.
 pub fn fix(repo: &Path, n: u8) {
+    edit(repo, n);
+    git(repo, &["commit", "-qam", "fix: f"]);
+}
+
+/// A tracked edit left uncommitted.
+pub fn edit(repo: &Path, n: u8) {
     std::fs::write(
         repo.join("src/lib.rs"),
         format!("pub fn f() -> u8 {{ {n} }}\n"),
     )
     .unwrap();
-    git(repo, &["commit", "-qam", "fix: f"]);
 }

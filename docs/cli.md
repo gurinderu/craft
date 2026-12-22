@@ -38,8 +38,9 @@ read the commits since that round's head, and every finding that round left open
 `--full-every`-th round (default 3) reads the whole diff again instead. With `--full-every` of 2 or more, after
 a round that finished and with commits since its head, that re-read runs at light depth whatever `--depth` asks,
 and when full depth was asked its report and record (`reReview.lightened`) say so; otherwise (`--full-every 1`,
-after an unfinished round, nothing new since its head, or no default branch on origin to read the whole branch
-from) the round keeps the depth asked. A re-review of fix commits is `--base <the last reviewed commit> --delta --full-every 0 --depth light`, with no `--fresh`.
+after an unfinished round, no new commit since its head — uncommitted edits are none —, or a `--delta` with its own
+`--base` when origin has no default branch to read the whole branch from, which then reads only the fix commits)
+the round keeps the depth asked. A re-review of fix commits is `--base <the last reviewed commit> --delta --full-every 0 --depth light`, with no `--fresh`.
 `--fresh` starts a new chain — unless it comes with `--delta` and the base is the head of a round of the branch:
 then the run continues the branch's chain from its newest round, reading from that base, and its report says so. A run that does start a new chain names, in
 its report's Re-review section and its record's `reReview.notCarried`, the open findings of the newest round it
