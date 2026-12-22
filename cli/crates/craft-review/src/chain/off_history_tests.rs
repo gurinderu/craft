@@ -90,7 +90,7 @@ fn a_branch_whose_only_rounds_are_off_its_history_says_so_and_names_the_newest_p
         branch: "main",
         scope: "",
     };
-    let named = newest_off_history(runs.path(), repo.path(), key).unwrap();
+    let named = newest_off_history(runs.path(), repo.path(), key, None).unwrap();
     assert_eq!((named.record.round, named.record.head), (2, older));
     assert_eq!(named.dir, runs.path().join("r2"));
 }
@@ -115,30 +115,65 @@ fn a_round_on_the_history_is_still_built_on_past_a_newer_one_off_it() {
         branch: "main",
         scope: "",
     };
-    let off = newest_off_history(runs.path(), repo.path(), key).unwrap();
+    let off = newest_off_history(runs.path(), repo.path(), key, None).unwrap();
     assert_eq!((off.record.round, off.record.head), (2, gone));
 }
 
-/// A restart marker on the history gives way to a round off it only when that one is newer; a round
-/// that reviewed does not give way at all.
+/// A restart marker on the history gives way to a round off it only when that one was filed after
+/// the marker's run started, whenever its own run did; a round that reviewed does not give way.
 #[test]
-fn a_restart_marker_gives_way_only_to_a_newer_round_off_the_history() {
+fn a_restart_marker_gives_way_only_to_a_round_off_the_history_its_run_could_not_see() {
     let (repo, common, old) = repo();
     let new = rewrite(repo.path(), "2\n");
-    let found = |restart: bool, off_at: u64| {
+    let found = |restart: bool, (started, filed): (u64, u64)| {
         let runs = tempfile::tempdir().unwrap();
         let on = RoundRecord {
             restart,
             ..round(&common, "main", &new, 1, 20)
         };
         file(runs.path(), "on", &on);
-        file(runs.path(), "off", &round(&common, "main", &old, 2, off_at));
+        let off = RoundRecord {
+            finished_at_ms: filed,
+            ..round(&common, "main", &old, 2, started)
+        };
+        file(runs.path(), "off", &off);
         located(runs.path(), repo.path(), &common)
     };
-    assert_eq!(found(true, 19), Err(Unchained::Restarted));
-    assert_eq!(found(true, 20), Err(Unchained::Restarted));
-    assert_eq!(found(true, 21), Err(Unchained::OffHistory));
-    assert_eq!(found(false, 21), Ok(1));
+    assert_eq!(found(true, (10, 19)), Err(Unchained::Restarted));
+    assert_eq!(found(true, (10, 20)), Err(Unchained::Restarted));
+    assert_eq!(found(true, (10, 21)), Err(Unchained::OffHistory));
+    assert_eq!(found(true, (21, 22)), Err(Unchained::OffHistory));
+    assert_eq!(found(false, (21, 22)), Ok(1));
+}
+
+/// A round off the history filed since the marker's run started is the one named, though another
+/// off it started later and was filed before.
+#[test]
+fn a_round_the_marker_saw_does_not_hide_one_it_could_not() {
+    let (repo, common, old) = repo();
+    let new = rewrite(repo.path(), "2\n");
+    let runs = tempfile::tempdir().unwrap();
+    for (n, started, filed) in [(2, 10, 21), (3, 15, 19)] {
+        let off = RoundRecord {
+            finished_at_ms: filed,
+            ..round(&common, "main", &old, n, started)
+        };
+        file(runs.path(), &format!("r{n}"), &off);
+    }
+    let marker = RoundRecord {
+        restart: true,
+        ..round(&common, "main", &new, 1, 20)
+    };
+    file(runs.path(), "marker", &marker);
+    let key = Key {
+        repo: &common,
+        branch: "main",
+        scope: "",
+    };
+    let Some(super::Last::Off(off)) = super::last(runs.path(), repo.path(), key) else {
+        panic!("the round filed after the marker's run started is off the history");
+    };
+    assert_eq!(off.record.round, 2);
 }
 
 #[test]
@@ -165,7 +200,7 @@ fn with_no_round_off_the_history_but_restart_markers_there_is_no_prior_round() {
         branch: "main",
         scope: "",
     };
-    assert!(newest_off_history(runs.path(), repo.path(), key).is_none());
+    assert!(newest_off_history(runs.path(), repo.path(), key, None).is_none());
 }
 
 #[test]

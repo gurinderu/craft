@@ -113,8 +113,8 @@ pub struct Asked {
 /// `fresh` delta whose base is a round's head continues the branch's chain from its newest round,
 /// and a `fresh` run that starts its own names the open findings of the newest round it leaves
 /// behind (realm @nick/craft, node #982); a run, `fresh` or not, whose branch has no round on
-/// `HEAD`'s history, or only a restart marker older than one off it, names those of the newest
-/// round off it, and a run past a marker or building on an INCOMPLETE link names again what that
+/// `HEAD`'s history, or a restart marker whose run could not see one off it, names those of the
+/// newest round off it, and a run past a marker or building on an INCOMPLETE link names again what that
 /// record kept named ([`unjudged`], [`join::join`]; node #1059).
 ///
 /// # Errors

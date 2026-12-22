@@ -1,6 +1,6 @@
-//! A restart marker on `HEAD`'s history beside a round a rewrite left off it: the newer of the two
-//! says what the next run names, `fresh` or not, and a plain run's reason names that one (realm
-//! @nick/craft, node #1059).
+//! A restart marker on `HEAD`'s history beside a round a rewrite left off it: the next run, `fresh`
+//! or not, names that round when it was filed since the marker's run started, else what the marker
+//! kept, and a plain run's reason says which (realm @nick/craft, node #1059).
 #![expect(
     clippy::unwrap_used,
     clippy::indexing_slicing,
@@ -11,8 +11,9 @@ mod common;
 
 use common::rebased::{chain_named, names_once, rewrite, rewritten};
 use common::restart::{finished, package, red, red_fresh};
-use common::rounds::{commit, found, link_of, round_one};
+use common::rounds::{at, commit, drive, found, link_of, round_one};
 use common::{assert_contains_all, git};
+use craft_review::step;
 use serde_json::{Value, json};
 
 /// The reason of a run asked for `fresh`.
@@ -76,6 +77,33 @@ fn a_run_past_a_marker_and_an_older_round_on_the_history_names_the_newer_one_off
 #[test]
 fn a_fresh_run_past_a_marker_and_an_older_round_on_the_history_names_the_newer_one_off_it() {
     past_a_newer_round(false, true);
+}
+
+/// A round still running on the old head while the branch is rewritten and a red `fresh` run files
+/// its marker: finished after it, it is the round the next run names.
+fn past_a_round_filed_after_the_marker(fresh: bool) {
+    let (repo, runs, gate) = (package(), tempfile::tempdir().unwrap(), red());
+    let slow = step::start(&at(repo.path(), runs.path(), "r1")).unwrap();
+    rewrite(repo.path(), "feat: add f, reworded");
+    let marker = red_fresh(repo.path(), runs.path(), "r2", gate.path());
+    assert!(marker.get("notCarried").is_none(), "{marker}");
+    let done = drive(&runs.path().join("r1"), slow, &high());
+    let r1 = done["head"].as_str().unwrap().to_owned();
+    let (done, text) = finished(repo.path(), runs.path(), "r3", fresh, &[]);
+    assert_eq!(chain_named(&done), [(json!(1), json!(r1), json!(1))]);
+    names_once(&text, &[(1, &r1)]);
+    assert_contains_all(&text, &[HIGH]);
+    reason_is(
+        &done,
+        fresh,
+        "newest earlier round is not on HEAD's history",
+    );
+}
+
+#[test]
+fn a_run_names_a_round_off_the_history_that_finished_after_the_marker() {
+    past_a_round_filed_after_the_marker(false);
+    past_a_round_filed_after_the_marker(true);
 }
 
 /// Round 1 off the history, a finished round with a High on it, then a red `fresh` run: the marker

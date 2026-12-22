@@ -138,12 +138,12 @@ pub enum Unchained {
     /// No round of this branch is on `HEAD`'s history, and none is off it but restart markers:
     /// there is nothing to build on and nothing to name.
     NoPriorRound,
-    /// This branch has no round on `HEAD`'s history, or a restart marker for its newest there, and
-    /// a newer round off it: the branch was rewritten under its chain, or `HEAD` is behind that
-    /// round's head ([`last`]; realm @nick/craft, node #1059).
+    /// This branch has a round off `HEAD`'s history, and none on it or a restart marker for its
+    /// newest there whose run could not see that round: the branch was rewritten under its chain,
+    /// or `HEAD` is behind that round's head ([`last`]; realm @nick/craft, node #1059).
     OffHistory,
     /// The newest round restarted the chain with no base (a fresh run its red gate ended), and no
-    /// round off `HEAD`'s history is newer.
+    /// round off `HEAD`'s history was filed since that run started.
     Restarted,
     /// A parent engine launched the run (`--nested`), as `selectPriorRounds` keeps a nested run
     /// out of the chain: it neither builds on a round nor files one.
@@ -209,10 +209,20 @@ fn newest_where(
 
 /// The newest round under `runs` of the chain `key` whose head is off the history of `cwd`'s
 /// `HEAD` — restart markers aside, as a `fresh` delta steps past them: its branch was rewritten (a
-/// rebase, a force-push, a reused name) under its chain (realm @nick/craft, node #1059).
+/// rebase, a force-push, a reused name) under its chain (realm @nick/craft, node #1059). With
+/// `filed_after`, in milliseconds since the epoch, only a round filed later than that.
 #[must_use]
-pub fn newest_off_history(runs: &Path, cwd: &Path, key: Key<'_>) -> Option<Prior> {
-    newest_of(runs, key, |r| !r.restart && !git::is_ancestor(cwd, &r.head))
+pub fn newest_off_history(
+    runs: &Path,
+    cwd: &Path,
+    key: Key<'_>,
+    filed_after: Option<u64>,
+) -> Option<Prior> {
+    newest_of(runs, key, |r| {
+        !r.restart
+            && filed_after.is_none_or(|t| r.finished_at_ms > t)
+            && !git::is_ancestor(cwd, &r.head)
+    })
 }
 
 /// The round a chain last left for a run, by where its head stands to `HEAD`.
@@ -225,15 +235,15 @@ pub(crate) enum Last {
 
 /// The round of the chain `key` under `runs` a run in `cwd` starts from: the newest one on `HEAD`'s
 /// history, or the newest one off it when none is on it, or when the newest on it is a restart
-/// marker, which reviewed nothing, and is older (realm @nick/craft, node #1059).
+/// marker, which reviewed nothing and names only the rounds filed before its run started (realm
+/// @nick/craft, node #1059).
 pub(crate) fn last(runs: &Path, cwd: &Path, key: Key<'_>) -> Option<Last> {
     let on = newest(runs, cwd, key);
     if on.as_ref().is_some_and(|p| !p.record.restart) {
         return on.map(Last::On);
     }
     let since = on.as_ref().map(|marker| marker.record.order());
-    newest_off_history(runs, cwd, key)
-        .filter(|off| since.is_none_or(|marker| off.record.order() > marker))
+    newest_off_history(runs, cwd, key, since)
         .map(Last::Off)
         .or_else(|| on.map(Last::On))
 }
