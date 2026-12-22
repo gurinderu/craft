@@ -147,6 +147,13 @@ pub struct PriorRun {
     /// the unreviewed range.
     #[serde(default, skip_serializing_if = "CarryFrom::is_default")]
     pub carry_from: CarryFrom,
+    /// What the chain's rounds covered up to that one, as its link says it; `None` when it does
+    /// not (realm @nick/craft, node #1054).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub covered: Option<crate::chain::Covered>,
+    /// The rows of its link are not those it filed: the author dismissed a finding since.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub edited: bool,
 }
 
 impl PriorRun {
@@ -211,6 +218,18 @@ pub struct Chain {
     pub unchained: Option<String>,
     /// Why a re-review's lenses review the whole diff again rather than the fix commits.
     pub rescan: Option<String>,
+    /// The `fullEvery` the period falls on this round with, 0 when it does not. Handed from
+    /// [`begin`] to [`scope`], never kept in the state.
+    #[serde(skip)]
+    pub period: u32,
+    /// How closely the run is asked to read, which its link says of the round it finishes. Absent
+    /// in a state written before it, whose link then says nothing.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub depth: Option<crate::chain::Depth>,
+    /// The memory records the run is given (`priorDecisions`), `None` when they could not be read.
+    /// Handed to [`scope`], never kept in the state.
+    #[serde(skip)]
+    pub given: Option<Vec<crate::read::Held>>,
     /// The prior round nothing changed since: the run hands out no task and that round's verdict
     /// stands ([`unchanged`]; realm @nick/craft, node #1054). Absent in a state written before it.
     #[serde(skip_serializing_if = "Option::is_none")]

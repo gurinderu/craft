@@ -506,7 +506,7 @@ fn file_round(
     dir: &Path,
     run: &mut RunState,
     read: Option<Read>,
-    incomplete: bool,
+    (verdict, incomplete): (&str, bool),
 ) -> Result<(), Error> {
     let Some(branch) = run.chain.branch.as_ref().filter(|_| !run.chain.nested) else {
         return Ok(());
@@ -541,6 +541,9 @@ fn file_round(
         record.incomplete = true;
         record.from = rereview::interrupted::read_from(run);
         record.carry_from = rereview::interrupted::carry_from(run, &record.from);
+        record.covered = chain::Covered::before(run);
+    } else {
+        record.covered = chain::Covered::of(run, verdict);
     }
     chain::file_record(dir, &record).map_err(|source| {
         let path = chain::record_path(dir);
@@ -576,7 +579,7 @@ pub(crate) fn finish(dir: &Path, run: &mut RunState) -> Result<(), Error> {
     if let Some(r) = &read {
         crate::read::shadow::judge(dir, run, r);
     }
-    file_round(dir, run, read, incomplete)?;
+    file_round(dir, run, read, (&verdict, incomplete))?;
     crate::publish::settle(run);
     report::write(dir, run, &verdict)?;
     run.verdict = Some(verdict);

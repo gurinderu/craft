@@ -501,19 +501,6 @@ pub fn phase_of(dir: &Path) -> Option<Phase> {
     serde_json::from_str::<Only>(&text).ok().map(|o| o.phase)
 }
 
-/// The verdict the state in `dir` records, whatever its format; `None` when it cannot be read or
-/// the run has none.
-#[must_use]
-pub fn verdict_of(dir: &Path) -> Option<String> {
-    #[derive(Deserialize)]
-    struct Only {
-        verdict: Option<String>,
-    }
-    let text = std::fs::read_to_string(state_path(dir)).ok()?;
-    let verdict = serde_json::from_str::<Only>(&text).ok()?.verdict?;
-    Some(verdict).filter(|v| !v.trim().is_empty())
-}
-
 /// Writes the run's state into `dir`, whole or not at all.
 ///
 /// # Errors

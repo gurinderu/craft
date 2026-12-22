@@ -278,8 +278,11 @@ fn rescan_diff(
 }
 
 /// What the run's lenses review: the branch's diff on a first review or a re-scan, else the fix
-/// commits since the prior round's head — none when nothing changed since it, which the chain then
-/// names ([`super::unchanged`]): the run hands out no task and that round's verdict stands.
+/// commits since the prior round's head — none when nothing changed since it and the branch's rounds
+/// covered what the run asks, which the chain then names ([`super::unchanged`]): the run hands out
+/// no task and that round's verdict stands. Nothing changed but not all of it covered is a re-scan.
+/// `fullEvery` of 1 reads the whole diff whatever changed; of 2 or more, its period waits for a
+/// round with something new.
 /// When `delta_base` is true (`--delta` with an explicit `--base`), a re-scan reads the true whole
 /// branch against origin's default branch rather than the delta range.
 ///
@@ -298,14 +301,37 @@ pub fn scope(
     if chain.rescan.is_some() {
         return rescan_diff(cwd, chain, branch, delta_base, cancel);
     }
+    if chain.period == 1 {
+        chain.rescan = Some(period_why(1));
+        return rescan_diff(cwd, chain, branch, delta_base, cancel);
+    }
     let scope = Some(chain.scope.as_str()).filter(|s| !s.is_empty());
     let delta = git::read_diff(cwd, Some(prior.read_from()), scope)?;
     if delta.files.is_empty() {
-        // Nothing to read that the prior round did not: no lens runs, its verdict stands
-        // (realm @nick/craft, node #1054); not a re-read of the whole diff.
-        chain.unchanged = Some(super::unchanged::of(prior));
+        match super::unchanged::of(cwd, chain, prior, &branch) {
+            Ok(unchanged) => chain.unchanged = Some(unchanged),
+            Err(why) => {
+                chain.rescan = Some(why);
+                return rescan_diff(cwd, chain, branch, delta_base, cancel);
+            }
+        }
+    } else if chain.period > 0 {
+        chain.rescan = Some(period_why(chain.period));
+        return rescan_diff(cwd, chain, branch, delta_base, cancel);
     }
     Ok((delta, ReScope::Fixes, None))
+}
+
+/// Why the period (`fullEvery` = `every`) reads the whole diff again: `fullEvery: 1` asks it of
+/// every round.
+fn period_why(every: u32) -> String {
+    if every == 1 {
+        return "fullEvery=1 asks every round to review the whole diff again, at the depth asked"
+            .into();
+    }
+    format!(
+        "every {every}th round (fullEvery={every}) reviews the whole diff again, so a defect an earlier round missed in code no fix touched is found"
+    )
 }
 
 mod join;

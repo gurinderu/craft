@@ -106,12 +106,15 @@ fn whole_again(runs: &Path, name: &str) {
     std::fs::write(path, link.to_string()).unwrap();
 }
 
-/// The shadow of the second of two rounds on one head, the second asked `second`.
+/// The shadow of the second of two rounds on one head, the first finished, the second asked
+/// `second`: the same ask again is made to read by [`whole_again`].
 fn second_round(second: Asked<'_>) -> Value {
     let repo = fixture(true);
     let runs = tempfile::tempdir().unwrap();
     run(repo.path(), runs.path(), "r1", 0);
-    whole_again(runs.path(), "r1");
+    if !second.strict {
+        whole_again(runs.path(), "r1");
+    }
     let (done, _) = run_as(repo.path(), runs.path(), "r2", second);
     done["narrowedShadow"].clone()
 }
@@ -279,6 +282,9 @@ fn a_scheduled_rescan_stays_full() {
     let repo = fixture(true);
     let runs = tempfile::tempdir().unwrap();
     run(repo.path(), runs.path(), "r1", 2);
+    // The period waits for a round with something new (realm @nick/craft, node #1054).
+    std::fs::write(repo.path().join("src/lib.rs"), "pub fn f() -> u8 { 2 }\n").unwrap();
+    common::git(repo.path(), &["commit", "-qam", "fix: f"]);
     let (done, _) = run(repo.path(), runs.path(), "r2", 2);
     let shadow = &done["narrowedShadow"];
     assert_eq!(shadow["pairs"], 0, "{shadow}");

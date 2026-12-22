@@ -12,6 +12,10 @@ use serde::{Deserialize, Serialize};
 use crate::git;
 use crate::ledger::LedgerRow;
 
+pub mod cover;
+
+pub use cover::{Covered, Depth};
+
 /// The round record's format; a record of another format is not read as a round.
 const ROUND_VERSION: u32 = 1;
 /// The format of an incomplete round's record: a binary that knows only [`ROUND_VERSION`] skips
@@ -69,6 +73,11 @@ pub struct RoundRecord {
     /// none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub read: Option<crate::read::Read>,
+    /// What the chain's rounds covered up to this one, which a run nothing changed before inherits
+    /// the verdict by; in an incomplete round's record, what those before it did. Absent in a
+    /// record written before it, whose verdict no run inherits (realm @nick/craft, node #1054).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub covered: Option<Covered>,
 }
 
 #[expect(
@@ -367,6 +376,7 @@ pub fn record(
         from: String::new(),
         carry_from: String::new(),
         read: None,
+        covered: None,
     }
 }
 

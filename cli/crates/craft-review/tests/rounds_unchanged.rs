@@ -10,7 +10,9 @@ mod common;
 
 use std::path::Path;
 
-use common::rounds::{at, commit, drive, link_of, repo, report, round_one};
+use common::rounds::{
+    at, clean_round, commit, drive, ended_at_once, link_of, repo, report, round_one,
+};
 use craft_review::step::{self, StartOptions};
 use serde_json::{Value, json};
 
@@ -27,14 +29,6 @@ fn rows(ledger: &Value) -> Vec<(String, String)> {
         .collect();
     out.sort();
     out
-}
-
-/// Asserts `s` is a finished step that handed out no task.
-#[track_caller]
-fn ended_at_once(s: &Value) {
-    assert_eq!(s["done"], json!(true), "{s}");
-    assert!(s.get("tasks").is_none(), "{s}");
-    assert_eq!(s["lensRounds"], json!([]), "{s}");
 }
 
 #[test]
@@ -108,8 +102,7 @@ fn an_unchanged_delta_from_the_prior_head_ends_the_same_way() {
 fn an_unchanged_light_round_of_an_approved_round_keeps_its_approve() {
     let repo = repo();
     let runs = tempfile::tempdir().unwrap();
-    let s = step::start(&at(repo.path(), runs.path(), "r1")).unwrap();
-    let first = drive(&runs.path().join("r1"), s, &[]);
+    let first = clean_round(&at(repo.path(), runs.path(), "r1"));
     assert_eq!(first["verdict"], json!("Approve"), "{first}");
     let done = step::start(&StartOptions {
         light: true,
@@ -122,19 +115,117 @@ fn an_unchanged_light_round_of_an_approved_round_keeps_its_approve() {
     assert!(!done["line"].as_str().unwrap().contains("light pass"));
 }
 
+/// Everything the ledger carries stays as the round left it, a row its author would have judged
+/// again among them: no task, no field lost, no fate decided anew.
 #[test]
-fn an_unchanged_round_whose_prior_verdict_cannot_be_read_never_approves() {
+fn the_ledger_is_carried_whole_whatever_its_rows_say() {
     let repo = repo();
     let runs = tempfile::tempdir().unwrap();
-    let s = step::start(&at(repo.path(), runs.path(), "r1")).unwrap();
-    assert_eq!(
-        drive(&runs.path().join("r1"), s, &[])["verdict"],
-        json!("Approve")
-    );
-    std::fs::remove_file(runs.path().join("r1/state.json")).unwrap();
-    let done = step::start(&at(repo.path(), runs.path(), "r2")).unwrap();
+    round_one(repo.path(), runs.path());
+    commit(repo.path(), "src/lib.rs", "pub fn f() -> u8 { 0 }\n");
+    // Round 2 carries a row its author dismissed, a tombstone and an open one.
+    let path = runs.path().join("r1/round.json");
+    let mut link = link_of(&runs.path().join("r1"));
+    link["ledger"][0]["disposition"] = json!("closed");
+    link["ledger"][1]["disposition"] = json!("deferred");
+    link["ledger"][1]["ownMark"] = json!({"kept": true});
+    std::fs::write(&path, link.to_string()).unwrap();
+    let s = step::start(&at(repo.path(), runs.path(), "r2")).unwrap();
+    drive(&runs.path().join("r2"), s, &[]);
+    let left = link_of(&runs.path().join("r2"))["ledger"].clone();
+
+    let done = step::start(&at(repo.path(), runs.path(), "r3")).unwrap();
     ended_at_once(&done);
-    let verdict = done["verdict"].as_str().unwrap();
-    assert!(verdict.starts_with("INCOMPLETE"), "{verdict}");
-    assert_eq!(done["reReview"]["unchanged"]["verdict"], json!(null));
+    let whole = |l: &Value| {
+        let mut rows: Vec<String> = l.as_array().unwrap().iter().map(Value::to_string).collect();
+        rows.sort();
+        rows
+    };
+    assert_eq!(whole(&done["ledger"]), whole(&left));
+    let text = left.to_string();
+    assert!(
+        text.contains("ownMark") && text.contains("closed"),
+        "{text}"
+    );
+}
+
+/// Records given again are judged against no finding: the round had them.
+#[test]
+fn an_unchanged_round_given_the_records_the_last_one_had_asks_no_judge() {
+    let repo = repo();
+    let runs = tempfile::tempdir().unwrap();
+    let given = |name: &str| StartOptions {
+        prior_decisions: Some(Ok(json!([{
+            "id": "d-1", "kind": "decision", "title": "f returns 1 on purpose",
+            "scope": "src/lib.rs", "reason": "the caller wants 1", "when": "2026-01-02"
+        }]))),
+        ..at(repo.path(), runs.path(), name)
+    };
+    let s = step::start(&given("r1")).unwrap();
+    let mut s = s;
+    while s["done"] == json!(false) {
+        let mut answers = serde_json::Map::new();
+        for id in common::ids(&s) {
+            let a = if id.starts_with("scout-") {
+                common::scout("small", &["errors"])
+            } else if id.starts_with("lens-") {
+                let found = [common::rounds::found("High", "RS-X", "X: f returns 1")];
+                let errors = id.contains("-errors-");
+                common::lens("errors", if errors { &found } else { &[] })
+            } else if id.starts_with("verify-") {
+                common::verdict(false)
+            } else {
+                json!({"groups": [], "matches": []})
+            };
+            answers.insert(id, a);
+        }
+        s = common::submit(&runs.path().join("r1"), Value::Object(answers));
+    }
+    ended_at_once(&step::start(&given("r2")).unwrap());
+}
+
+#[test]
+fn asked_to_comment_an_unchanged_round_posts_nothing_and_names_the_run_to_publish() {
+    let repo = repo();
+    let runs = tempfile::tempdir().unwrap();
+    round_one(repo.path(), runs.path());
+    let done = step::start(&StartOptions {
+        comment: true,
+        ..at(repo.path(), runs.path(), "r2")
+    })
+    .unwrap();
+    ended_at_once(&done);
+    let text = report(&done);
+    let run = runs.path().join("r1").display().to_string();
+    let want = format!("`craft review comment --run {run}`");
+    assert!(
+        text.contains("nothing was posted") && text.contains(&want),
+        "{text}"
+    );
+}
+
+/// What the report says of a round that read nothing: whose verdict it is, how to read the whole
+/// diff again, and nothing of a pass that never ran.
+#[test]
+fn the_report_of_an_unchanged_round_claims_no_reading_of_its_own() {
+    let repo = repo();
+    let runs = tempfile::tempdir().unwrap();
+    round_one(repo.path(), runs.path());
+    let light = StartOptions {
+        light: true,
+        extra_lenses: Some("off".into()),
+        ..at(repo.path(), runs.path(), "r2")
+    };
+    let done = step::start(&light).unwrap();
+    ended_at_once(&done);
+    assert_eq!(done["lensScope"], json!("full"));
+    let line = done["line"].as_str().unwrap();
+    let prior = runs.path().join("r1/report.md").display().to_string();
+    for want in ["`fullEvery=1`", "`fresh`", "were not applied", &prior] {
+        assert!(line.contains(want), "{want}: {line}");
+    }
+    let text = report(&done);
+    for wrong in ["LIGHT pass", "is read again", "outside this delta"] {
+        assert!(!text.contains(wrong), "{wrong}: {text}");
+    }
 }

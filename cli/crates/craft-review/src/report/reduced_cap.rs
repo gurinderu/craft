@@ -28,8 +28,8 @@ pub(super) fn cap<'a>(state: &RunState, worst: &'a str) -> &'a str {
 
 /// Whether a reduced round overrides `exit`'s own Approve (nothing reviewable in the change): a
 /// delta over docs alone still says nothing of the earlier rounds' concerns. Never the Approve a
-/// round with nothing changed since its prior keeps: that round's own, which read this very tree
-/// (realm @nick/craft, node #1054).
+/// round with nothing changed since its prior keeps: the branch's rounds read this very commit over
+/// the range and as closely as this one asks (realm @nick/craft, node #1054).
 pub(super) fn over_exit(state: &RunState, exit: &Exit) -> bool {
     reduced(state).is_some()
         && exit.verdict.starts_with("Approve")

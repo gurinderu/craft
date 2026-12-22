@@ -119,6 +119,8 @@ pub fn start(opts: &StartOptions) -> Result<Value, Error> {
         opts.chain_lookup(dir),
     )?;
     chain.worktree = laid.map(|l| l.line);
+    chain.depth = Some(opts.depth(&profiles));
+    chain.given = crate::read::given(&opts.memory());
     let pr_note = chain.worktree.clone().into_iter().chain(pr_note);
     let resolved = resolve_scope(&cwd, &mut chain, branch_diff, opts)?;
     let (diff, re_review) = (resolved.diff, resolved.re_review);

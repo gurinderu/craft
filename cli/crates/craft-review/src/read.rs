@@ -24,6 +24,12 @@ pub use filed::filed;
 pub(crate) use keep::keep;
 pub use shadow::Shadow;
 
+/// The records the launcher gave the run (`priorDecisions`), as a round's read keeps its own, from
+/// its `memory` before any recall; `None` when its list could not be read.
+pub(crate) fn given(memory: &crate::memory::Memory) -> Option<Vec<Held>> {
+    memory.unread.is_none().then(|| held::all(memory))
+}
+
 /// One file a lens read: its path, its blob at the head read (empty: none there, a file the change
 /// deleted, or git could not say), the digest of the memory records over it the lens was handed
 /// (empty: none) and those records as the shadow judges them.
@@ -78,6 +84,16 @@ impl Held {
     #[must_use]
     pub fn same(&self, other: &Self) -> bool {
         self.keys().any(|k| other.keys().any(|o| o == k))
+    }
+
+    /// Whether `given` is this record as it stands: the same one, saying and covering the same.
+    #[must_use]
+    pub fn as_given(&self, given: &Self) -> bool {
+        let says = |h: &Self| {
+            let (kind, scope, lens) = (h.kind.clone(), h.scope.clone(), h.lens.clone());
+            (kind, scope, lens, h.deferred, h.text.clone())
+        };
+        self.same(given) && says(self) == says(given)
     }
 
     /// The record as a reason names it: its first store id, else its id.

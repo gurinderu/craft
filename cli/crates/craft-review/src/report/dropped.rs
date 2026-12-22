@@ -68,9 +68,11 @@ fn standing_outside(state: &crate::state::RunState, p: &crate::rereview::PriorFi
 
 /// The paragraph naming the prior findings still standing in files a round over the fix commits did
 /// not read: its lenses never looked at them again, only their adjudicators did, if any (realm
-/// @nick/craft, node #982). Empty for any other round, and when there are none.
+/// @nick/craft, node #982). Empty for any other round, one nothing changed before, and when there
+/// are none.
 pub(super) fn outside(state: &crate::state::RunState) -> String {
-    if state.context.re_review != crate::prompts::ReScope::Fixes {
+    let over_fixes = state.context.re_review == crate::prompts::ReScope::Fixes;
+    if !over_fixes || state.chain.unchanged.is_some() {
         return String::new();
     }
     let files = &state.diff.files;

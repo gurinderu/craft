@@ -1,0 +1,212 @@
+//! A round nothing changed before inherits the last verdict only for the very commit and range the
+//! branch's rounds read: any other case reads the whole diff again and says why (realm
+//! @nick/craft, node #1054).
+#![expect(
+    clippy::unwrap_used,
+    reason = "the helpers of these tests fail loudly, like the tests they serve"
+)]
+
+mod common;
+
+use std::path::Path;
+
+use common::git;
+use common::rounds::{
+    at, clean_round, commit, drive, ended_at_once, link_of, read_again, repo, round_one,
+};
+use craft_review::step::{self, StartOptions};
+use serde_json::{Value, json};
+
+const FIXED: &str = "pub fn f() -> u8 { 2 }\n";
+
+/// Rewrites the link of the run in `run` with `edit`.
+fn edit_link(run: &Path, edit: impl FnOnce(&mut Value)) {
+    let mut link = link_of(run);
+    edit(&mut link);
+    std::fs::write(run.join("round.json"), link.to_string()).unwrap();
+}
+
+#[test]
+fn a_wider_base_than_the_rounds_read_from_reads_it_all() {
+    let repo = repo();
+    let runs = tempfile::tempdir().unwrap();
+    commit(repo.path(), "src/lib.rs", FIXED);
+    clean_round(&StartOptions {
+        base: Some("HEAD~1".into()),
+        ..at(repo.path(), runs.path(), "r1")
+    });
+    let whole = at(repo.path(), runs.path(), "r2");
+    let s = read_again(&whole, "as far back as this run's base");
+    // Read whole once, the branch is covered from there, and from any later commit.
+    drive(&whole.run_dir, s, &[]);
+    ended_at_once(&step::start(&at(repo.path(), runs.path(), "r3")).unwrap());
+    let narrower = StartOptions {
+        base: Some("HEAD~1".into()),
+        ..at(repo.path(), runs.path(), "r4")
+    };
+    ended_at_once(&step::start(&narrower).unwrap());
+}
+
+/// The base's name does not matter, only where the branch leaves it.
+#[test]
+fn a_first_delta_covers_its_own_range_and_no_more() {
+    let repo = repo();
+    let runs = tempfile::tempdir().unwrap();
+    let base = commit(repo.path(), "src/other.rs", "pub fn g() -> u8 { 1 }\n");
+    commit(repo.path(), "src/lib.rs", FIXED);
+    let delta = |name: &str, base: &str| StartOptions {
+        base: Some(base.to_owned()),
+        delta: true,
+        ..at(repo.path(), runs.path(), name)
+    };
+    clean_round(&delta("r1", &base));
+    ended_at_once(&step::start(&delta("r2", "HEAD~1")).unwrap());
+    read_again(
+        &at(repo.path(), runs.path(), "r3"),
+        "as far back as this run's base",
+    );
+}
+
+#[test]
+fn a_round_over_uncommitted_edits_since_discarded_vouches_for_no_commit() {
+    let repo = repo();
+    let runs = tempfile::tempdir().unwrap();
+    std::fs::write(repo.path().join("src/lib.rs"), FIXED).unwrap();
+    clean_round(&at(repo.path(), runs.path(), "r1"));
+    git(repo.path(), &["checkout", "-q", "--", "."]);
+    read_again(
+        &at(repo.path(), runs.path(), "r2"),
+        "read uncommitted changes",
+    );
+    // Nor do the rounds built on it: what the edits hid was read by none of them.
+    commit(repo.path(), "src/other.rs", "pub fn g() -> u8 { 1 }\n");
+    clean_round(&at(repo.path(), runs.path(), "r3"));
+    read_again(
+        &at(repo.path(), runs.path(), "r4"),
+        "read uncommitted changes",
+    );
+}
+
+/// The same tree under another commit is another branch: a merge that kept the branch's side undoes
+/// the trunk's change, and no round read that.
+#[test]
+fn the_same_tree_under_a_new_commit_is_read_again() {
+    const WHY: &str = "HEAD is another commit";
+    let merged = repo();
+    let runs = tempfile::tempdir().unwrap();
+    clean_round(&at(merged.path(), runs.path(), "r1"));
+    let d = merged.path();
+    git(d, &["checkout", "-q", "-b", "trunk", "origin/main"]);
+    commit(d, "src/other.rs", "pub fn g() -> u8 { 7 }\n");
+    git(d, &["update-ref", "refs/remotes/origin/main", "HEAD"]);
+    git(d, &["checkout", "-q", "main"]);
+    git(d, &["merge", "-q", "-s", "ours", "--no-edit", "trunk"]);
+    read_again(&at(d, runs.path(), "r2"), WHY);
+
+    let reverted = repo();
+    let runs = tempfile::tempdir().unwrap();
+    clean_round(&at(reverted.path(), runs.path(), "r1"));
+    commit(reverted.path(), "src/lib.rs", FIXED);
+    git(reverted.path(), &["revert", "--no-edit", "HEAD"]);
+    read_again(&at(reverted.path(), runs.path(), "r2"), WHY);
+}
+
+#[test]
+fn a_commit_outside_the_path_reviewed_is_read_again() {
+    let repo = repo();
+    let runs = tempfile::tempdir().unwrap();
+    let only = |name: &str| StartOptions {
+        path: Some("src/lib.rs".into()),
+        ..at(repo.path(), runs.path(), name)
+    };
+    clean_round(&only("r1"));
+    ended_at_once(&step::start(&only("r2")).unwrap());
+    commit(repo.path(), "src/other.rs", "pub fn g() -> u8 { 1 }\n");
+    read_again(&only("r3"), "HEAD is another commit");
+}
+
+#[test]
+fn an_unfinished_round_whose_commits_were_reverted_is_read_again() {
+    let repo = repo();
+    let runs = tempfile::tempdir().unwrap();
+    let from = clean_round(&at(repo.path(), runs.path(), "r1"))["head"].clone();
+    commit(repo.path(), "src/lib.rs", FIXED);
+    clean_round(&at(repo.path(), runs.path(), "r2"));
+    edit_link(&runs.path().join("r2"), |l| {
+        l["version"] = json!(2);
+        l["incomplete"] = json!(true);
+        l["from"] = from;
+    });
+    git(repo.path(), &["revert", "--no-edit", "HEAD"]);
+    read_again(
+        &at(repo.path(), runs.path(), "r3"),
+        "round 2 ended INCOMPLETE",
+    );
+}
+
+/// A link an older craft wrote says nothing of what its round covered.
+#[test]
+fn a_link_that_does_not_say_what_it_covered_is_read_again() {
+    let repo = repo();
+    let runs = tempfile::tempdir().unwrap();
+    clean_round(&at(repo.path(), runs.path(), "r1"));
+    let link = runs.path().join("r1");
+    edit_link(&link, |l| l["covered"]["verdict"] = json!(""));
+    read_again(
+        &at(repo.path(), runs.path(), "r2"),
+        "round 1's link names no verdict",
+    );
+    edit_link(&link, |l| {
+        l.as_object_mut().unwrap().remove("covered");
+    });
+    read_again(
+        &at(repo.path(), runs.path(), "r3"),
+        "does not say what its rounds covered",
+    );
+}
+
+/// The verdict is the link's own, so a state lost with it costs nothing.
+#[test]
+fn the_verdict_is_read_from_the_link_alone() {
+    let repo = repo();
+    let runs = tempfile::tempdir().unwrap();
+    round_one(repo.path(), runs.path());
+    std::fs::remove_file(runs.path().join("r1/state.json")).unwrap();
+    let done = step::start(&at(repo.path(), runs.path(), "r2")).unwrap();
+    ended_at_once(&done);
+    assert_eq!(done["verdict"], json!("Block"));
+}
+
+#[test]
+fn a_finding_its_author_dismissed_since_is_judged_again() {
+    let repo = repo();
+    let runs = tempfile::tempdir().unwrap();
+    round_one(repo.path(), runs.path());
+    edit_link(&runs.path().join("r1"), |l| {
+        l["ledger"][0]["disposition"] = json!("rejected");
+    });
+    read_again(
+        &at(repo.path(), runs.path(), "r2"),
+        "round 1's findings were edited",
+    );
+}
+
+#[test]
+fn every_round_reads_it_all_when_asked_to_and_a_period_waits_for_the_next_commit() {
+    let repo = repo();
+    let runs = tempfile::tempdir().unwrap();
+    let every = |n: u32, name: &str| StartOptions {
+        full_every: n,
+        ..at(repo.path(), runs.path(), name)
+    };
+    clean_round(&every(3, "r1"));
+    read_again(&every(1, "asked"), "fullEvery=1");
+    commit(repo.path(), "src/lib.rs", FIXED);
+    clean_round(&every(3, "r2"));
+    // Round 3 is the period's, and nothing changed: it waits, and no round is counted.
+    ended_at_once(&step::start(&every(3, "r3")).unwrap());
+    ended_at_once(&step::start(&every(3, "r4")).unwrap());
+    commit(repo.path(), "src/lib.rs", "pub fn f() -> u8 { 3 }\n");
+    let s = read_again(&every(3, "r5"), "every 3th round");
+    assert_eq!(s["round"], json!(3), "{s}");
+}

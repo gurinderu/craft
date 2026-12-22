@@ -469,7 +469,7 @@ pub fn markdown(state: &RunState, verdict: &str) -> String {
             out.push_str(&format!("- {}\n", one_line(n)));
         }
     }
-    if state.light {
+    if state.light && state.chain.unchanged.is_none() {
         out.push_str(&light::section(state));
     }
     out.push_str(&crate::extra::section(state));
