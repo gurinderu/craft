@@ -2,6 +2,7 @@ use serde_json::json;
 
 use super::{Depth, MIXED, composition};
 use crate::composition::State;
+use crate::gate::mutants::Answer;
 use crate::state::{RunState, STATE_VERSION};
 
 /// A round that read everything a run can ask.
@@ -161,16 +162,15 @@ fn a_round_reached_what_ran_of_what_it_was_asked() {
     assert_eq!(reached.extra, ["a", "found"]);
     assert!(reached.gate);
     assert_eq!(reached.mutants, 0, "never launched, or abandoned");
-    s.gate.mutants.whole = true;
+    s.gate.mutants.answer = Answer::Whole;
     let whole = Depth::reached(&s).unwrap().mutants;
     assert_eq!(whole, u64::MAX, "a whole answer meets any budget");
-    s.gate.mutants.whole = false;
-    s.gate.mutants.short = "4 of 113 tested".into();
+    s.gate.mutants.answer = Answer::Part;
     assert_eq!(Depth::reached(&s).unwrap().mutants, 600);
     if let Some(d) = &mut s.chain.depth {
         d.mutants = 0;
     }
-    s.gate.mutants.whole = true;
+    s.gate.mutants.answer = Answer::Whole;
     assert_eq!(Depth::reached(&s).unwrap().mutants, 0, "not asked for");
     s.gate = crate::gate::Gate::not_asked();
     assert!(!Depth::reached(&s).unwrap().gate);

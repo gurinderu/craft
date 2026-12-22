@@ -178,25 +178,44 @@ pub fn worktree(cwd: &Path) -> Result<String, GitError> {
     Ok(digest.iter().map(|b| format!("{b:02x}")).collect())
 }
 
-/// The fingerprint of the untracked files git does not ignore in the working tree `cwd` is in: each
-/// one's path, size and time of change, which [`worktree`] leaves out.
+/// The fingerprint of what git says nothing of in the working tree `cwd` is in, which [`worktree`]
+/// leaves out: the untracked files it does not ignore, and the tracked ones it was told not to
+/// watch (`update-index --skip-worktree`, `--assume-unchanged`), each by its path, size and time
+/// of change.
 ///
 /// # Errors
 /// When `cwd` is not in a working tree or `git` fails.
 pub fn untracked(cwd: &Path) -> Result<String, GitError> {
     let top = toplevel(cwd)?;
-    let args = ["ls-files", "-z", "--others", "--exclude-standard"];
+    let others = git_bytes(&top, &["ls-files", "-z", "--others", "--exclude-standard"])?;
+    let tracked = git_bytes(&top, &["ls-files", "-z", "-v"])?;
+    // `S` for skip-worktree, a small letter for assume-unchanged.
+    let unwatched = tracked.split(|b| *b == 0).filter_map(|line| {
+        let (tag, name) = (line.first()?, line.get(2..)?);
+        (*tag == b'S' || tag.is_ascii_lowercase()).then_some(name)
+    });
     let mut digest = Sha256::new();
-    // Read as bytes: a name need not be UTF-8, and one that is not has no size to add.
-    for name in git_bytes(&top, &args)?.split(|b| *b == 0) {
-        let path = std::str::from_utf8(name).ok();
-        let meta = path.and_then(|p| std::fs::symlink_metadata(top.join(p)).ok());
+    let named = others.split(|b| *b == 0).filter(|name| !name.is_empty());
+    for name in named.chain(unwatched) {
+        let meta = std::fs::symlink_metadata(top.join(path_of(name))).ok();
         let at = meta.as_ref().and_then(|m| m.modified().ok());
         digest.update(name);
         digest.update(format!("\0{:?}\0{at:?}\0", meta.map(|m| m.len())));
     }
     let digest = digest.finalize();
     Ok(digest.iter().map(|b| format!("{b:02x}")).collect())
+}
+
+/// The path git prints as `name`, whatever its encoding where the host's paths are bytes.
+#[cfg(unix)]
+fn path_of(name: &[u8]) -> PathBuf {
+    <std::ffi::OsStr as std::os::unix::ffi::OsStrExt>::from_bytes(name).into()
+}
+
+/// The path git prints as `name`, in UTF-8.
+#[cfg(not(unix))]
+fn path_of(name: &[u8]) -> PathBuf {
+    String::from_utf8_lossy(name).as_ref().into()
 }
 
 /// The branch `HEAD` is on, `None` on a detached `HEAD` (`git rev-parse --abbrev-ref` prints

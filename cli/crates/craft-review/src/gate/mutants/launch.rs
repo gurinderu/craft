@@ -57,7 +57,11 @@ pub(crate) fn launch(at: &Launch<'_>) -> (Mutants, Vec<String>) {
     }
     let nothing = at.rust_files.is_empty() || workspaces(at.top, at.rust_files).is_empty();
     let unlaunched = Mutants {
-        whole: nothing,
+        answer: if nothing {
+            super::Answer::Whole
+        } else {
+            super::Answer::Nothing
+        },
         ..Mutants::default()
     };
     (unlaunched, said)
@@ -312,7 +316,7 @@ fn start(at: &Launch<'_>, p: &Plan<'_>) -> Result<Mutants, MutantsError> {
         exact: at.since.exact(),
         joined: false,
         short: String::new(),
-        whole: false,
+        answer: super::Answer::Nothing,
     })
 }
 

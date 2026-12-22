@@ -8,7 +8,7 @@ use std::time::Duration;
 use super::super::tests::{exe, git};
 use super::super::{Gate, Status, Track};
 use super::worker::{self, Came};
-use super::{Launch, Mutants, MutantsSetup, abandon, join, launch};
+use super::{Answer, Launch, Mutants, MutantsSetup, abandon, join, launch};
 
 /// A workspace whose first commit is on `main`; a side branch moves `main` on by a commit to
 /// `add`, and the branch under review, cut before that, changes `big` on line 2 of `src/lib.rs`.
@@ -207,7 +207,7 @@ fn a_survivor_in_the_changed_function_is_pooled_and_one_in_its_neighbour_is_coun
     let mut m = launched(top.path(), run.path());
     let (found, line) = join(&mut m, Duration::ZERO);
     assert_eq!(m.degraded_note(), None, "a whole answer degrades nothing");
-    assert!(m.whole);
+    assert_eq!(m.answer, Answer::Whole);
     assert_eq!(found.len(), 1, "{found:?}");
     assert_eq!(
         (found[0]["file"].as_str(), found[0]["line"].as_u64()),
@@ -355,7 +355,7 @@ fn a_run_abandoned_before_its_join_has_its_worker_stop() {
     let mut m = launched(top.path(), run.path());
     abandon(&mut m);
     worker.join().unwrap();
-    assert!(!m.running() && !m.whole);
+    assert!(!m.running() && m.answer == Answer::Nothing);
     assert!(
         gone(&std::fs::read_to_string(&pid).unwrap()),
         "cargo-mutants outlived the run"
@@ -388,6 +388,7 @@ fn a_worker_that_never_answers_is_said_with_its_last_word() {
             .is_some_and(|n| n.contains("may still be running")),
         "a worker that never answered is a run short"
     );
+    assert_eq!(m.answer, Answer::Nothing);
 }
 
 #[test]
@@ -496,7 +497,25 @@ fn a_run_cut_short_is_said_short() {
         "{line}"
     );
     assert!(m.degraded_note().is_some_and(|n| n.contains("run short")));
-    assert!(!m.whole);
+    assert_eq!(m.answer, Answer::Part);
+}
+
+#[test]
+fn a_sample_run_to_its_end_answers_for_a_part_of_the_change() {
+    let plan = |chosen| super::plan::Plan {
+        found: 3,
+        runs: vec![super::plan::Run {
+            package: "f".into(),
+            dir: "0".into(),
+            chosen,
+        }],
+        ..super::plan::Plan::default()
+    };
+    let of = super::join::how_much;
+    assert_eq!(of(false, &plan(3), 3), Answer::Whole);
+    assert_eq!(of(false, &plan(2), 2), Answer::Part);
+    assert_eq!(of(true, &plan(3), 1), Answer::Part);
+    assert_eq!(of(true, &plan(3), 0), Answer::Nothing);
 }
 
 #[test]
@@ -514,6 +533,7 @@ fn a_baseline_that_failed_in_the_copy_is_said_with_its_cause_and_log() {
         m.degraded_note()
             .is_some_and(|n| n.contains("baseline.log"))
     );
+    assert_eq!(m.answer, Answer::Nothing, "no mutant was tested");
     let line = line.unwrap();
     assert!(found.is_empty());
     assert!(
@@ -760,7 +780,8 @@ fn each_reason_they_do_not_run_is_said_never_silent() {
             "{}: nothing may be launched when they do not run",
             c.5
         );
-        assert_eq!(m.whole, c.0.is_empty(), "{}: answered nothing", c.5);
+        let nothing_to_run = m.answer == Answer::Whole;
+        assert_eq!(nothing_to_run, c.0.is_empty(), "{}", c.5);
         assert!(
             line.contains("did not run") && line.contains(c.5),
             "{}: {line}",
@@ -772,7 +793,10 @@ fn each_reason_they_do_not_run_is_said_never_silent() {
         mutants: m,
         ..Gate::default()
     });
-    assert_eq!(kept.unwrap()["mutants"], serde_json::json!({"whole": true}));
+    assert_eq!(
+        kept.unwrap()["mutants"],
+        serde_json::json!({"answer": "whole"})
+    );
     assert!(lines.is_empty(), "a change of nothing says nothing");
 }
 

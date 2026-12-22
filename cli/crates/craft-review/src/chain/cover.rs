@@ -23,7 +23,7 @@ pub struct Covered {
     /// One of them read uncommitted changes, so what those hid of its commit no round read.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub dirty: bool,
-    /// The digest of the untracked files the last of them read beside ([`crate::git::untracked`]),
+    /// The digest of the files git says nothing of that the last of them read beside ([`crate::git::untracked`]),
     /// empty when they changed under it.
     pub untracked: String,
     /// The trunk's commits whose merge one of them read across, leaving out what it brought.

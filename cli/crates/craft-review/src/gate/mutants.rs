@@ -98,10 +98,27 @@ pub struct Mutants {
     /// a weaker review, said as degraded, not only noted.
     #[serde(skip_serializing_if = "String::is_empty")]
     pub short: String,
-    /// Whether they answered for the whole change: a joined run that fell short of nothing, or a
-    /// change with nothing they could run on. Not for one never launched or abandoned.
-    #[serde(skip_serializing_if = "std::ops::Not::not")]
-    pub whole: bool,
+    /// How much of the change they answered for.
+    pub answer: Answer,
+}
+
+/// How much of the change its mutants answered for.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Answer {
+    /// None of it: never launched, abandoned, or ended before any mutant was tested.
+    #[default]
+    Nothing,
+    /// Some of its mutants were tested, the rest cut off or left out of the sample.
+    Part,
+    /// All of it, or a change with nothing they could run on.
+    Whole,
+}
+
+impl Answer {
+    fn is_nothing(self) -> bool {
+        self == Self::Nothing
+    }
 }
 
 impl Mutants {
@@ -114,7 +131,7 @@ impl Mutants {
     /// Whether there is nothing of them to keep in the run's state.
     #[must_use]
     pub fn says_nothing(&self) -> bool {
-        self.is_none() && !self.whole
+        self.is_none() && self.answer.is_nothing()
     }
 
     /// Whether a worker was launched and not yet joined.

@@ -1,7 +1,7 @@
 use serde_json::json;
 
 use super::said::held_by;
-use super::{Unchanged, exit, moved, new_records};
+use super::{Unchanged, beside, exit, moved, new_records};
 use crate::chain::Covered;
 use crate::git::Diff;
 use crate::ledger::LedgerRow;
@@ -53,6 +53,23 @@ fn held(id: &str, text: &str) -> Held {
         text: text.into(),
         ..Held::default()
     }
+}
+
+#[test]
+fn a_list_of_untracked_files_git_could_not_give_matches_none() {
+    let of = |now: &str, then: &str| {
+        let chain = Chain {
+            untracked: now.into(),
+            ..Chain::default()
+        };
+        let covered = Covered {
+            untracked: then.into(),
+            ..Covered::default()
+        };
+        beside(&chain, &covered)
+    };
+    assert!(of("a", "a"));
+    assert!(!of("a", "b") && !of("a", "") && !of("", ""));
 }
 
 #[test]

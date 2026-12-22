@@ -191,23 +191,52 @@ fn a_run_that_died_past_its_link_vouches_for_nothing() {
     again("r3");
 }
 
-/// A round reads and builds the tree as it stands, a file nobody committed yet among it.
+const BESIDE: &str = "are not known to be the ones round 1 read beside";
+
+/// A round reads and builds the tree as it stands, a file nobody committed yet among it: an edit of
+/// it, a new name or its removal is another tree. A file git ignores is none of it.
 #[test]
 fn untracked_files_other_than_the_ones_the_round_read_beside_are_read_again() {
     let repo = repo();
     let runs = tempfile::tempdir().unwrap();
+    let start = |name: &str| at(repo.path(), runs.path(), name);
+    std::fs::write(repo.path().join(".git/info/exclude"), "/built\n").unwrap();
     let helper = repo.path().join("src/helper.rs");
+    let renamed = repo.path().join("src/helpers.rs");
     std::fs::write(&helper, "pub fn h() {}\n").unwrap();
-    clean_round(&at(repo.path(), runs.path(), "r1"));
-    ended_at_once(&step::start(&at(repo.path(), runs.path(), "same")).unwrap());
-    let why = "untracked files are not known to be the ones round 1 read beside";
+    clean_round(&start("r1"));
+    std::fs::write(repo.path().join("built"), "x").unwrap();
+    ended_at_once(&step::start(&start("same")).unwrap());
+    std::fs::rename(&helper, &renamed).unwrap();
+    read_again(&start("renamed"), BESIDE);
+    std::fs::rename(&renamed, &helper).unwrap();
+    ended_at_once(&step::start(&start("back")).unwrap());
     std::fs::write(&helper, "pub fn i() {}\n").unwrap();
-    read_again(&at(repo.path(), runs.path(), "edited"), why);
+    read_again(&start("edited"), BESIDE);
     std::fs::remove_file(&helper).unwrap();
-    read_again(&at(repo.path(), runs.path(), "gone"), why);
+    read_again(&start("gone"), BESIDE);
 }
 
-/// A name that is not UTF-8 stops no review, and a list git cannot give keeps no verdict.
+/// Git reports no edit of a tracked file it was told not to watch, and the lenses read it edited.
+#[test]
+fn an_edit_git_was_told_not_to_watch_is_no_part_of_the_commit() {
+    for (hide, show) in [
+        ("--skip-worktree", "--no-skip-worktree"),
+        ("--assume-unchanged", "--no-assume-unchanged"),
+    ] {
+        let repo = repo();
+        let runs = tempfile::tempdir().unwrap();
+        git(repo.path(), &["update-index", hide, "src/lib.rs"]);
+        std::fs::write(repo.path().join("src/lib.rs"), FIXED).unwrap();
+        clean_round(&at(repo.path(), runs.path(), "r1"));
+        ended_at_once(&step::start(&at(repo.path(), runs.path(), "same")).unwrap());
+        git(repo.path(), &["update-index", show, "src/lib.rs"]);
+        git(repo.path(), &["checkout", "-q", "--", "."]);
+        read_again(&at(repo.path(), runs.path(), "r2"), BESIDE);
+    }
+}
+
+/// A name that is not UTF-8 stops no review, and an edit of its file is seen.
 #[cfg(target_os = "linux")]
 #[test]
 fn an_untracked_name_git_prints_raw_stops_no_round() {
@@ -218,10 +247,8 @@ fn an_untracked_name_git_prints_raw_stops_no_round() {
     std::fs::write(repo.path().join(odd), "x").unwrap();
     clean_round(&at(repo.path(), runs.path(), "r1"));
     ended_at_once(&step::start(&at(repo.path(), runs.path(), "r2")).unwrap());
-    edit_link(&runs.path().join("r1"), |l| {
-        l["covered"]["untracked"] = json!("");
-    });
-    read_again(&at(repo.path(), runs.path(), "r3"), "untracked files");
+    std::fs::write(repo.path().join(odd), "xy").unwrap();
+    read_again(&at(repo.path(), runs.path(), "r3"), BESIDE);
 }
 
 /// The lenses read the tree while the round runs: one edited under them is not the commit.
@@ -243,7 +270,7 @@ fn a_tree_edited_while_the_round_ran_vouches_for_no_commit() {
         let why = if tracked {
             "uncommitted changes"
         } else {
-            "untracked files"
+            BESIDE
         };
         read_again(&at(repo.path(), runs.path(), "r2"), why);
     }

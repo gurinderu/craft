@@ -3,6 +3,7 @@
 
 use serde::{Deserialize, Serialize};
 
+use crate::gate::mutants::Answer;
 use crate::state::RunState;
 
 /// How closely a run is asked to read, and a round read: the depth, the lenses and the checks.
@@ -21,8 +22,8 @@ pub struct Depth {
     /// The mechanical gate, one that came out unknown included.
     pub gate: bool,
     /// The seconds the mutants beside it may take, 0 without them. Mutants that gave their whole
-    /// answer reached any budget; ones that fell short, the budget they had and no longer one; ones
-    /// that never started or were abandoned, none.
+    /// answer reached any budget; ones cut short, the budget they had and no longer one; ones that
+    /// tested nothing, none.
     pub mutants: u64,
 }
 
@@ -86,12 +87,10 @@ impl Depth {
             return Some(d);
         }
         d.gate &= run.gate.skipped.is_empty();
-        d.mutants = match (d.mutants, &run.gate.mutants) {
-            (0, _) => 0,
-            (_, m) if m.whole => u64::MAX,
-            // Never launched, or abandoned with the run: they answered nothing.
-            (_, m) if m.short.is_empty() => 0,
-            (budget, _) => budget,
+        d.mutants = match (d.mutants, run.gate.mutants.answer) {
+            (0, _) | (_, Answer::Nothing) => 0,
+            (budget, Answer::Part) => budget,
+            (_, Answer::Whole) => u64::MAX,
         };
         d.extra
             .retain(|e| !run.extra.failed.iter().any(|f| f.agent == *e));

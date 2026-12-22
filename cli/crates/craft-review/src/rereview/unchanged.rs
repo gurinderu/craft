@@ -112,12 +112,17 @@ fn short_of(chain: &Chain, prior: &PriorRun, covered: &Covered) -> Option<String
             "round {n}'s findings were edited since it filed them"
         ));
     }
-    if chain.untracked.is_empty() || covered.untracked != chain.untracked {
+    if !beside(chain, covered) {
         return Some(format!(
-            "the untracked files are not known to be the ones round {n} read beside"
+            "the untracked files, or those git is told not to watch, are not known to be the ones round {n} read beside"
         ));
     }
     new_records(chain, covered)
+}
+
+/// Whether the run starts beside the very files git says nothing of that the last round read.
+fn beside(chain: &Chain, covered: &Covered) -> bool {
+    !chain.untracked.is_empty() && covered.untracked == chain.untracked
 }
 
 /// Why the run does not stand on the very commit its finished `prior` round read, `None` when it
