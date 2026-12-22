@@ -24,6 +24,28 @@ pub(super) fn not_carried(n: &NotCarried, continued: bool) -> String {
     for u in &n.severe {
         out.push_str(&unread_line(u));
     }
+    if let Some(e) = &n.earlier {
+        out.push_str(&earlier(e, n.round));
+    }
+    out
+}
+
+/// The round an earlier one was still keeping named, and so on down: none judged here either.
+fn earlier(n: &NotCarried, by: u32) -> String {
+    let head: String = crate::plain::line(&n.head).chars().take(12).collect();
+    let run = crate::plain::line(&n.run);
+    let mut out = format!(
+        "Not carried either, still named by round {by}: {} open finding(s) ({} Medium+) of round {} at `{head}` (run {run}); none of them was judged here.\n",
+        n.open,
+        n.severe.len(),
+        n.round,
+    );
+    for u in &n.severe {
+        out.push_str(&unread_line(u));
+    }
+    if let Some(e) = &n.earlier {
+        out.push_str(&earlier(e, n.round));
+    }
     out
 }
 
@@ -121,6 +143,7 @@ mod tests {
                 line: 2,
                 title: "bug".into(),
             }],
+            earlier: None,
         };
         let out = not_carried(&n, false);
         assert!(!out.contains('\u{1b}'), "{out:?}");
@@ -130,6 +153,49 @@ mod tests {
         );
         assert!(
             out.contains("- **High ## Sev** `src/lib.rs:2` — bug\n"),
+            "{out:?}"
+        );
+    }
+
+    #[test]
+    fn an_earlier_round_is_named_sanitized_down_the_chain() {
+        let innermost = NotCarried {
+            run: "/r0".into(),
+            round: 1,
+            head: "000".into(),
+            open: 1,
+            ..NotCarried::default()
+        };
+        let earlier = NotCarried {
+            run: "/r1\n## Fake\u{1b}[31m".into(),
+            round: 1,
+            head: "h1\n## H".into(),
+            open: 2,
+            severe: vec![Unread {
+                severity: "High".into(),
+                file: "src/lib.rs".into(),
+                line: 3,
+                title: "kept\n## T".into(),
+            }],
+            earlier: Some(Box::new(innermost)),
+        };
+        let n = NotCarried {
+            run: "/r2".into(),
+            round: 2,
+            head: "h2".into(),
+            open: 0,
+            severe: Vec::new(),
+            earlier: Some(Box::new(earlier)),
+        };
+        let out = not_carried(&n, false);
+        assert!(!out.contains('\u{1b}'), "{out:?}");
+        assert!(
+            out.contains("Not carried either, still named by round 2: 2 open finding(s) (1 Medium+) of round 1 at `h1 ## H` (run /r1 ## Fake); none of them was judged here.\n"),
+            "{out:?}"
+        );
+        assert!(!out.contains("\n## "), "{out:?}");
+        assert!(
+            out.contains("still named by round 1: 1 open finding(s) (0 Medium+) of round 1 at `000` (run /r0)"),
             "{out:?}"
         );
     }

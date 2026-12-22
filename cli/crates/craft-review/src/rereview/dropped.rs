@@ -46,6 +46,11 @@ pub struct NotCarried {
     pub open: usize,
     /// Those at Medium or above.
     pub severe: Vec<Unread>,
+    /// The summary that round itself was still keeping, of an earlier round it named without
+    /// judging: the names travel until a finished round has named them (realm @nick/craft, node
+    /// #1059). Absent when it kept none, and in a summary written before it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub earlier: Option<Box<NotCarried>>,
 }
 
 /// Whether `severity` is Medium or above.
@@ -75,8 +80,12 @@ pub(super) fn off_history(runs: &Path, cwd: &Path, key: Key<'_>) -> Option<NotCa
     named(&chain::newest_off_history(runs, cwd, key)?).map(|(n, _)| n)
 }
 
-/// The open findings of `prior`, named and as their rows; `None` when it holds none.
+/// The open findings of `prior`, named and as their rows, with the summary `prior` itself kept of
+/// an earlier round as their `earlier`; with none open, that summary alone and no rows — an
+/// unfinished round or a restart marker that kept names (realm @nick/craft, node #1059). `None`
+/// when it holds neither.
 fn named(prior: &chain::Prior) -> Option<(NotCarried, Vec<LedgerRow>)> {
+    let kept = prior.record.not_carried.clone();
     let open: Vec<&LedgerRow> = prior
         .record
         .ledger
@@ -84,7 +93,7 @@ fn named(prior: &chain::Prior) -> Option<(NotCarried, Vec<LedgerRow>)> {
         .filter(|r| r.disposition == "open")
         .collect();
     if open.is_empty() {
-        return None;
+        return kept.map(|n| (n, Vec::new()));
     }
     let named = NotCarried {
         run: prior.dir.display().to_string(),
@@ -97,6 +106,7 @@ fn named(prior: &chain::Prior) -> Option<(NotCarried, Vec<LedgerRow>)> {
             .copied()
             .map(Unread::of)
             .collect(),
+        earlier: kept.map(Box::new),
     };
     Some((named, open.into_iter().cloned().collect()))
 }

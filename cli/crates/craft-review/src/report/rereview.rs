@@ -225,6 +225,7 @@ mod tests {
                 line: 1,
                 title: "X: f returns 1".into(),
             }],
+            earlier: None,
         });
         let out = section(&s);
         assert!(

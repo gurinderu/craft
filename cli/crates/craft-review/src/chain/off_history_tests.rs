@@ -174,6 +174,7 @@ fn a_link_reads_with_and_without_the_kept_summary() {
         head: "abc".into(),
         open: 2,
         severe: Vec::new(),
+        earlier: None,
     };
     let dir = tempfile::tempdir().unwrap();
     let rec = RoundRecord {
@@ -189,7 +190,30 @@ fn a_link_reads_with_and_without_the_kept_summary() {
         super::read_record(dir.path()).unwrap().not_carried,
         Some(named)
     );
+    assert!(raw["notCarried"].get("earlier").is_none(), "{raw}");
     let plain = record("/r", "b", "h", 2, Vec::new());
     let raw = serde_json::to_value(&plain).unwrap();
     assert!(raw.get("notCarried").is_none(), "{raw}");
+}
+
+/// A summary written before it kept an earlier round reads as one that keeps none; one keeping
+/// it reads it back, down the chain (realm @nick/craft, node #1059).
+#[test]
+fn a_kept_summary_reads_with_and_without_an_earlier_round() {
+    let old =
+        serde_json::json!({"run": "/runs/r2", "round": 1, "head": "h2", "open": 1, "severe": []});
+    let read: crate::rereview::NotCarried = serde_json::from_value(old).unwrap();
+    assert!(read.earlier.is_none());
+    let chained = crate::rereview::NotCarried {
+        earlier: Some(Box::new(crate::rereview::NotCarried {
+            head: "h1".into(),
+            open: 3,
+            ..read.clone()
+        })),
+        ..read
+    };
+    let raw = serde_json::to_value(&chained).unwrap();
+    assert_eq!(raw["earlier"]["head"], serde_json::json!("h1"), "{raw}");
+    let back: crate::rereview::NotCarried = serde_json::from_value(raw).unwrap();
+    assert_eq!(back, chained);
 }

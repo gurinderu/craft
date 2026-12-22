@@ -18,6 +18,7 @@ pub mod post;
 pub mod pr_gh;
 #[path = "../../../../test-support/private_tmp.rs"]
 pub mod private_tmp;
+pub mod rebased;
 pub mod remembered;
 pub mod rounds;
 pub mod topic;

@@ -43,13 +43,17 @@ did not carry, those at Medium and above by title and file. So does a run, `--fr
 round on `HEAD`'s history but one off it — the branch was rebased, force-pushed or its name reused, or `HEAD` is checked out
 behind that round's head: it names that round's open findings, which it neither judged nor carries, and a run not started
 `--fresh` says in its reason that the round's head is not on `HEAD`'s history. If that run stops INCOMPLETE, its round link
-keeps those names, and the round building on it names them again, until a finished round has. A run that builds on an
-older round still on `HEAD`'s history does not mention a newer round left off it. A delta round lists the earlier findings still
+keeps those names, and the round building on it names them again, until a finished round has; so does a run that does not
+build on that link — `--fresh`, or past another rewrite —, beside that link's own open findings, and a `--fresh` run its
+red gate ended keeps them on its restart marker for the next run whose lenses read the branch. A run that builds on an
+older round still on `HEAD`'s history, or a `--fresh` run that sets such a round aside, does not mention a newer round
+left off it. A delta round lists the earlier findings still
 standing in files it did not read. A run that stops INCOMPLETE leaves its round link with what it has, in a format a craft that predates it skips (it
 builds on an older round instead): the next
 round builds on it, judges again every finding it carried and every finding its own lenses had found, and reads
-again from where its lenses started. A `--fresh` run that stops so carries the open findings of the round it did
-not carry, so the next round judges them rather than lose them.
+again from where its lenses started. A `--fresh` run that stops so past a round still on `HEAD`'s history carries
+that round's open findings, so the next round judges them rather than lose them; on a rewritten branch, where that round
+is off the history, it keeps them only by name, and the next round names them again without judging them.
 
 ## A delta after merging the trunk
 

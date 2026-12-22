@@ -495,8 +495,19 @@ fn a_link_keeps_the_summary_only_of_findings_it_carries_no_rows_of() {
         not_carried: Some(named.clone()),
         ..Chain::default()
     };
-    assert_eq!(super::named_only(&c), Some(named));
+    assert_eq!(super::named_only(&c), Some(named.clone()));
     c.dropped = vec![prior("dropped", "open", Fate::Pending).row];
     assert_eq!(super::named_only(&c), None);
     assert_eq!(super::named_only(&Chain::default()), None);
+    // With the rows kept, only what that round itself still named travels as a name.
+    let earlier = crate::rereview::NotCarried {
+        round: 1,
+        open: 3,
+        ..crate::rereview::NotCarried::default()
+    };
+    c.not_carried = Some(crate::rereview::NotCarried {
+        earlier: Some(Box::new(earlier.clone())),
+        ..named
+    });
+    assert_eq!(super::named_only(&c), Some(earlier));
 }

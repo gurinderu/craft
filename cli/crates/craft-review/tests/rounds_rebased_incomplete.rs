@@ -12,51 +12,11 @@ mod common;
 
 use std::path::Path;
 
-use common::rounds::{adjudicators, at, commit, drive, link_of, repo, report, round_one};
-use common::{assert_contains_all, git, ids, lens, scout, submit};
-use craft_review::step::{self, Said};
-use serde_json::{Map, Value, json};
-
-/// Round 1 with three open findings, then the branch rewritten under it; round 1's head.
-fn rewritten(repo: &Path, runs: &Path) -> String {
-    let r1 = round_one(repo, runs);
-    git(repo, &["commit", "--amend", "-qm", "feat: add f, reworded"]);
-    r1
-}
-
-/// The run `name` started and killed before it finished: its link filed later from its state.
-fn killed(repo: &Path, runs: &Path, name: &str) {
-    step::start(&at(repo, runs, name)).unwrap();
-    let why = craft_review::rereview::interrupted::file_saved(&runs.join(name));
-    assert!(why.is_none(), "{why:?}");
-}
-
-/// The run `name` driven to its end with its errors lens dead: an INCOMPLETE verdict.
-fn incomplete(repo: &Path, runs: &Path, name: &str) -> Value {
-    let run = runs.join(name);
-    let mut s = step::start(&at(repo, runs, name)).unwrap();
-    while s["done"] == json!(false) {
-        let mut answers = Map::new();
-        for id in ids(&s) {
-            let a = if id.starts_with("scout-") {
-                scout("small", &["errors"])
-            } else if id == "lens-rust-errors-r1" {
-                continue;
-            } else if let Some(rest) = id.strip_prefix("lens-rust-") {
-                lens(rest.split('-').next().unwrap(), &[])
-            } else if id.starts_with("dedup-") {
-                json!({"groups": []})
-            } else {
-                assert!(id.starts_with("adjudicate-"), "{id}");
-                json!({"status": "still-open", "currentLine": 1, "note": "", "invariant": "i", "attack": ""})
-            };
-            answers.insert(id, a);
-        }
-        s = submit(&run, Value::Object(answers));
-    }
-    assert!(s["verdict"].as_str().unwrap().contains("INCOMPLETE"), "{s}");
-    s
-}
+use common::rebased::{Stop, incomplete, rewritten, stopped};
+use common::rounds::{adjudicators, at, commit, drive, link_of, repo, report};
+use common::{assert_contains_all, ids};
+use craft_review::step;
+use serde_json::{Value, json};
 
 /// The summary a link keeps: its round, head and count.
 fn kept(run: &Path) -> (Value, Value, Value) {
@@ -118,7 +78,7 @@ fn a_killed_first_run_after_a_rebase_leaves_the_findings_named_by_the_next() {
     let repo = repo();
     let runs = tempfile::tempdir().unwrap();
     let r1 = rewritten(repo.path(), runs.path());
-    killed(repo.path(), runs.path(), "r2");
+    stopped(repo.path(), runs.path(), "r2", false, false, Stop::Killed);
     let r2 = runs.path().join("r2");
     assert_eq!(kept(&r2), (json!(1), json!(r1), json!(3)));
     assert_eq!(link_of(&r2)["ledger"], json!([]), "named, never carried");
@@ -132,14 +92,7 @@ fn a_first_run_after_a_rebase_stopped_on_a_limit_leaves_the_findings_named_by_th
     let runs = tempfile::tempdir().unwrap();
     let r1 = rewritten(repo.path(), runs.path());
     let r2 = runs.path().join("r2");
-    step::start(&at(repo.path(), runs.path(), "r2")).unwrap();
-    submit(&r2, json!({"scout-rust": scout("small", &["errors"])}));
-    let said = Said {
-        limit: Some("You've hit your limit"),
-        ..Said::default()
-    };
-    let s = step::submit_with(&r2, None, &said).unwrap();
-    assert_eq!(s["stopped"]["cause"], json!("limit"), "{s}");
+    stopped(repo.path(), runs.path(), "r2", false, false, Stop::Limit);
     assert_eq!(kept(&r2), (json!(1), json!(r1), json!(3)));
     finished(repo.path(), runs.path(), "r3", &r1);
 }
@@ -149,12 +102,12 @@ fn two_incomplete_runs_after_a_rebase_pass_the_findings_on_to_the_finished_one()
     let repo = repo();
     let runs = tempfile::tempdir().unwrap();
     let r1 = rewritten(repo.path(), runs.path());
-    incomplete(repo.path(), runs.path(), "r2");
+    incomplete(repo.path(), runs.path(), "r2", false);
     assert_eq!(
         kept(&runs.path().join("r2")),
         (json!(1), json!(r1), json!(3))
     );
-    killed(repo.path(), runs.path(), "r3");
+    stopped(repo.path(), runs.path(), "r3", false, false, Stop::Killed);
     let r3 = runs.path().join("r3");
     assert_eq!(kept(&r3), (json!(1), json!(r1), json!(3)));
     assert_eq!(link_of(&r3)["ledger"], json!([]), "named, never carried");

@@ -529,6 +529,9 @@ fn file_round(
         record.ledger = Vec::new();
         record.read = None;
         record.restart = true;
+        // No lens read the branch: what its run named without judging waits on the marker for
+        // the first round that does (realm @nick/craft, node #1059).
+        record.not_carried = rereview::interrupted::named_only(&run.chain);
     } else if incomplete {
         record.incomplete = true;
         record.from = rereview::interrupted::read_from(run);

@@ -81,7 +81,7 @@ fn named(done: &serde_json::Value) -> (serde_json::Value, serde_json::Value, ser
 }
 
 /// A `fresh` run on a rewritten branch names the round off its history too, and keeps the
-/// `fresh` reason; so does a `fresh` delta from the head the rewrite left behind.
+/// `fresh` reason.
 #[test]
 fn a_fresh_run_after_a_rebase_names_the_round_off_its_history() {
     let repo = repo();
@@ -107,7 +107,8 @@ fn a_fresh_run_after_a_rebase_names_the_round_off_its_history() {
 }
 
 /// A `fresh` delta on a rewritten branch names the round off its history. Asked from the head the
-/// rewrite left behind, it is refused before any chain is read (a base off the branch), as before.
+/// rewrite left behind it is refused as a base off the branch (`DeltaOverBranch`), as before: the
+/// chain is read first, and the refusal comes once the delta's range is known.
 #[test]
 fn a_fresh_delta_after_a_rebase_names_the_round_off_its_history() {
     let repo = repo();
@@ -123,7 +124,15 @@ fn a_fresh_delta_after_a_rebase_names_the_round_off_its_history() {
         delta: true,
         ..at(repo.path(), runs.path(), "r2")
     });
-    assert!(from_old.is_err(), "{from_old:?}");
+    assert!(
+        matches!(
+            from_old,
+            Err(craft_review::Error::Step(
+                craft_review::step::StepError::DeltaOverBranch { .. }
+            ))
+        ),
+        "{from_old:?}"
+    );
     let rewritten = commit(repo.path(), "src/lib.rs", "pub fn f() -> u8 { 0 }\n");
     commit(repo.path(), "src/other.rs", "pub fn g() -> u8 { 0 }\n");
     let s = step::start(&StartOptions {
