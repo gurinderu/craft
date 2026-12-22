@@ -98,6 +98,10 @@ pub struct Mutants {
     /// a weaker review, said as degraded, not only noted.
     #[serde(skip_serializing_if = "String::is_empty")]
     pub short: String,
+    /// Whether they answered for the whole change: a joined run that fell short of nothing, or a
+    /// change with nothing they could run on. Not for one never launched or abandoned.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub whole: bool,
 }
 
 impl Mutants {
@@ -105,6 +109,12 @@ impl Mutants {
     #[must_use]
     pub fn is_none(&self) -> bool {
         self.dir.is_empty()
+    }
+
+    /// Whether there is nothing of them to keep in the run's state.
+    #[must_use]
+    pub fn says_nothing(&self) -> bool {
+        self.is_none() && !self.whole
     }
 
     /// Whether a worker was launched and not yet joined.

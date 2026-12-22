@@ -185,6 +185,32 @@ fn an_unchanged_round_given_the_records_the_last_one_had_asks_no_judge() {
     assert_eq!(two["verdict"], one["verdict"]);
 }
 
+/// A recall lays the store's own copy over a record it was given: the same given record is still
+/// one the round had.
+#[test]
+fn a_given_record_the_store_holds_in_other_words_is_no_new_one() {
+    let repo = repo();
+    let runs = tempfile::tempdir().unwrap();
+    let record = |body: &str| {
+        json!([{
+            "id": "decision-0123456789", "kind": "decision", "title": "g is unnamed on purpose",
+            "body": body, "scope": "src/other.rs", "status": "active", "date": "2026-05-01"
+        }])
+    };
+    let recall = json!({
+        "backend": "repo", "why": "the .craft/memory directory",
+        "decisions": record("the caller wants it, at length")
+    });
+    let given = |name: &str| StartOptions {
+        recall: true,
+        prior_decisions: Some(Ok(record("the caller wants it"))),
+        ..at(repo.path(), runs.path(), name)
+    };
+    let first = step::start(&given("r1")).unwrap();
+    common::remembered::drive(&runs.path().join("r1"), first, &[], &recall);
+    ended_at_once(&step::start(&given("r2")).unwrap());
+}
+
 #[test]
 fn asked_to_comment_an_unchanged_round_posts_nothing_and_names_the_run_to_publish() {
     let repo = repo();

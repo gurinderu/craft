@@ -200,11 +200,53 @@ fn untracked_files_other_than_the_ones_the_round_read_beside_are_read_again() {
     std::fs::write(&helper, "pub fn h() {}\n").unwrap();
     clean_round(&at(repo.path(), runs.path(), "r1"));
     ended_at_once(&step::start(&at(repo.path(), runs.path(), "same")).unwrap());
-    let why = "untracked files are not the ones round 1 read beside";
-    std::fs::write(&helper, "pub fn h() -> u8 { 1 }\n").unwrap();
+    let why = "untracked files are not known to be the ones round 1 read beside";
+    std::fs::write(&helper, "pub fn i() {}\n").unwrap();
     read_again(&at(repo.path(), runs.path(), "edited"), why);
     std::fs::remove_file(&helper).unwrap();
     read_again(&at(repo.path(), runs.path(), "gone"), why);
+}
+
+/// A name that is not UTF-8 stops no review, and a list git cannot give keeps no verdict.
+#[cfg(target_os = "linux")]
+#[test]
+fn an_untracked_name_git_prints_raw_stops_no_round() {
+    use std::os::unix::ffi::OsStrExt as _;
+    let repo = repo();
+    let runs = tempfile::tempdir().unwrap();
+    let odd = std::ffi::OsStr::from_bytes(b"odd-\xff.txt");
+    std::fs::write(repo.path().join(odd), "x").unwrap();
+    clean_round(&at(repo.path(), runs.path(), "r1"));
+    ended_at_once(&step::start(&at(repo.path(), runs.path(), "r2")).unwrap());
+    edit_link(&runs.path().join("r1"), |l| {
+        l["covered"]["untracked"] = json!("");
+    });
+    read_again(&at(repo.path(), runs.path(), "r3"), "untracked files");
+}
+
+/// The lenses read the tree while the round runs: one edited under them is not the commit.
+#[test]
+fn a_tree_edited_while_the_round_ran_vouches_for_no_commit() {
+    for tracked in [true, false] {
+        let repo = repo();
+        let runs = tempfile::tempdir().unwrap();
+        let file = if tracked { "src/lib.rs" } else { "src/new.rs" };
+        let asked = at(repo.path(), runs.path(), "r1");
+        let s = step::start(&asked).unwrap();
+        std::fs::write(repo.path().join(file), FIXED).unwrap();
+        drive(&asked.run_dir, s, &[]);
+        if tracked {
+            git(repo.path(), &["checkout", "-q", "--", "."]);
+        } else {
+            std::fs::remove_file(repo.path().join(file)).unwrap();
+        }
+        let why = if tracked {
+            "uncommitted changes"
+        } else {
+            "untracked files"
+        };
+        read_again(&at(repo.path(), runs.path(), "r2"), why);
+    }
 }
 
 /// A delta across a merge of the trunk leaves out what the merge brought: a run whose range takes
@@ -233,6 +275,12 @@ fn a_delta_that_left_the_trunk_s_commits_out_does_not_cover_a_range_holding_them
         &from("whole", false),
         "left out what a merge of the trunk brought",
     );
+    // From a base that holds the trunk's commit, the range is the branch's own.
+    let own = StartOptions {
+        base: Some("HEAD~1".into()),
+        ..at(d, runs.path(), "own")
+    };
+    ended_at_once(&step::start(&own).unwrap());
 }
 
 #[test]

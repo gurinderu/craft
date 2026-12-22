@@ -21,7 +21,8 @@ pub struct Depth {
     /// The mechanical gate, one that came out unknown included.
     pub gate: bool,
     /// The seconds the mutants beside it may take, 0 without them. Mutants that gave their whole
-    /// answer reached any budget; ones cut short, the budget they had and no longer one.
+    /// answer reached any budget; ones that fell short, the budget they had and no longer one; ones
+    /// that never started or were abandoned, none.
     pub mutants: u64,
 }
 
@@ -85,9 +86,13 @@ impl Depth {
             return Some(d);
         }
         d.gate &= run.gate.skipped.is_empty();
-        if d.mutants > 0 && run.gate.mutants.short.is_empty() {
-            d.mutants = u64::MAX;
-        }
+        d.mutants = match (d.mutants, &run.gate.mutants) {
+            (0, _) => 0,
+            (_, m) if m.whole => u64::MAX,
+            // Never launched, or abandoned with the run: they answered nothing.
+            (_, m) if m.short.is_empty() => 0,
+            (budget, _) => budget,
+        };
         d.extra
             .retain(|e| !run.extra.failed.iter().any(|f| f.agent == *e));
         for ran in &run.extra.ran {

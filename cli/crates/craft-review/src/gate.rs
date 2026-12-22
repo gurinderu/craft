@@ -233,7 +233,7 @@ pub struct Gate {
     pub unread_lines: String,
     /// The mutants of the change, while they run beside the lens rounds ([`mutants`]); none when
     /// none were launched.
-    #[serde(skip_serializing_if = "mutants::Mutants::is_none")]
+    #[serde(skip_serializing_if = "mutants::Mutants::says_nothing")]
     pub mutants: mutants::Mutants,
     /// Whether it judged a whole scope rather than a change ([`run_whole`]): what its report and
     /// exit say of what it did not do. Optional, so a review's gate reads as one of a change.

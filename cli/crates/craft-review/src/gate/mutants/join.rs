@@ -31,6 +31,7 @@ pub(crate) fn join_within(m: &mut Mutants, wait: Wait) -> (Vec<Value>, Option<St
         Some(l) if !left.is_empty() => Some(format!("{l}; {}", left.join("; "))),
         line => line,
     };
+    m.whole = !short;
     if let (true, Some(line)) = (short, &line) {
         m.short.clone_from(line);
     }

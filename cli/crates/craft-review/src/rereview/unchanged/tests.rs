@@ -74,9 +74,23 @@ fn a_record_the_rounds_had_as_it_stands_is_no_new_one() {
         scope: "src".into(),
         ..held("a", "1")
     };
-    chain.given = Some(vec![wider]);
-    let said = new_records(&chain, &all).unwrap();
-    assert!(said.contains("(`a`)"), "{said}");
+    let kind = Held {
+        kind: "rule".into(),
+        ..held("a", "1")
+    };
+    let lens = Held {
+        lens: "errors".into(),
+        ..held("a", "1")
+    };
+    let deferred = Held {
+        deferred: true,
+        ..held("a", "1")
+    };
+    for other in [wider, kind, lens, deferred] {
+        chain.given = Some(vec![other]);
+        let said = new_records(&chain, &all).unwrap();
+        assert!(said.contains("(`a`)"), "{said}");
+    }
     chain.given = None;
     let said = new_records(&chain, &all).unwrap();
     assert!(said.contains("could not be read"));

@@ -2,6 +2,9 @@
 //! read, how closely, beside what, and the verdict they came to. A run nothing changed before
 //! inherits that verdict only when it asks for no more (realm @nick/craft, node #1054).
 
+use std::collections::BTreeSet;
+use std::path::Path;
+
 use serde::{Deserialize, Serialize};
 
 use super::Depth;
@@ -20,12 +23,14 @@ pub struct Covered {
     /// One of them read uncommitted changes, so what those hid of its commit no round read.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub dirty: bool,
-    /// The digest of the untracked files the last of them read beside ([`git::untracked`]).
+    /// The digest of the untracked files the last of them read beside ([`crate::git::untracked`]),
+    /// empty when they changed under it.
     pub untracked: String,
     /// The trunk's commits whose merge one of them read across, leaving out what it brought.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub brought: Vec<String>,
-    /// The digests of the memory records every one of them had ([`Held::digest`]).
+    /// The digests of the memory records every one of them had, as given and as a recall left them
+    /// ([`Held::digest`]).
     pub records: Vec<String>,
     pub verdict: String,
     /// The digest of the round's ledger as it filed it, which an edit of a row no longer matches.
@@ -64,6 +69,18 @@ impl Covered {
         Some(own)
     }
 
+    /// This, less what the finished `run` cannot vouch for: the tree in `cwd` is not the one it
+    /// started on, so some of its lenses read another.
+    #[must_use]
+    pub fn as_left(mut self, run: &RunState, cwd: &Path) -> Self {
+        let stands = crate::resume::unmoved_in(&run.diff, cwd).is_ok();
+        self.dirty |= !stands;
+        if crate::git::untracked(cwd).ok().as_ref() != Some(&run.chain.untracked) {
+            self.untracked.clear();
+        }
+        self
+    }
+
     /// What the rounds before the unfinished `run` covered, which the round that reads its commits
     /// again goes on from; `None` for one that read the whole branch or a first delta.
     #[must_use]
@@ -79,13 +96,15 @@ fn brought(run: &RunState) -> Vec<String> {
     across.map(|a| a.parent.clone()).collect()
 }
 
-/// The records `run` applied to what it read: none for one that ended before its lenses.
+/// The records `run` had for what it read: none for one that ended before its lenses.
 fn records(run: &RunState) -> Vec<String> {
     if run.exit.is_some() {
         return Vec::new();
     }
     let held = crate::read::records(&run.memory);
-    held.iter().map(Held::digest).collect()
+    let given = run.chain.given.iter().flatten();
+    let all: BTreeSet<String> = held.iter().chain(given).map(Held::digest).collect();
+    all.into_iter().collect()
 }
 
 /// The round `run` reads on from, when it reads only the commits since it.

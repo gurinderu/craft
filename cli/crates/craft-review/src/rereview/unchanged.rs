@@ -112,9 +112,9 @@ fn short_of(chain: &Chain, prior: &PriorRun, covered: &Covered) -> Option<String
             "round {n}'s findings were edited since it filed them"
         ));
     }
-    if covered.untracked != chain.untracked {
+    if chain.untracked.is_empty() || covered.untracked != chain.untracked {
         return Some(format!(
-            "the untracked files are not the ones round {n} read beside"
+            "the untracked files are not known to be the ones round {n} read beside"
         ));
     }
     new_records(chain, covered)

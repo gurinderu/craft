@@ -6,6 +6,7 @@ mod common;
 
 use std::path::{Path, PathBuf};
 
+use common::git;
 use common::rounds::{at, clean_round, commit, drive, ended_at_once, read_again, repo};
 use craft_review::composition::State;
 use craft_review::gate::GateSetup;
@@ -178,6 +179,30 @@ fn the_same_ask_after_a_fix_round_is_met() {
         clean_round(&asking(repo.path(), runs.path(), "r2", ask));
         ended_at_once(&step::start(&asking(repo.path(), runs.path(), "r3", ask)).unwrap());
     }
+}
+
+/// Mutants of a crate that never started answered nothing of this commit; ones that answered for
+/// the whole change meet any budget, as a change of no crate, which has none, does.
+#[test]
+fn only_mutants_that_answered_meet_a_run_asking_for_them() {
+    let repo = repo();
+    let runs = tempfile::tempdir().unwrap();
+    let manifest = "[package]\nname = \"f\"\nversion = \"0.1.0\"\nedition = \"2021\"\n";
+    std::fs::write(repo.path().join("Cargo.toml"), manifest).unwrap();
+    git(repo.path(), &["add", "."]);
+    commit(repo.path(), "src/lib.rs", "pub fn f() -> u8 { 2 }\n");
+    let asked = |name: &str| asking(repo.path(), runs.path(), name, mutated);
+    clean_round(&asked("r1"));
+    let link = runs.path().join("r1/round.json");
+    let mut raw: Value = serde_json::from_str(&std::fs::read_to_string(&link).unwrap()).unwrap();
+    let mutants = raw.pointer_mut("/covered/depth/mutants").unwrap();
+    assert_eq!(*mutants, json!(0));
+    *mutants = json!(u64::MAX);
+    std::fs::write(&link, raw.to_string()).unwrap();
+    ended_at_once(&step::start(&asked("met")).unwrap());
+    *raw.pointer_mut("/covered/depth/mutants").unwrap() = json!(0);
+    std::fs::write(&link, raw.to_string()).unwrap();
+    read_again(&asked("r2"), "without the mutants");
 }
 
 /// The gate judges one commit: a round that read the fixes without it leaves this head ungated.

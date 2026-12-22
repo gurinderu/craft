@@ -227,12 +227,13 @@ pub struct Chain {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub depth: Option<crate::chain::Depth>,
     /// The digest of the untracked files the run reads beside ([`crate::git::untracked`]), taken at
-    /// its start. Empty in a state written before it.
+    /// its start. Empty when git could not list them, and in a state written before it.
     #[serde(skip_serializing_if = "String::is_empty")]
     pub untracked: String,
-    /// The memory records the run is given (`priorDecisions`), `None` when they could not be read.
-    /// Handed to [`scope`], never kept in the state.
-    #[serde(skip)]
+    /// The memory records the run is given (`priorDecisions`), as given: a recall may merge the
+    /// store's own copy over one. `None` when they could not be read, and in a state written
+    /// before it.
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub given: Option<Vec<crate::read::Held>>,
     /// The prior round nothing changed since: the run hands out no task and that round's verdict
     /// stands ([`unchanged`]; realm @nick/craft, node #1054). Absent in a state written before it.

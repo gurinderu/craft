@@ -149,9 +149,13 @@ impl StartOptions {
     /// How closely the run is asked to read, over `profiles` (realm @nick/craft, node #1054).
     pub(super) fn depth(&self, profiles: &[crate::profile::Profile]) -> crate::chain::Depth {
         let extra = crate::extra::request(self.extra_lenses.as_deref(), self.light);
-        // A gate handed on from the launching run has no mutants of its own.
+        // A gate handed on from the launching run has no mutants of its own, nor any other host
+        // than a Unix one.
         let own_gate = self.gate.is_some() && self.gate_from.is_none();
-        let mutants = self.mutants.as_ref().filter(|m| own_gate && !m.off);
+        let mutants = self
+            .mutants
+            .as_ref()
+            .filter(|m| cfg!(unix) && own_gate && !m.off);
         crate::chain::Depth {
             light: self.light,
             strict: self.strict,

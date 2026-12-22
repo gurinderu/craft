@@ -40,12 +40,13 @@ read the commits since that round's head, and every finding that round left open
 A run with nothing new since that round starts no agent: that round's verdict and findings stand, and the run files
 no round of its own. It does so only when all of this holds:
 
-- that round's run came to its end, and `HEAD` is the very commit it read, with no uncommitted change then or now
-  and the same untracked files beside it;
+- that round's run came to its end, and `HEAD` is the very commit it read, with no uncommitted change then or now,
+  none made while it ran, and the same untracked files beside it;
 - the branch's rounds read from at least as far back as this run's base, and none left out commits of the trunk
   that this run's base takes in (a delta across a merge does, see below);
 - each of those rounds read as closely as this run asks: full depth, `--strict`, the lenses, unit mode, the gate,
-  the mutants (cut short, only up to the same budget) and every record of `--prior-decisions`;
+  the mutants (cut short, only up to the same budget; never started where the change has a crate, not at all) and
+  every record of `--prior-decisions`;
 - no finding was edited in that round's link since.
 
 Otherwise the run reads the whole diff again and its report says which of these failed. The

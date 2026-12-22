@@ -55,7 +55,12 @@ pub(crate) fn launch(at: &Launch<'_>) -> (Mutants, Vec<String>) {
         Err(Some(why)) => said.push(not_run(&why)),
         Err(None) => {}
     }
-    (Mutants::default(), said)
+    let nothing = at.rust_files.is_empty() || workspaces(at.top, at.rust_files).is_empty();
+    let unlaunched = Mutants {
+        whole: nothing,
+        ..Mutants::default()
+    };
+    (unlaunched, said)
 }
 
 fn left_out(others: &[String]) -> Option<String> {
@@ -307,6 +312,7 @@ fn start(at: &Launch<'_>, p: &Plan<'_>) -> Result<Mutants, MutantsError> {
         exact: at.since.exact(),
         joined: false,
         short: String::new(),
+        whole: false,
     })
 }
 

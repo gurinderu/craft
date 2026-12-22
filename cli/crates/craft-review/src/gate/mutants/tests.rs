@@ -207,6 +207,7 @@ fn a_survivor_in_the_changed_function_is_pooled_and_one_in_its_neighbour_is_coun
     let mut m = launched(top.path(), run.path());
     let (found, line) = join(&mut m, Duration::ZERO);
     assert_eq!(m.degraded_note(), None, "a whole answer degrades nothing");
+    assert!(m.whole);
     assert_eq!(found.len(), 1, "{found:?}");
     assert_eq!(
         (found[0]["file"].as_str(), found[0]["line"].as_u64()),
@@ -354,7 +355,7 @@ fn a_run_abandoned_before_its_join_has_its_worker_stop() {
     let mut m = launched(top.path(), run.path());
     abandon(&mut m);
     worker.join().unwrap();
-    assert!(!m.running());
+    assert!(!m.running() && !m.whole);
     assert!(
         gone(&std::fs::read_to_string(&pid).unwrap()),
         "cargo-mutants outlived the run"
@@ -495,6 +496,7 @@ fn a_run_cut_short_is_said_short() {
         "{line}"
     );
     assert!(m.degraded_note().is_some_and(|n| n.contains("run short")));
+    assert!(!m.whole);
 }
 
 #[test]
@@ -758,13 +760,19 @@ fn each_reason_they_do_not_run_is_said_never_silent() {
             "{}: nothing may be launched when they do not run",
             c.5
         );
+        assert_eq!(m.whole, c.0.is_empty(), "{}: answered nothing", c.5);
         assert!(
             line.contains("did not run") && line.contains(c.5),
             "{}: {line}",
             c.5
         );
     }
-    let (_, lines) = said(&(&[], false, &pass, Ok(&ok), false, ""));
+    let (m, lines) = said(&(&[], false, &pass, Ok(&ok), false, ""));
+    let kept = serde_json::to_value(Gate {
+        mutants: m,
+        ..Gate::default()
+    });
+    assert_eq!(kept.unwrap()["mutants"], serde_json::json!({"whole": true}));
     assert!(lines.is_empty(), "a change of nothing says nothing");
 }
 

@@ -187,10 +187,13 @@ pub fn untracked(cwd: &Path) -> Result<String, GitError> {
     let top = toplevel(cwd)?;
     let args = ["ls-files", "-z", "--others", "--exclude-standard"];
     let mut digest = Sha256::new();
-    for path in git(&top, &args)?.split_terminator('\0') {
-        let meta = std::fs::symlink_metadata(top.join(path)).ok();
+    // Read as bytes: a name need not be UTF-8, and one that is not has no size to add.
+    for name in git_bytes(&top, &args)?.split(|b| *b == 0) {
+        let path = std::str::from_utf8(name).ok();
+        let meta = path.and_then(|p| std::fs::symlink_metadata(top.join(p)).ok());
         let at = meta.as_ref().and_then(|m| m.modified().ok());
-        digest.update(format!("{path}\0{:?}\0{at:?}\0", meta.map(|m| m.len())));
+        digest.update(name);
+        digest.update(format!("\0{:?}\0{at:?}\0", meta.map(|m| m.len())));
     }
     let digest = digest.finalize();
     Ok(digest.iter().map(|b| format!("{b:02x}")).collect())

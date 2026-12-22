@@ -160,14 +160,18 @@ fn a_round_reached_what_ran_of_what_it_was_asked() {
     let reached = Depth::reached(&s).unwrap();
     assert_eq!(reached.extra, ["a", "found"]);
     assert!(reached.gate);
-    assert_eq!(reached.mutants, u64::MAX, "a whole answer meets any budget");
+    assert_eq!(reached.mutants, 0, "never launched, or abandoned");
+    s.gate.mutants.whole = true;
+    let whole = Depth::reached(&s).unwrap().mutants;
+    assert_eq!(whole, u64::MAX, "a whole answer meets any budget");
+    s.gate.mutants.whole = false;
     s.gate.mutants.short = "4 of 113 tested".into();
     assert_eq!(Depth::reached(&s).unwrap().mutants, 600);
     if let Some(d) = &mut s.chain.depth {
         d.mutants = 0;
     }
-    s.gate.mutants.short = String::new();
-    assert_eq!(Depth::reached(&s).unwrap().mutants, 0);
+    s.gate.mutants.whole = true;
+    assert_eq!(Depth::reached(&s).unwrap().mutants, 0, "not asked for");
     s.gate = crate::gate::Gate::not_asked();
     assert!(!Depth::reached(&s).unwrap().gate);
     // Ended before its lenses: no named lens and no check of it ran.
