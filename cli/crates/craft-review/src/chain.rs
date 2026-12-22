@@ -69,10 +69,11 @@ pub struct RoundRecord {
     /// none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub read: Option<crate::read::Read>,
-    /// In an incomplete round's record, the open findings of a round left off `HEAD`'s history
-    /// that its run named without carrying them: the round building on this link names them
-    /// again, until a finished round has (realm @nick/craft, node #1059). Absent otherwise, and in
-    /// a record written before it; a binary that predates it ignores it.
+    /// The open findings of an earlier round this run named and left no rows of, which the next
+    /// run names again until a finished round has (realm @nick/craft, node #1059): in an
+    /// incomplete round's record, those of a round left off `HEAD`'s history; in a restart
+    /// marker's, all its run named. Absent otherwise, and in a record written before it; a binary
+    /// that predates it ignores it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub not_carried: Option<crate::rereview::NotCarried>,
 }
@@ -137,11 +138,12 @@ pub enum Unchained {
     /// No round of this branch is on `HEAD`'s history, and none is off it but restart markers:
     /// there is nothing to build on and nothing to name.
     NoPriorRound,
-    /// No round of this branch is on `HEAD`'s history, but one is off it: the branch was
-    /// rewritten under its chain, or `HEAD` is behind that round's head ([`newest_off_history`];
-    /// realm @nick/craft, node #1059).
+    /// This branch has no round on `HEAD`'s history, or a restart marker for its newest there, and
+    /// a newer round off it: the branch was rewritten under its chain, or `HEAD` is behind that
+    /// round's head ([`last`]; realm @nick/craft, node #1059).
     OffHistory,
-    /// The newest round restarted the chain with no base (a fresh run its red gate ended).
+    /// The newest round restarted the chain with no base (a fresh run its red gate ended), and no
+    /// round off `HEAD`'s history is newer.
     Restarted,
     /// A parent engine launched the run (`--nested`), as `selectPriorRounds` keeps a nested run
     /// out of the chain: it neither builds on a round nor files one.
@@ -206,12 +208,34 @@ fn newest_where(
 }
 
 /// The newest round under `runs` of the chain `key` whose head is off the history of `cwd`'s
-/// `HEAD` — restart markers aside, as a `fresh` delta steps past them: what a run that finds no
-/// round on its history names without judging, when its branch was rewritten (a rebase, a
-/// force-push, a reused name) under its chain (realm @nick/craft, node #1059).
+/// `HEAD` — restart markers aside, as a `fresh` delta steps past them: its branch was rewritten (a
+/// rebase, a force-push, a reused name) under its chain (realm @nick/craft, node #1059).
 #[must_use]
 pub fn newest_off_history(runs: &Path, cwd: &Path, key: Key<'_>) -> Option<Prior> {
     newest_of(runs, key, |r| !r.restart && !git::is_ancestor(cwd, &r.head))
+}
+
+/// The round a chain last left for a run, by where its head stands to `HEAD`.
+pub(crate) enum Last {
+    /// On `HEAD`'s history: a round to build on, or a restart marker.
+    On(Prior),
+    /// Off it: named, never built on.
+    Off(Prior),
+}
+
+/// The round of the chain `key` under `runs` a run in `cwd` starts from: the newest one on `HEAD`'s
+/// history, or the newest one off it when none is on it, or when the newest on it is a restart
+/// marker, which reviewed nothing, and is older (realm @nick/craft, node #1059).
+pub(crate) fn last(runs: &Path, cwd: &Path, key: Key<'_>) -> Option<Last> {
+    let on = newest(runs, cwd, key);
+    if on.as_ref().is_some_and(|p| !p.record.restart) {
+        return on.map(Last::On);
+    }
+    let since = on.as_ref().map(|marker| marker.record.order());
+    newest_off_history(runs, cwd, key)
+        .filter(|off| since.is_none_or(|marker| off.record.order() > marker))
+        .map(Last::Off)
+        .or_else(|| on.map(Last::On))
 }
 
 /// The newest round under `runs` of the chain `key` that `keep` keeps.
@@ -240,8 +264,8 @@ fn newest_of(runs: &Path, key: Key<'_>, keep: impl Fn(&RoundRecord) -> bool) -> 
 ///
 /// # Errors
 /// [`Unchained`] when `fresh` (and no round of the branch has the delta's base for its head), on a
-/// detached `HEAD`, or when no round qualifies — [`Unchained::OffHistory`] when a round of the
-/// branch is off `HEAD`'s history.
+/// detached `HEAD`, or when no round qualifies — [`Unchained::OffHistory`] when the round the
+/// branch last left is off `HEAD`'s history ([`last`]).
 pub fn locate(
     runs: &Path,
     cwd: &Path,
@@ -272,20 +296,12 @@ pub fn locate(
         });
     }
     let branch = branch.ok_or(Unchained::NoBranch)?;
-    let Some(prior) = newest(runs, cwd, key(branch)) else {
-        // A round left off the history by a rewrite is said, not passed over in silence (realm
-        // @nick/craft, node #1059).
-        let off = newest_off_history(runs, cwd, key(branch)).is_some();
-        return Err(if off {
-            Unchained::OffHistory
-        } else {
-            Unchained::NoPriorRound
-        });
-    };
-    if prior.record.restart {
-        return Err(Unchained::Restarted);
+    match last(runs, cwd, key(branch)) {
+        None => Err(Unchained::NoPriorRound),
+        Some(Last::Off(_)) => Err(Unchained::OffHistory),
+        Some(Last::On(prior)) if prior.record.restart => Err(Unchained::Restarted),
+        Some(Last::On(prior)) => Ok(prior),
     }
-    Ok(prior)
 }
 
 /// Whether round `round` of a chain reviews the whole diff again rather than the fix commits:

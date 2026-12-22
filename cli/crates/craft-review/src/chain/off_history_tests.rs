@@ -119,6 +119,28 @@ fn a_round_on_the_history_is_still_built_on_past_a_newer_one_off_it() {
     assert_eq!((off.record.round, off.record.head), (2, gone));
 }
 
+/// A restart marker on the history gives way to a round off it only when that one is newer; a round
+/// that reviewed does not give way at all.
+#[test]
+fn a_restart_marker_gives_way_only_to_a_newer_round_off_the_history() {
+    let (repo, common, old) = repo();
+    let new = rewrite(repo.path(), "2\n");
+    let found = |restart: bool, off_at: u64| {
+        let runs = tempfile::tempdir().unwrap();
+        let on = RoundRecord {
+            restart,
+            ..round(&common, "main", &new, 1, 20)
+        };
+        file(runs.path(), "on", &on);
+        file(runs.path(), "off", &round(&common, "main", &old, 2, off_at));
+        located(runs.path(), repo.path(), &common)
+    };
+    assert_eq!(found(true, 19), Err(Unchained::Restarted));
+    assert_eq!(found(true, 20), Err(Unchained::Restarted));
+    assert_eq!(found(true, 21), Err(Unchained::OffHistory));
+    assert_eq!(found(false, 21), Ok(1));
+}
+
 #[test]
 fn with_no_round_off_the_history_but_restart_markers_there_is_no_prior_round() {
     let (repo, common, old) = repo();

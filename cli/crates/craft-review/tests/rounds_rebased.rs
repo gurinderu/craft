@@ -107,8 +107,9 @@ fn a_fresh_run_after_a_rebase_names_the_round_off_its_history() {
 }
 
 /// A `fresh` delta on a rewritten branch names the round off its history. Asked from the head the
-/// rewrite left behind it is refused as a base off the branch (`DeltaOverBranch`), as before: the
-/// chain is read first, and the refusal comes once the delta's range is known.
+/// rewrite left behind it is refused, as before, as a base reaching back to where the branch leaves
+/// the trunk (`DeltaOverBranch`): the chain is read first, and the refusal comes once the delta's
+/// range is known.
 #[test]
 fn a_fresh_delta_after_a_rebase_names_the_round_off_its_history() {
     let repo = repo();

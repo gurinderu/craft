@@ -113,8 +113,9 @@ pub struct Asked {
 /// `fresh` delta whose base is a round's head continues the branch's chain from its newest round,
 /// and a `fresh` run that starts its own names the open findings of the newest round it leaves
 /// behind (realm @nick/craft, node #982); a run, `fresh` or not, whose branch has no round on
-/// `HEAD`'s history names those of the newest round off it, and a run building on an INCOMPLETE
-/// link names again what that link kept named ([`unjudged`], [`join::join`]; node #1059).
+/// `HEAD`'s history, or only a restart marker older than one off it, names those of the newest
+/// round off it, and a run past a marker or building on an INCOMPLETE link names again what that
+/// record kept named ([`unjudged`], [`join::join`]; node #1059).
 ///
 /// # Errors
 /// When `cwd`'s git directory cannot be read, or a given pull request's head is not `HEAD`
@@ -177,11 +178,11 @@ pub fn begin(
     Ok((chain, resolved.note.take()))
 }
 
-/// What an unchained run of `key` names without judging, and the rows it keeps of it: the open
-/// findings of the branch's newest round a `fresh` run sets aside, with their rows for a link it
-/// leaves INCOMPLETE; or, with no round of the branch on `HEAD`'s history, `fresh` or not, those of
-/// its newest round off it, named only; or, past a restart marker, the names it kept — carrying
-/// them is not decided (realm @nick/craft, nodes #982, #1059).
+/// What an unchained run of `key` names without judging, and the rows it keeps of it
+/// ([`super::dropped::of`]): the open findings of the round on `HEAD`'s history a `fresh` run sets
+/// aside, with their rows for a link it leaves INCOMPLETE; or, `fresh` or not, those of a round off
+/// it, or the names a restart marker kept, with no rows — carrying them is not decided (realm
+/// @nick/craft, nodes #982, #1059).
 fn unjudged(
     runs: &Path,
     cwd: &Path,
@@ -189,15 +190,10 @@ fn unjudged(
     why: chain::Unchained,
 ) -> (Option<super::NotCarried>, Vec<LedgerRow>) {
     match why {
-        chain::Unchained::Fresh => super::dropped::of(runs, cwd, key)
-            .map_or_else(|| (None, Vec::new()), |(named, rows)| (Some(named), rows)),
-        chain::Unchained::OffHistory => (super::dropped::off_history(runs, cwd, key), Vec::new()),
-        // The marker of a red-gated `fresh` run keeps what that run named, for the first round
-        // whose lenses read the branch (realm @nick/craft, node #1059).
-        chain::Unchained::Restarted => (
-            chain::newest(runs, cwd, key).and_then(|m| m.record.not_carried),
-            Vec::new(),
-        ),
+        chain::Unchained::Fresh | chain::Unchained::OffHistory | chain::Unchained::Restarted => {
+            super::dropped::of(runs, cwd, key)
+                .map_or_else(|| (None, Vec::new()), |(named, rows)| (Some(named), rows))
+        }
         chain::Unchained::NoBranch | chain::Unchained::NoPriorRound | chain::Unchained::Nested => {
             (None, Vec::new())
         }

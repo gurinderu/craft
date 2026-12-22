@@ -227,8 +227,9 @@ pub struct Chain {
     pub started_at_ms: u64,
     /// The open findings of an earlier round this run names without judging — the branch's newest
     /// round a `fresh` run did not carry, or the newest round a rewrite left off `HEAD`'s history,
-    /// found by this run or kept by the INCOMPLETE link it builds on — named so the report does not
-    /// read as though they were judged (realm @nick/craft, nodes #982, #1059).
+    /// found by this run or kept by the INCOMPLETE link it builds on or the restart marker it
+    /// starts past — named so the report does not read as though they were judged (realm
+    /// @nick/craft, nodes #982, #1059).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub not_carried: Option<NotCarried>,
     /// Those findings' rows, which only a round that stops INCOMPLETE leaves in its link: its next

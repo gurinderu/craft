@@ -7,7 +7,7 @@ use std::path::Path;
 
 use serde::{Deserialize, Serialize};
 
-use crate::chain::{self, Key};
+use crate::chain::{self, Key, Last};
 use crate::ledger::LedgerRow;
 
 /// A finding a report names without having judged it: its site and what it says.
@@ -62,22 +62,15 @@ pub fn severe(severity: &str) -> bool {
     )
 }
 
-/// The open findings a `fresh` run of `key` sets aside: those of the newest round under `runs` on
-/// `cwd`'s history, named and as their rows; with no round of the branch on the history, those of
-/// the newest one off it, named only (realm @nick/craft, node #1059). `None` when that round holds
-/// none, or there is no round.
+/// The open findings a run of `key` that starts a new chain names, of the round the chain last left
+/// under `runs` ([`chain::last`]): on `cwd`'s history, named and as their rows, or the names a
+/// restart marker there kept; off it, named only (realm @nick/craft, node #1059). `None` when that
+/// round holds none, or there is no round.
 pub(super) fn of(runs: &Path, cwd: &Path, key: Key<'_>) -> Option<(NotCarried, Vec<LedgerRow>)> {
-    match chain::newest(runs, cwd, key) {
-        Some(prior) => named(&prior),
-        None => off_history(runs, cwd, key).map(|n| (n, Vec::new())),
+    match chain::last(runs, cwd, key)? {
+        Last::On(prior) => named(&prior),
+        Last::Off(prior) => named(&prior).map(|(n, _)| (n, Vec::new())),
     }
-}
-
-/// The open findings of the newest round of `key` under `runs` off `cwd`'s history, named only:
-/// a run whose branch was rewritten under its chain neither judges nor carries them (realm
-/// @nick/craft, node #1059). `None` when it holds none, or there is no such round.
-pub(super) fn off_history(runs: &Path, cwd: &Path, key: Key<'_>) -> Option<NotCarried> {
-    named(&chain::newest_off_history(runs, cwd, key)?).map(|(n, _)| n)
 }
 
 /// The open findings of `prior`, named and as their rows, with the summary `prior` itself kept of

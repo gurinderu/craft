@@ -23,7 +23,7 @@ fn git(dir: &Path, args: &[&str]) -> String {
 }
 
 /// A round off a rewritten branch's history is named, its rows kept by nothing; the same round on
-/// the history, set aside by `fresh`, is named with its rows; no other reason names any.
+/// the history, set aside by `fresh`, is named with its rows.
 #[test]
 fn a_round_off_the_history_is_named_and_none_of_its_rows_kept() {
     let repo = tempfile::tempdir().unwrap();
@@ -52,8 +52,6 @@ fn a_round_off_the_history_is_named_and_none_of_its_rows_kept() {
     };
     let (named, rows) = unjudged(runs.path(), repo.path(), key, Unchained::Fresh);
     assert_eq!((named.map(|n| n.open), rows.len()), (Some(1), 1));
-    let (named, _) = unjudged(runs.path(), repo.path(), key, Unchained::OffHistory);
-    assert!(named.is_none(), "a round on the history is not off it");
     std::fs::write(repo.path().join("a.rs"), "2\n").unwrap();
     git(repo.path(), &["commit", "--amend", "-qam", "rewritten"]);
     let (named, rows) = unjudged(runs.path(), repo.path(), key, Unchained::OffHistory);
@@ -70,10 +68,48 @@ fn a_round_off_the_history_is_named_and_none_of_its_rows_kept() {
     for why in [
         Unchained::NoBranch,
         Unchained::NoPriorRound,
-        Unchained::Restarted,
         Unchained::Nested,
     ] {
         let (named, rows) = unjudged(runs.path(), repo.path(), key, why);
         assert!(named.is_none() && rows.is_empty(), "{why:?}");
+    }
+}
+
+/// Past a restart marker, `fresh` or not, the names it kept, with no rows; nothing past one that
+/// kept none.
+#[test]
+fn a_restart_marker_names_what_it_kept_with_no_rows() {
+    let repo = tempfile::tempdir().unwrap();
+    git(repo.path(), &["init", "-q", "-b", "main"]);
+    git(
+        repo.path(),
+        &["commit", "-q", "--allow-empty", "-m", "init"],
+    );
+    let head = git(repo.path(), &["rev-parse", "HEAD"]);
+    let common = crate::git::common_dir(repo.path()).unwrap();
+    let kept = crate::rereview::NotCarried {
+        round: 4,
+        open: 2,
+        ..crate::rereview::NotCarried::default()
+    };
+    let key = Key {
+        repo: &common,
+        branch: "main",
+        scope: "",
+    };
+    for not_carried in [Some(kept), None] {
+        let runs = tempfile::tempdir().unwrap();
+        let marker = chain::RoundRecord {
+            restart: true,
+            not_carried: not_carried.clone(),
+            ..chain::record(&common, "main", &head, 1, Vec::new())
+        };
+        let dir = runs.path().join("marker");
+        std::fs::create_dir(&dir).unwrap();
+        chain::file_record(&dir, &marker).unwrap();
+        for why in [Unchained::Restarted, Unchained::Fresh] {
+            let (named, rows) = unjudged(runs.path(), repo.path(), key, why);
+            assert_eq!((named, rows), (not_carried.clone(), Vec::new()), "{why:?}");
+        }
     }
 }
