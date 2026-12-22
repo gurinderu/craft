@@ -114,7 +114,22 @@ pub(super) fn section(state: &RunState) -> String {
             kept.join(", ")
         )
     };
+    let (what, again) = if state.chain.lightened {
+        (PERIODIC_WHAT, PERIODIC_AGAIN)
+    } else {
+        (ASKED_WHAT, ASKED_AGAIN)
+    };
     format!(
-        "\n\n## Light pass -- what it skipped\n⚠️ This was a LIGHT pass (depth=light), not a full review, and its verdict covers only what it ran: {lenses}{kept}; the lenses ran ONE round (no loop-until-dry); the completeness critic did not run; Low and Info findings were not verified (they are counted, not listed, in this report and held in `unverified.md` beside it), except those two or more lenses reported with a must-fix harm claimed, which were. That is an absence of a result, not a clean one, so its verdict is never Approve. Re-run without `depth` (or with `depth=full`) for the full review.\n"
+        "\n\n## Light pass -- what it skipped\n⚠️ {what}, and its verdict covers only what it ran: {lenses}{kept}; the lenses ran ONE round (no loop-until-dry); the completeness critic did not run; Low and Info findings were not verified (they are counted, not listed, in this report and held in `unverified.md` beside it), except those two or more lenses reported with a must-fix harm claimed, which were. That is an absence of a result, not a clean one, so its verdict is never Approve. {again}\n"
     )
 }
+
+/// What a light pass asked as such was, and how to get the full review.
+const ASKED_WHAT: &str = "This was a LIGHT pass (depth=light), not a full review";
+const ASKED_AGAIN: &str = "Re-run without `depth` (or with `depth=full`) for the full review.";
+
+/// What a periodic re-read lowered to light was, and how to get the full review (realm
+/// @nick/craft, node #1057).
+const PERIODIC_WHAT: &str = "This was a LIGHT pass, not a full review: full depth was asked, but this round was the branch's periodic re-read of the whole diff (fullEvery), which always runs at light depth";
+const PERIODIC_AGAIN: &str =
+    "For a full review of the whole diff, start a new chain of rounds (`fresh`) at full depth.";

@@ -60,7 +60,7 @@ pub struct StartArgs {
     #[arg(long)]
     pub delta: bool,
     /// Every this-many-th round of a branch's chain reviews the whole diff again rather than the
-    /// fix commits since the prior round; 0, never.
+    /// fix commits since the prior round, always at light depth, whatever `--depth` asks; 0, never.
     #[arg(long, default_value_t = 3)]
     pub full_every: u32,
     /// The agent budget of the lens rounds: a later round whose lens tasks would take them past it

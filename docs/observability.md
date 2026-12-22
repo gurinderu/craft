@@ -465,7 +465,9 @@ whose two costs come from the same directory, or do not say, is not compared —
 different slices of one run (`cost.slice`), which are disjoint sets of its transcripts.
 
 To take the measurement: on a clean working tree, run a review on a branch; then, **without committing
-or editing anything**, run it again with `fullEvery=1` so the second round scans the full diff too;
+or editing anything**, run it again with `fullEvery=1` so the second round scans the full diff too —
+that periodic re-read runs at light depth, so run the first round at `depth=light` as well, or the pair
+differs in depth and is not compared;
 enrich both records with `enrich-cost --run-id <each run's wf_ id>`; and run `craft runs round-pairs`.
 
 Sibling runs: two rounds of one branch on the same `head` that chained from the same prior round

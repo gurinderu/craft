@@ -144,6 +144,9 @@ pub fn start(opts: &StartOptions) -> Result<Value, Error> {
         .chain(fell_back)
         .chain(resolved.note)
         .collect();
+    // The periodic re-read runs light whatever depth was asked (realm @nick/craft, node #1057).
+    chain.lightened = chain.periodic && !opts.light;
+    let light = opts.light || chain.periodic;
     let mut run = RunState {
         version: STATE_VERSION,
         tasks: Vec::new(),
@@ -151,7 +154,7 @@ pub fn start(opts: &StartOptions) -> Result<Value, Error> {
         diff,
         tracks,
         uncovered,
-        light: opts.light,
+        light,
         delta: opts.delta && re_review != ReScope::Rescan,
         optional,
         phase: Phase::Scout,

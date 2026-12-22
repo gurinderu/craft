@@ -210,6 +210,15 @@ pub struct Chain {
     pub unchained: Option<String>,
     /// Why a re-review's lenses review the whole diff again rather than the fix commits.
     pub rescan: Option<String>,
+    /// The whole diff is read again because the round is the chain's periodic re-read
+    /// (`fullEvery`), and for no other reason: the run's start runs it light (realm @nick/craft,
+    /// node #1057). Handed from [`begin`] to the start, never kept in the state.
+    #[serde(skip)]
+    pub periodic: bool,
+    /// The periodic re-read lowered the full depth asked to light, which the report and the
+    /// record name. Optional, so a state written before it reads as a run that lowered nothing.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub lightened: bool,
     pub priors: Vec<PriorFinding>,
     /// The prior round's tombstones, carried.
     pub tombstones: Vec<LedgerRow>,

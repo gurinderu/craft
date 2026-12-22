@@ -93,15 +93,24 @@ pub(super) fn join(cwd: &Path, chain: &mut Chain, prior: Prior, full_every: u32)
         asked_from,
     } = prior;
     chain.round = record.round.saturating_add(1);
-    if chain::periodic_rescan(chain.round, full_every) {
-        chain.rescan = Some(format!(
-            "every {full_every}th round (fullEvery={full_every}) reviews the whole diff again, so a defect an earlier round missed in code no fix touched is found"
-        ));
-    }
-    let since = since(cwd, &record, asked_from.as_deref()).unwrap_or_else(|why| {
-        chain.rescan.get_or_insert_with(|| why.into());
-        String::new()
-    });
+    let since = match since(cwd, &record, asked_from.as_deref()) {
+        // A prior that never finished its read keeps the depth asked: only the period lightens.
+        Err(why) => {
+            chain.rescan = Some(why.into());
+            String::new()
+        }
+        Ok(since) => {
+            // The periodic re-read runs light whatever depth was asked (realm @nick/craft, node
+            // #1057).
+            if chain::periodic_rescan(chain.round, full_every) {
+                chain.periodic = true;
+                chain.rescan = Some(format!(
+                    "every {full_every}th round (fullEvery={full_every}) reviews the whole diff again at light depth, so a defect an earlier round missed in code no fix touched is found"
+                ));
+            }
+            since
+        }
+    };
     let carry_from = resolve_carry_from(cwd, &record, &since);
     let base = covered_base(&record, &since, &carry_from);
     let mut quiet = quiet_deferrals(cwd, &record.ledger);
