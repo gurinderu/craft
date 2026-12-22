@@ -13,6 +13,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::ledger::LedgerRow;
+use crate::prompts::ReScope;
 
 mod absorb;
 pub mod branch;
@@ -210,6 +211,20 @@ pub struct Chain {
     pub unchained: Option<String>,
     /// Why a re-review's lenses review the whole diff again rather than the fix commits.
     pub rescan: Option<String>,
+    /// The `fullEvery` the period falls on this round with, 0 when it does not. Handed from
+    /// [`begin`] to [`scope`], never kept in the state.
+    #[serde(skip)]
+    pub period: u32,
+    /// The period is why the whole diff is read again, no other reason first, and `HEAD` has moved
+    /// from the prior round's head; uncommitted edits do not move it. Whether that lowers the depth
+    /// asked is decided once the scope is known ([`Chain::lowers_depth`], realm @nick/craft, node
+    /// #1057). Never kept in the state.
+    #[serde(skip)]
+    pub periodic: bool,
+    /// The periodic re-read lowered the full depth asked to light, which the report and the
+    /// record name. Optional, so a state written before it reads as a run that lowered nothing.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub lightened: bool,
     pub priors: Vec<PriorFinding>,
     /// The prior round's tombstones, carried.
     pub tombstones: Vec<LedgerRow>,
@@ -246,6 +261,18 @@ pub struct Chain {
 }
 
 impl Chain {
+    /// Whether the period lowers this round to light depth, whatever depth was asked: only when
+    /// `fullEvery` is 2 or more, the round really re-reads the whole diff (`re_review`), the prior
+    /// round finished, and the period is why with `HEAD` moved from that round's head
+    /// ([`Self::periodic`]). Any other round keeps the depth asked (realm @nick/craft, node #1057).
+    #[must_use]
+    pub fn lowers_depth(&self, re_review: ReScope) -> bool {
+        self.periodic
+            && self.period >= 2
+            && re_review == ReScope::Rescan
+            && self.prior.as_ref().is_some_and(|p| !p.incomplete)
+    }
+
     /// The priors still holding the verdict, as findings.
     #[must_use]
     pub fn gating(&self) -> Vec<Value> {
