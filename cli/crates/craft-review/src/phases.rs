@@ -506,7 +506,8 @@ fn file_round(
     dir: &Path,
     run: &mut RunState,
     read: Option<Read>,
-    (verdict, incomplete): (&str, bool),
+    verdict: &str,
+    incomplete: bool,
 ) -> Result<(), Error> {
     let Some(branch) = run.chain.branch.as_ref().filter(|_| !run.chain.nested) else {
         return Ok(());
@@ -579,7 +580,7 @@ pub(crate) fn finish(dir: &Path, run: &mut RunState) -> Result<(), Error> {
     if let Some(r) = &read {
         crate::read::shadow::judge(dir, run, r);
     }
-    file_round(dir, run, read, (&verdict, incomplete))?;
+    file_round(dir, run, read, &verdict, incomplete)?;
     crate::publish::settle(run);
     report::write(dir, run, &verdict)?;
     run.verdict = Some(verdict);

@@ -30,6 +30,11 @@ pub(crate) fn given(memory: &crate::memory::Memory) -> Option<Vec<Held>> {
     memory.unread.is_none().then(|| held::all(memory))
 }
 
+/// Every record of the run's `memory`, recalled or passed.
+pub(crate) fn records(memory: &crate::memory::Memory) -> Vec<Held> {
+    held::all(memory)
+}
+
 /// One file a lens read: its path, its blob at the head read (empty: none there, a file the change
 /// deleted, or git could not say), the digest of the memory records over it the lens was handed
 /// (empty: none) and those records as the shadow judges them.
@@ -86,14 +91,11 @@ impl Held {
         self.keys().any(|k| other.keys().any(|o| o == k))
     }
 
-    /// Whether `given` is this record as it stands: the same one, saying and covering the same.
+    /// The digest of what the record says and where, by whatever id it came.
     #[must_use]
-    pub fn as_given(&self, given: &Self) -> bool {
-        let says = |h: &Self| {
-            let (kind, scope, lens) = (h.kind.clone(), h.scope.clone(), h.lens.clone());
-            (kind, scope, lens, h.deferred, h.text.clone())
-        };
-        self.same(given) && says(self) == says(given)
+    pub fn digest(&self) -> String {
+        let (kind, scope, lens) = (&self.kind, &self.scope, &self.lens);
+        crate::chain::hash(&(kind, scope, lens, self.deferred, &self.text))
     }
 
     /// The record as a reason names it: its first store id, else its id.

@@ -122,7 +122,7 @@ fn a_run_asking_more_than_the_last_round_did_reads_it_all_once() {
         clean_round(&asking(repo.path(), runs.path(), "r1", first));
         let again = asking(repo.path(), runs.path(), "r2", then);
         let s = read_again(&again, why);
-        if ["unit", "optional", "unread"].contains(&name) {
+        if name == "unread" {
             continue;
         }
         drive(&again.run_dir, s, &[]);
@@ -150,12 +150,13 @@ fn a_run_asking_less_than_the_last_round_did_keeps_its_verdict() {
 /// A round over fix commits reads them alone, so the chain is no deeper than its shallowest round.
 #[test]
 fn a_fix_round_carries_the_weakest_depth_of_its_chain() {
-    let cases: [(Ask, Ask, Ask, &str); 5] = [
+    let cases: [(Ask, Ask, Ask, &str); 6] = [
         (light, plain, plain, "light depth"),
         (plain, light, plain, "light depth"),
         (plain, strict, strict, "without strict mode"),
         (plain, extra, extra, "without the extra lens"),
         (plain, gated, gated, "without the mechanical gate"),
+        (plain, given, given, "`d-1`"),
     ];
     for (first, fix, then, why) in cases {
         let repo = repo();

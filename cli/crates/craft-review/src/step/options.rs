@@ -149,17 +149,19 @@ impl StartOptions {
     /// How closely the run is asked to read, over `profiles` (realm @nick/craft, node #1054).
     pub(super) fn depth(&self, profiles: &[crate::profile::Profile]) -> crate::chain::Depth {
         let extra = crate::extra::request(self.extra_lenses.as_deref(), self.light);
+        // A gate handed on from the launching run has no mutants of its own.
         let own_gate = self.gate.is_some() && self.gate_from.is_none();
+        let mutants = self.mutants.as_ref().filter(|m| own_gate && !m.off);
         crate::chain::Depth {
             light: self.light,
             strict: self.strict,
             all_lenses: self.all_lenses,
             unit_scope: self.unit_scope,
-            composition: crate::chain::cover::composition(&self.lenses, self.allowed.as_deref()),
+            composition: crate::chain::depth::composition(&self.lenses, self.allowed.as_deref()),
             extra: extra.agents,
             optional: crate::optional::request(self.optional.as_deref(), profiles).0,
             gate: self.gate.is_some() || self.gate_from.is_some(),
-            mutants: own_gate && self.mutants.as_ref().is_some_and(|m| !m.off),
+            mutants: mutants.map_or(0, |m| m.budget.as_secs()),
         }
     }
 
@@ -180,3 +182,6 @@ impl StartOptions {
         }
     }
 }
+
+#[cfg(test)]
+mod tests;

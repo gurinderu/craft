@@ -226,6 +226,10 @@ pub struct Chain {
     /// in a state written before it, whose link then says nothing.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub depth: Option<crate::chain::Depth>,
+    /// The digest of the untracked files the run reads beside ([`crate::git::untracked`]), taken at
+    /// its start. Empty in a state written before it.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub untracked: String,
     /// The memory records the run is given (`priorDecisions`), `None` when they could not be read.
     /// Handed to [`scope`], never kept in the state.
     #[serde(skip)]

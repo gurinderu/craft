@@ -10,10 +10,16 @@ use std::path::Path;
 use serde::{Deserialize, Serialize};
 
 use super::{Chain, PriorRun};
-use crate::coverage::Exit;
+use crate::chain::Covered;
 use crate::git::{self, Diff};
 use crate::ledger::LedgerRow;
 use crate::read::Held;
+use crate::state::{self, Phase};
+
+mod said;
+
+pub use said::exit;
+pub(crate) use said::not_posted;
 
 /// The round this run found nothing new since.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -33,57 +39,85 @@ pub(crate) const NOT_FILED: &str = "this round is not filed for the branch's nex
 
 /// What this run keeps of its `prior` round when nothing changed since it and it covered what the
 /// run asks; else why the whole diff is read again. `branch` is the change the run was asked to
-/// review, whose range the branch's rounds must have read.
+/// review, whose range the branch's rounds must have read; `delta`, that it asked for it as one.
 pub(super) fn of(
     cwd: &Path,
     chain: &Chain,
     prior: &PriorRun,
-    branch: &Diff,
+    (branch, delta): (&Diff, bool),
 ) -> Result<Unchanged, String> {
-    let again = |why: String| {
-        format!(
-            "nothing this run reviews differs from the commit it would read on from, but {why}, so the whole diff is read again"
-        )
+    let why = match (moved(prior, branch), &prior.covered) {
+        (Some(why), _) => why,
+        (None, None) => format!("round {} does not say what its rounds covered", prior.round),
+        (None, Some(covered)) => {
+            let range = unread(cwd, covered, branch, delta);
+            match range.or_else(|| short_of(chain, prior, covered)) {
+                Some(why) => why,
+                None => return Ok(kept(chain, prior, covered)),
+            }
+        }
     };
-    if let Some(why) = moved(prior, branch) {
-        return Err(again(why));
-    }
-    let n = prior.round;
-    let covered = prior
-        .covered
-        .as_ref()
-        .ok_or_else(|| again(format!("round {n} does not say what its rounds covered")))?;
-    let asked = chain.depth.clone().unwrap_or_default();
-    let shallow = covered.depth.short_of(&asked);
-    let short = [
-        covered.dirty.then(|| {
-            "a round of the branch read uncommitted changes, which no commit holds".into()
-        }),
-        (!git::holds(cwd, &branch.merge_base, &covered.merge_base))
-            .then(|| "the branch's rounds did not read from as far back as this run's base".into()),
-        shallow.map(|how| format!("a round of the branch ran {how}, short of what this run asks")),
-        covered
-            .verdict
-            .is_empty()
-            .then(|| format!("round {n}'s link names no verdict")),
-        prior
-            .edited
-            .then(|| format!("round {n}'s findings were edited since it filed them")),
-        new_records(chain, n),
-    ];
-    if let Some(why) = short.into_iter().flatten().next() {
-        return Err(again(why));
-    }
-    Ok(Unchanged {
-        round: n,
+    Err(format!(
+        "nothing this run reviews differs from the commit it would read on from, but {why}, so the whole diff is read again"
+    ))
+}
+
+/// The verdict of `prior`, with the gaps it named.
+fn kept(chain: &Chain, prior: &PriorRun, covered: &Covered) -> Unchanged {
+    let read = chain.prior_read.as_ref();
+    Unchanged {
+        round: prior.round,
         head: prior.head.clone(),
         verdict: covered.verdict.clone(),
-        gaps: chain
-            .prior_read
-            .as_ref()
-            .map(|r| r.capped.clone())
-            .unwrap_or_default(),
-    })
+        gaps: read.map(|r| r.capped.clone()).unwrap_or_default(),
+    }
+}
+
+/// What of the range of `branch` the rounds that `covered` it did not read, `None` when they read
+/// it all.
+fn unread(cwd: &Path, covered: &Covered, branch: &Diff, delta: bool) -> Option<String> {
+    let base = &branch.merge_base;
+    // A delta leaves out what a merge brought itself, as the rounds did.
+    let brought = |p: &String| !delta && !git::holds(cwd, base, p);
+    let why = if covered.dirty {
+        "a round of the branch read uncommitted changes, which no commit holds"
+    } else if !git::holds(cwd, base, &covered.merge_base) {
+        "the branch's rounds did not read from as far back as this run's base"
+    } else if covered.brought.iter().any(brought) {
+        "a round of the branch left out what a merge of the trunk brought, which this run's base takes in"
+    } else {
+        return None;
+    };
+    Some(why.into())
+}
+
+/// What the run asks past what the rounds before it `covered`, or what no longer stands of their
+/// last one, `prior`; `None` when its verdict answers the run.
+fn short_of(chain: &Chain, prior: &PriorRun, covered: &Covered) -> Option<String> {
+    let n = prior.round;
+    let asked = chain.depth.clone().unwrap_or_default();
+    if let Some(how) = covered.depth.short_of(&asked) {
+        return Some(format!(
+            "a round of the branch ran {how}, short of what this run asks"
+        ));
+    }
+    if state::phase_of(Path::new(&prior.dir)) != Some(Phase::Done) {
+        return Some(format!("round {n}'s run did not come to its end"));
+    }
+    if covered.verdict.is_empty() {
+        return Some(format!("round {n}'s link names no verdict"));
+    }
+    if prior.edited {
+        return Some(format!(
+            "round {n}'s findings were edited since it filed them"
+        ));
+    }
+    if covered.untracked != chain.untracked {
+        return Some(format!(
+            "the untracked files are not the ones round {n} read beside"
+        ));
+    }
+    new_records(chain, covered)
 }
 
 /// Why the run does not stand on the very commit its finished `prior` round read, `None` when it
@@ -105,15 +139,13 @@ fn moved(prior: &PriorRun, branch: &Diff) -> Option<String> {
     }
 }
 
-/// The records this run was given that round `n` did not have, as a reason names them, or that
-/// they could not be read; `None` when it had them all.
-fn new_records(chain: &Chain, n: u32) -> Option<String> {
+/// The records this run was given that not every round that `covered` the branch had, as a reason
+/// names them, or that they could not be read; `None` when they all had them.
+fn new_records(chain: &Chain, covered: &Covered) -> Option<String> {
     let Some(given) = &chain.given else {
         return Some("the memory records given to this run could not be read".into());
     };
-    let read = chain.prior_read.as_ref();
-    let had = read.and_then(|r| r.memory.as_deref()).unwrap_or_default();
-    let fresh = |g: &&Held| !had.iter().any(|h| h.as_given(g));
+    let fresh = |g: &&Held| !covered.records.contains(&g.digest());
     let new: Vec<&str> = given.iter().filter(fresh).map(Held::label).collect();
     let first = new.first()?;
     let more = match new.len() {
@@ -121,59 +153,7 @@ fn new_records(chain: &Chain, n: u32) -> Option<String> {
         n => format!(" and {} more", n - 1),
     };
     Some(format!(
-        "this run is given a memory record round {n} did not have as it stands (`{first}`{more})"
-    ))
-}
-
-/// The exit of a run `chain` found unchanged since its prior round: that round's verdict.
-#[must_use]
-pub fn exit(chain: &Chain) -> Option<Exit> {
-    let u = chain.unchanged.as_ref()?;
-    let head = crate::plain::line(&u.head)
-        .chars()
-        .take(12)
-        .collect::<String>();
-    let (n, v) = (u.round, crate::plain::line(&u.verdict));
-    let open = chain.priors.iter().any(|p| p.row.disposition == "open");
-    let open = if open {
-        ", and its open findings stay open as it left them"
-    } else {
-        ""
-    };
-    Some(Exit {
-        verdict: u.verdict.clone(),
-        line: format!(
-            "{v} — NOTHING CHANGED since round {n} (head `{head}`): HEAD is that commit and the branch's rounds covered what this run asks, so no lens ran; round {n}'s verdict stands{open}{}. Records added to the project's memory since round {n} were not applied. `fullEvery=1` reads the whole diff again, `fresh` in a new chain",
-            held_by(chain, u)
-        ),
-        not_run: None,
-        listed: None,
-    })
-}
-
-/// Where the inherited verdict's own run says what it did and did not do, its degraded notes among
-/// them, and the coverage gaps it named, which may be what held it short of Approve.
-fn held_by(chain: &Chain, u: &Unchanged) -> String {
-    let gaps = if u.gaps.is_empty() {
-        String::new()
-    } else {
-        format!("; it named: {}", crate::plain::line(&u.gaps.join("; ")))
-    };
-    let dir = chain.prior.as_ref().map(|p| p.dir.as_str());
-    let report = Path::new(dir.unwrap_or_default()).join("report.md");
-    let report = crate::plain::line(&report.display().to_string());
-    format!("{gaps}; its report is `{report}`")
-}
-
-/// Why a run found unchanged has nothing of its own to post: the run whose findings are published
-/// instead. `None` for any other run.
-pub(crate) fn not_posted(chain: &Chain) -> Option<String> {
-    let u = chain.unchanged.as_ref()?;
-    let dir = chain.prior.as_ref().map(|p| p.dir.as_str());
-    Some(format!(
-        "nothing was posted: nothing changed since round {0}, so this run found nothing of its own; round {0}'s findings, if they are not on the PR yet, are published with `craft review comment --run {1}`",
-        u.round,
-        dir.unwrap_or_default()
+        "this run is given a memory record a round of the branch did not have as it stands (`{first}`{more})"
     ))
 }
 

@@ -178,6 +178,24 @@ pub fn worktree(cwd: &Path) -> Result<String, GitError> {
     Ok(digest.iter().map(|b| format!("{b:02x}")).collect())
 }
 
+/// The fingerprint of the untracked files git does not ignore in the working tree `cwd` is in: each
+/// one's path, size and time of change, which [`worktree`] leaves out.
+///
+/// # Errors
+/// When `cwd` is not in a working tree or `git` fails.
+pub fn untracked(cwd: &Path) -> Result<String, GitError> {
+    let top = toplevel(cwd)?;
+    let args = ["ls-files", "-z", "--others", "--exclude-standard"];
+    let mut digest = Sha256::new();
+    for path in git(&top, &args)?.split_terminator('\0') {
+        let meta = std::fs::symlink_metadata(top.join(path)).ok();
+        let at = meta.as_ref().and_then(|m| m.modified().ok());
+        digest.update(format!("{path}\0{:?}\0{at:?}\0", meta.map(|m| m.len())));
+    }
+    let digest = digest.finalize();
+    Ok(digest.iter().map(|b| format!("{b:02x}")).collect())
+}
+
 /// The branch `HEAD` is on, `None` on a detached `HEAD` (`git rev-parse --abbrev-ref` prints
 /// `HEAD`) or when git cannot say, as `branchFromAbbrevRef`.
 #[must_use]

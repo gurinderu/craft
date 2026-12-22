@@ -3,6 +3,7 @@
 //! @nick/craft, node #1054).
 #![expect(
     clippy::unwrap_used,
+    clippy::indexing_slicing,
     reason = "the helpers of these tests fail loudly, like the tests they serve"
 )]
 
@@ -171,16 +172,67 @@ fn a_link_that_does_not_say_what_it_covered_is_read_again() {
     );
 }
 
-/// The verdict is the link's own, so a state lost with it costs nothing.
+/// The link is filed before the report is written: a run that died between them finished nothing.
 #[test]
-fn the_verdict_is_read_from_the_link_alone() {
+fn a_run_that_died_past_its_link_vouches_for_nothing() {
     let repo = repo();
     let runs = tempfile::tempdir().unwrap();
     round_one(repo.path(), runs.path());
-    std::fs::remove_file(runs.path().join("r1/state.json")).unwrap();
-    let done = step::start(&at(repo.path(), runs.path(), "r2")).unwrap();
-    ended_at_once(&done);
-    assert_eq!(done["verdict"], json!("Block"));
+    let state = runs.path().join("r1/state.json");
+    let mut s: Value = serde_json::from_str(&std::fs::read_to_string(&state).unwrap()).unwrap();
+    s["phase"] = json!("verify");
+    std::fs::write(&state, s.to_string()).unwrap();
+    let again = |name: &str| {
+        let asked = at(repo.path(), runs.path(), name);
+        read_again(&asked, "round 1's run did not come to its end");
+    };
+    again("r2");
+    std::fs::remove_file(&state).unwrap();
+    again("r3");
+}
+
+/// A round reads and builds the tree as it stands, a file nobody committed yet among it.
+#[test]
+fn untracked_files_other_than_the_ones_the_round_read_beside_are_read_again() {
+    let repo = repo();
+    let runs = tempfile::tempdir().unwrap();
+    let helper = repo.path().join("src/helper.rs");
+    std::fs::write(&helper, "pub fn h() {}\n").unwrap();
+    clean_round(&at(repo.path(), runs.path(), "r1"));
+    ended_at_once(&step::start(&at(repo.path(), runs.path(), "same")).unwrap());
+    let why = "untracked files are not the ones round 1 read beside";
+    std::fs::write(&helper, "pub fn h() -> u8 { 1 }\n").unwrap();
+    read_again(&at(repo.path(), runs.path(), "edited"), why);
+    std::fs::remove_file(&helper).unwrap();
+    read_again(&at(repo.path(), runs.path(), "gone"), why);
+}
+
+/// A delta across a merge of the trunk leaves out what the merge brought: a run whose range takes
+/// it in reads it, one whose range does not is met.
+#[test]
+fn a_delta_that_left_the_trunk_s_commits_out_does_not_cover_a_range_holding_them() {
+    let repo = repo();
+    let d = repo.path();
+    let runs = tempfile::tempdir().unwrap();
+    git(d, &["branch", "work"]);
+    git(d, &["checkout", "-q", "-b", "trunk", "HEAD~1"]);
+    commit(d, "src/other.rs", "pub fn g() -> u8 { 1 }\n");
+    git(d, &["update-ref", "refs/remotes/origin/main", "HEAD"]);
+    git(d, &["checkout", "-q", "work"]);
+    git(d, &["merge", "-q", "--no-edit", "trunk"]);
+    commit(d, "src/lib.rs", FIXED);
+    let from = |name: &str, delta: bool| StartOptions {
+        base: Some("HEAD~2".into()),
+        delta,
+        ..at(d, runs.path(), name)
+    };
+    let one = clean_round(&from("r1", true));
+    assert!(one["deltaBase"]["synthetic"].is_string(), "{one}");
+    ended_at_once(&step::start(&from("again", true)).unwrap());
+    read_again(
+        &from("whole", false),
+        "left out what a merge of the trunk brought",
+    );
 }
 
 #[test]

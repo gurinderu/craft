@@ -308,7 +308,7 @@ pub fn scope(
     let scope = Some(chain.scope.as_str()).filter(|s| !s.is_empty());
     let delta = git::read_diff(cwd, Some(prior.read_from()), scope)?;
     if delta.files.is_empty() {
-        match super::unchanged::of(cwd, chain, prior, &branch) {
+        match super::unchanged::of(cwd, chain, prior, (&branch, delta_base)) {
             Ok(unchanged) => chain.unchanged = Some(unchanged),
             Err(why) => {
                 chain.rescan = Some(why);

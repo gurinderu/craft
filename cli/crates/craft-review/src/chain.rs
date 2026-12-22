@@ -13,8 +13,10 @@ use crate::git;
 use crate::ledger::LedgerRow;
 
 pub mod cover;
+pub mod depth;
 
-pub use cover::{Covered, Depth};
+pub use cover::Covered;
+pub use depth::Depth;
 
 /// The round record's format; a record of another format is not read as a round.
 const ROUND_VERSION: u32 = 1;
@@ -378,6 +380,14 @@ pub fn record(
         read: None,
         covered: None,
     }
+}
+
+/// The digest of `value` as JSON.
+pub(crate) fn hash(value: &impl Serialize) -> String {
+    use sha2::Digest as _;
+    let text = serde_json::to_string(value).unwrap_or_default();
+    let bytes = sha2::Sha256::digest(text.as_bytes());
+    bytes.iter().map(|b| format!("{b:02x}")).collect()
 }
 
 #[cfg(test)]

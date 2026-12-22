@@ -1,9 +1,11 @@
 use serde_json::json;
 
-use super::{Unchanged, exit, held_by, moved, new_records};
+use super::said::held_by;
+use super::{Unchanged, exit, moved, new_records};
+use crate::chain::Covered;
 use crate::git::Diff;
 use crate::ledger::LedgerRow;
-use crate::read::{Held, Read};
+use crate::read::Held;
 use crate::rereview::{Chain, Fate, PriorFinding, PriorRun};
 
 fn branch(head: &str, dirty: bool) -> Diff {
@@ -54,34 +56,30 @@ fn held(id: &str, text: &str) -> Held {
 }
 
 #[test]
-fn a_record_the_round_had_as_it_stands_is_no_new_one() {
+fn a_record_the_rounds_had_as_it_stands_is_no_new_one() {
     let mut chain = Chain {
-        given: Some(vec![held("a", "1"), held("b", "1"), held("c", "1")]),
-        prior_read: Some(Read {
-            memory: Some(vec![held("a", "1"), held("b", "1"), held("c", "1")]),
-            ..Read::default()
-        }),
+        given: Some(vec![held("a", "1"), held("b", "2"), held("c", "3")]),
         ..Chain::default()
     };
-    assert_eq!(new_records(&chain, 1), None);
-    if let Some(r) = &mut chain.prior_read {
-        r.memory = Some(vec![held("a", "1"), held("b", "2")]);
-    }
-    let said = new_records(&chain, 1).unwrap();
+    let had = |records: &[Held]| Covered {
+        records: records.iter().map(Held::digest).collect(),
+        ..Covered::default()
+    };
+    // What it says counts, not the id it came by.
+    let all = had(&[held("c", "3"), held("x", "1"), held("b", "2")]);
+    assert_eq!(new_records(&chain, &all), None);
+    let said = new_records(&chain, &had(&[held("a", "1"), held("b", "1")])).unwrap();
     assert!(said.contains("(`b` and 1 more)"), "{said}");
     let wider = Held {
         scope: "src".into(),
         ..held("a", "1")
     };
     chain.given = Some(vec![wider]);
-    let said = new_records(&chain, 1).unwrap();
+    let said = new_records(&chain, &all).unwrap();
     assert!(said.contains("(`a`)"), "{said}");
     chain.given = None;
-    assert!(
-        new_records(&chain, 1)
-            .unwrap()
-            .contains("could not be read")
-    );
+    let said = new_records(&chain, &all).unwrap();
+    assert!(said.contains("could not be read"));
 }
 
 #[test]
