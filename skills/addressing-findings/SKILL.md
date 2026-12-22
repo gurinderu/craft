@@ -73,13 +73,13 @@ not one of them: it is the main session's (→ "Who triages").
                the oldest), and for a previous engine run, the HEAD it reviewed. Check
                `git merge-base --is-ancestor <that commit> HEAD`; if it fails (a rebase, a
                force-push, the commit missing), say so and ask the human — the full PR review only on
-               their word. Then check `git rev-list --merges <that commit>..HEAD`; if it lists a
-               merge (trunk or another branch merged in since the review), the diff from that commit carries the
-               merged code too, not the fix commits only: say so and ask the human: the whole PR
-               (`base: <trunk>`, `fullEvery: 1`: still chained, lenses read the whole diff without `delta`),
-               or the fix commits named, or a post-merge base (with any non-restart review round on the branch,
-               a chained delta still reads from its head; starting a new chain with `fresh` at a post-merge base
-               drops its open findings and names them unjudged). Both checks come first on every host. In Claude
+               their word. Then check `git rev-list --merges <that commit>..HEAD`. A merge of trunk (its merged parent on origin's default branch) needs no
+               question to the human: run the chained light delta below — the binary reads it from a synthetic base (the reviewed commit with that parent merged
+               in, kept under `refs/craft/delta/<sha>`) and its report names the seam files; a git without `merge-tree --write-tree` falls back to the whole
+               delta, the report saying so. A merge of any other branch carries its code into the diff and the binary does not set it apart: say so and ask the
+               human: the fix commits named, or a post-merge base (with any non-restart review round on the branch, a chained delta still reads from its head; a
+               new chain with `fresh` at a post-merge base drops its open findings and names them unjudged). The whole PR (`base: <trunk>`, `fullEvery: 1`:
+               still chained, lenses read the whole diff without `delta`) only on the human's word. Both checks come first on every host. In Claude
                Code run the `craft:review` workflow, on a diff in any language (each file under its profile), with `{ base: <that commit>, delta: true, fullEvery: 0, depth: 'light', extraLenses: [] }`
                — no `fresh`: when the branch has an earlier `craft:review` round on its history the
                run chains to the newest one, reads the commits since that round's head and judges

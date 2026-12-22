@@ -7,15 +7,21 @@ import { test } from 'vitest'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 
-// base...HEAD is the fix commits only while no merge sits between: a trunk merged in after the review rides along.
-// The engine harness scripts git's answers, so a merged history is not observable here; the guard is the session's
-// step before the run, checked in the skill that holds it. The hooks carry no rule of their own (realm @nick/craft,
+// base...HEAD is the fix commits only while no merge sits between. A merge of origin's default branch since the review
+// keeps the round a chained delta: the binary reads it from a synthetic base and names the seam files (realm
+// @nick/craft, nodes #923, #1055); a merge of any other branch rides along, so the session asks the human, and the
+// whole PR runs only on their word. The engine harness scripts git's answers, so a merged history is not observable
+// here; the guard is the session's step before the run, checked in the skill that holds it. The hooks carry no rule of their own (realm @nick/craft,
 // node #854): the re-review nudge sends the session to the entry skill, which routes it to step 7.
 test('step 7 checks for a merge since the reviewed commit before a light re-review, and the hook nudge sends the session to the entry skill', () => {
   const skill = fs.readFileSync(new URL('../../skills/addressing-findings/SKILL.md', import.meta.url), 'utf8')
   const step7 = skill.slice(skill.indexOf('7. Re-review'), skill.indexOf('\n8. '))
-  assert.match(step7, /--is-ancestor <that commit> HEAD`[\s\S]*`git rev-list --merges <that commit>\.\.HEAD`[\s\S]*ask[\s\S]*the human/)
-  assert.match(step7, /`base: <trunk>`, `fullEvery: 1`: still chained/)
+  assert.match(step7, /--is-ancestor <that commit> HEAD`[\s\S]*`git rev-list --merges <that commit>\.\.HEAD`/)
+  const merges = step7.slice(step7.indexOf('`git rev-list --merges'), step7.indexOf('Both checks come first'))
+  assert.match(merges, /origin's default branch[\s\S]*no\s+question\s+to\s+the\s+human[\s\S]*synthetic\s+base[\s\S]*seam\s+files/)
+  assert.match(merges, /any\s+other\s+branch[\s\S]*ask\s+the\s+human/)
+  assert.match(merges, /`base: <trunk>`,\s+`fullEvery: 1`[^.]*only\s+on\s+the\s+human's\s+word/)
+  assert.doesNotMatch(merges, /trunk or another branch merged in since the review/)
   // The prompt hook's re-review nudge, in each harness's words: the craft binary's, as its parity cases hold it.
   const cases = JSON.parse(fs.readFileSync(new URL('../../content/parity/hook-cases.json', import.meta.url), 'utf8')).cases
   const nudges = cases.filter((/** @type {{ entry: { reason?: string } | null }} */ c) => c.entry?.reason === 're-review-nudge')
@@ -46,7 +52,7 @@ test('step 7, chained, and the review skills each host routes to run the re-revi
     assert.doesNotMatch(line, /--fresh --delta/, rel)
     assert.match(
       line,
-      /step 7 of `[^`]*addressing-findings[^`]*` says: if `git rev-list --merges <that commit>\.\.HEAD` lists a merge[^.]*ask the human first/,
+      /step 7 of `[^`]*addressing-findings[^`]*` says: a merge of origin's default branch since the review keeps this chained delta[^;]*synthetic base[^;]*seam files[^;]*; a merge of any other branch means ask the human first/,
       rel,
     )
   }
