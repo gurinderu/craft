@@ -26,6 +26,9 @@ pub(super) fn git(dir: &Path, args: &[&str]) {
     let ok = std::process::Command::new("git")
         .arg("-C")
         .arg(dir)
+        // No background maintenance: a commit would start it detached, and it writes under
+        // `.git/objects` on its own timing, which a snapshot of the repository would catch.
+        .args(["-c", "maintenance.auto=false"])
         .args(args)
         .env("GIT_AUTHOR_NAME", "t")
         .env("GIT_AUTHOR_EMAIL", "t@example.com")
