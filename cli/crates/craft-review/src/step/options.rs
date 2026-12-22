@@ -28,7 +28,10 @@ pub struct StartOptions {
     /// The run reviews only the fix commits since an earlier review: a delta round, which never
     /// approves.
     pub delta: bool,
-    /// Every this-many-th round of a chain reviews the whole diff again; 0, never.
+    /// Every this-many-th round of a chain reviews the whole diff again; 0, never. With 2 or more,
+    /// after a finished round and with commits since its head, that re-read runs light whatever
+    /// `light` asks ([`crate::rereview::Chain::lowers_depth`]); otherwise the depth asked stands.
+    /// With nothing new since that round it waits for one with something new.
     pub full_every: u32,
     /// The agent budget of the lens rounds (`--lens-agents`): a later round whose lens tasks would
     /// take the rounds past it is not bought; `None`, the first round's lens tasks plus those of

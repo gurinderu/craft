@@ -123,7 +123,7 @@ pub fn verdict_line(state: &RunState, verdict: &str) -> String {
     };
     // A round that ran no lens because nothing changed is no light pass of anything.
     if state.light && state.chain.unchanged.is_none() {
-        light::mark(&line)
+        light::mark(&line, state.chain.lightened)
     } else {
         line
     }

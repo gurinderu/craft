@@ -93,7 +93,8 @@ pub(super) fn join(cwd: &Path, chain: &mut Chain, prior: Prior, full_every: u32)
         asked_from,
     } = prior;
     chain.round = record.round.saturating_add(1);
-    // Whether the period reads the whole diff again is settled with the scope (`super::scope`).
+    // Whether the period reads the whole diff again, and at what depth, is settled with the scope
+    // (`super::scope`, realm @nick/craft, node #1057).
     if chain::periodic_rescan(chain.round, full_every) {
         chain.period = full_every;
     }

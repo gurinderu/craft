@@ -35,7 +35,12 @@ in `structured_output`; a tool error (other than a recovered missing-path `TOOL_
 
 A review of a branch builds on the branch's newest earlier round whose head is on `HEAD`'s history: its lenses
 read the commits since that round's head, and every finding that round left open is judged again. Every
-`--full-every`-th round (default 3) reads the whole diff again instead.
+`--full-every`-th round (default 3) reads the whole diff again instead. With `--full-every` of 2 or more, after a
+round that finished and with commits since its head, that re-read runs at light depth whatever `--depth` asks, and
+when full depth was asked its report and record (`reReview.lightened`) say so. Otherwise the round keeps the depth
+asked: with `--full-every 1`, after an unfinished round, over uncommitted edits alone, or with a `--delta` that has
+its own `--base` when origin has no default branch to read the whole branch from, which then reads only the fix
+commits.
 
 A run with nothing new since that round starts no agent: that round's verdict and findings stand, and the run files
 no round of its own. It does so only when all of this holds:
@@ -46,15 +51,15 @@ no round of its own. It does so only when all of this holds:
   made and undone in between, while the round's lenses read, is not seen;
 - the branch's rounds read from at least as far back as this run's base, and none left out commits of the trunk
   that this run's base takes in (a delta across a merge does, see below);
-- each of those rounds read as closely as this run asks: full depth, `--strict`, the lenses, unit mode, the gate,
-  the mutants (cut short or sampled, only up to the same budget; none tested where the change has a crate, not at
-  all) and every record of `--prior-decisions`;
+- each of those rounds read as closely as this run asks: full depth (which a round the period
+  ran light did not), `--strict`, the lenses, unit mode, the gate, the mutants (cut short or sampled, only up to the
+  same budget; none tested where the change has a crate, not at all) and every record of `--prior-decisions`;
 - no finding was edited in that round's link since.
 
-Otherwise the run reads the whole diff again and its report says which of these failed. The
-`--full-every` re-read of 2 or more waits for a round with something new; `--full-every 1` always reads the whole
-diff and still judges the open findings. Records added to the project's memory since that round are not applied by
-a run that starts no agent.
+Otherwise the run reads the whole diff again, at the depth asked, and its report says which of these failed. This
+holds on the round a `--full-every` of 2 or more falls on too: its re-read waits for a round with something new.
+`--full-every 1` always reads the whole diff, at the depth asked, and still judges the open findings. Records added to
+the project's memory since that round are not applied by a run that starts no agent.
 
 A re-review of fix commits is `--base <the last reviewed commit> --delta --full-every 0 --depth light`, with no
 `--fresh`.

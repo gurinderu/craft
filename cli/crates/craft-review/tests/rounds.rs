@@ -334,8 +334,11 @@ fn every_full_every_th_round_reviews_the_whole_diff_again() {
         ],
     );
     let done = drive(&runs.join("r2"), s, &[], &[]);
-    assert_eq!(done["verdict"], json!("Approve"));
+    // The periodic re-read runs light, whose clean verdict is a Warning (realm @nick/craft, node
+    // #1057).
+    assert_eq!(done["verdict"], json!("Warning"));
     assert_eq!(done["reReview"]["scope"], json!("rescan"));
+    assert_eq!(done["reReview"]["lightened"], json!(true));
 }
 
 #[test]

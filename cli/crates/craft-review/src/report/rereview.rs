@@ -44,6 +44,9 @@ fn round_line(state: &RunState) -> String {
         "round {} of this branch, building on round {} at `{head}` (run {dir}); {scope}",
         c.round, prior.round
     );
+    if c.lightened {
+        line.push_str("; this periodic re-read ran at light depth, not the full depth asked");
+    }
     if prior.incomplete {
         line.push_str(&format!(
             "; round {} ended INCOMPLETE, so what its lenses had not finished is read again and its findings are carried as it left them",

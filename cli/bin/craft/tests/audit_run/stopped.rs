@@ -70,7 +70,7 @@ fn an_audit_stopped_on_the_usage_limit_files_one_incomplete_record_of_it() {
 #[test]
 fn an_audit_whose_model_the_preflight_saw_refused_files_one_incomplete_record_of_it() {
     let b = Bench::new();
-    let script = std::fs::read(b.path("host")).unwrap();
+    let script = std::fs::read_to_string(b.path("host")).unwrap();
     crate::common::write_executable(
         &b.path("host"),
         "#!/bin/sh\ncat > /dev/null\necho \"ERROR: The 'gpt-x' model is not supported when using Codex with a ChatGPT account.\" >&2\nexit 1\n",
@@ -105,7 +105,7 @@ fn an_audit_whose_model_the_preflight_saw_refused_files_one_incomplete_record_of
             .starts_with("preflight: Codex's own model was refused before any task ran"),
         "{lines:?}"
     );
-    std::fs::write(b.path("host"), script).unwrap();
+    crate::common::write_executable(&b.path("host"), &script).unwrap();
     let plain = submit(&b, &[]);
     assert!(plain.status.success(), "{plain:?}");
     b.expect(&b.resume("codex", "ok"), 0);

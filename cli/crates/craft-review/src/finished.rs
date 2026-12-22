@@ -152,6 +152,10 @@ fn re_review(run: &RunState) -> Value {
         if let Some(u) = &c.unchanged {
             obj.insert("unchanged".into(), json!(u));
         }
+        // The periodic re-read ran light, not at the full depth asked (realm @nick/craft, node #1057).
+        if c.lightened {
+            obj.insert("lightened".into(), json!(true));
+        }
     }
     out
 }
