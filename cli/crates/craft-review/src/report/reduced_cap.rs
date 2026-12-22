@@ -10,6 +10,8 @@ use crate::state::RunState;
 fn reduced(state: &RunState) -> Option<&'static str> {
     if state.context.re_review.is_delta(state.delta) {
         Some("a delta round that reviewed only the fix commits")
+    } else if state.chain.lightened {
+        Some("the branch's periodic re-read (fullEvery), run light,")
     } else if state.light {
         Some("a light round (depth=light)")
     } else {
@@ -39,7 +41,10 @@ pub(super) fn reason(state: &RunState, uncapped: &str) -> Option<String> {
     let exit_approves = state.exit.as_ref().is_none_or(|e| over_exit(state, e));
     let holds = uncapped == "Approve" && exit_approves && state.not_run.is_empty();
     let what = reduced(state).filter(|_| holds)?;
-    Some(format!(
-        "{what} never approves: Approve comes only from a full round (the whole diff, `depth=full`)"
-    ))
+    let how = if state.chain.lightened {
+        format!("for a {}", super::light::PERIODIC_FULL)
+    } else {
+        "Approve comes only from a full round (the whole diff, `depth=full`)".to_owned()
+    };
+    Some(format!("{what} never approves: {how}"))
 }

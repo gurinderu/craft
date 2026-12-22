@@ -13,6 +13,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::ledger::LedgerRow;
+use crate::prompts::ReScope;
 
 mod absorb;
 pub mod branch;
@@ -210,9 +211,14 @@ pub struct Chain {
     pub unchained: Option<String>,
     /// Why a re-review's lenses review the whole diff again rather than the fix commits.
     pub rescan: Option<String>,
-    /// The whole diff is read again because the round is the chain's periodic re-read
-    /// (`fullEvery`), and for no other reason: the run's start runs it light (realm @nick/craft,
-    /// node #1057). Handed from [`begin`] to the start, never kept in the state.
+    /// The `fullEvery` the period falls on this round with, 0 when it does not. Handed from
+    /// [`begin`] to [`scope`], never kept in the state.
+    #[serde(skip)]
+    pub period: u32,
+    /// The period is why the whole diff is read again: something changed since the prior round's
+    /// head and no other reason came first. Whether that lowers the depth asked is decided once
+    /// the scope is known ([`lowers_depth`], realm @nick/craft, node #1057). Never kept in the
+    /// state.
     #[serde(skip)]
     pub periodic: bool,
     /// The periodic re-read lowered the full depth asked to light, which the report and the
@@ -255,6 +261,18 @@ pub struct Chain {
 }
 
 impl Chain {
+    /// Whether the period lowers this round to light depth, whatever depth was asked: only when
+    /// `fullEvery` is 2 or more, the round really re-reads the whole diff (`re_review`), the prior
+    /// round finished, and the period is why — something changed since that round's head. Any
+    /// other round keeps the depth asked (realm @nick/craft, node #1057).
+    #[must_use]
+    pub fn lowers_depth(&self, re_review: ReScope) -> bool {
+        self.periodic
+            && self.period >= 2
+            && re_review == ReScope::Rescan
+            && self.prior.as_ref().is_some_and(|p| !p.incomplete)
+    }
+
     /// The priors still holding the verdict, as findings.
     #[must_use]
     pub fn gating(&self) -> Vec<Value> {

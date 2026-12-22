@@ -303,7 +303,31 @@ pub fn scope(
         chain.rescan = Some("nothing changed since the prior round's head, so there were no fix commits to review on their own".into());
         return rescan_diff(cwd, chain, branch, delta_base, cancel);
     }
+    if chain.period > 0 {
+        chain.rescan = Some(period_why(chain.period, prior));
+        chain.periodic = true;
+        return rescan_diff(cwd, chain, branch, delta_base, cancel);
+    }
     Ok((delta, ReScope::Fixes, None))
+}
+
+/// Why the period (`fullEvery` = `every`) reads the whole diff again after `prior`: `fullEvery: 1`
+/// asks it of every round, and a round after an unfinished one keeps the depth asked (realm
+/// @nick/craft, node #1057).
+fn period_why(every: u32, prior: &super::PriorRun) -> String {
+    let why = format!(
+        "every {every}th round (fullEvery={every}) reviews the whole diff again, so a defect an earlier round missed in code no fix touched is found"
+    );
+    if every == 1 {
+        "fullEvery=1 asks every round to review the whole diff again, at the depth asked".into()
+    } else if prior.incomplete {
+        format!(
+            "{why}; round {} ended INCOMPLETE, so this round reads at the depth asked",
+            prior.round
+        )
+    } else {
+        why
+    }
 }
 
 mod join;

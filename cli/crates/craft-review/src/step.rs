@@ -144,9 +144,11 @@ pub fn start(opts: &StartOptions) -> Result<Value, Error> {
         .chain(fell_back)
         .chain(resolved.note)
         .collect();
-    // The periodic re-read runs light whatever depth was asked (realm @nick/craft, node #1057).
-    chain.lightened = chain.periodic && !opts.light;
-    let light = opts.light || chain.periodic;
+    // The period's whole-diff re-read runs light whatever depth was asked, decided here once the
+    // scope is known (realm @nick/craft, node #1057).
+    let lowered = chain.lowers_depth(re_review);
+    chain.lightened = lowered && !opts.light;
+    let light = opts.light || lowered;
     let mut run = RunState {
         version: STATE_VERSION,
         tasks: Vec::new(),

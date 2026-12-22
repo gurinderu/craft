@@ -67,12 +67,18 @@ const NIX_GATE_NOT_RUN: &str = "the Nix gate's reading of CI, its formatter chec
 /// What a re-review leaves out of the engine's adjudicate track until it is ported.
 const REREVIEW_NOT_RUN: &str = "the re-review's adjudication in the same round of a deferred prior whose question a record answered (it is kept still open and adjudicated next round)";
 
-/// The verdict line marked as a light pass's, once.
-pub(super) fn mark(line: &str) -> String {
+/// The verdict line marked as a light pass's, once: asked as such, or the period's re-read lowered
+/// to it (`lowered`, realm @nick/craft, node #1057).
+pub(super) fn mark(line: &str, lowered: bool) -> String {
     if line.to_lowercase().contains("light pass") {
         return line.to_owned();
     }
-    format!("{line} · light pass (depth=light) -- see \"Light pass\" below for what it skipped")
+    let why = if lowered {
+        "the branch's periodic re-read, run light"
+    } else {
+        "depth=light"
+    };
+    format!("{line} · light pass ({why}) -- see \"Light pass\" below for what it skipped")
 }
 
 /// What the light pass did not do, stated on every report it returns.
@@ -83,7 +89,13 @@ pub(super) fn section(state: &RunState) -> String {
         .filter_map(|t| Some((t.profile.as_str(), t.plan.as_ref()?)))
         .collect();
     if plans.is_empty() || state.exit.is_some() {
-        return "\n\n## Light pass -- no lens ran\n⚠️ This was a LIGHT pass (depth=light), and it ended before any lens ran, so it makes no statement about the code. Re-run once the cause above is fixed.\n".into();
+        return if state.chain.lightened {
+            format!(
+                "\n\n## Light pass -- no lens ran\n⚠️ {PERIODIC_WHAT}, and it ended before any lens ran, so it makes no statement about the code. Re-run once the cause above is fixed; {PERIODIC_FULL}.\n"
+            )
+        } else {
+            "\n\n## Light pass -- no lens ran\n⚠️ This was a LIGHT pass (depth=light), and it ended before any lens ran, so it makes no statement about the code. Re-run once the cause above is fixed.\n".into()
+        };
     }
     let mut skipped: Vec<&str> = Vec::new();
     let mut kept: Vec<&str> = Vec::new();
@@ -115,9 +127,9 @@ pub(super) fn section(state: &RunState) -> String {
         )
     };
     let (what, again) = if state.chain.lightened {
-        (PERIODIC_WHAT, PERIODIC_AGAIN)
+        (PERIODIC_WHAT, format!("For a {PERIODIC_FULL}."))
     } else {
-        (ASKED_WHAT, ASKED_AGAIN)
+        (ASKED_WHAT, ASKED_AGAIN.to_owned())
     };
     format!(
         "\n\n## Light pass -- what it skipped\n⚠️ {what}, and its verdict covers only what it ran: {lenses}{kept}; the lenses ran ONE round (no loop-until-dry); the completeness critic did not run; Low and Info findings were not verified (they are counted, not listed, in this report and held in `unverified.md` beside it), except those two or more lenses reported with a must-fix harm claimed, which were. That is an absence of a result, not a clean one, so its verdict is never Approve. {again}\n"
@@ -128,8 +140,8 @@ pub(super) fn section(state: &RunState) -> String {
 const ASKED_WHAT: &str = "This was a LIGHT pass (depth=light), not a full review";
 const ASKED_AGAIN: &str = "Re-run without `depth` (or with `depth=full`) for the full review.";
 
-/// What a periodic re-read lowered to light was, and how to get the full review (realm
-/// @nick/craft, node #1057).
-const PERIODIC_WHAT: &str = "This was a LIGHT pass, not a full review: full depth was asked, but this round was the branch's periodic re-read of the whole diff (fullEvery), which always runs at light depth";
-const PERIODIC_AGAIN: &str =
-    "For a full review of the whole diff, start a new chain of rounds (`fresh`) at full depth.";
+/// What a periodic re-read lowered to light was, and how to get the full review: a chained
+/// `fullEvery=1` round, which judges the chain's open findings as a new chain (`fresh`) would not
+/// (realm @nick/craft, node #1057).
+const PERIODIC_WHAT: &str = "This was a LIGHT pass, not a full review: full depth was asked, but this round was the branch's periodic re-read of the whole diff (fullEvery), which runs at light depth";
+pub(super) const PERIODIC_FULL: &str = "full review of the whole diff that still judges the chain's open findings, run the next round with `fullEvery=1` at full depth";

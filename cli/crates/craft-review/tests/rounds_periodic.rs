@@ -46,19 +46,7 @@ fn a_periodic_re_read_asked_at_full_depth_runs_light_and_says_why() {
         json!("Warning"),
         "a light round never approves"
     );
-    let text = report(&done);
-    assert!(
-        text.contains("this periodic re-read ran at light depth, not the full depth asked"),
-        "{text}"
-    );
-    assert!(
-        text.contains("full depth was asked, but this round was the branch's periodic re-read"),
-        "{text}"
-    );
-    assert!(
-        !text.contains("Re-run without `depth`"),
-        "a periodic round is not made full by asking for full depth: {text}"
-    );
+    says_why(&report(&done), done["line"].as_str().unwrap());
 }
 
 #[test]
@@ -96,4 +84,34 @@ fn a_periodic_re_read_asked_light_lowers_nothing() {
     assert_eq!(started["light"], json!(true));
     assert_eq!(done["reReview"].get("lightened"), None, "{done}");
     assert!(!report(&done).contains("not the full depth asked"));
+}
+
+/// The report `text` and the verdict `line` of a lowered round name the period and the way to a
+/// full review, and never an asked light depth.
+fn says_why(text: &str, line: &str) {
+    assert!(
+        text.contains("this periodic re-read ran at light depth, not the full depth asked"),
+        "{text}"
+    );
+    assert!(
+        text.contains("full depth was asked, but this round was the branch's periodic re-read"),
+        "{text}"
+    );
+    assert!(
+        !text.contains("Re-run without `depth`") && !text.contains("(`fresh`)"),
+        "a periodic round is not made full by asking for full depth, nor by a new chain: {text}"
+    );
+    assert!(
+        text.contains("run the next round with `fullEvery=1` at full depth"),
+        "{text}"
+    );
+    assert!(
+        line.contains("the branch's periodic re-read (fullEvery), run light")
+            && line.contains("`fullEvery=1` at full depth"),
+        "{line}"
+    );
+    assert!(
+        !line.contains("depth=light") && !line.contains("depth=full"),
+        "full depth was asked: {line}"
+    );
 }

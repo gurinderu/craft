@@ -62,6 +62,34 @@ pub fn filed_depth(run: &Path) -> String {
     craft_review::filing::Ctx::of(&state, "9.9.9", "").depth
 }
 
+/// Starts `opts`, answers its scout and stops the run on the usage limit: a round that ends
+/// INCOMPLETE and leaves its link.
+pub fn stop_on_limit(opts: &StartOptions) {
+    step::start(opts).unwrap();
+    submit(
+        &opts.run_dir,
+        json!({"scout-rust": scout("small", &["errors"])}),
+    );
+    let said = step::Said {
+        limit: Some("You've hit your limit"),
+        ..step::Said::default()
+    };
+    step::submit_with(&opts.run_dir, None, &said).unwrap();
+}
+
+/// The round `run` started (`started`) and finished (`done`) at the full depth asked: not light,
+/// not lowered, filed full.
+pub fn assert_full(started: &Value, done: &Value, run: &Path) {
+    assert_eq!(started["light"], json!(false), "{started}");
+    assert_eq!(done["reReview"].get("lightened"), None, "{done}");
+    assert_eq!(filed_depth(run), "full");
+    assert!(
+        !report(done).contains("periodic re-read"),
+        "{}",
+        report(done)
+    );
+}
+
 /// A fix commit, so the round after the last has commits of its own.
 pub fn fix(repo: &Path, n: u8) {
     std::fs::write(
