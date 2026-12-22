@@ -2,11 +2,6 @@
 //! round's rows to be judged apart from the names it keeps; one that ends INCOMPLETE leaves the
 //! names to the finished run; a `fresh` delta from a head only the tip's rewrite left names it
 //! (realm @nick/craft, node #1059).
-#![expect(
-    clippy::unwrap_used,
-    clippy::indexing_slicing,
-    reason = "the helpers of these tests fail loudly, like the tests they serve"
-)]
 
 mod common;
 
