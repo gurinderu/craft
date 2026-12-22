@@ -25,6 +25,7 @@ mod judge;
 mod red_team;
 mod reverify;
 mod start;
+pub mod unchanged;
 
 pub use absorb::absorb;
 pub use carry::{ledger, resolved_note};
@@ -210,6 +211,10 @@ pub struct Chain {
     pub unchained: Option<String>,
     /// Why a re-review's lenses review the whole diff again rather than the fix commits.
     pub rescan: Option<String>,
+    /// The prior round nothing changed since: the run hands out no task and that round's verdict
+    /// stands ([`unchanged`]; realm @nick/craft, node #1054). Absent in a state written before it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub unchanged: Option<unchanged::Unchanged>,
     pub priors: Vec<PriorFinding>,
     /// The prior round's tombstones, carried.
     pub tombstones: Vec<LedgerRow>,

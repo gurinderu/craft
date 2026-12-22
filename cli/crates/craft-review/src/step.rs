@@ -390,8 +390,12 @@ fn prepare_or_end(
 
 /// The coverage exit of a new `run` over `profiles`, `based` when its base was given or it
 /// re-reviews; a runbook the signal could not read holds a run that would end with nothing to
-/// review at Warning: what went unread is no approval.
+/// review at Warning: what went unread is no approval. A run with nothing changed since the round
+/// it builds on ends at that round's verdict instead (realm @nick/craft, node #1054).
 fn coverage_exit(run: &RunState, profiles: &[Profile], based: bool) -> Option<coverage::Exit> {
+    if let Some(exit) = rereview::unchanged::exit(&run.chain) {
+        return Some(exit);
+    }
     let exit = coverage::exit(
         &run.diff,
         run.tracks.len(),
@@ -480,7 +484,11 @@ fn repo_of(opts: &StartOptions) -> Result<std::path::PathBuf, StepError> {
 /// found, so nothing to post).
 fn first_step(dir: &Path, run: &mut RunState) -> Result<Value, Error> {
     if run.tasks.is_empty() {
-        if run.exit.is_some() {
+        if run.chain.unchanged.is_some() {
+            // Nothing changed since the prior round: no memory judge either, its findings carried
+            // as it left them (realm @nick/craft, node #1054).
+            crate::phases::finish(dir, run)?;
+        } else if run.exit.is_some() {
             settle_memory(dir, run)?;
         } else {
             // No scout to wait on: the reviewer's allowed list names no lens of any part (realm

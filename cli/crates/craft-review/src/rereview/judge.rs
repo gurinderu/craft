@@ -24,7 +24,7 @@ fn rubric_for(file: &str, source: &str, profiles: &[Profile]) -> String {
 }
 
 /// One carry-check per prior finding its author set aside, and one adjudicator per prior finding
-/// still open and checked, on the lens model.
+/// still open and checked, on the lens model; none when nothing changed since the prior round.
 ///
 /// # Errors
 /// When a prompt cannot be rendered or the schema read.
@@ -33,6 +33,10 @@ pub fn tasks(
     chain: &Chain,
     profiles: &[Profile],
 ) -> Result<Vec<Task>, ContentError> {
+    // Nothing changed since the prior round: nothing to judge again (realm @nick/craft, node #1054).
+    if chain.unchanged.is_some() {
+        return Ok(Vec::new());
+    }
     let mut out = carry_check::tasks(ctx, chain)?;
     for (i, p) in chain.priors.iter().enumerate() {
         if p.fate != Fate::Pending {

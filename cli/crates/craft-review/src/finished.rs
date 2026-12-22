@@ -146,6 +146,11 @@ fn re_review(run: &RunState) -> Value {
         if c.prior.as_ref().is_some_and(|p| p.incomplete) {
             obj.insert("priorIncomplete".into(), json!(true));
         }
+        // Nothing changed since the prior round: no lens ran, its verdict stood (realm
+        // @nick/craft, node #1054).
+        if let Some(u) = &c.unchanged {
+            obj.insert("unchanged".into(), json!(u));
+        }
     }
     out
 }

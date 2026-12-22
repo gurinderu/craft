@@ -497,9 +497,11 @@ fn remove_stale_record(dir: &Path) -> Result<(), Error> {
 /// would leave the branch's own changes unread; the next round builds on the last round that did
 /// review, its ledger as it stands — unless the red run was started `fresh`: it files a marker
 /// that restarts the chain with nothing to build on, so the next run does not quietly resume the
-/// chain `fresh` set aside. A run that finishes with an `INCOMPLETE` verdict (for example a lens
-/// or verifier that never returned) files an incomplete link (`incomplete: true`, carrying its
-/// `from` and `carry_from` bases and closing no prior findings; realm @nick/craft, node #993).
+/// chain `fresh` set aside. Nor does a run with nothing changed since the round it builds on, which
+/// stays the chain's newest (realm @nick/craft, node #1054). A run that finishes with an
+/// `INCOMPLETE` verdict (for example a lens or verifier that never returned) files an incomplete
+/// link (`incomplete: true`, carrying its `from` and `carry_from` bases and closing no prior
+/// findings; realm @nick/craft, node #993).
 fn file_round(
     dir: &Path,
     run: &mut RunState,
@@ -509,6 +511,12 @@ fn file_round(
     let Some(branch) = run.chain.branch.as_ref().filter(|_| !run.chain.nested) else {
         return Ok(());
     };
+    if run.chain.unchanged.is_some() {
+        // The round it builds on stays the newest of the chain (realm @nick/craft, node #1054).
+        run.notes.push(rereview::unchanged::NOT_FILED.into());
+        remove_stale_record(dir)?;
+        return Ok(());
+    }
     let c = &run.chain;
     let mut record = chain::record(&c.repo, branch, &run.diff.head, c.round, c.ledger.clone());
     record.scope.clone_from(&c.scope);
@@ -550,7 +558,9 @@ pub(crate) fn finish(dir: &Path, run: &mut RunState) -> Result<(), Error> {
     run.notes.extend(abandoned);
     let verdict = report::verdict(run);
     let incomplete = run.gate.exit().is_none() && verdict.contains("INCOMPLETE");
-    run.chain.ledger = if incomplete {
+    run.chain.ledger = if run.chain.unchanged.is_some() {
+        rereview::unchanged::ledger(&run.chain)
+    } else if incomplete {
         rereview::interrupted::finished_ledger(&run.chain, &run.settled, &run.memory.set_aside)
     } else {
         rereview::ledger(&run.chain, &run.settled)

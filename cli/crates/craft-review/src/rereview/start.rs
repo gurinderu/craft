@@ -278,7 +278,8 @@ fn rescan_diff(
 }
 
 /// What the run's lenses review: the branch's diff on a first review or a re-scan, else the fix
-/// commits since the prior round's head — the whole diff again when nothing changed since it.
+/// commits since the prior round's head — none when nothing changed since it, which the chain then
+/// names ([`super::unchanged`]): the run hands out no task and that round's verdict stands.
 /// When `delta_base` is true (`--delta` with an explicit `--base`), a re-scan reads the true whole
 /// branch against origin's default branch rather than the delta range.
 ///
@@ -300,8 +301,9 @@ pub fn scope(
     let scope = Some(chain.scope.as_str()).filter(|s| !s.is_empty());
     let delta = git::read_diff(cwd, Some(prior.read_from()), scope)?;
     if delta.files.is_empty() {
-        chain.rescan = Some("nothing changed since the prior round's head, so there were no fix commits to review on their own".into());
-        return rescan_diff(cwd, chain, branch, delta_base, cancel);
+        // Nothing to read that the prior round did not: no lens runs, its verdict stands
+        // (realm @nick/craft, node #1054); not a re-read of the whole diff.
+        chain.unchanged = Some(super::unchanged::of(prior));
     }
     Ok((delta, ReScope::Fixes, None))
 }

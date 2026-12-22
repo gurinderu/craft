@@ -51,6 +51,8 @@ pub(crate) fn not_reached(run: &mut RunState) {
 pub(super) fn exit_reason(run: &RunState) -> (&'static str, bool) {
     if run.gate.exit().is_some() {
         ("the mechanical gate is red", true)
+    } else if run.chain.unchanged.is_some() {
+        ("nothing changed since the round it builds on", false)
     } else if run.diff.files.is_empty() {
         ("the diff is empty", false)
     } else if run.exit.as_ref().is_some_and(|e| {

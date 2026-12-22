@@ -27,6 +27,10 @@ fn round_line(state: &RunState) -> String {
     let from = short(prior.read_from());
     let dir = crate::plain::line(&prior.dir);
     let scope = match (&state.context.re_review, &c.rescan) {
+        _ if c.unchanged.is_some() => format!(
+            "no lens ran: nothing changed since `{from}`, so round {}'s verdict and findings stand",
+            prior.round
+        ),
         (ReScope::Fixes, _) => format!("its lenses reviewed only the fix commits since `{from}`"),
         (_, Some(why)) => format!(
             "its lenses reviewed the whole diff again: {}",
