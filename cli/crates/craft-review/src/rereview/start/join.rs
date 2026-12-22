@@ -84,6 +84,21 @@ fn covered_base(record: &RoundRecord, since: &str, carry_from: &CarryFrom) -> St
     }
 }
 
+/// Why a round `full_every` calls for reads the whole diff again. The period, `fullEvery` of 2 and
+/// above, runs light whatever depth was asked and marks `chain` periodic; `fullEvery: 1` is an
+/// explicit ask to read the whole diff every round, and keeps the depth asked (realm @nick/craft,
+/// node #1057).
+fn whole_again(chain: &mut Chain, full_every: u32) -> String {
+    if full_every == 1 {
+        return "fullEvery=1 asks every round to review the whole diff again, at the depth asked"
+            .into();
+    }
+    chain.periodic = true;
+    format!(
+        "every {full_every}th round (fullEvery={full_every}) reviews the whole diff again at light depth, so a defect an earlier round missed in code no fix touched is found"
+    )
+}
+
 /// Builds `chain` on `prior`.
 pub(super) fn join(cwd: &Path, chain: &mut Chain, prior: Prior, full_every: u32) {
     let Prior {
@@ -100,13 +115,8 @@ pub(super) fn join(cwd: &Path, chain: &mut Chain, prior: Prior, full_every: u32)
             String::new()
         }
         Ok(since) => {
-            // The periodic re-read runs light whatever depth was asked (realm @nick/craft, node
-            // #1057).
             if chain::periodic_rescan(chain.round, full_every) {
-                chain.periodic = true;
-                chain.rescan = Some(format!(
-                    "every {full_every}th round (fullEvery={full_every}) reviews the whole diff again at light depth, so a defect an earlier round missed in code no fix touched is found"
-                ));
+                chain.rescan = Some(whole_again(chain, full_every));
             }
             since
         }

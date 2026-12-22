@@ -32,17 +32,34 @@ fn a_periodic_round_is_marked_periodic_and_its_reason_says_it_reads_light() {
     let (t, _) = repo();
     let d = t.path();
     let head = git(d, TS, &["rev-parse", "HEAD"]);
-    let chain = joined(d, record("/r", "main", &head, 1, Vec::new()), 2);
-    assert_eq!(chain.round, 2);
+    for (prior, every) in [(1, 2), (2, 3)] {
+        let chain = joined(d, record("/r", "main", &head, prior, Vec::new()), every);
+        assert_eq!(chain.round, every);
+        assert!(
+            chain.periodic,
+            "round {every} of fullEvery={every} is the periodic re-read"
+        );
+        let why = chain.rescan.unwrap_or_default();
+        assert!(
+            why.contains(&format!("fullEvery={every}")) && why.contains("at light depth"),
+            "{why}"
+        );
+    }
+}
+
+#[test]
+fn a_whole_re_read_asked_for_every_round_is_an_explicit_ask_not_a_period() {
+    let (t, _) = repo();
+    let d = t.path();
+    let head = git(d, TS, &["rev-parse", "HEAD"]);
+    let chain = joined(d, record("/r", "main", &head, 1, Vec::new()), 1);
     assert!(
-        chain.periodic,
-        "round 2 of fullEvery=2 is the periodic re-read"
+        !chain.periodic,
+        "fullEvery=1 keeps the depth asked (realm @nick/craft, node #1057)"
     );
     let why = chain.rescan.unwrap_or_default();
-    assert!(
-        why.contains("fullEvery=2") && why.contains("at light depth"),
-        "{why}"
-    );
+    assert!(why.contains("fullEvery=1"), "{why}");
+    assert!(!why.contains("light"), "{why}");
 }
 
 #[test]

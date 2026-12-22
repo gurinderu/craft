@@ -36,8 +36,9 @@ in `structured_output`; a tool error (other than a recovered missing-path `TOOL_
 A review of a branch builds on the branch's newest earlier round whose head is on `HEAD`'s history: its lenses
 read the commits since that round's head, and every finding that round left open is judged again. Every
 `--full-every`-th round (default 3) reads the whole diff again instead, always at light depth whatever `--depth`
-asks, and its report and record (`reReview.lightened`) say so when full depth was asked. A re-review of
-fix commits is `--base <the last reviewed commit> --delta --full-every 0 --depth light`, with no `--fresh`.
+asks, save `--full-every 1` (every round), which keeps the depth asked. When full depth was asked, such a
+periodic round's report and record (`reReview.lightened`) say it ran light. A re-review of fix commits
+is `--base <the last reviewed commit> --delta --full-every 0 --depth light`, with no `--fresh`.
 `--fresh` starts a new chain — unless it comes with `--delta` and the base is the head of a round of the branch:
 then the run continues the branch's chain from its newest round, reading from that base, and its report says so. A run that does start a new chain names, in
 its report's Re-review section and its record's `reReview.notCarried`, the open findings of the newest round it

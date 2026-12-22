@@ -15,9 +15,7 @@ pub(super) fn reason(status: &str) -> &'static str {
         "incomplete" => {
             "a round did not run in full (gate did not pass, lenses not run, no verification, or partial coverage)"
         }
-        "scope-not-full" => {
-            "a round scanned only a delta — re-run with `fullEvery=1`, whose re-read runs light, beside a light round"
-        }
+        "scope-not-full" => "a round scanned only a delta — re-run with `fullEvery=1`",
         "config-unknown" => {
             "a round does not record what it was given (no intent or description digest)"
         }

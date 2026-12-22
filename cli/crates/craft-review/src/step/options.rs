@@ -29,7 +29,7 @@ pub struct StartOptions {
     /// approves.
     pub delta: bool,
     /// Every this-many-th round of a chain reviews the whole diff again, at light depth whatever
-    /// depth `light` asks; 0, never.
+    /// depth `light` asks, save 1 (every round), which keeps the depth asked; 0, never.
     pub full_every: u32,
     /// The agent budget of the lens rounds (`--lens-agents`): a later round whose lens tasks would
     /// take the rounds past it is not bought; `None`, the first round's lens tasks plus those of
