@@ -1,6 +1,7 @@
-//! The findings of the branch's newest round a run started `fresh` does not carry: named in its
-//! report and record, so a round that judged none of them does not read as though it had (realm
-//! @nick/craft, node #982).
+//! The findings of the branch's newest round a run started `fresh` does not carry, or of the newest
+//! round a rewrite of the branch left off `HEAD`'s history: named in its report and record, so a
+//! round that judged none of them does not read as though it had (realm @nick/craft, nodes #982,
+//! #1059).
 
 use std::path::Path;
 
@@ -58,7 +59,18 @@ pub fn severe(severity: &str) -> bool {
 /// The open findings of the newest round of `key` under `runs` on `cwd`'s history, named and as
 /// their rows; `None` when it holds none, or there is no such round.
 pub(super) fn of(runs: &Path, cwd: &Path, key: Key<'_>) -> Option<(NotCarried, Vec<LedgerRow>)> {
-    let prior = chain::newest(runs, cwd, key)?;
+    named(&chain::newest(runs, cwd, key)?)
+}
+
+/// The open findings of the newest round of `key` under `runs` off `cwd`'s history, named only:
+/// a run whose branch was rewritten under its chain neither judges nor carries them (realm
+/// @nick/craft, node #1059). `None` when it holds none, or there is no such round.
+pub(super) fn off_history(runs: &Path, cwd: &Path, key: Key<'_>) -> Option<NotCarried> {
+    named(&chain::newest_off_history(runs, cwd, key)?).map(|(n, _)| n)
+}
+
+/// The open findings of `prior`, named and as their rows; `None` when it holds none.
+fn named(prior: &chain::Prior) -> Option<(NotCarried, Vec<LedgerRow>)> {
     let open: Vec<&LedgerRow> = prior
         .record
         .ledger

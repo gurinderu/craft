@@ -130,6 +130,9 @@ pub enum Unchained {
     NoBranch,
     /// No finished round of this branch is on `HEAD`'s history.
     NoPriorRound,
+    /// No round of this branch is on `HEAD`'s history, but one is off it: the branch was
+    /// rewritten under its chain ([`newest_off_history`]; realm @nick/craft, node #1059).
+    OffHistory,
     /// The newest round restarted the chain with no base (a fresh run its red gate ended).
     Restarted,
     /// A parent engine launched the run (`--nested`), as `selectPriorRounds` keeps a nested run
@@ -147,6 +150,9 @@ impl Unchained {
                 "no branch (a detached HEAD) and no pull request named one: findings do not carry to a later run; name its pull request (`pr=`) or check out a branch to chain review rounds"
             }
             Self::NoPriorRound => "no earlier round of this branch is on HEAD's history",
+            Self::OffHistory => {
+                "the head of this branch's newest earlier round is not on HEAD's history (a rebase, a force-push, or a reused branch name): this run started a new chain, and that round's open findings were not judged here"
+            }
             Self::Restarted => {
                 "the newest round of this branch started a new chain (fresh) and its gate was red: nothing to build on"
             }
@@ -188,6 +194,20 @@ fn newest_where(
     key: Key<'_>,
     keep: impl Fn(&RoundRecord) -> bool,
 ) -> Option<Prior> {
+    newest_of(runs, key, |r| keep(r) && git::is_ancestor(cwd, &r.head))
+}
+
+/// The newest round under `runs` of the chain `key` whose head is off the history of `cwd`'s
+/// `HEAD` — restart markers aside, as a `fresh` delta steps past them: what a run that finds no
+/// round on its history names without judging, when its branch was rewritten (a rebase, a
+/// force-push, a reused name) under its chain (realm @nick/craft, node #1059).
+#[must_use]
+pub fn newest_off_history(runs: &Path, cwd: &Path, key: Key<'_>) -> Option<Prior> {
+    newest_of(runs, key, |r| !r.restart && !git::is_ancestor(cwd, &r.head))
+}
+
+/// The newest round under `runs` of the chain `key` that `keep` keeps.
+fn newest_of(runs: &Path, key: Key<'_>, keep: impl Fn(&RoundRecord) -> bool) -> Option<Prior> {
     let entries = std::fs::read_dir(runs).ok()?;
     entries
         .filter_map(Result::ok)
@@ -195,7 +215,6 @@ fn newest_where(
         .filter_map(|dir| Some((read_record(&dir)?, dir)))
         .filter(|(r, _)| r.repo == key.repo && r.branch == key.branch && r.scope == key.scope)
         .filter(|(r, _)| keep(r))
-        .filter(|(r, _)| git::is_ancestor(cwd, &r.head))
         .max_by_key(|(r, _)| r.order())
         .map(|(record, dir)| Prior {
             dir,
@@ -213,7 +232,8 @@ fn newest_where(
 ///
 /// # Errors
 /// [`Unchained`] when `fresh` (and no round of the branch has the delta's base for its head), on a
-/// detached `HEAD`, or when no round qualifies.
+/// detached `HEAD`, or when no round qualifies — [`Unchained::OffHistory`] when a round of the
+/// branch is off `HEAD`'s history.
 pub fn locate(
     runs: &Path,
     cwd: &Path,
@@ -244,7 +264,16 @@ pub fn locate(
         });
     }
     let branch = branch.ok_or(Unchained::NoBranch)?;
-    let prior = newest(runs, cwd, key(branch)).ok_or(Unchained::NoPriorRound)?;
+    let Some(prior) = newest(runs, cwd, key(branch)) else {
+        // A round left off the history by a rewrite is said, not passed over in silence (realm
+        // @nick/craft, node #1059).
+        let off = newest_off_history(runs, cwd, key(branch)).is_some();
+        return Err(if off {
+            Unchained::OffHistory
+        } else {
+            Unchained::NoPriorRound
+        });
+    };
     if prior.record.restart {
         return Err(Unchained::Restarted);
     }
@@ -369,6 +398,9 @@ pub fn record(
         read: None,
     }
 }
+
+#[cfg(test)]
+mod off_history_tests;
 
 #[cfg(test)]
 mod tests {

@@ -160,22 +160,41 @@ pub fn begin(
     };
     match found {
         Err(why) => {
-            if let (chain::Unchained::Fresh, Some(branch)) = (why, key.1) {
+            if let Some(branch) = key.1 {
                 let key = chain::Key {
                     repo: key.0,
                     branch,
                     scope: key.2,
                 };
-                if let Some((named, rows)) = super::dropped::of(runs, cwd, key) {
-                    chain.not_carried = Some(named);
-                    chain.dropped = rows;
-                }
+                (chain.not_carried, chain.dropped) = unjudged(runs, cwd, key, why);
             }
             chain.unchained = Some(branch::unchained(why, &resolved));
         }
         Ok(prior) => join::join(cwd, &mut chain, prior, full_every),
     }
     Ok((chain, resolved.note.take()))
+}
+
+/// What an unchained run of `key` names without judging, and the rows it keeps of it: the open
+/// findings of the branch's newest round a `fresh` run sets aside, with their rows for a link it
+/// leaves INCOMPLETE; or, when the branch was rewritten under its chain, those of its newest round
+/// off `HEAD`'s history, named only — carrying them is not decided (realm @nick/craft, nodes #982,
+/// #1059).
+fn unjudged(
+    runs: &Path,
+    cwd: &Path,
+    key: chain::Key<'_>,
+    why: chain::Unchained,
+) -> (Option<super::NotCarried>, Vec<LedgerRow>) {
+    match why {
+        chain::Unchained::Fresh => super::dropped::of(runs, cwd, key)
+            .map_or_else(|| (None, Vec::new()), |(named, rows)| (Some(named), rows)),
+        chain::Unchained::OffHistory => (super::dropped::off_history(runs, cwd, key), Vec::new()),
+        chain::Unchained::NoBranch
+        | chain::Unchained::NoPriorRound
+        | chain::Unchained::Restarted
+        | chain::Unchained::Nested => (None, Vec::new()),
+    }
 }
 
 /// Folds `other` into `acc` via `git::merge_base`, so a fallback base never advances past an
@@ -310,3 +329,6 @@ mod join;
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod unjudged_tests;
