@@ -237,28 +237,23 @@ fn a_gone_saved_root_is_passed_over_for_an_installed_copy() {
     // This binary copied where no plugin root lies above it, as a build outside the checkout is.
     let outside = tempfile::tempdir().unwrap();
     let probe = outside.path().join("probe");
-    std::fs::copy(std::env::current_exe().unwrap(), &probe).unwrap();
-    let run = || {
-        std::process::Command::new(&probe)
-            .args([
-                "run::args::tests::a_gone_saved_root_is_passed_over_for_an_installed_copy",
-                "--exact",
-                "--test-threads=1",
-            ])
-            .env(INSTALLED_PROBE, "1")
-            .env("CLAUDE_CONFIG_DIR", config.path())
-            .output()
-    };
-    // A fork of another test's thread may hold the fresh copy open for writing a moment.
-    let out = (0..20)
-        .find_map(|_| match run() {
-            Err(e) if e.kind() == std::io::ErrorKind::ExecutableFileBusy => {
-                std::thread::sleep(std::time::Duration::from_millis(50));
-                None
-            }
-            other => Some(other),
-        })
-        .expect("the copy stayed busy")
+    // A `cp` child makes the copy, so no write handle of this process leaks into another test's
+    // child and keeps the copy busy (realm @nick/craft, node #489).
+    let copied = std::process::Command::new("cp")
+        .arg(std::env::current_exe().unwrap())
+        .arg(&probe)
+        .status()
+        .unwrap();
+    assert!(copied.success(), "cp of the test binary");
+    let out = std::process::Command::new(&probe)
+        .args([
+            "run::args::tests::a_gone_saved_root_is_passed_over_for_an_installed_copy",
+            "--exact",
+            "--test-threads=1",
+        ])
+        .env(INSTALLED_PROBE, "1")
+        .env("CLAUDE_CONFIG_DIR", config.path())
+        .output()
         .unwrap();
     let said = String::from_utf8_lossy(&out.stdout);
     assert!(

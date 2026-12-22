@@ -8,10 +8,10 @@
     reason = "the fixture helpers fail the test loudly, like the tests they serve"
 )]
 
+mod common;
 #[path = "common/fetched.rs"]
 mod fetched;
 
-use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -70,8 +70,7 @@ fn opencode(dir: &Path, skills: &Path) -> PathBuf {
     let script = format!(
         "#!/bin/sh\ncase \"$1\" in --version) echo 'opencode v2.4.3';; serve) printf 'server listening on http://127.0.0.1:42445\\n'; exec sleep 60;; debug) printf '%s\\n' '{list}';; *) exit 9;; esac\n"
     );
-    std::fs::write(&path, script).unwrap();
-    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+    common::write_executable(&path, &script).unwrap();
     path
 }
 
