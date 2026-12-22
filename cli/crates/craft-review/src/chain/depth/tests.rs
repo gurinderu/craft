@@ -160,8 +160,12 @@ fn a_round_reached_what_ran_of_what_it_was_asked() {
     }];
     let reached = Depth::reached(&s).unwrap();
     assert_eq!(reached.extra, ["a", "found"]);
+    assert!(!reached.light, "neither asked light nor lowered");
     assert!(reached.gate);
     assert_eq!(reached.mutants, 0, "never launched, or abandoned");
+    s.light = true;
+    let lowered = Depth::reached(&s).unwrap();
+    assert!(lowered.light, "lowered by the period");
     s.gate.mutants.answer = Answer::Whole;
     let whole = Depth::reached(&s).unwrap().mutants;
     assert_eq!(whole, u64::MAX, "a whole answer meets any budget");

@@ -79,6 +79,8 @@ impl Depth {
     /// before its ask was kept.
     pub(super) fn reached(run: &RunState) -> Option<Self> {
         let mut d = run.chain.depth.clone()?;
+        // The period may have lowered the depth asked (realm @nick/craft, node #1057).
+        d.light |= run.light;
         if run.exit.is_some() {
             d.extra.clear();
             d.optional.clear();
