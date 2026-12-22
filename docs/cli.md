@@ -40,9 +40,10 @@ read the commits since that round's head, and every finding that round left open
 A run with nothing new since that round starts no agent: that round's verdict and findings stand, and the run files
 no round of its own. It does so only when all of this holds:
 
-- that round's run came to its end, and `HEAD` is the very commit it read, with no uncommitted change then or now,
-  none made while it ran, and beside it the same untracked files and the same tracked ones git is told not to
-  watch (`--skip-worktree`, `--assume-unchanged`);
+- that round's run came to its end, and `HEAD` is the very commit it read, with no uncommitted change now, nor at
+  that round's start or when it was filed, and beside it the same untracked files and the same tracked ones git is
+  told not to watch (`--skip-worktree`, `--assume-unchanged`). The tree is compared at those moments only: an edit
+  made and undone in between, while the round's lenses read, is not seen;
 - the branch's rounds read from at least as far back as this run's base, and none left out commits of the trunk
   that this run's base takes in (a delta across a merge does, see below);
 - each of those rounds read as closely as this run asks: full depth, `--strict`, the lenses, unit mode, the gate,

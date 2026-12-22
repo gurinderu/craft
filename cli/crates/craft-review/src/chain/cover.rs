@@ -20,11 +20,12 @@ pub struct Covered {
     /// The commit they read from.
     pub merge_base: String,
     pub depth: Depth,
-    /// One of them read uncommitted changes, so what those hid of its commit no round read.
+    /// One of them had uncommitted changes at its start or its filing, so what those hid of its
+    /// commit no round read. An edit made and undone in between is not seen.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub dirty: bool,
-    /// The digest of the files git says nothing of that the last of them read beside ([`crate::git::untracked`]),
-    /// empty when they changed under it.
+    /// The digest of the files git says nothing of that the last of them read beside
+    /// ([`crate::git::untracked`]), empty when its filing found others than its start.
     pub untracked: String,
     /// The trunk's commits whose merge one of them read across, leaving out what it brought.
     #[serde(skip_serializing_if = "Vec::is_empty")]
@@ -69,8 +70,9 @@ impl Covered {
         Some(own)
     }
 
-    /// This, less what the finished `run` cannot vouch for: the tree in `cwd` is not the one it
-    /// started on, so some of its lenses read another.
+    /// This, less what the finished `run` cannot vouch for: the tree in `cwd`, as the round is
+    /// filed, is not the one it started on, so some of its lenses may have read another. Only these
+    /// two moments are compared: an edit made and undone in between is not seen.
     #[must_use]
     pub fn as_left(mut self, run: &RunState, cwd: &Path) -> Self {
         let stands = crate::resume::unmoved_in(&run.diff, cwd).is_ok();

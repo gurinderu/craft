@@ -251,9 +251,10 @@ fn an_untracked_name_git_prints_raw_stops_no_round() {
     read_again(&at(repo.path(), runs.path(), "r3"), BESIDE);
 }
 
-/// The lenses read the tree while the round runs: one edited under them is not the commit.
+/// The lenses read the tree while the round runs: one still edited when it is filed is not the
+/// commit.
 #[test]
-fn a_tree_edited_while_the_round_ran_vouches_for_no_commit() {
+fn a_tree_edited_by_the_time_the_round_is_filed_vouches_for_no_commit() {
     for tracked in [true, false] {
         let repo = repo();
         let runs = tempfile::tempdir().unwrap();

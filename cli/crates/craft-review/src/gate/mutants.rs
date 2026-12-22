@@ -93,9 +93,10 @@ pub struct Mutants {
     /// Whether it was joined.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub joined: bool,
-    /// How a launched run gave no whole answer, '' when it did: the tests lens was told the
-    /// mutants answer whether a test fails on a broken changed line, so a run that fell short is
-    /// a weaker review, said as degraded, not only noted.
+    /// How a launched run fell short of what it was to run, '' when it did not — which a planned
+    /// sample does not either, though it answers for a part of the change ([`Self::answer`]): the
+    /// tests lens was told the mutants answer whether a test fails on a broken changed line, so a
+    /// run that fell short is a weaker review, said as degraded, not only noted.
     #[serde(skip_serializing_if = "String::is_empty")]
     pub short: String,
     /// How much of the change they answered for.
@@ -140,7 +141,7 @@ impl Mutants {
         !self.dir.is_empty() && !self.joined
     }
 
-    /// The degraded note of a launched run that gave no whole answer.
+    /// The degraded note of a launched run that fell short of what it was to run.
     #[must_use]
     pub fn degraded_note(&self) -> Option<String> {
         (!self.short.is_empty()).then(|| {

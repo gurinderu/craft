@@ -20,7 +20,8 @@ const POLL: Duration = Duration::from_millis(200);
 
 /// Joins a launched worker: waits as `wait` says, asks it to stop past that, and returns the
 /// survivors' findings and the line the report says of the run. Nothing when none was launched.
-/// A run that fell short of a whole answer is kept in [`Mutants::short`] as well.
+/// How a run fell short of what it was to run is kept in [`Mutants::short`], and how much of the
+/// change it answered for in [`Mutants::answer`].
 pub(crate) fn join_within(m: &mut Mutants, wait: Wait) -> (Vec<Value>, Option<String>) {
     if !m.running() {
         return (Vec::new(), None);
