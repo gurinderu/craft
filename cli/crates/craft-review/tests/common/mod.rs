@@ -20,6 +20,7 @@ pub mod pr_gh;
 pub mod private_tmp;
 pub mod rebased;
 pub mod remembered;
+pub mod restart;
 pub mod rounds;
 pub mod topic;
 pub mod workspace;

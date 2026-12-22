@@ -35,7 +35,7 @@ fn earlier(n: &NotCarried, by: u32) -> String {
     let head: String = crate::plain::line(&n.head).chars().take(12).collect();
     let run = crate::plain::line(&n.run);
     let mut out = format!(
-        "Not carried either, still named by round {by}: {} open finding(s) ({} Medium+) of round {} at `{head}` (run {run}); none of them was judged here.\n",
+        "\nNot carried either, still named by round {by}: {} open finding(s) ({} Medium+) of round {} at `{head}` (run {run}); none of them was judged here.\n",
         n.open,
         n.severe.len(),
         n.round,
@@ -194,6 +194,10 @@ mod tests {
             "{out:?}"
         );
         assert!(!out.contains("\n## "), "{out:?}");
+        assert!(
+            out.contains("kept ## T\n\nNot carried either, still named by round 1"),
+            "a paragraph of its own, not the last bullet's: {out:?}"
+        );
         assert!(
             out.contains("still named by round 1: 1 open finding(s) (0 Medium+) of round 1 at `000` (run /r0)"),
             "{out:?}"
