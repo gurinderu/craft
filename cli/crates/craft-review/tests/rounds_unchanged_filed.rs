@@ -153,11 +153,16 @@ fn a_round_over_before_the_kept_one_started_does_not_count() {
 }
 
 /// What a round of the whole branch blocked on may lie in the part another round approved, and what
-/// one of a part blocked on lies in the whole.
+/// one of a part blocked on lies in the whole; two parts may share a file.
 #[test]
 fn a_round_of_another_part_of_the_branch_ends_the_verdict_beside_it() {
     let high = [found("High", "RS-X", "X: f returns 1")];
-    for (kept, other) in [(Some("src"), None), (None, Some("src"))] {
+    let parts = [
+        (Some("src"), None),
+        (None, Some("src")),
+        (Some("src"), Some("src/lib.rs")),
+    ];
+    for (kept, other) in parts {
         let ask = |o: &mut StartOptions| o.path = other.map(str::to_owned);
         let b = overlapping_over(kept, ask, &high);
         let link = link_of(&b.run("early"));
