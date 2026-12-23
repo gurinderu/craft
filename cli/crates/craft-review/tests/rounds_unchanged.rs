@@ -1,6 +1,6 @@
-//! A round with nothing new since the round it builds on runs no agent at all, keeps that round's
-//! verdict and its open findings as it left them, and files no link of its own (realm @nick/craft,
-//! node #1054).
+//! A round with nothing new since the round it builds on runs no agent at all, gives that round's
+//! verdict, at most Warning, and its open findings as it left them, and files no link of its own
+//! (realm @nick/craft, node #1054).
 #![expect(
     clippy::unwrap_used,
     reason = "the helpers of these tests fail loudly, like the tests they serve"
