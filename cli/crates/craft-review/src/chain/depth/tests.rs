@@ -20,6 +20,7 @@ pub(in crate::chain) fn deepest() -> Depth {
         optional: vec!["o".into(), "p".into()],
         gate: true,
         mutants: 600,
+        resumed: false,
         same: same(&[(LENSES, "c"), ("on another host", "h")]),
     }
 }

@@ -217,6 +217,20 @@ fn untracked_files_other_than_the_ones_the_round_read_beside_are_read_again() {
     read_again(&start("gone"), BESIDE);
 }
 
+/// Git names a repository nobody added by its directory alone: nothing it says tells an edit there.
+#[test]
+fn a_repository_untracked_inside_this_one_is_read_beside_again() {
+    let repo = repo();
+    let runs = tempfile::tempdir().unwrap();
+    let nested = repo.path().join("vendor/foo");
+    std::fs::create_dir_all(nested.join("src")).unwrap();
+    git(&nested, &["init", "-q"]);
+    std::fs::write(nested.join("src/lib.rs"), "pub fn h() {}\n").unwrap();
+    clean_round(&at(repo.path(), runs.path(), "r1"));
+    std::fs::write(nested.join("src/lib.rs"), "pub fn i() {}\n").unwrap();
+    read_again(&at(repo.path(), runs.path(), "r2"), BESIDE);
+}
+
 /// Git reports no edit of a tracked file it was told not to watch, and the lenses read it edited.
 #[test]
 fn an_edit_git_was_told_not_to_watch_is_no_part_of_the_commit() {
@@ -396,6 +410,36 @@ fn with_a_dead_lens(run: &Path, mut s: Value) -> Value {
     }
     s
 }
+
+/// A round resumed after a stop may have been read by another host, model or version of craft than
+/// the one it was started by, and nor is it vouched for by a round of fixes after it.
+#[test]
+fn a_round_stopped_and_resumed_is_read_again() {
+    let repo = repo();
+    let runs = tempfile::tempdir().unwrap();
+    let r1 = at(repo.path(), runs.path(), "r1");
+    step::start(&r1).unwrap();
+    let limit = step::Said {
+        limit: Some("You've hit your limit"),
+        ..step::Said::default()
+    };
+    step::submit_with(&r1.run_dir, None, &limit).unwrap();
+    let resume = step::Said {
+        resume: true,
+        ..step::Said::default()
+    };
+    let s = step::submit_with(&r1.run_dir, None, &resume).unwrap();
+    drive(&r1.run_dir, s, &[]);
+    read_again(&at(repo.path(), runs.path(), "r2"), RESUMED);
+    commit(repo.path(), "src/lib.rs", FIXED);
+    clean_round(&at(repo.path(), runs.path(), "r3"));
+    let whole = at(repo.path(), runs.path(), "r4");
+    let s = read_again(&whole, RESUMED);
+    drive(&whole.run_dir, s, &[]);
+    ended_at_once(&step::start(&at(repo.path(), runs.path(), "r5")).unwrap());
+}
+
+const RESUMED: &str = "a round of the branch was stopped and resumed";
 
 /// A round stopped over the fixes, or finished without a verdict, leaves what the rounds before it
 /// covered to the round that reads its commits again.

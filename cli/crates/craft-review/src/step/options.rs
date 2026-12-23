@@ -229,7 +229,8 @@ impl StartOptions {
         let profile = profile.as_ref().map(|p| p.as_ref().map(Option::as_ref));
         let points = profile.map(|p| p.map(|p| p.map_or(&[][..], |p| &p.integrations)));
         let graph = profile.map(|p| p.map(|p| p.and_then(|p| p.code_graph.as_ref())));
-        let setup = sources.as_ref().map(|s| (s.cache.is_ok(), &s.code_graph));
+        let graph = (graph, sources.as_ref().map(|s| &s.code_graph));
+        let cached = sources.as_ref().map(|s| s.cache.is_ok());
         let same = [
             (
                 LENSES,
@@ -245,12 +246,9 @@ impl StartOptions {
             ),
             (
                 "with other integration points in the reviewer's profile",
-                hash(&(points, setup.map(|s| s.0))),
+                hash(&(points, cached)),
             ),
-            (
-                "with another code graph",
-                hash(&(graph, setup.map(|s| s.1))),
-            ),
+            ("with another code graph", hash(&graph)),
             (
                 "on another agent budget of the lens rounds (`--lens-agents`)",
                 hash(lens_agents),
@@ -275,6 +273,7 @@ impl StartOptions {
             optional: crate::optional::request(optional.as_deref(), profiles).0,
             gate: gate.is_some() || gate_from.is_some(),
             mutants: mutants.map_or(0, |m| m.budget.as_secs()),
+            resumed: false,
             same: same.map(|(how, by)| (how.to_owned(), by)).into(),
         }
     }

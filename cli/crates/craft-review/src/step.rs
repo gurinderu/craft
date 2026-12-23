@@ -591,6 +591,9 @@ pub fn submit_with(
     keep_base(&mut run);
     if said.resume || (run.stopped.is_some() && said.limit.is_none()) {
         crate::resume::unmoved(&run)?;
+        if let Some(depth) = &mut run.chain.depth {
+            depth.resumed = true;
+        }
     }
     if run.stopped.is_some() && said.limit.is_some() {
         return stop::step(dir, &run);

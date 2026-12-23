@@ -48,9 +48,10 @@ no round of its own. It does so only when all of this holds:
 - that round's run came to its end, and `HEAD` is the very commit it read, with no uncommitted change now, nor at
   that round's start or when it was filed, and beside it the same untracked files and the same tracked ones git is
   told not to watch (`--skip-worktree`, `--assume-unchanged`); a round over fix commits read beside other such files
-  than the round before it vouches for neither. The tree is compared at those moments only: an edit made and undone
-  in between, while the round's lenses read, is not seen. Nor may an edit inside a submodule be: one its
-  `submodule.<name>.ignore` hides, or an untracked file in it;
+  than the round before it vouches for neither, and nor does any beside an untracked repository, which git names by
+  its directory alone. The tree is compared at those moments only: an edit made and undone in between, while the
+  round's lenses read, is not seen. Nor may an edit inside a submodule be: one its `submodule.<name>.ignore` hides, or
+  an untracked file in it;
 - the branch's rounds read from at least as far back as this run's base, and none left out commits of the trunk
   that this run's base takes in (a delta across a merge does, see below);
 - each of those rounds read as closely as this run asks: full depth (which a round the period
@@ -62,6 +63,7 @@ no round of its own. It does so only when all of this holds:
   points and code graph, `--lens-agents`, the host, the models named to it (`--models`, `--thinking` or their
   variables; a host left to its own model is not asked which that is, so after changing it, or the models of a Claude
   Code session, `--fresh` reads again), the version and copy of craft, `--no-recall`, `--recall-degraded`;
+  a round stopped and resumed counts as read by others;
 - each of them was given the same `--prior-decisions`: a record added, edited or withdrawn is a difference, one a round
   recalled for itself is not;
 - no finding was edited in that round's link since.

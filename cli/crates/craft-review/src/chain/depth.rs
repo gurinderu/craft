@@ -27,6 +27,9 @@ pub struct Depth {
     /// answer reached any budget; ones cut short, the budget they had and no longer one; ones that
     /// tested nothing, none.
     pub mutants: u64,
+    /// The round was stopped and resumed: another host, other models or another version of craft may
+    /// have read the rest of it than `same` names, the ones it was started by.
+    pub resumed: bool,
     /// What must be the same, by how a reason says it was not: each one's digest, [`MIXED`] over
     /// rounds that differ.
     pub same: BTreeMap<String, String>,
@@ -87,6 +90,7 @@ impl Depth {
         self.all_lenses &= other.all_lenses;
         self.unit_scope &= other.unit_scope;
         self.gate &= other.gate;
+        self.resumed |= other.resumed;
         self.mutants = self.mutants.min(other.mutants);
         for (how, by) in &mut self.same {
             if other.same.get(how) != Some(by) {

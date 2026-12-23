@@ -181,7 +181,8 @@ pub fn worktree(cwd: &Path) -> Result<String, GitError> {
 /// The fingerprint of what git says nothing of in the working tree `cwd` is in, which [`worktree`]
 /// leaves out: the untracked files it does not ignore, and the tracked ones it was told not to
 /// watch (`update-index --skip-worktree`, `--assume-unchanged`), each by its path, size and time
-/// of change.
+/// of change. Empty, known for none, when a repository nobody added is among them: git names it by
+/// its directory alone.
 ///
 /// # Errors
 /// When `cwd` is not in a working tree or `git` fails.
@@ -197,6 +198,9 @@ pub fn untracked(cwd: &Path) -> Result<String, GitError> {
     let mut digest = Sha256::new();
     let named = others.split(|b| *b == 0).filter(|name| !name.is_empty());
     for name in named.chain(unwatched) {
+        if name.ends_with(b"/") {
+            return Ok(String::new());
+        }
         let meta = std::fs::symlink_metadata(top.join(path_of(name))).ok();
         let at = meta.as_ref().and_then(|m| m.modified().ok());
         digest.update(name);

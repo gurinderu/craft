@@ -104,6 +104,12 @@ fn short_of(chain: &Chain, prior: &PriorRun, covered: &Covered) -> Option<String
     if let Some(how) = covered.depth.unlike(&asked) {
         return Some(format!("a round of the branch ran {how} than this run"));
     }
+    if covered.depth.resumed {
+        return Some(
+            "a round of the branch was stopped and resumed, maybe on another host, model or version of craft"
+                .into(),
+        );
+    }
     if state::phase_of(Path::new(&prior.dir)) != Some(Phase::Done) {
         return Some(format!("round {n}'s run did not come to its end"));
     }
