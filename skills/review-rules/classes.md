@@ -8,8 +8,13 @@ decides where to look for siblings (sweeps.md §1) and which questions the fix h
 **Pick the class whose fix removes the defect.** Many defects show symptoms of several classes: a
 retry that never stops (FAIL) leaves a status that says Ready (CONV) after two controllers raced
 (RACE). Ask what the smallest correct change would be. If it bounds the retry, the class is FAIL;
-if it makes the status follow the real state, CONV; if it fences the two writers, RACE. Name the
-others in the finding's text, not in its class.
+if it makes the status follow the real state, CONV; if it fences the two writers, RACE.
+
+A defect class (`CONV`, `LIFE`, `RECOV`, `EXT`, `WIRE`, `RACE`, `FAIL`, `TEST`, `DOCS`, `MAINT`) is
+a conceptual grouping for sibling sweeps and prose (`why`), **not a JSON field** on the finding
+object — never emit a `"class"` key in JSON output (the finding schema forbids unknown properties).
+Mention any secondary classes in the finding's prose (`why`) rather than treating them as the
+primary class.
 
 When two fixes are both needed, there are two findings.
 
@@ -31,6 +36,8 @@ When two fixes are both needed, there are two findings.
 ## Relation to other catalogues
 
 The language rubrics and the specific catalogues keep their own rule IDs. A finding can carry such
-an ID and still have a class: a `distributed-races` R1 self-triggering write is usually RACE or
-CONV, a `compatibility` C-class is WIRE, a language's missing-test rule is TEST. The class is what
-the sibling sweep groups by; the rule ID is what makes the finding addressable.
+an ID in `ruleId` and still belong to a class: a `distributed-races` R1 self-triggering write is
+usually RACE or CONV, a `compatibility` C-class is WIRE, a language's missing-test rule is TEST.
+The class is a conceptual grouping for sibling sweeps and prose (`why`), **not a JSON field** on
+the finding object (never emit a `"class"` key in JSON output); `ruleId` is the JSON field that
+makes the finding addressable.

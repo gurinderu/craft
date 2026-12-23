@@ -37,7 +37,7 @@ plugin root, for working on craft itself.
 | `depth` | `full` (default) or `light`, the default of a `delta` round: the diff-scoped lenses, one round, Medium and above verified. |
 | `fresh` | `true` starts a new chain of rounds, and its report names the open findings of the branch's newest review it did not carry — unless it is a `delta` whose `base` is the head of any non-restart review round of this branch on `HEAD`'s history, which continues the chain from its newest round instead (reading from `base` when it is an earlier round's). Without `fresh` a run builds on the branch's newest earlier review: it reads only the commits since that review's head and judges again each finding it left open. |
 | `delta` | `true`: only the fix commits since `base`, an earlier review's commit; a clean round is Warning, never Approve. |
-| `fullEvery` | Every N-th round reads the whole diff again; `0` never; default 3. |
+| `fullEvery` | Every N-th round reads the whole diff again; `0` never; default 3. With N of 2 or more, after a round that finished and with commits since its head, that re-read runs at light depth whatever `depth` asks; otherwise (`1`, after an unfinished round, no new commit — uncommitted edits are none —, or a `delta` with its own `base` when origin has no default branch, which then reads only the fix commits) it keeps the depth asked. |
 | `path` | Only the change under this directory or file. |
 | `gate` | `false` runs no mechanical gate. The gate builds and runs the branch's code here — clippy with its build scripts, `nix flake check`, cargo-mutants on the tests —, so turn it off for code you do not trust. |
 | `gateOnly` | `true`: the gate alone, no lens and no run; beside it only `repo`, `base`, `craftBin`, `craftRoot` and `_via`. |
