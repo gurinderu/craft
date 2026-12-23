@@ -1,0 +1,405 @@
+use std::collections::BTreeMap;
+use std::path::Path;
+
+use serde_json::{Value, json};
+
+use super::filed::lost;
+use super::start::Ground;
+use super::{LensRead, LensReads, Narrow, Start, lines};
+use crate::chain::Depth;
+use crate::consumers::{Consumers, Listed};
+use crate::git::across::Across;
+use crate::git::tests::git;
+use crate::plan::Plan;
+use crate::profile::Profile;
+use crate::prompts::{PromptContext, ReScope};
+use crate::rereview::{Chain, Fate, take_unjudged};
+use crate::rounds::Dispatch;
+use crate::state::{RunState, STATE_VERSION};
+use crate::units::Slice;
+
+fn strings(v: &[&str]) -> Vec<String> {
+    v.iter().map(|s| (*s).to_owned()).collect()
+}
+
+/// A finished run of round 2 over a clean tree at `head` of `repo`.
+fn run(repo: &Path, head: &str) -> RunState {
+    let mut run: RunState = serde_json::from_value(json!({
+        "version": STATE_VERSION,
+        "context": {"repo": repo, "base": "origin/main", "spec": "", "craftRoot": null, "craftVersion": null},
+        "diff": {"base": "origin/main", "mergeBase": "mb", "head": head, "dirty": false,
+                 "files": [], "stat": "", "log": ""},
+        "tracks": [], "light": false, "phase": "done", "tasks": [],
+        "rounds": {"round": 1, "pool": [], "yields": [], "expected": [], "returned": [], "failures": {}},
+        "findings": [], "settled": [], "notes": [], "notRun": []
+    }))
+    .unwrap();
+    run.chain.round = 2;
+    run
+}
+
+/// A repository of `a.rs` and `b.rs`, `a.rs` changed by its second commit and `b.rs` by its third;
+/// the three commits.
+fn repo() -> (tempfile::TempDir, [String; 3]) {
+    let t = tempfile::tempdir().unwrap();
+    let d = t.path();
+    git(d, &["init", "-q", "-b", "main"]);
+    let commits = [("a.rs", "1\n"), ("a.rs", "2\n"), ("b.rs", "2\n")].map(|(file, text)| {
+        std::fs::write(d.join(file), text).unwrap();
+        git(d, &["add", "."]);
+        git(d, &["commit", "-qm", "c"]);
+        git(d, &["rev-parse", "HEAD"])
+    });
+    (t, commits)
+}
+
+/// A finding no verifier judged is handed on by its ledger row, which says all a verifier is owed it
+/// for: at Low, two lenses agreeing on it and the harm it claims.
+#[test]
+fn an_unjudged_finding_is_owed_a_verifier_by_its_row_at_this_depth() {
+    let finding = |severity: &str, harm: &str| {
+        let f = json!({"severity": severity, "title": "t", "file": "a.rs", "line": 1, "why": "w",
+                       "source": "errors", "sources": ["errors", "tests"], "tier": "unverified",
+                       "harm": "rows lost", "harmLevel": harm});
+        crate::rereview::PriorFinding {
+            row: crate::ledger::LedgerRow::open(&f),
+            fate: Fate::Unverified,
+            located: false,
+            contradicts: None,
+        }
+    };
+    let mut resolved = finding("High", "data-loss");
+    resolved.fate = Fate::Resolved;
+    let mut chain = Chain {
+        priors: vec![
+            finding("Low", "data-loss"),
+            finding("Low", "self-healing"),
+            resolved,
+            finding("Medium", "self-healing"),
+        ],
+        ..Chain::default()
+    };
+    let (out, note) = take_unjudged(&mut chain, false);
+    let severities: Vec<&Value> = out.iter().map(|f| &f["severity"]).collect();
+    assert_eq!(severities, ["Low", "Medium"]);
+    assert!(note.unwrap().starts_with("2 finding(s)"));
+    let fates: Vec<Fate> = chain.priors.iter().map(|p| p.fate).collect();
+    let taken = Fate::Reverify;
+    assert_eq!(fates, [taken, Fate::Unverified, Fate::Resolved, taken]);
+    assert_eq!(take_unjudged(&mut chain, false), (Vec::new(), None));
+}
+
+/// What an incomplete round lost beyond a lens and a verifier its ledger names: the round after it
+/// may lean on none of its reads.
+#[test]
+fn what_a_round_lost_holds_the_next() {
+    let (t, [.., head]) = repo();
+    let clean = || run(t.path(), &head);
+    let why = |run: &RunState| lost(run, t.path());
+    assert_eq!(why(&clean()), None);
+
+    let mut dirty = clean();
+    dirty.diff.dirty = true;
+    assert!(
+        why(&dirty)
+            .unwrap()
+            .starts_with("round 2 read uncommitted changes")
+    );
+
+    let mut moved = clean();
+    moved.diff.head = "0".repeat(40);
+    assert!(why(&moved).unwrap().contains("its tree moved"));
+
+    let mut across = clean();
+    across.diff.across = Some(Across::default());
+    assert_eq!(why(&across), None, "no merge was read across");
+    across.diff.across = Some(Across {
+        synthetic: "s".into(),
+        ..Across::default()
+    });
+    assert!(why(&across).unwrap().contains("across a merge"));
+
+    let mut thinned = clean();
+    let refuted =
+        |votes: u64| json!([{"tier": "refuted", "severity": "High", "votesDiscarded": votes}]);
+    thinned.settled = serde_json::from_value(refuted(0)).unwrap();
+    assert_eq!(why(&thinned), None);
+    thinned.settled = serde_json::from_value(refuted(1)).unwrap();
+    assert!(
+        why(&thinned)
+            .unwrap()
+            .contains("refuted a finding on a panel")
+    );
+
+    let units = |questions: Value, seam: Value| {
+        let mut run = clean();
+        run.units = serde_json::from_value(json!({"asked": true, "tracks": [{
+            "profile": "rust", "slices": [], "units": ["a"], "questions": questions, "seam": seam
+        }]}))
+        .unwrap();
+        run
+    };
+    let seam = serde_json::to_value(crate::units::Seam::default()).unwrap();
+    let open = json!([{"answered": false}]);
+    assert!(
+        why(&units(open.clone(), Value::Null))
+            .unwrap()
+            .contains("unanswered")
+    );
+    assert_eq!(
+        why(&units(json!([]), Value::Null)),
+        None,
+        "nothing was asked"
+    );
+    assert_eq!(why(&units(json!([{"answered": true}]), Value::Null)), None);
+    assert_eq!(why(&units(open, seam)), None, "the coordinator answered");
+}
+
+fn plan(rules: &[&str]) -> Plan {
+    serde_json::from_value(json!({
+        "sizeBucket": "small", "lenses": ["errors"], "maxRounds": 1, "verifyVotes": 1,
+        "isLibrary": false, "securitySensitive": false, "intent": "", "spec": "",
+        "churn": ["a.rs", "b.rs"], "repoRules": rules, "surfaceDropped": [], "lightSkipped": []
+    }))
+    .unwrap()
+}
+
+/// Where the errors lens over `own` starts after `read` was left of it.
+fn started(
+    repo: &Path,
+    range: &str,
+    (own, rules): (&[&str], &[&str]),
+    read: &LensRead,
+) -> Result<Start, String> {
+    let (profile, plan) = (Profile::rust().map_err(|e| e.to_string())?, plan(rules));
+    let d = Dispatch {
+        profile: &profile,
+        plan: &plan,
+        lens: "errors",
+        own: strings(own),
+        slice: None,
+        start: None,
+    };
+    let mut ground = Ground {
+        cwd: repo,
+        range,
+        round: 1,
+        touched: BTreeMap::new(),
+    };
+    ground.start(&d, std::slice::from_ref(read))
+}
+
+#[test]
+fn a_dispatch_starts_where_it_was_read_through_only_when_nothing_goes_unread() {
+    let (t, [first, second, third]) = repo();
+    let read = |files: &[&str], from: &str, through: &str| LensRead {
+        profile: "rust".into(),
+        lens: "errors".into(),
+        files: strings(files),
+        rules: strings(&["b.rs", "RULES"]),
+        from: from.into(),
+        through: through.into(),
+        round: 1,
+        ..LensRead::default()
+    };
+    let start = |own: &[&str], rules: &[&str], r: &LensRead, range: &str| {
+        started(t.path(), range, (own, rules), r)
+    };
+    // `b.rs` came after what was read, and no commit of the range before touched it.
+    let s = start(
+        &["a.rs", "b.rs"],
+        &["RULES"],
+        &read(&["a.rs"], &first, &second),
+        &first,
+    );
+    let s = s.unwrap();
+    assert_eq!(
+        (s.commit.as_str(), s.from.as_str(), s.round),
+        (second.as_str(), first.as_str(), 1)
+    );
+    assert_eq!(s.files, ["b.rs"]);
+    // Nothing of its part changed since.
+    let s = start(&["a.rs"], &[], &read(&["a.rs"], &first, &second), &first).unwrap();
+    assert!(s.files.is_empty());
+    // Read from further back than this range: all of it was read.
+    start(&["a.rs"], &[], &read(&["a.rs"], &first, &third), &second).unwrap();
+
+    let whole = |r: Result<Start, String>, why: &str| {
+        let got = r.unwrap_err();
+        assert!(got.contains(why), "{why}: {got}");
+    };
+    let all = read(&["a.rs", "b.rs"], &first, &third);
+    whole(
+        start(&["a.rs", "c.rs"], &[], &all, &first),
+        "`c.rs` was in the range",
+    );
+    let less = read(&["b.rs"], &first, &second);
+    whole(
+        start(&["a.rs", "b.rs"], &[], &less, &first),
+        "`a.rs` was in the range",
+    );
+    whole(
+        start(&["a.rs"], &[], &read(&["a.rs"], &second, &third), &first),
+        "as far back",
+    );
+    whole(
+        start(
+            &["a.rs"],
+            &["b.rs"],
+            &read(&["a.rs"], &first, &second),
+            &first,
+        ),
+        "rules `b.rs` as they stand",
+    );
+    whole(
+        start(&["a.rs"], &["NEW"], &all, &first),
+        "rules `NEW` as they stand",
+    );
+    let other = LensRead {
+        lens: "tests".into(),
+        ..all.clone()
+    };
+    whole(start(&["a.rs"], &[], &other, &first), "no complete read");
+    // Read through a commit a rewrite left behind.
+    git(t.path(), &["reset", "-q", "--hard", &second]);
+    whole(start(&["a.rs"], &[], &all, &first), "not on HEAD's history");
+}
+
+fn listed(file: &str) -> Listed {
+    Listed {
+        name: file.into(),
+        file: file.into(),
+        line: 1,
+        sites: vec![crate::consumers::Site {
+            file: format!("use/{file}"),
+            line: 1,
+            text: String::new(),
+            from: Vec::new(),
+            kind: String::new(),
+        }],
+    }
+}
+
+fn narrow(whole: &[&str], files: &[&str]) -> Narrow {
+    let start = Start {
+        commit: "c1".into(),
+        from: "mb".into(),
+        round: 1,
+        files: strings(files),
+    };
+    Narrow {
+        prior: Some(LensReads::default()),
+        starts: [("rust:errors".to_owned(), start)].into(),
+        whole: whole
+            .iter()
+            .map(|k| ((*k).to_owned(), "why".to_owned()))
+            .collect(),
+        touched: [("c1".to_owned(), strings(&["b.rs", "c.rs"]))].into(),
+        ..Narrow::default()
+    }
+}
+
+/// The consumers the lenses of a round were owed: the whole list when one reads the whole range.
+#[test]
+fn a_round_owes_its_lenses_the_consumers_of_what_they_read() {
+    let all = Consumers {
+        symbols: vec![listed("a.rs"), listed("b.rs")],
+        ..Consumers::default()
+    };
+    let owed = |n: &Narrow| n.owed(&all).sites();
+    assert_eq!(owed(&Narrow::default()), ["use/a.rs:1", "use/b.rs:1"]);
+    assert_eq!(owed(&narrow(&["rust:tests"], &["b.rs"])).len(), 2);
+    assert_eq!(owed(&narrow(&[], &["b.rs"])), ["use/b.rs:1"]);
+    assert!(owed(&narrow(&[], &[])).is_empty(), "no lens was sent");
+}
+
+/// A lens that starts later is told of the commits since, their consumers and its own files alone.
+#[test]
+fn a_dispatch_that_starts_later_is_cut_to_what_changed_since() {
+    let (profile, plan) = (Profile::rust().unwrap(), plan(&[]));
+    let d = |slice: Option<Slice>| Dispatch {
+        profile: &profile,
+        plan: &plan,
+        lens: "errors",
+        own: strings(&["a.rs", "b.rs"]),
+        slice: slice.map(|s| (0, s)),
+        start: None,
+    };
+    let n = narrow(&[], &["b.rs"]);
+    let cut = n.cut(d(None)).unwrap();
+    assert_eq!((cut.files(), cut.own.len()), (&strings(&["b.rs"])[..], 1));
+    assert_eq!(n.cut(d(None)).unwrap().start.unwrap().commit, "c1");
+    assert!(
+        narrow(&[], &[]).cut(d(None)).is_none(),
+        "nothing is left to read"
+    );
+    // Another slice of the lens is another dispatch.
+    let slice = Slice::loose("src".into(), strings(&["a.rs"]));
+    let other = n.cut(d(Some(slice))).unwrap();
+    assert!(other.start.is_none());
+    assert_eq!(other.files(), ["a.rs"]);
+
+    let ctx = PromptContext {
+        across: Some(Across::default()),
+        consumers: Consumers {
+            symbols: vec![listed("a.rs"), listed("b.rs")],
+            ..Consumers::default()
+        },
+        ..PromptContext::fixture("/r", "main")
+    };
+    let told = n.context(&ctx, cut.start.as_ref());
+    assert_eq!((told.base.as_str(), told.re_review), ("c1", ReScope::Fixes));
+    assert!(told.across.is_none());
+    assert_eq!(told.consumers.sites(), ["use/b.rs:1"]);
+    assert_eq!(*n.context(&ctx, None), ctx);
+    let hot = super::plan_over(&plan, Some(cut.files()));
+    assert_eq!(hot.churn, ["b.rs"]);
+    assert_eq!(super::plan_over(&plan, None).churn.len(), 2);
+}
+
+/// The lenses read at the weaker depth of the rounds that read them; the gate ran whole beside.
+#[test]
+fn a_round_leaning_on_another_read_at_the_weaker_depth() {
+    let own = Depth {
+        strict: true,
+        all_lenses: true,
+        gate: true,
+        mutants: 60,
+        extra: strings(&["reviewer"]),
+        graph: true,
+        ..Depth::default()
+    };
+    let mut n = narrow(&[], &[]);
+    let read = n.depth(own.clone());
+    assert_eq!(
+        read,
+        Depth {
+            strict: false,
+            all_lenses: false,
+            graph: false,
+            ..own.clone()
+        }
+    );
+    n.starts.clear();
+    assert_eq!(n.depth(own.clone()), own, "it leaned on nothing");
+}
+
+#[test]
+fn the_report_names_the_lenses_of_the_profile_alone() {
+    let mut n = narrow(&["rust:tests :: src", "nix:errors"], &["b.rs"]);
+    assert_eq!(
+        lines(&n, "rust", " (rust)"),
+        "Read only what changed since `c1` (rust), the rest already read in round 1: errors.\n\
+         Read the whole range (rust), as why: tests :: src.\n"
+    );
+    assert_eq!(
+        lines(&n, "nix", ""),
+        "Read the whole range, as why: errors.\n"
+    );
+    n.starts.clear();
+    assert_eq!(
+        lines(&n, "rust", ""),
+        "",
+        "every lens read the whole range as ever"
+    );
+}

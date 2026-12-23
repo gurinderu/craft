@@ -68,6 +68,10 @@ pub struct Found {
     /// Why the saving is unknown; empty when estimated or when nothing would narrow.
     #[serde(skip_serializing_if = "String::is_empty")]
     pub saving_unknown: String,
+    /// Some lens of the round read less than its range already ([`crate::narrow`]; realm
+    /// @nick/craft, node #1058).
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub narrowed: bool,
 }
 
 /// A run's shadow: the prior round it compares with, why nothing narrows when something holds the

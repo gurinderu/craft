@@ -61,7 +61,10 @@ pub(super) fn judge_with(
     let Some(prior) = run.read.shadow.prior.as_ref() else {
         return;
     };
-    let mut found = Found::default();
+    let mut found = Found {
+        narrowed: run.rounds.narrow.narrowed(),
+        ..Found::default()
+    };
     if let (Some(before), true) = (prior.read.as_ref(), run.read.shadow.held.is_empty()) {
         let ground = Ground {
             prior,

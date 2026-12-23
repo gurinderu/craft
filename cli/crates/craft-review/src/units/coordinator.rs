@@ -16,7 +16,7 @@ use crate::rounds::key;
 use crate::state::{RunState, Task, TaskKind, TaskState};
 
 /// The questions no lens got an answer to.
-fn open_questions(track: &UnitTrack) -> Vec<Value> {
+pub(super) fn open_questions(track: &UnitTrack) -> Vec<Value> {
     track
         .questions
         .iter()

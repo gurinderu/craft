@@ -4,11 +4,16 @@
 //! severity (realm @nick/craft, node #847). It goes to this round's verifiers as a finding of its
 //! own and holds the verdict only once one confirms it; a run that verifies nothing carries it
 //! open, out of the verdict, for the next round to send.
+//!
+//! So does a finding an INCOMPLETE round's verifiers never judged, when the round after it does not
+//! send every lens over the whole range again: the lens that found it is not there to find it twice
+//! ([`take_unjudged`]; realm @nick/craft, node #1058).
 
 use serde_json::Value;
 
-use super::{Chain, Fate};
+use super::{Chain, Fate, PriorFinding};
 use crate::memory::SKIPPED;
+use crate::verify::{Route, route_in};
 
 /// The marks of the round that set the prior aside, which a finding of this round does not carry,
 /// nor the record's note in its rationale.
@@ -35,6 +40,38 @@ pub(super) fn reopened_unverified(fate: Fate, tier: &str) -> bool {
     tier == SKIPPED && matches!(fate, Fate::Pending | Fate::StillOpen | Fate::Regressed)
 }
 
+/// `p` as a finding of this round, which it is from now on.
+fn handed(p: &mut PriorFinding) -> Value {
+    let mut f = p.row.finding();
+    if let Some(o) = f.as_object_mut() {
+        for k in SET_ASIDE_MARKS {
+            o.remove(k);
+        }
+        o.insert(
+            "why".into(),
+            Value::from(without_note(&p.row.why, &p.row.set_aside_note)),
+        );
+    }
+    p.fate = Fate::Reverify;
+    f
+}
+
+/// Takes each prior carried unverified that a verifier is owed at this round's depth (`light`) out
+/// of `chain`'s priors, as [`take`] does the reopened ones.
+pub(crate) fn take_unjudged(chain: &mut Chain, light: bool) -> (Vec<Value>, Option<String>) {
+    let owed = |p: &&mut PriorFinding| {
+        p.fate == Fate::Unverified && route_in(&p.row.finding(), light) != Route::Skip
+    };
+    let out: Vec<Value> = chain.priors.iter_mut().filter(owed).map(handed).collect();
+    let note = (!out.is_empty()).then(|| {
+        format!(
+            "{} finding(s) the INCOMPLETE round before left with no verifier's verdict: sent to this round's verifiers as findings of their own",
+            out.len()
+        )
+    });
+    (out, note)
+}
+
 /// Takes each reopened prior no verifier judged out of `chain`'s priors, as a finding for this
 /// round's verifiers, and the note saying so; `None` when there is none.
 pub(crate) fn take(chain: &mut Chain) -> (Vec<Value>, Option<String>) {
@@ -44,18 +81,7 @@ pub(crate) fn take(chain: &mut Chain) -> (Vec<Value>, Option<String>) {
         .iter_mut()
         .filter(|p| reopened_unverified(p.fate, &p.row.tier))
     {
-        let mut f = p.row.finding();
-        if let Some(o) = f.as_object_mut() {
-            for k in SET_ASIDE_MARKS {
-                o.remove(k);
-            }
-            o.insert(
-                "why".into(),
-                Value::from(without_note(&p.row.why, &p.row.set_aside_note)),
-            );
-        }
-        p.fate = Fate::Reverify;
-        out.push(f);
+        out.push(handed(p));
     }
     let note = (!out.is_empty()).then(|| {
         format!(

@@ -51,7 +51,9 @@ impl Covered {
     pub fn of(run: &RunState, verdict: &str) -> Option<Self> {
         let mut own = Self {
             merge_base: run.diff.merge_base.clone(),
-            depth: Depth::reached(run)?,
+            // The lenses an incomplete round before it finished read at that round's depth (realm
+            // @nick/craft, node #1058).
+            depth: run.rounds.narrow.depth(Depth::reached(run)?),
             dirty: run.diff.dirty,
             untracked: run.chain.untracked.clone(),
             brought: brought(run),

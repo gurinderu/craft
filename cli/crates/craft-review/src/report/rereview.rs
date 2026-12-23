@@ -54,6 +54,12 @@ fn round_line(state: &RunState) -> String {
             "; round {} ended INCOMPLETE, so what its lenses had not finished is read again and its findings are carried as it left them",
             prior.round
         ));
+        if let Some(why) = state.rounds.narrow.held() {
+            line.push_str(&format!(
+                "; every lens read the whole range again: {}",
+                crate::plain::line(why)
+            ));
+        }
     }
     if prior.joined {
         line.push_str(&format!(
@@ -85,7 +91,11 @@ fn entry(p: &PriorFinding) -> String {
     let r = &p.row;
     let mut e = format!(
         "- {}: **{}** `{}:{}` — {}\n",
-        label(p.fate),
+        if p.fate == Fate::Reverify && r.tier == "unverified" {
+            "Never judged by the verifiers of the INCOMPLETE round that found it: verified anew as this round's finding"
+        } else {
+            label(p.fate)
+        },
         crate::plain::line(&r.severity),
         super::shown(&r.file),
         r.line,

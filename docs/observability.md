@@ -481,8 +481,10 @@ only what the prior round did not read completely would have skipped — `pairs`
 `reasons` by count, `kept` (file reads it would still run, by why), `held` (why nothing narrows at
 all: a release, a scheduled full rescan, a dirty tree, a prior round with no read), and `savingUsd`,
 each task's price from its task ledger shared out over its files — `null` with `savingUnknown` when
-any task carries no price, never zero. The report says the same in "Would narrow (shadow)". Nothing
-is skipped: every lens still runs. A read repeats one only at the same head and range, by the same
+any task carries no price, never zero. The report says the same in "Would narrow (shadow)". The shadow
+skips nothing: every lens still runs, but for those a round after an INCOMPLETE one does not send
+again or sends over what changed since: what they did not read again is no part of the
+count, and a read that started later than its round repeats only one of the same start. A read repeats one only at the same head and range, by the same
 model tier, asked of the same host in the same way: no host says which model answered, so the
 attempt line whose answer was taken (the one answered since the task was last asked) names the
 host, its version, the host's agent the task ran on and where its prompt's body came from (`own`,

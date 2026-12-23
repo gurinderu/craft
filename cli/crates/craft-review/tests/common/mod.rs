@@ -5,6 +5,7 @@
     reason = "the fixture helpers fail the test loudly, like the tests they serve"
 )]
 
+pub mod after_incomplete;
 pub mod allowed;
 pub mod approved;
 pub mod catalogue;

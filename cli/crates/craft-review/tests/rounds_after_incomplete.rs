@@ -1,0 +1,235 @@
+//! After an INCOMPLETE round, a lens it finished reads only what changed since, and one it did not
+//! reads the whole range as ever (realm @nick/craft, node #1058).
+#![expect(
+    clippy::unwrap_used,
+    reason = "the helpers of these tests fail loudly, like the tests they serve"
+)]
+
+mod common;
+
+use common::after_incomplete::{
+    LENSES, branch, drive, incomplete, lenses, names, only, past_scout, prompt, round, whole,
+};
+use common::ids;
+use common::rounds::{at, commit, found, link_of, report};
+use serde_json::{Value, json};
+
+const FIXED: &str = "pub fn g() -> u8 { 2 }\n";
+const AGAIN: &str = "pub fn g() -> u8 { 3 }\n";
+
+fn head(done: &Value) -> String {
+    done["head"].as_str().unwrap().to_owned()
+}
+
+#[test]
+fn a_lost_lens_reads_the_whole_range_and_the_finished_ones_the_fix_commit() {
+    let (repo, runs) = (branch(), tempfile::tempdir().unwrap());
+    let r1 = head(&incomplete(repo.path(), runs.path(), |_| ()));
+    commit(repo.path(), "src/other.rs", FIXED);
+    let asked = at(repo.path(), runs.path(), "r2");
+    let s = past_scout(&asked);
+    assert_eq!(names(&s), LENSES, "{s}");
+    whole(&prompt(&s, "errors"));
+    for name in ["correctness", "intent", "tests"] {
+        let p = prompt(&s, name);
+        only(&p, &r1, "src/other.rs");
+        assert!(
+            !p.contains("src/lib.rs"),
+            "{name} is told of a file it need not read: {p}"
+        );
+    }
+    let done = drive(&asked.run_dir, s, &[], &[]);
+    let said = report(&done);
+    let short = r1.get(..12).unwrap();
+    for line in [
+        format!(
+            "Read only what changed since `{short}`, the rest already read in round 1: correctness, intent, tests."
+        ),
+        "Read the whole range, as round 1 left no complete read of it: errors.".to_owned(),
+    ] {
+        assert!(said.contains(&line), "{line}: {said}");
+    }
+}
+
+#[test]
+fn with_no_new_commit_only_the_lost_lens_is_sent() {
+    let (repo, runs) = (branch(), tempfile::tempdir().unwrap());
+    incomplete(repo.path(), runs.path(), |_| ());
+    let asked = at(repo.path(), runs.path(), "r2");
+    let s = past_scout(&asked);
+    assert_eq!(names(&s), ["errors"], "{s}");
+    whole(&prompt(&s, "errors"));
+    let done = drive(&asked.run_dir, s, &[], &[]);
+    let said = report(&done);
+    let line = "Not sent, already read in round 1, nothing of theirs changed since: correctness, intent, tests.";
+    assert!(said.contains(line), "{said}");
+}
+
+#[test]
+fn a_lens_lost_twice_reads_the_whole_range_in_the_third_round() {
+    let (repo, runs) = (branch(), tempfile::tempdir().unwrap());
+    incomplete(repo.path(), runs.path(), |_| ());
+    commit(repo.path(), "src/other.rs", FIXED);
+    let r2 = round(
+        &at(repo.path(), runs.path(), "r2"),
+        &["lens-rust-errors"],
+        &[],
+    );
+    assert_eq!(r2["verdict"], json!("INCOMPLETE"), "{r2}");
+    commit(repo.path(), "src/lib.rs", "pub fn f() -> u8 { 2 }\n");
+    let s = past_scout(&at(repo.path(), runs.path(), "r3"));
+    assert_eq!(names(&s), LENSES, "{s}");
+    whole(&prompt(&s, "errors"));
+    for name in ["correctness", "intent", "tests"] {
+        only(&prompt(&s, name), &head(&r2), "src/lib.rs");
+    }
+}
+
+#[test]
+fn a_narrowed_lens_that_is_lost_keeps_its_earlier_start() {
+    let (repo, runs) = (branch(), tempfile::tempdir().unwrap());
+    let r1 = head(&incomplete(repo.path(), runs.path(), |_| ()));
+    commit(repo.path(), "src/other.rs", FIXED);
+    let r2 = round(
+        &at(repo.path(), runs.path(), "r2"),
+        &["lens-rust-intent"],
+        &[],
+    );
+    assert_eq!(r2["verdict"], json!("INCOMPLETE"), "{r2}");
+    let s = past_scout(&at(repo.path(), runs.path(), "r3"));
+    assert_eq!(
+        names(&s),
+        ["intent"],
+        "the others read it all by round 2: {s}"
+    );
+    only(&prompt(&s, "intent"), &r1, "src/other.rs");
+}
+
+/// A lens not sent, as nothing of its part changed, is still read through the later head.
+#[test]
+fn a_lens_not_sent_is_not_sent_again_after_a_second_incomplete_round() {
+    let (repo, runs) = (branch(), tempfile::tempdir().unwrap());
+    let lost = ["lens-rust-errors", "lens-rust-tests"];
+    round(&at(repo.path(), runs.path(), "r1"), &lost, &[]);
+    round(&at(repo.path(), runs.path(), "r2"), &lost[..1], &[]);
+    let asked = at(repo.path(), runs.path(), "r3");
+    let s = past_scout(&asked);
+    assert_eq!(names(&s), ["errors"], "{s}");
+    let said = report(&drive(&asked.run_dir, s, &[], &[]));
+    for line in [
+        "already read in round 1, nothing of theirs changed since: correctness, intent.",
+        "already read in round 2, nothing of theirs changed since: tests.",
+    ] {
+        assert!(said.contains(line), "{line}: {said}");
+    }
+}
+
+/// A round whose every lens task died stopped, to be resumed: its link says nothing of its lenses.
+#[test]
+fn a_stopped_round_is_followed_by_one_that_reads_the_whole_range() {
+    let (repo, runs) = (branch(), tempfile::tempdir().unwrap());
+    incomplete(repo.path(), runs.path(), |_| ());
+    let asked = at(repo.path(), runs.path(), "r2");
+    let s = past_scout(&asked);
+    let stopped = drive(&asked.run_dir, s, &["lens-rust-errors"], &[]);
+    assert!(
+        stopped.get("stopped").is_some_and(|v| !v.is_null()),
+        "{stopped}"
+    );
+    let s = past_scout(&at(repo.path(), runs.path(), "r3"));
+    assert_eq!(names(&s), LENSES, "{s}");
+}
+
+#[test]
+fn a_lost_verifier_is_asked_again_and_no_lens_is() {
+    let (repo, runs) = (branch(), tempfile::tempdir().unwrap());
+    let high = [
+        found("High", "RS-X", "X: f returns 1"),
+        found("High", "RS-Y", "Y: f has no error path"),
+    ];
+    let r1 = round(&at(repo.path(), runs.path(), "r1"), &["verify-0-"], &high);
+    assert_eq!(r1["verdict"], json!("Block (INCOMPLETE)"), "{r1}");
+    let asked = at(repo.path(), runs.path(), "r2");
+    let s = past_scout(&asked);
+    assert!(lenses(&s).is_empty(), "{s}");
+    let sent = ids(&s);
+    assert!(
+        !sent.is_empty() && sent.iter().all(|id| id.starts_with("verify-")),
+        "{sent:?}"
+    );
+    let done = drive(&asked.run_dir, s, &[], &[]);
+    assert_eq!(done["verdict"], json!("Block"), "{done}");
+    assert_eq!(done["findings"].as_array().unwrap().len(), 1, "{done}");
+    let said = report(&done);
+    assert!(
+        said.contains("1 finding(s) the INCOMPLETE round before left with no verifier's verdict"),
+        "{said}"
+    );
+    assert!(
+        said.contains("Never judged by the verifiers of the INCOMPLETE round that found it"),
+        "{said}"
+    );
+    let link = link_of(&asked.run_dir);
+    let rows = link["ledger"].as_array().unwrap();
+    assert_eq!(rows.len(), 2, "{link}");
+    assert!(
+        rows.iter().all(|r| r["tier"] == json!("confirmed")),
+        "{link}"
+    );
+}
+
+#[test]
+fn a_narrowed_round_never_approves() {
+    let (repo, runs) = (branch(), tempfile::tempdir().unwrap());
+    incomplete(repo.path(), runs.path(), |_| ());
+    let done = round(&at(repo.path(), runs.path(), "r2"), &[], &[]);
+    assert_eq!(done["verdict"], json!("Warning"), "{done}");
+    let line = done["line"].as_str().unwrap();
+    assert!(
+        line.contains("some of whose lenses were not sent over what that round had read"),
+        "{line}"
+    );
+}
+
+#[test]
+fn a_narrowed_round_still_blocks_and_still_ends_incomplete() {
+    let (repo, runs) = (branch(), tempfile::tempdir().unwrap());
+    incomplete(repo.path(), runs.path(), |_| ());
+    commit(repo.path(), "src/other.rs", FIXED);
+    let mut high = found("High", "RS-X", "X: g returns 2");
+    high["file"] = json!("src/other.rs");
+    let done = round(
+        &at(repo.path(), runs.path(), "r2"),
+        &["lens-rust-errors"],
+        &[high],
+    );
+    assert_eq!(done["verdict"], json!("Block (INCOMPLETE)"), "{done}");
+}
+
+#[test]
+fn the_round_after_a_narrowed_one_builds_on_it() {
+    let (repo, runs) = (branch(), tempfile::tempdir().unwrap());
+    incomplete(repo.path(), runs.path(), |_| ());
+    commit(repo.path(), "src/other.rs", FIXED);
+    let r2 = round(&at(repo.path(), runs.path(), "r2"), &[], &[]);
+    // Nothing new: the verdict stands and no lens runs.
+    let same = craft_review::step::start(&at(repo.path(), runs.path(), "r3")).unwrap();
+    assert_eq!(
+        (&same["done"], &same["verdict"]),
+        (&json!(true), &json!("Warning")),
+        "{same}"
+    );
+    commit(repo.path(), "src/other.rs", AGAIN);
+    let s = past_scout(&at(repo.path(), runs.path(), "r4"));
+    assert_eq!(names(&s), LENSES, "{s}");
+    for (name, p) in lenses(&s) {
+        assert!(
+            p.contains(&format!("--merge-base '{}'", head(&r2))),
+            "{name}: {p}"
+        );
+        assert!(
+            !p.contains(":(literal)"),
+            "an ordinary round over fix commits: {p}"
+        );
+    }
+}

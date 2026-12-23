@@ -46,6 +46,7 @@ mod js;
 pub mod ledger;
 mod lens_signal;
 pub mod memory;
+mod narrow;
 pub mod optional;
 #[cfg(test)]
 mod parity;
