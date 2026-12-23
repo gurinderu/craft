@@ -8,7 +8,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
 use super::{GraphError, RECHECK, Ready};
-use crate::consumers::cbm::{CbmError, Functions};
+use crate::consumers::cbm::{CbmError, Functions, quotable};
 use crate::gate::lines::Lines;
 
 /// How many changed files' functions are read.
@@ -102,9 +102,9 @@ fn budget_said(why: CbmError) -> GraphError {
 }
 
 /// The numbers of every function whose span holds a changed line of `changed`, file by file within
-/// the graph's budget; a file the index left out, one past [`FILES_MAX`], one whose question
-/// failed after the first or one [`unread_why`] names is named as unread, one the graph answered
-/// no function for as empty.
+/// the graph's budget; a file the index left out, one no question can name, one past [`FILES_MAX`],
+/// one whose question failed after the first or one [`unread_why`] names is named as unread, one
+/// the graph answered no function for as empty.
 ///
 /// # Errors
 /// When the first question gets no answer, the index moved while they were asked (node #533), or
@@ -119,6 +119,8 @@ pub(in crate::consumers) fn graph_metrics(r: &Ready, changed: &Lines) -> Result<
         }
         let skip = if r.index.leaves_out(file) {
             Some("not indexed by the graph".to_owned())
+        } else if !quotable(file) {
+            Some("its path cannot be quoted".to_owned())
         } else if asked == FILES_MAX {
             Some(format!("past the {FILES_MAX}-file limit"))
         } else {

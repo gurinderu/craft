@@ -87,8 +87,8 @@ pub(super) fn kept_records(list: &[Value], paths: &[String], max: usize) -> Vec<
     }
     let key = |i: usize| {
         let o = list.get(i).and_then(Value::as_object);
-        let scope = o.map(|o| text(o.get("scope"))).unwrap_or_default();
-        let date = o.map(|o| text(o.get("date"))).unwrap_or_default();
+        let scope = o.map_or_default(|o| text(o.get("scope")));
+        let date = o.map_or_default(|o| text(o.get("date")));
         (
             closeness(&scope, paths),
             Reverse(scope_parts(&scope).len()),

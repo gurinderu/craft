@@ -36,6 +36,7 @@ mod text;
 pub use graph::{
     GraphError, Measured, Whole, craft_project, graph_found, graph_of, is_test_file, whole_graph,
 };
+pub(crate) use kept::there;
 pub use make::{build, build_for_metrics, of_checkout};
 pub use save::{keep, prepare};
 pub use section::{gap_line, section};
@@ -97,6 +98,10 @@ pub struct Consumers {
     /// that run kept it (realm @nick/craft, node #89): the report's alone, never a lens's brief.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub graph_reused: String,
+    /// Whether a later run of this head asks the graph again and may get more: it was not ready, or
+    /// failed a question, or the time cut one and its answer could not be kept for this head.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub graph_again: bool,
     /// Whether the binary brought the graph's index to this checkout, ready to ask: the consumers
     /// list's source, and the metrics lenses' gate (realm @nick/craft, node #529).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
@@ -166,6 +171,13 @@ impl Consumers {
     #[must_use]
     pub fn is_empty(&self) -> bool {
         *self == Self::default()
+    }
+
+    /// Whether the code graph said all it says of this head, a part of the change it never answers
+    /// for included, or there was nothing to ask it.
+    #[must_use]
+    pub fn graph_answered(&self) -> bool {
+        self.failed.is_empty() && !self.graph_again
     }
 
     /// How many lines the list holds.

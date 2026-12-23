@@ -53,6 +53,5 @@ fn flags(s: &MutantsSection) -> Vec<String> {
     }
     s.budget_secs
         .filter(|b| *b > 0)
-        .map(|b| vec!["--mutants-budget".to_owned(), b.to_string()])
-        .unwrap_or_default()
+        .map_or_default(|b| vec!["--mutants-budget".to_owned(), b.to_string()])
 }

@@ -109,8 +109,7 @@ pub fn rule_sources(top: &Path, head: &str, paths: &[String]) -> Vec<(String, St
         .map(|p| {
             let source = blobs.by_path.get(p).cloned().unwrap_or_else(|| {
                 std::fs::read(top.join(p))
-                    .map(|b| format!("file:{}", hex(&Sha256::digest(&b))))
-                    .unwrap_or_default()
+                    .map_or_default(|b| format!("file:{}", hex(&Sha256::digest(&b))))
             });
             (p.clone(), source)
         })

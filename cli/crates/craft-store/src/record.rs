@@ -13,9 +13,7 @@ pub const SEVERITIES: [&str; 5] = ["Critical", "High", "Medium", "Low", "Info"];
 
 /// `String(v || '')`.
 fn or_empty(v: Option<&Js>) -> JsString {
-    v.filter(|v| v.truthy())
-        .map(Js::to_js_text)
-        .unwrap_or_default()
+    v.filter(|v| v.truthy()).map_or_default(Js::to_js_text)
 }
 
 /// `titleShingle`: the title's lower-cased words of letters and digits, sorted.

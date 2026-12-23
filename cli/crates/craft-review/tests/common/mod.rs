@@ -6,6 +6,7 @@
 )]
 
 pub mod allowed;
+pub mod approved;
 pub mod catalogue;
 pub mod cbm;
 pub mod commits;
@@ -14,11 +15,14 @@ pub mod consumers;
 pub mod exe;
 pub mod flag;
 pub mod markdown;
+pub mod periodic;
 pub mod post;
 pub mod pr_gh;
 #[path = "../../../../test-support/private_tmp.rs"]
 pub mod private_tmp;
+pub mod rebased;
 pub mod remembered;
+pub mod restart;
 pub mod rounds;
 pub mod topic;
 pub mod workspace;
@@ -122,6 +126,7 @@ pub fn opts(repo: &Path, run: &Path) -> StartOptions {
         chain_gh: None,
         worktrees: None,
         runtime: None,
+        models: None,
         driven: None,
         cancel: craft_review::cancel::Cancel::default(),
     }

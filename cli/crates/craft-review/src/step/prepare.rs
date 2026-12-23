@@ -32,6 +32,8 @@ pub(super) fn choose_units(cwd: &Path, asked: bool, run: &mut RunState, profiles
 /// The extra lenses the run is asked for, discovered among the session project's agents when it
 /// asks for discovery and goes on to its lenses; a run ending here says they did not run.
 pub(super) fn choose_extra(cwd: &Path, opts: &StartOptions, run: &mut RunState) {
+    // By the depth asked: a periodic re-read run light does not add the repository's own reviewers
+    // a full review left out (realm @nick/craft, node #1057).
     run.extra = extra::request(opts.extra_lenses.as_deref(), opts.light);
     // The reviewer's allowed list says what runs before anything is discovered or run, and names
     // what it cuts, or under `--all-lenses` would cut, even of a run ending here (realm

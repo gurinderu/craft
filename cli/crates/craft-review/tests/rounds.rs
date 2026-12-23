@@ -334,25 +334,22 @@ fn every_full_every_th_round_reviews_the_whole_diff_again() {
         ],
     );
     let done = drive(&runs.join("r2"), s, &[], &[]);
-    assert_eq!(done["verdict"], json!("Approve"));
+    // The periodic re-read runs light, whose clean verdict is a Warning (realm @nick/craft, node
+    // #1057).
+    assert_eq!(done["verdict"], json!("Warning"));
     assert_eq!(done["reReview"]["scope"], json!("rescan"));
+    assert_eq!(done["reReview"]["lightened"], json!(true));
 }
 
 #[test]
-fn a_round_with_no_fix_since_the_last_reviews_the_whole_diff_and_a_detached_head_chains_nothing() {
+fn a_round_with_no_fix_since_the_last_runs_no_lens_and_a_detached_head_chains_nothing() {
     let repo = fixture(true);
     let (_keep, runs) = runs();
     round_one(repo.path(), &runs);
+    // Nothing changed since round 1: no lens, its verdict stands (realm @nick/craft, node #1054).
     let s = step::start(&at(repo.path(), &runs, "r2")).unwrap();
-    assert_contains_all(
-        &prompt_of(&s["tasks"][0]),
-        &["git diff --stat 'origin/main'...HEAD"],
-    );
-    let st = std::fs::read_to_string(runs.join("r2/state.json")).unwrap();
-    assert!(
-        st.contains("nothing changed since the prior round's head"),
-        "{st}"
-    );
+    assert_eq!((&s["done"], &s["verdict"]), (&json!(true), &json!("Block")));
+    assert_eq!(s["reReview"]["unchanged"]["round"], json!(1));
 
     git(repo.path(), &["checkout", "-q", "--detach"]);
     let s = step::start(&at(repo.path(), &runs, "r3")).unwrap();

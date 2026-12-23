@@ -11,12 +11,15 @@ use super::{
 use crate::opencode::OpenCode;
 use crate::{AgentBackend, AgentRequest, settle_stops};
 
+// The workspace's one way to write an executable a test then runs (realm @nick/craft, node #489).
+#[cfg(unix)]
+#[path = "../../../../test-support/exe.rs"]
+mod exe;
+
 #[cfg(unix)]
 fn write_script(dir: &Path, name: &str, body: &str) -> PathBuf {
-    use std::os::unix::fs::PermissionsExt;
     let path = dir.join(name);
-    std::fs::write(&path, format!("#!/bin/sh\n{body}\n")).unwrap();
-    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+    exe::write_executable(&path, &format!("#!/bin/sh\n{body}\n")).unwrap();
     path
 }
 
@@ -228,6 +231,7 @@ async fn server_starts_passes_flags_to_every_command_and_shuts_down_cleanly() {
             cwd: dir.path().to_path_buf(),
             needs_skills: false,
             extra_read_files: Vec::new(),
+            extra_read_dirs: Vec::new(),
         })
         .await
         .unwrap();

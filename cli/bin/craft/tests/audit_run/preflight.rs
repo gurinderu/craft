@@ -728,10 +728,7 @@ fn start_audit_and_sigkill(b: &Bench, inconclusive: bool, answer_all: bool) -> V
 fn assert_audit_resumed(b: &Bench, out: &std::process::Output, inconclusive: bool) {
     let warning = "preflight: Codex's own model could not be checked before its first task";
     let state = read(&b.path("run/state.json"));
-    let degraded = state["degraded"]
-        .as_array()
-        .map(Vec::as_slice)
-        .unwrap_or_default();
+    let degraded = state["degraded"].as_array().map_or_default(Vec::as_slice);
     let said = stdout(out);
     assert_eq!(craft_step::noted::left(&b.path("run")), None);
     let matches = degraded

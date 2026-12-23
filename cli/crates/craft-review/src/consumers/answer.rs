@@ -19,6 +19,11 @@ pub(super) struct Answer {
     pub(super) skipped: String,
     pub(super) read: Option<graph::Read>,
     pub(super) metrics_failed: String,
+    /// Whether a later run of the same head asks again and may get more: a question failed, or the
+    /// time cut one and the answer is not kept ([`super::kept`] says once it is). What the graph
+    /// leaves out of every answer is none of it. Never kept, as no such answer is.
+    #[serde(skip)]
+    pub(super) again: bool,
     /// The commit the index named when it was found ready: never kept, only checked before a keep.
     #[serde(skip)]
     pub(super) head: String,
@@ -30,8 +35,12 @@ pub(super) struct Answer {
 /// output unread, an error or no answer from it, an index another run moved or one not read again
 /// after the questions, a stop — is this host's at this moment, asked again next run.
 fn lasting(why: &GraphError) -> bool {
-    matches!(why, GraphError::Spent { .. } | GraphError::NoNumbers)
-        || matches!(why, GraphError::Cbm(e) if e.of_time())
+    matches!(why, GraphError::NoNumbers) || timed(why)
+}
+
+/// Whether the time cut the question that failed `why`.
+fn timed(why: &GraphError) -> bool {
+    matches!(why, GraphError::Spent { .. }) || matches!(why, GraphError::Cbm(e) if e.of_time())
 }
 
 /// Whether an answer a question failed `why` in may be kept: a graph holding no numbers stands
@@ -47,6 +56,7 @@ impl Answer {
     pub(super) fn stopped() -> Self {
         Self {
             skipped: crate::cancel::STOPPED.to_owned(),
+            again: true,
             ..Self::default()
         }
     }
@@ -54,7 +64,8 @@ impl Answer {
     /// What asking `ready` of `found` (and, when `metrics`, of the numbers `changed` touches) came
     /// to, and whether it may be kept for a later run of the same head: only an index that was
     /// ready, whose every question answered, or failed in a way [`keeps`] keeps. The answer
-    /// carries the commit the index named, which a keep checks against the key's head.
+    /// carries the commit the index named, which a keep checks against the key's head, and reads as
+    /// asked again when the time cut it, until it is kept.
     pub(super) fn of(
         ready: Result<Ready, GraphError>,
         found: &[Symbol],
@@ -64,10 +75,10 @@ impl Answer {
         let r = match ready {
             Ok(r) => r,
             Err(why) => {
-                let skipped = why.to_string();
                 return (
                     Self {
-                        skipped,
+                        skipped: why.to_string(),
+                        again: !matches!(why, GraphError::NothingToAsk),
                         ..Self::default()
                     },
                     false,
@@ -91,6 +102,7 @@ impl Answer {
         if let Some(Ok(r)) = &read {
             later.extend(&r.failed);
         }
+        let mut cut = later.iter().any(|why| why.of_time());
         let mut keep = later
             .into_iter()
             .all(|why| keeps(&GraphError::Cbm(why.clone()), unsettled));
@@ -98,6 +110,7 @@ impl Answer {
             // An index that moved meanwhile may be another checkout's now.
             out.indexed &= !matches!(why, GraphError::Moved { .. });
             keep &= keeps(&why, unsettled);
+            cut |= timed(&why);
             why.to_string()
         };
         let (callers, skipped) = match asked {
@@ -113,6 +126,7 @@ impl Answer {
         out.skipped = skipped;
         out.read = read;
         out.metrics_failed = metrics_failed;
+        out.again = cut || !keep;
         (out, keep)
     }
 
@@ -137,6 +151,7 @@ impl Answer {
         }
         out.metrics_failed = self.metrics_failed;
         out.graph_indexed = self.indexed;
+        out.graph_again = self.again;
     }
 }
 

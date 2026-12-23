@@ -21,7 +21,7 @@ fn every_case_is_answered_as_the_workflow_answered_it() {
         let out = with_answer(c["step"].clone());
         let want = c["answer"].as_str();
         assert_eq!(out.get("answer").and_then(Value::as_str), want, "{name}");
-        let mut rest = out.clone();
+        let mut rest = out;
         if let Some(o) = rest.as_object_mut() {
             o.remove("answer");
         }

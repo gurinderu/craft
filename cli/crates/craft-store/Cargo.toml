@@ -24,4 +24,5 @@ windows-sys = { workspace = true, features = ["Win32_System_LibraryLoader"] }
 workspace = true
 
 [dev-dependencies]
+proptest.workspace = true
 tempfile.workspace = true

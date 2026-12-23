@@ -167,3 +167,27 @@ fn a_held_exit_over_an_unreadable_runbook_says_its_gap_once() {
     );
     assert_eq!(line.matches("never Approve").count(), 1, "{line}");
 }
+
+/// Strict mode blocks on a confirmed maintainability finding spelled exactly Medium or above, and on
+/// no other Medium.
+#[test]
+fn strict_mode_escalates_a_confirmed_maintainability_finding_alone() {
+    for (strict, source, severity, tier, want) in [
+        (true, "maintainability", "Medium", "confirmed", "Block"),
+        (true, "errors", "Medium", "confirmed", "Warning"),
+        (true, "maintainability", "medium", "confirmed", "Warning"),
+        (true, "maintainability", "Low", "confirmed", "Approve"),
+        (true, "maintainability", "Medium", "suspected", "Approve"),
+        (false, "maintainability", "Medium", "confirmed", "Warning"),
+        (false, "errors", "HIGH", "confirmed", "Block"),
+    ] {
+        let mut s = state(&json!([]), &[]);
+        s.context.strict = strict;
+        s.settled = vec![json!({"source": source, "severity": severity, "tier": tier})];
+        assert_eq!(
+            verdict(&s),
+            want,
+            "strict {strict}, {source} {severity} {tier}"
+        );
+    }
+}

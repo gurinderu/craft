@@ -27,6 +27,7 @@ fn request(id: &str) -> AgentRequest {
         cwd: PathBuf::from("/repo"),
         needs_skills: true,
         extra_read_files: Vec::new(),
+        extra_read_dirs: Vec::new(),
     }
 }
 
@@ -1080,9 +1081,8 @@ async fn the_plugin_s_reply_lines_read_as_their_cases_say() {
                     read["agent"].as_str(),
                     "{name}"
                 );
-                let models: Vec<&str> = identity
-                    .map(|i| i.models.iter().map(String::as_str).collect())
-                    .unwrap_or_default();
+                let models: Vec<&str> =
+                    identity.map_or_default(|i| i.models.iter().map(String::as_str).collect());
                 assert_eq!(json!(models), read["models"], "{name}");
                 assert_eq!(
                     identity.map(|i| i.source.as_str()),

@@ -235,7 +235,7 @@ fn held<P: Protocol>(
     r: &Running,
     run: Option<String>,
 ) -> Answer {
-    let hint = r.run.as_deref().map(|run| d.hint(run)).unwrap_or_default();
+    let hint = r.run.as_deref().map_or_default(|run| d.hint(run));
     Answer {
         text: with_notes(
             &stopped_answer(why),
@@ -313,8 +313,7 @@ fn signalled<P: Protocol>(d: &Driver<'_, P>, code: u8, caught: &Caught, r: &mut 
         Caught::Starting(_) => FRESH.to_owned(),
         Caught::Running => run
             .as_deref()
-            .map(|run| resume_hint(&(d.again)(run)))
-            .unwrap_or_default(),
+            .map_or_default(|run| resume_hint(&(d.again)(run))),
     };
     Answer {
         text: with_notes(

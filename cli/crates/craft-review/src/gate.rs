@@ -233,7 +233,7 @@ pub struct Gate {
     pub unread_lines: String,
     /// The mutants of the change, while they run beside the lens rounds ([`mutants`]); none when
     /// none were launched.
-    #[serde(skip_serializing_if = "mutants::Mutants::is_none")]
+    #[serde(skip_serializing_if = "mutants::Mutants::says_nothing")]
     pub mutants: mutants::Mutants,
     /// Whether it judged a whole scope rather than a change ([`run_whole`]): what its report and
     /// exit say of what it did not do. Optional, so a review's gate reads as one of a change.
@@ -295,6 +295,13 @@ impl Gate {
                 self.unread_lines
             )
         })
+    }
+
+    /// Whether it answered, red or green, for every part of the change it has a gate for: not one
+    /// skipped, nor one a track of which came out unknown.
+    #[must_use]
+    pub fn answered(&self) -> bool {
+        self.skipped.is_empty() && self.tracks.iter().all(|t| t.status != Status::Unknown)
     }
 
     /// The provenance a verifier of `profile`'s finding is told, '' when its profile had no gate.

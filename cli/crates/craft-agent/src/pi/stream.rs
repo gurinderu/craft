@@ -142,8 +142,7 @@ pub(super) fn words(stdout: &str) -> String {
         .filter(|e| e.get("type").and_then(Value::as_str) == Some("message_end"))
         .filter_map(|e| e.get("message").cloned())
         .rfind(|m| m["role"] == "assistant")
-        .map(|m| message_text(&m).trim().to_owned())
-        .unwrap_or_default()
+        .map_or_default(|m| message_text(&m).trim().to_owned())
 }
 
 /// Whether pi printed a JSON event.

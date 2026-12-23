@@ -7,18 +7,15 @@
 //! test (`testGap` `missing`: no test pins the behaviour at all), itself or any finding merged into
 //! it, is never held, whatever its votes say.
 
+use craft_kernel::verdict::{HarmLevel, Severity, hold_test_strength, strict_majority};
 use serde_json::{Map, Value};
 
-use super::{note, severity_rank, text};
+use super::{note, text};
 
 /// The verifier's answer: the finding is only a test weaker than it could be, the code correct.
 const VOTE: &str = "testStrengthOnly";
 /// The settled finding's mark that a strict majority of its verifiers answered so.
 pub(crate) const MARK: &str = "testStrengthAtCorrectCode";
-/// The most such a finding is allowed.
-const HELD: &str = "Low";
-/// The harm levels a finding naming one keeps its severity at, held or not.
-const NEVER_HELD: [&str; 2] = ["security", "data-loss"];
 /// The test gap that is no test at all, never held.
 const MISSING: &str = "missing";
 /// A merged finding's mark that one of its members was a missing test, whatever its base's own
@@ -48,7 +45,7 @@ pub(crate) fn judged(votes: &[&Value]) -> bool {
         .iter()
         .filter(|v| v.get(VOTE).and_then(Value::as_bool) == Some(true))
         .count();
-    yes * 2 > votes.len()
+    strict_majority(yes, votes.len())
 }
 
 /// `f` without the mark, which only its verifiers' votes may set: a lens never sets it.
@@ -78,25 +75,28 @@ fn names_kept_harm(f: &Value) -> bool {
     text(f, "harmLevel")
         .into_iter()
         .chain(claimed)
-        .any(|l| NEVER_HELD.contains(&l))
+        .any(|l| HarmLevel::parse(l).is_some_and(HarmLevel::is_never_held))
 }
 
 /// `f` held at Low, with a note saying why, when it carries the mark, sits above Low, names no
 /// security or data-loss harm and is not a missing test, nor merged from one; else unchanged.
 pub(crate) fn hold(f: &Value) -> Value {
     let severity = text(f, "severity").unwrap_or("");
-    let above = severity_rank(severity)
-        .zip(severity_rank(HELD))
-        .is_some_and(|(at, held)| at < held);
-    if f.get(MARK) != Some(&Value::Bool(true)) || !above || names_kept_harm(f) || is_missing(f) {
+    let Some(raw) = Severity::parse(severity) else {
+        return f.clone();
+    };
+    let marked = f.get(MARK) == Some(&Value::Bool(true));
+    let held = hold_test_strength(raw, marked, names_kept_harm(f), is_missing(f));
+    if held == raw {
         return f.clone();
     }
+    let held_str = held.as_str();
     let mut out = f.as_object().cloned().unwrap_or_default();
-    out.insert("severity".into(), Value::String(HELD.into()));
+    out.insert("severity".into(), Value::String(held_str.into()));
     note(
         &mut out,
         &format!(
-            "held at {HELD} from {severity}: test strength at correct code — its verifiers judged the code it covers correct and the finding's whole content a test weaker than it could be, so it does not hold the verdict"
+            "held at {held_str} from {severity}: test strength at correct code — its verifiers judged the code it covers correct and the finding's whole content a test weaker than it could be, so it does not hold the verdict"
         ),
     );
     Value::Object(out)

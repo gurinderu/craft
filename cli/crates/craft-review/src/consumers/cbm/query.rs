@@ -24,6 +24,11 @@ pub(super) fn quoted(s: &str) -> Option<String> {
     ))
 }
 
+/// Whether a question can name the path `file` ([`quoted`]).
+pub(in crate::consumers) fn quotable(file: &str) -> bool {
+    quoted(file).is_some()
+}
+
 /// Which callers one query asks for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Callers {

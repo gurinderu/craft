@@ -58,7 +58,14 @@ pub fn found(severity: &str, rule: &str, title: &str) -> Value {
 
 /// Answers every task until the run is done: round 1's errors lens reports `first`, every
 /// verifier confirms, every adjudicator answers `still-open`.
-pub fn drive(run: &Path, mut s: Value, first: &[Value]) -> Value {
+pub fn drive(run: &Path, s: Value, first: &[Value]) -> Value {
+    judged(run, s, first, false)
+}
+
+/// [`drive`], or, with `cleared`, every verifier refuting, every adjudicator answering `resolved`
+/// and no red team breaking it: the run leaves nothing open. A batch of findings is one finding.
+pub fn judged(run: &Path, mut s: Value, first: &[Value], cleared: bool) -> Value {
+    let status = if cleared { "resolved" } else { "still-open" };
     while s["done"] == json!(false) {
         let mut answers = serde_json::Map::new();
         for id in ids(&s) {
@@ -70,13 +77,25 @@ pub fn drive(run: &Path, mut s: Value, first: &[Value]) -> Value {
                     rest.split('-').next().unwrap(),
                     if mine { first } else { &[] },
                 )
+            } else if id.starts_with("extra-") {
+                lens("x", &[])
             } else if id.starts_with("dedup-") {
                 json!({"groups": []})
+            } else if id == "memory-recall" {
+                super::remembered::nothing()
+            } else if id.starts_with("critic-") {
+                json!({"missingLenses": [], "notes": "coverage complete"})
             } else if id.starts_with("adjudicate-") {
-                json!({"status": "still-open", "currentLine": 1, "note": "", "invariant": "i", "attack": ""})
+                json!({"status": status, "currentLine": 1, "note": "", "invariant": "i", "attack": ""})
+            } else if id.starts_with("red-team-") {
+                json!({"defeated": false, "attack": ""})
+            } else if id.starts_with("verify-batch-") {
+                let mut one = super::verdict(cleared);
+                one["index"] = json!(0);
+                json!({"verdicts": [one]})
             } else {
                 assert!(id.starts_with("verify-"), "{id}");
-                super::verdict(false)
+                super::verdict(cleared)
             };
             answers.insert(id, a);
         }
@@ -114,4 +133,34 @@ pub fn round_one(repo: &Path, runs: &Path) -> String {
 /// The round link the run in `run` left.
 pub fn link_of(run: &Path) -> Value {
     serde_json::from_str(&std::fs::read_to_string(run.join("round.json")).unwrap()).unwrap()
+}
+
+/// Runs `asked` as a finished round whose lenses found nothing.
+pub fn clean_round(asked: &StartOptions) -> Value {
+    let done = drive(&asked.run_dir, step::start(asked).unwrap(), &[]);
+    assert_eq!(done["done"], json!(true), "{done}");
+    done
+}
+
+/// Asserts `s` is a finished step that handed out no task.
+#[track_caller]
+pub fn ended_at_once(s: &Value) {
+    assert_eq!(s["done"], json!(true), "{s}");
+    assert!(s.get("tasks").is_none(), "{s}");
+    assert_eq!(s["lensRounds"], json!([]), "{s}");
+}
+
+/// Starts `asked`, a round nothing changed before, and asserts it reads the whole diff again and
+/// says it does because of `why`; its first step.
+#[track_caller]
+pub fn read_again(asked: &StartOptions, why: &str) -> Value {
+    let s = step::start(asked).unwrap();
+    let state = std::fs::read_to_string(asked.run_dir.join("state.json")).unwrap();
+    let state: Value = serde_json::from_str(&state).unwrap();
+    assert_eq!(s["done"], json!(false), "{why}: {s}");
+    assert_eq!(state["context"]["reReview"], json!("rescan"), "{why}");
+    assert_eq!(state["chain"].get("unchanged"), None, "{why}");
+    let said = state["chain"]["rescan"].as_str().unwrap();
+    assert!(said.contains(why), "{why}: {said}");
+    s
 }

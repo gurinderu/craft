@@ -26,6 +26,14 @@ fn round_line(state: &RunState) -> String {
     let head = short(&prior.head);
     let from = short(prior.read_from());
     let dir = crate::plain::line(&prior.dir);
+    if let Some(u) = &c.unchanged {
+        return format!(
+            "round {} of this branch, which found nothing changed since round {1} at `{head}` (run {dir}): no lens ran; round {1}'s verdict was {2}, and its findings stay as it left them",
+            c.round,
+            prior.round,
+            crate::plain::line(&u.verdict)
+        );
+    }
     let scope = match (&state.context.re_review, &c.rescan) {
         (ReScope::Fixes, _) => format!("its lenses reviewed only the fix commits since `{from}`"),
         (_, Some(why)) => format!(
@@ -38,6 +46,9 @@ fn round_line(state: &RunState) -> String {
         "round {} of this branch, building on round {} at `{head}` (run {dir}); {scope}",
         c.round, prior.round
     );
+    if c.lightened {
+        line.push_str("; this periodic re-read ran at light depth, not the full depth asked");
+    }
     if prior.incomplete {
         line.push_str(&format!(
             "; round {} ended INCOMPLETE, so what its lenses had not finished is read again and its findings are carried as it left them",
@@ -95,7 +106,7 @@ pub(crate) fn section(state: &RunState) -> String {
     let mut out = format!("## Re-review\n\nThis is {}.\n", rereview_line(state));
     if c.prior.is_none() {
         if let Some(n) = &c.not_carried {
-            out.push_str(&not_carried(n));
+            out.push_str(&not_carried(n, false));
         }
         out.push('\n');
         return out;
@@ -109,6 +120,12 @@ pub(crate) fn section(state: &RunState) -> String {
         out.push_str(&entry(p));
     }
     if !c.priors.is_empty() {
+        out.push('\n');
+    }
+    // Kept by the INCOMPLETE link this round builds on, or past the restart marker it stepped over
+    // to join its chain (realm @nick/craft, node #1059).
+    if let Some(n) = &c.not_carried {
+        out.push_str(&not_carried(n, true));
         out.push('\n');
     }
     out.push_str(&super::dropped::outside(state));
@@ -186,6 +203,51 @@ mod tests {
         let e = entry(&p);
         assert!(e.contains("**High ## Fake**"), "{e:?}");
         assert!(!e.contains('\u{1b}'), "{e:?}");
+    }
+
+    /// A round building on an INCOMPLETE link that kept the summary of findings a rewrite left
+    /// off the history names them again, saying none was judged (realm @nick/craft, node #1059).
+    #[test]
+    fn a_round_on_a_link_that_kept_unjudged_findings_names_them_again() {
+        let mut s: RunState = serde_json::from_value(serde_json::json!({
+            "version": crate::state::STATE_VERSION,
+            "context": {"repo": "/r", "base": "origin/main", "spec": "", "craftRoot": null, "craftVersion": null, "reReview": "fixes"},
+            "diff": {"base": "origin/main", "mergeBase": "abc", "head": "def", "dirty": false, "files": [], "stat": "", "log": ""},
+            "tracks": [], "light": false, "phase": "done", "tasks": [],
+            "rounds": {"round": 1, "pool": [], "yields": [], "expected": [], "returned": [], "failures": {}},
+            "findings": [], "settled": [], "notes": [], "notRun": []
+        }))
+        .unwrap();
+        s.chain.round = 3;
+        s.chain.prior = Some(crate::rereview::PriorRun {
+            dir: "/runs/r2".into(),
+            round: 2,
+            head: "def".into(),
+            incomplete: true,
+            ..crate::rereview::PriorRun::default()
+        });
+        s.chain.not_carried = Some(crate::rereview::NotCarried {
+            run: "/runs/r1".into(),
+            round: 1,
+            head: "0123456789abcdef".into(),
+            open: 2,
+            severe: vec![crate::rereview::Unread {
+                severity: "High".into(),
+                file: "src/lib.rs".into(),
+                line: 1,
+                title: "X: f returns 1".into(),
+            }],
+            earlier: None,
+        });
+        let out = section(&s);
+        assert!(
+            out.contains("Not carried: 2 open finding(s) (1 Medium+) of round 1 at `0123456789ab` (run /runs/r1); the chain this run continues does not carry them, so none of them was judged here.\n"),
+            "{out}"
+        );
+        assert!(
+            out.contains("- **High** `src/lib.rs:1` — X: f returns 1\n"),
+            "{out}"
+        );
     }
 
     #[test]

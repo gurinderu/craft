@@ -84,11 +84,11 @@ fn touches(
     (file, was): (&str, &str),
     (new, old): (Option<&str>, Option<&str>),
 ) -> bool {
-    let new_steps = new.map(step_lines).unwrap_or_default();
+    let new_steps = new.map_or_default(step_lines);
     let Some(c) = change else {
         return !new_steps.is_empty();
     };
-    let old_steps = old.map(step_lines).unwrap_or_default();
+    let old_steps = old.map_or_default(step_lines);
     new_steps.iter().any(|n| c.new.touches(file, *n))
         || old_steps.iter().any(|n| c.old.touches(was, *n))
 }

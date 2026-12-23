@@ -93,11 +93,33 @@ pub struct Mutants {
     /// Whether it was joined.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub joined: bool,
-    /// How a launched run gave no whole answer, '' when it did: the tests lens was told the
-    /// mutants answer whether a test fails on a broken changed line, so a run that fell short is
-    /// a weaker review, said as degraded, not only noted.
+    /// How a launched run fell short of what it was to run, '' when it did not — which a planned
+    /// sample does not either, though it answers for a part of the change ([`Self::answer`]): the
+    /// tests lens was told the mutants answer whether a test fails on a broken changed line, so a
+    /// run that fell short is a weaker review, said as degraded, not only noted.
     #[serde(skip_serializing_if = "String::is_empty")]
     pub short: String,
+    /// How much of the change they answered for.
+    pub answer: Answer,
+}
+
+/// How much of the change its mutants answered for.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Answer {
+    /// None of it: never launched, abandoned, or ended before any mutant was tested.
+    #[default]
+    Nothing,
+    /// Some of its mutants were tested, the rest cut off or left out of the sample.
+    Part,
+    /// All of it, or a change with nothing they could run on.
+    Whole,
+}
+
+impl Answer {
+    fn is_nothing(self) -> bool {
+        self == Self::Nothing
+    }
 }
 
 impl Mutants {
@@ -107,13 +129,19 @@ impl Mutants {
         self.dir.is_empty()
     }
 
+    /// Whether there is nothing of them to keep in the run's state.
+    #[must_use]
+    pub fn says_nothing(&self) -> bool {
+        self.is_none() && self.answer.is_nothing()
+    }
+
     /// Whether a worker was launched and not yet joined.
     #[must_use]
     pub fn running(&self) -> bool {
         !self.dir.is_empty() && !self.joined
     }
 
-    /// The degraded note of a launched run that gave no whole answer.
+    /// The degraded note of a launched run that fell short of what it was to run.
     #[must_use]
     pub fn degraded_note(&self) -> Option<String> {
         (!self.short.is_empty()).then(|| {

@@ -1,10 +1,10 @@
 //! The verification rules held to `content/parity/verify-cases.json`, a golden file this crate owns
 //! ([`crate::golden`]; `integrations/shared/verify-parity.test.mjs` holds the engines to it too while they ship).
 
+use craft_kernel::verdict::HarmLevel;
 use serde_json::{Value, json};
 
 use crate::golden::Golden;
-use crate::harm::LEVELS;
 use crate::settle::{Tier, agree, demote, finalize, tier_from_votes};
 use crate::verify::{BATCH_SIZE, CRITICAL_TIER_RULES, route};
 
@@ -19,7 +19,10 @@ fn the_constants_are_the_engines() {
     for from in c["demote"].as_object().unwrap().keys() {
         g.check(&format!("/demote/{from}"), json!(demote(from)));
     }
-    let ceilings: Vec<[&str; 2]> = LEVELS.iter().map(|(l, c)| [*l, *c]).collect();
+    let ceilings: Vec<[&str; 2]> = HarmLevel::ALL
+        .iter()
+        .map(|h| [h.as_str(), h.ceiling().as_str()])
+        .collect();
     g.check("/harmCeiling", json!(ceilings));
 }
 

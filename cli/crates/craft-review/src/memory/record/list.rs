@@ -32,7 +32,7 @@ pub(in crate::memory) fn plain_label(i: usize) -> String {
 
 /// The record's id when it is fit to print, else ''.
 fn printable_id(item: &Value) -> String {
-    let id = item.as_object().map(record_id).unwrap_or_default();
+    let id = item.as_object().map_or_default(record_id);
     if crate::js::len(&id) <= 80 && !has_control(&id) {
         id
     } else {
@@ -47,7 +47,7 @@ fn cut_names(list: &[Value], cut: &[usize], label_of: &dyn Fn(usize) -> String) 
         .iter()
         .take(PRIOR_DECISIONS_MAX)
         .map(|&i| {
-            let id = list.get(i).map(printable_id).unwrap_or_default();
+            let id = list.get(i).map_or_default(printable_id);
             let tail = if id.is_empty() {
                 String::new()
             } else {

@@ -56,16 +56,14 @@ fn from_one(span: &Value, key: &str) -> Option<usize> {
 fn diag(message: &Value, file: &str) -> Diag {
     let spans = at(message, "/spans")
         .as_array()
-        .map(Vec::as_slice)
-        .unwrap_or_default();
+        .map_or_default(Vec::as_slice);
     let primary = spans
         .iter()
         .find(|s| at(s, "/is_primary").as_bool() == Some(true));
     let here = primary.and_then(|s| span_in(s, file));
     let children = at(message, "/children")
         .as_array()
-        .map(Vec::as_slice)
-        .unwrap_or_default();
+        .map_or_default(Vec::as_slice);
     Diag {
         code: at(message, "/code/code").as_str().map(str::to_owned),
         message: at(message, "/message")

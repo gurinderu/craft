@@ -5,6 +5,7 @@
 //! the cap (realm @nick/craft, nodes #379, #407). `content/parity/verify-cases.json` holds both
 //! ports to the same answers.
 
+use craft_kernel::verdict::{self as kernel, Severity as KernelSeverity, Vote};
 use serde_json::{Map, Value};
 
 use crate::harm::{self, test_strength};
@@ -45,15 +46,20 @@ impl Tier {
     }
 }
 
+impl From<kernel::Tier> for Tier {
+    fn from(t: kernel::Tier) -> Self {
+        match t {
+            kernel::Tier::Confirmed => Self::Confirmed,
+            kernel::Tier::Suspected => Self::Suspected,
+            kernel::Tier::Refuted => Self::Refuted,
+            kernel::Tier::Unverified => Self::Unverified,
+        }
+    }
+}
+
 /// One step lower, as `DEMOTE` in `integrations/shared/review-verify.mjs`; an unknown severity is kept.
 pub(crate) fn demote(severity: &str) -> Option<&'static str> {
-    match severity {
-        "Critical" => Some("High"),
-        "High" => Some("Medium"),
-        "Medium" => Some("Low"),
-        "Low" | "Info" => Some("Info"),
-        _ => None,
-    }
+    KernelSeverity::parse(severity).map(|s| s.demote().as_str())
 }
 
 /// The four judgements the tier is decided on, as `VOTE_AXES`.
@@ -146,9 +152,20 @@ pub fn tier_from_votes(f: &Value, votes: &[Option<Value>]) -> Value {
 }
 
 /// The majority over the shaped votes `v` (`decideTier`, `votePanel`); `live` counts every
-/// returned vote.
+/// returned vote. Delegates pure quorum arithmetic to [`craft_kernel::verdict::tier_from_votes`].
 fn decide(f: &Value, live: usize, v: &[&Value]) -> Value {
-    if v.is_empty() {
+    let parsed: Vec<Vote> = v
+        .iter()
+        .map(|x| Vote {
+            refuted: says(x, "refuted"),
+            cited_line_matches: says(x, "citedLineMatches"),
+            reachable: says(x, "reachable"),
+            premise_supported: says(x, "premiseSupported"),
+        })
+        .collect();
+    let decision = kernel::tier_from_votes(&parsed);
+    let tier = Tier::from(decision.tier);
+    if tier == Tier::Unverified {
         return not_verified(
             f,
             if live > 0 {
@@ -158,20 +175,10 @@ fn decide(f: &Value, live: usize, v: &[&Value]) -> Value {
             },
         );
     }
-    let n = v.len();
-    let held = |k: &str| v.iter().filter(|x| says(x, k)).count() >= n.div_ceil(2);
-    let refutes = v.iter().filter(|x| says(x, "refuted")).count();
-    let tier = if !held("citedLineMatches") || refutes * 2 > n {
-        Tier::Refuted
-    } else if refutes == 0 {
-        Tier::Confirmed
-    } else {
-        Tier::Suspected
-    };
-    if tier == Tier::Confirmed && !held("premiseSupported") {
+    if decision.premise_demoted {
         return premise_demoted(f);
     }
-    if tier == Tier::Confirmed && !held("reachable") {
+    if decision.reach_demoted {
         return reach_demoted(f);
     }
     let mut fields = vec![("tier", Value::from(tier.name()))];

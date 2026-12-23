@@ -1,5 +1,9 @@
 //! What a finished run says: the run's verdict from its settled findings, and the Markdown report.
 
+use craft_kernel::verdict::{
+    BaseVerdict, FindingVerdict, Severity as KernelSeverity, Tier as KernelTier, VerdictCaps,
+    compute_verdict, findings_base_verdict,
+};
 use craft_store::js::JsStr;
 use serde_json::Value;
 
@@ -61,11 +65,26 @@ pub fn tier_counts(state: &RunState) -> [usize; 4] {
 /// `verdictSuffix` in `integrations/shared/review-coverage.mjs`: a hole a re-run will not fill.
 #[must_use]
 pub fn verdict(state: &RunState) -> String {
-    let worst = severity_verdict(state);
-    if worst.contains("INCOMPLETE") || coverage::gap(&state.uncovered).is_empty() {
-        return worst;
+    let items = verdict_projections(state);
+    let base = findings_base_verdict(&items, state.context.strict);
+    let partial_coverage = !coverage::gap(&state.uncovered).is_empty();
+    let stands =
+        |e: &&coverage::Exit| base == BaseVerdict::Approve && !reduced_cap::over_exit(state, e);
+    if let Some(exit) = state.exit.as_ref().filter(stands) {
+        if exit.verdict.contains("INCOMPLETE") || !partial_coverage {
+            return exit.verdict.clone();
+        }
+        return format!("{} (PARTIAL COVERAGE)", exit.verdict);
     }
-    format!("{worst} (PARTIAL COVERAGE)")
+    let caps = VerdictCaps {
+        strict: state.context.strict,
+        gate_cap: !crate::gate::unknown::profiles(&state.gate).is_empty(),
+        gap_cap: !state.capped.is_empty(),
+        reduced: reduced_cap::is_reduced(state),
+        incomplete: !state.not_run.is_empty(),
+        partial_coverage,
+    };
+    compute_verdict(&items, caps).as_str().to_owned()
 }
 
 /// The verdict line as the report and the finished step show it: a coverage exit's own line, else
@@ -121,48 +140,37 @@ pub fn verdict_line(state: &RunState, verdict: &str) -> String {
     } else {
         line
     };
-    if state.light {
-        light::mark(&line)
+    // A round that ran no lens because nothing changed is no light pass of anything.
+    if state.light && state.chain.unchanged.is_none() {
+        light::mark(&line, state.chain.lightened)
     } else {
         line
-    }
-}
-
-/// The verdict from the severities of the confirmed findings and of the prior round's findings
-/// still open (`rereviewVerdict`), and what did not run. A coverage exit's own verdict stands
-/// unless a prior finding still holds the run.
-fn severity_verdict(state: &RunState) -> String {
-    let worst = findings_verdict(state);
-    let stands = |e: &&coverage::Exit| worst == "Approve" && !reduced_cap::over_exit(state, e);
-    if let Some(exit) = state.exit.as_ref().filter(stands) {
-        return exit.verdict.clone();
-    }
-    // After the exit: a red gate's Block stands over another profile's unknown one; what did not
-    // run makes it INCOMPLETE before a reduced round's cap could name another cause.
-    // A coverage gap caps only a run with nothing missing: else INCOMPLETE names the cause.
-    let worst = gate_cap::cap(state, worst);
-    match (state.not_run.is_empty(), worst) {
-        (true, w) => reduced_cap::cap(state, gap_cap::cap(state, w)).into(),
-        (false, "Approve") => "INCOMPLETE".into(),
-        (false, w) => format!("{w} (INCOMPLETE)"),
     }
 }
 
 /// The verdict the findings alone give: Block on a Critical or High (or strict mode's bar),
 /// Warning on a Medium, Approve otherwise.
 fn findings_verdict(state: &RunState) -> &'static str {
-    let mut worst = "Approve";
-    for f in &verdict_findings(state) {
-        match field(f, "severity").to_lowercase().as_str() {
-            "critical" | "high" => worst = "Block",
-            "medium" if worst == "Approve" => worst = "Warning",
-            _ => {}
-        }
-    }
-    if strict_escalates(state) {
-        worst = "Block";
-    }
-    worst
+    let items = verdict_projections(state);
+    findings_base_verdict(&items, state.context.strict).as_str()
+}
+
+/// Projects the findings that hold the verdict onto [`FindingVerdict`] for `craft_kernel::verdict`.
+fn verdict_projections(state: &RunState) -> Vec<FindingVerdict> {
+    verdict_findings(state)
+        .iter()
+        .map(|f| {
+            let raw = field(f, "severity");
+            let severity = KernelSeverity::parse_ascii_ci(raw).unwrap_or(KernelSeverity::Info);
+            let maintainability =
+                crate::strict::is_maintainability(f) && KernelSeverity::parse(raw).is_some();
+            FindingVerdict {
+                tier: KernelTier::Confirmed,
+                severity,
+                maintainability,
+            }
+        })
+        .collect()
 }
 
 /// The findings that hold the verdict: the confirmed ones and the prior round's still open.
@@ -208,8 +216,7 @@ fn entry(f: &Value) -> String {
         None => field(f, "source").to_owned(),
     };
     let corrected = crate::anchor::moved_from(f)
-        .map(|from| format!(" (line corrected from {from})"))
-        .unwrap_or_default();
+        .map_or_default(|from| format!(" (line corrected from {from})"));
     let mut e = format!(
         "- **{}** `{}:{line}`{corrected} — {} ({})\n  - Why: {}\n",
         one_line(field(f, "severity")),
@@ -468,7 +475,7 @@ pub fn markdown(state: &RunState, verdict: &str) -> String {
             out.push_str(&format!("- {}\n", one_line(n)));
         }
     }
-    if state.light {
+    if state.light && state.chain.unchanged.is_none() {
         out.push_str(&light::section(state));
     }
     out.push_str(&crate::extra::section(state));
@@ -526,7 +533,7 @@ pub fn capped(state: &RunState) -> Vec<String> {
 /// The host's notes, the rubric skills no path was found for, a recall that may not have read the
 /// store (its query failed, its agent died or gave no list or could not reach the pinned backend,
 /// its answer was truncated, or the launcher's recall was so), the gate's
-/// unread changed lines, a mutants run that fell short of a whole answer, then the CONSUMERS lines no lens marked per line and no seam pass read (realm @nick/craft, node #531).
+/// unread changed lines, a mutants run that fell short of what it was to run, then the CONSUMERS lines no lens marked per line and no seam pass read (realm @nick/craft, node #531).
 #[must_use]
 pub fn degraded_notes(state: &RunState) -> Vec<String> {
     let mut notes = state.degraded.clone();

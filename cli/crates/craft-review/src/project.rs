@@ -209,7 +209,7 @@ pub fn project_id(common_dir: &str) -> String {
         Some(".git") => p.parent().and_then(Path::file_name),
         Some(_) | None => p.file_name(),
     };
-    let name = named.map(|n| n.to_string_lossy()).unwrap_or_default();
+    let name = named.map_or_default(|n| n.to_string_lossy());
     let slug: String = name
         .trim_end_matches(".git")
         .chars()

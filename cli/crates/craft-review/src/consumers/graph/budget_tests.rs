@@ -117,6 +117,7 @@ fn a_time_cut_answer_is_kept_only_from_a_run_whose_index_was_ready_as_it_stood()
             crate::consumers::answer::Answer::of(Ok(r), &found(), &changed(), true);
         assert!(!answer.skipped.is_empty(), "{answer:?}");
         assert_eq!(lasts, kept, "unsettled: {unsettled}");
+        assert!(answer.again, "none is kept yet, unsettled: {unsettled}");
     }
 }
 

@@ -52,3 +52,12 @@ fn an_index_that_was_not_ready_is_not_kept_whatever_stopped_it() {
         assert!(!lasts && !answer.skipped.is_empty(), "{answer:?}");
     }
 }
+
+#[test]
+fn an_answer_not_kept_is_asked_again_but_not_one_with_nothing_to_ask() {
+    let changed = crate::gate::lines::Lines::parse("");
+    let again = |why| Answer::of(Err(why), &[], &changed, true).0.again;
+    assert!(again(GraphError::Cbm(CbmError::TimeBound)));
+    assert!(!again(GraphError::NothingToAsk));
+    assert!(Answer::stopped().again);
+}

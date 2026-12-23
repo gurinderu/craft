@@ -16,8 +16,11 @@ use crate::step::StepError;
 /// # Errors
 /// [`StepError::Moved`] or [`StepError::Changed`], or when git cannot read the repository.
 pub(crate) fn unmoved(run: &RunState) -> Result<(), Error> {
-    let repo = Path::new(&run.context.repo);
-    let started = &run.diff;
+    unmoved_in(&run.diff, Path::new(&run.context.repo))
+}
+
+/// [`unmoved`] over the tree in `repo`, `started` the change the run started on.
+pub(crate) fn unmoved_in(started: &git::Diff, repo: &Path) -> Result<(), Error> {
     let head = git::git(repo, &["rev-parse", "HEAD"])?.trim().to_owned();
     if head != started.head {
         return Err(StepError::Moved {

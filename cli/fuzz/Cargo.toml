@@ -1,0 +1,46 @@
+[workspace]
+
+[package]
+name = "craft-fuzz"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[package.metadata]
+cargo-fuzz = true
+
+[dependencies]
+libfuzzer-sys = { version = "0.4", features = ["arbitrary-derive"] }
+craft-engine-map = { path = "../crates/craft-engine-map" }
+craft-kernel = { path = "../crates/craft-kernel" }
+craft-proofs = { path = "../proofs" }
+craft-review = { path = "../crates/craft-review" }
+craft-store = { path = "../crates/craft-store" }
+
+[[bin]]
+name = "plain_line"
+path = "fuzz_targets/plain_line.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "vlq_decode"
+path = "fuzz_targets/vlq_decode.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "rubric_boundaries"
+path = "fuzz_targets/rubric_boundaries.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "pace_sequence"
+path = "fuzz_targets/pace_sequence.rs"
+test = false
+doc = false
+bench = false

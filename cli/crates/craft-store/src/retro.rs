@@ -201,8 +201,7 @@ pub fn run_key(r: &Obj) -> Option<String> {
     let first = |ks: &[&str]| {
         ks.iter()
             .find_map(|k| r.get(k).filter(|v| v.truthy()))
-            .map(Js::to_js_text)
-            .unwrap_or_default()
+            .map_or_default(Js::to_js_text)
     };
     let head = first(&["head", "commit"]);
     let findings = r.get("findings").and_then(Js::as_obj);

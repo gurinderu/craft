@@ -9,8 +9,8 @@ use super::super::join;
 use super::super::plan::Plan;
 use super::super::worker::Came;
 use super::{
-    LIST_BIG, META_P, MISSED_BIG, answers, cargo, cargo_listing, cargo_with, exe, launched, repo,
-    work,
+    Answer, LIST_BIG, META_P, MISSED_BIG, answers, cargo, cargo_listing, cargo_with, exe, launched,
+    repo, work,
 };
 
 /// The cargo-mutants runs the stand-in in `bin` was asked for, by their arguments.
@@ -201,11 +201,8 @@ fn mutants_that_do_not_fit_are_sampled_so_each_changed_file_is_represented() {
         !line.contains("more survived"),
         "no neighbour survived: {line}"
     );
-    assert_eq!(
-        m.degraded_note(),
-        None,
-        "a planned sample is a whole answer"
-    );
+    assert_eq!(m.degraded_note(), None, "a planned sample ran as asked");
+    assert_eq!(m.answer, Answer::Part, "of the change's mutants");
     let plan = Plan::read(&run.path().join("mutants")).unwrap();
     assert_eq!(
         plan.packages[0].files,

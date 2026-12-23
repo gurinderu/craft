@@ -188,13 +188,12 @@ fn scout_strings(scout: Option<&Value>, k: &str) -> Vec<String> {
     scout
         .and_then(|s| s.get(k))
         .and_then(Value::as_array)
-        .map(|a| {
+        .map_or_default(|a| {
             a.iter()
                 .filter_map(Value::as_str)
                 .map(str::to_owned)
                 .collect()
         })
-        .unwrap_or_default()
 }
 
 /// The scout's rule-file paths as the engine keeps them, as `repoRulePaths`.

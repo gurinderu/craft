@@ -81,6 +81,11 @@ fn the_next_round_of_the_branch_carries_the_set_aside_row() {
     let out = tempfile::tempdir().unwrap();
     let (one, _, _) = run_in(repo.path(), &base, &out.path().join("r1"), true, true);
     assert_eq!(one["ledger"][0]["tier"], json!("skipped"), "{one}");
+    // A commit beside the flag: a round with nothing changed since round 1 would judge nothing
+    // again (realm @nick/craft, node #1054).
+    std::fs::write(repo.path().join("src/other.rs"), "pub fn g() {}\n").unwrap();
+    common::git(repo.path(), &["add", "."]);
+    common::git(repo.path(), &["commit", "-qm", "feat: g"]);
     let (two, asked, _) = run_in(repo.path(), &base, &out.path().join("r2"), true, false);
     let row = two["ledger"]
         .as_array()

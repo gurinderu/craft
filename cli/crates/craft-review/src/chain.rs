@@ -12,6 +12,12 @@ use serde::{Deserialize, Serialize};
 use crate::git;
 use crate::ledger::LedgerRow;
 
+pub mod cover;
+pub mod depth;
+
+pub use cover::Covered;
+pub use depth::Depth;
+
 /// The round record's format; a record of another format is not read as a round.
 const ROUND_VERSION: u32 = 1;
 /// The format of an incomplete round's record: a binary that knows only [`ROUND_VERSION`] skips
@@ -69,6 +75,18 @@ pub struct RoundRecord {
     /// none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub read: Option<crate::read::Read>,
+    /// What the chain's rounds covered up to this one, which a run nothing changed before inherits
+    /// the verdict by; in an incomplete round's record, what those before it did. Absent in a
+    /// record written before it, whose verdict no run inherits (realm @nick/craft, node #1054).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub covered: Option<Covered>,
+    /// The open findings of an earlier round this run named and left no rows of, which the next
+    /// run names again until a finished round has (realm @nick/craft, node #1059): in an
+    /// incomplete round's record, those of a round left off `HEAD`'s history; in a restart
+    /// marker's, all its run named. Absent otherwise, and in a record written before it; a binary
+    /// that predates it ignores it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub not_carried: Option<crate::rereview::NotCarried>,
 }
 
 #[expect(
@@ -103,8 +121,7 @@ pub fn record_path(dir: &Path) -> PathBuf {
 pub fn now_ms() -> u64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
-        .map(|d| u64::try_from(d.as_millis()).unwrap_or(u64::MAX))
-        .unwrap_or_default()
+        .map_or_default(|d| u64::try_from(d.as_millis()).unwrap_or(u64::MAX))
 }
 
 /// The prior round a run builds on: where its run is and what it recorded.
@@ -128,9 +145,16 @@ pub enum Unchained {
     /// `HEAD` is on no branch (detached) and no pull request named one, so there is no chain to
     /// key it on.
     NoBranch,
-    /// No finished round of this branch is on `HEAD`'s history.
+    /// No round of this branch is on `HEAD`'s history, and none is off it but restart markers:
+    /// there is nothing to build on and nothing to name.
     NoPriorRound,
-    /// The newest round restarted the chain with no base (a fresh run its red gate ended).
+    /// This branch has a round off `HEAD`'s history, and none on it or a restart marker for its
+    /// newest there whose run could not see that round: the branch was rewritten under its chain,
+    /// or `HEAD` is behind that round's head ([`last`]; realm @nick/craft, node #1059). That round
+    /// need not be the branch's newest: one started before the marker's run may be filed after it.
+    OffHistory,
+    /// The newest round restarted the chain with no base (a fresh run its red gate ended), and no
+    /// round off `HEAD`'s history was filed since that run started.
     Restarted,
     /// A parent engine launched the run (`--nested`), as `selectPriorRounds` keeps a nested run
     /// out of the chain: it neither builds on a round nor files one.
@@ -147,6 +171,9 @@ impl Unchained {
                 "no branch (a detached HEAD) and no pull request named one: findings do not carry to a later run; name its pull request (`pr=`) or check out a branch to chain review rounds"
             }
             Self::NoPriorRound => "no earlier round of this branch is on HEAD's history",
+            Self::OffHistory => {
+                "this branch has an earlier round whose head is not on HEAD's history (a rebase, a force-push, a reused branch name, or a HEAD checked out behind it) and none on it to build on: this run started a new chain, and any open findings of that round were not judged here"
+            }
             Self::Restarted => {
                 "the newest round of this branch started a new chain (fresh) and its gate was red: nothing to build on"
             }
@@ -158,7 +185,7 @@ impl Unchained {
 }
 
 /// The round record in `dir`, when it is one of this format.
-fn read_record(dir: &Path) -> Option<RoundRecord> {
+pub(crate) fn read_record(dir: &Path) -> Option<RoundRecord> {
     let text = std::fs::read_to_string(record_path(dir)).ok()?;
     serde_json::from_str::<RoundRecord>(&text)
         .ok()
@@ -188,21 +215,94 @@ fn newest_where(
     key: Key<'_>,
     keep: impl Fn(&RoundRecord) -> bool,
 ) -> Option<Prior> {
-    let entries = std::fs::read_dir(runs).ok()?;
-    entries
+    newest_of(runs, key, |r| keep(r) && git::is_ancestor(cwd, &r.head))
+}
+
+/// The newest round under `runs` of the chain `key` whose head is off the history of `cwd`'s
+/// `HEAD` — restart markers aside, as a `fresh` delta steps past them: its branch was rewritten (a
+/// rebase, a force-push, a reused name) under its chain (realm @nick/craft, node #1059).
+#[must_use]
+pub fn newest_off_history(runs: &Path, cwd: &Path, key: Key<'_>) -> Option<Prior> {
+    newest_of(runs, key, |r| off_history(cwd, r))
+}
+
+/// Whether `r` is a round, not a restart marker, whose head is off the history of `cwd`'s `HEAD`.
+fn off_history(cwd: &Path, r: &RoundRecord) -> bool {
+    !r.restart && !git::is_ancestor(cwd, &r.head)
+}
+
+/// The round a chain last left for a run, by where its head stands to `HEAD`.
+pub(crate) enum Last {
+    /// On `HEAD`'s history: a round to build on, or a restart marker.
+    On(Box<Prior>),
+    /// Off it: named, never built on. Newest first, never empty: with nothing on the history, the
+    /// newest alone; past a restart marker there, every round its run could not see, then that
+    /// marker, whose kept names are still to be named.
+    Off(Vec<Prior>),
+}
+
+impl Last {
+    /// Its rounds, in the order they are named.
+    pub(crate) fn rounds(self) -> Vec<Prior> {
+        match self {
+            Self::On(prior) => vec![*prior],
+            Self::Off(rounds) => rounds,
+        }
+    }
+}
+
+/// The round of the chain `key` under `runs` a run in `cwd` starts from: the newest one on `HEAD`'s
+/// history, or the newest one off it when none is on it, or when the newest on it is a restart
+/// marker, which reviewed nothing and names only the rounds filed before its run started: then every
+/// one filed since, as none need have seen another, and after them the marker, for the names it
+/// kept (realm @nick/craft, node #1059). A round on the history filed since a marker's run started,
+/// though its own started before, stays hidden by that marker: only rounds off the history are
+/// looked for past one.
+pub(crate) fn last(runs: &Path, cwd: &Path, key: Key<'_>) -> Option<Last> {
+    let on = newest(runs, cwd, key).map(Box::new);
+    if on.as_ref().is_some_and(|p| !p.record.restart) {
+        return on.map(Last::On);
+    }
+    let mut rounds = on.as_ref().map_or_else(
+        || Vec::from_iter(newest_off_history(runs, cwd, key)),
+        |marker| {
+            let since = marker.record.order();
+            rounds_of(runs, key, |r| {
+                r.finished_at_ms > since && off_history(cwd, r)
+            })
+        },
+    );
+    if rounds.is_empty() {
+        return on.map(Last::On);
+    }
+    rounds.extend(on.map(|marker| *marker));
+    Some(Last::Off(rounds))
+}
+
+/// The newest round under `runs` of the chain `key` that `keep` keeps.
+fn newest_of(runs: &Path, key: Key<'_>, keep: impl Fn(&RoundRecord) -> bool) -> Option<Prior> {
+    rounds_of(runs, key, keep).into_iter().next()
+}
+
+/// Every round under `runs` of the chain `key` that `keep` keeps, newest first.
+fn rounds_of(runs: &Path, key: Key<'_>, keep: impl Fn(&RoundRecord) -> bool) -> Vec<Prior> {
+    let mut rounds: Vec<Prior> = std::fs::read_dir(runs)
+        .into_iter()
+        .flatten()
         .filter_map(Result::ok)
         .map(|e| e.path())
         .filter_map(|dir| Some((read_record(&dir)?, dir)))
         .filter(|(r, _)| r.repo == key.repo && r.branch == key.branch && r.scope == key.scope)
         .filter(|(r, _)| keep(r))
-        .filter(|(r, _)| git::is_ancestor(cwd, &r.head))
-        .max_by_key(|(r, _)| r.order())
         .map(|(record, dir)| Prior {
             dir,
             record,
             joined: false,
             asked_from: None,
         })
+        .collect();
+    rounds.sort_by_key(|p| std::cmp::Reverse(p.record.order()));
+    rounds
 }
 
 /// The prior round of `cwd`'s branch under `runs`, or why there is none. A `fresh` run starts a
@@ -213,7 +313,8 @@ fn newest_where(
 ///
 /// # Errors
 /// [`Unchained`] when `fresh` (and no round of the branch has the delta's base for its head), on a
-/// detached `HEAD`, or when no round qualifies.
+/// detached `HEAD`, or when no round qualifies — [`Unchained::OffHistory`] when the round the
+/// branch last left is off `HEAD`'s history ([`last`]).
 pub fn locate(
     runs: &Path,
     cwd: &Path,
@@ -244,11 +345,12 @@ pub fn locate(
         });
     }
     let branch = branch.ok_or(Unchained::NoBranch)?;
-    let prior = newest(runs, cwd, key(branch)).ok_or(Unchained::NoPriorRound)?;
-    if prior.record.restart {
-        return Err(Unchained::Restarted);
+    match last(runs, cwd, key(branch)) {
+        None => Err(Unchained::NoPriorRound),
+        Some(Last::Off(_)) => Err(Unchained::OffHistory),
+        Some(Last::On(prior)) if prior.record.restart => Err(Unchained::Restarted),
+        Some(Last::On(prior)) => Ok(*prior),
     }
-    Ok(prior)
 }
 
 /// Whether round `round` of a chain reviews the whole diff again rather than the fix commits:
@@ -367,8 +469,21 @@ pub fn record(
         from: String::new(),
         carry_from: String::new(),
         read: None,
+        covered: None,
+        not_carried: None,
     }
 }
+
+/// The digest of `value` as JSON.
+pub(crate) fn hash(value: &impl Serialize) -> String {
+    use sha2::Digest as _;
+    let text = serde_json::to_string(value).unwrap_or_default();
+    let bytes = sha2::Sha256::digest(text.as_bytes());
+    bytes.iter().map(|b| format!("{b:02x}")).collect()
+}
+
+#[cfg(test)]
+mod off_history_tests;
 
 #[cfg(test)]
 mod tests {

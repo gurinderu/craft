@@ -93,10 +93,10 @@ pub(super) fn join(cwd: &Path, chain: &mut Chain, prior: Prior, full_every: u32)
         asked_from,
     } = prior;
     chain.round = record.round.saturating_add(1);
+    // Whether the period reads the whole diff again, and at what depth, is settled with the scope
+    // (`super::scope`, realm @nick/craft, node #1057).
     if chain::periodic_rescan(chain.round, full_every) {
-        chain.rescan = Some(format!(
-            "every {full_every}th round (fullEvery={full_every}) reviews the whole diff again, so a defect an earlier round missed in code no fix touched is found"
-        ));
+        chain.period = full_every;
     }
     let since = since(cwd, &record, asked_from.as_deref()).unwrap_or_else(|why| {
         chain.rescan.get_or_insert_with(|| why.into());
@@ -106,6 +106,10 @@ pub(super) fn join(cwd: &Path, chain: &mut Chain, prior: Prior, full_every: u32)
     let base = covered_base(&record, &since, &carry_from);
     let mut quiet = quiet_deferrals(cwd, &record.ledger);
     quiet.extend(super::super::covered::quiet(cwd, &base, &record.ledger));
+    let edited = record
+        .covered
+        .as_ref()
+        .is_some_and(|c| c.ledger != chain::cover::digest(&record.ledger));
     chain.prior_read = record.read;
     chain.prior = Some(PriorRun {
         dir: dir.display().to_string(),
@@ -115,6 +119,8 @@ pub(super) fn join(cwd: &Path, chain: &mut Chain, prior: Prior, full_every: u32)
         incomplete: record.incomplete,
         since,
         carry_from,
+        covered: record.covered,
+        edited,
     });
     take_ledger(chain, record.ledger, &quiet);
 }

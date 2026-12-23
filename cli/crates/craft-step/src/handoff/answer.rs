@@ -101,8 +101,7 @@ fn print(bytes: &[u8], modified: Option<SystemTime>) -> String {
         .collect();
     let written = modified
         .and_then(|t| t.duration_since(SystemTime::UNIX_EPOCH).ok())
-        .map(|d| d.as_nanos().to_string())
-        .unwrap_or_default();
+        .map_or_default(|d| d.as_nanos().to_string());
     format!("{digest}@{written}")
 }
 

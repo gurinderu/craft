@@ -2,13 +2,17 @@
 //! stdin, then EOF. With stream input there is no `-p` argument.
 
 mod page;
+mod paths;
 mod reply;
 mod watch;
 
 pub use page::pi_diagnostics;
+pub use paths::{
+    has_traversal_segment, resolve_sources_root, strip_windows_verbatim, valid_prepared_source_dir,
+};
 
 use std::io::Write;
-use std::path::{Component, Path, PathBuf};
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use serde_json::json;
@@ -50,50 +54,6 @@ pub struct Agy {
     pub timeout: Duration,
     /// The installed rubrics may be outside the repository.
     pub skills: PathBuf,
-}
-
-fn has_windows_drive_prefix(text: &str) -> bool {
-    let mut chars = text.chars();
-    matches!(
-        (chars.next(), chars.next(), chars.next()),
-        (Some(drive), Some(':'), Some('\\')) if drive.is_ascii_alphabetic()
-    )
-}
-
-/// Strip Windows `\\?\` verbatim prefixes emitted by `std::fs::canonicalize`
-/// (`\\?\UNC\server\share\...` -> `\\server\share\...`, `\\?\C:\...` -> `C:\...`),
-/// returning any other path unchanged.
-#[must_use]
-pub fn strip_windows_verbatim(path: &Path) -> PathBuf {
-    let Some(text) = path.to_str() else {
-        return path.to_path_buf();
-    };
-    let Some(rest) = text.strip_prefix(r"\\?\") else {
-        return path.to_path_buf();
-    };
-    if let Some(unc) = rest
-        .strip_prefix(r"UNC\")
-        .or_else(|| rest.strip_prefix(r"unc\"))
-    {
-        return PathBuf::from(format!(r"\\{unc}"));
-    }
-    if has_windows_drive_prefix(rest) {
-        return PathBuf::from(rest);
-    }
-    path.to_path_buf()
-}
-
-fn has_traversal_segment(path: &Path) -> bool {
-    if path
-        .components()
-        .any(|c| matches!(c, Component::ParentDir | Component::CurDir))
-    {
-        return true;
-    }
-    path.as_os_str()
-        .as_encoded_bytes()
-        .split(|&b| b == b'/' || (cfg!(windows) && b == b'\\'))
-        .any(|seg| seg == b"." || seg == b"..")
 }
 
 const fn is_unsafe_rule_char(c: char) -> bool {
@@ -159,6 +119,56 @@ fn settings(extra_read_files: &[PathBuf]) -> String {
     .to_string()
 }
 
+fn seen_skills(skills: &Path) -> Vec<PathBuf> {
+    let mut seen = vec![strip_windows_verbatim(skills).components().collect()];
+    if let Ok(canon) = std::fs::canonicalize(skills) {
+        let canon = strip_windows_verbatim(&canon);
+        if !seen.contains(&canon) {
+            seen.push(canon);
+        }
+    }
+    seen
+}
+
+fn add_dir_args_with(
+    skills: &Path,
+    needs_skills: bool,
+    extra_read_dirs: &[PathBuf],
+    sources_root: Option<&Path>,
+) -> Vec<String> {
+    let mut dirs = Vec::new();
+    let mut seen: Vec<PathBuf> = Vec::new();
+    if needs_skills {
+        dirs.push(skills.display().to_string());
+        seen.extend(seen_skills(skills));
+    }
+    let Some(root) = sources_root else {
+        return dirs;
+    };
+    for dir in extra_read_dirs {
+        let Some(valid) = valid_prepared_source_dir(dir, root) else {
+            continue;
+        };
+        if !seen.contains(&valid)
+            && let Some(text) = valid.to_str()
+        {
+            dirs.push(text.to_owned());
+            seen.push(valid);
+        }
+    }
+    dirs
+}
+
+fn add_dir_args(skills: &Path, needs_skills: bool, extra_read_dirs: &[PathBuf]) -> Vec<String> {
+    let sources_root = paths::resolve_sources_root();
+    add_dir_args_with(
+        skills,
+        needs_skills,
+        extra_read_dirs,
+        sources_root.as_deref(),
+    )
+}
+
 impl AgentBackend for Agy {
     async fn run(&self, request: &AgentRequest) -> Result<AgentReply, AgentError> {
         let extra_read_files = if request.schema.is_some() {
@@ -185,8 +195,8 @@ impl AgentBackend for Agy {
             file.write_all(schema.to_string().as_bytes())?;
             let path = file.into_temp_path();
             args.extend(["--json-schema".into(), path.display().to_string()]);
-            if request.needs_skills {
-                args.extend(["--add-dir".into(), self.skills.display().to_string()]);
+            for dir in add_dir_args(&self.skills, request.needs_skills, &request.extra_read_dirs) {
+                args.extend(["--add-dir".into(), dir]);
             }
             Some(path)
         } else {

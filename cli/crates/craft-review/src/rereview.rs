@@ -13,6 +13,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::ledger::LedgerRow;
+use crate::prompts::ReScope;
 
 mod absorb;
 pub mod branch;
@@ -25,6 +26,7 @@ mod judge;
 mod red_team;
 mod reverify;
 mod start;
+pub mod unchanged;
 
 pub use absorb::absorb;
 pub use carry::{ledger, resolved_note};
@@ -146,6 +148,13 @@ pub struct PriorRun {
     /// the unreviewed range.
     #[serde(default, skip_serializing_if = "CarryFrom::is_default")]
     pub carry_from: CarryFrom,
+    /// What the chain's rounds covered up to that one, as its link says it; `None` when it does
+    /// not (realm @nick/craft, node #1054).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub covered: Option<crate::chain::Covered>,
+    /// The rows of its link are not those it filed: the author dismissed a finding since.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub edited: bool,
 }
 
 impl PriorRun {
@@ -210,6 +219,42 @@ pub struct Chain {
     pub unchained: Option<String>,
     /// Why a re-review's lenses review the whole diff again rather than the fix commits.
     pub rescan: Option<String>,
+    /// The `fullEvery` the period falls on this round with, 0 when it does not. Handed from
+    /// [`begin`] to [`scope`], never kept in the state.
+    #[serde(skip)]
+    pub period: u32,
+    /// The period is why the whole diff is read again, no other reason first, and `HEAD` has moved
+    /// from the prior round's head; uncommitted edits do not move it. Whether that lowers the depth
+    /// asked is decided once the scope is known ([`Chain::lowers_depth`], realm @nick/craft, node
+    /// #1057). Never kept in the state.
+    #[serde(skip)]
+    pub periodic: bool,
+    /// The periodic re-read lowered the full depth asked to light, which the report and the
+    /// record name. Optional, so a state written before it reads as a run that lowered nothing.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub lightened: bool,
+    /// How the run is asked to read, which its link says of the round it finishes. Absent
+    /// in a state written before it, whose link then says nothing.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub depth: Option<crate::chain::Depth>,
+    /// The directory of the gate handed to the run (`--gate-from`), whose answer decides whether an
+    /// earlier round's verdict may stand. Never kept in the state.
+    #[serde(skip)]
+    pub gate_from: Option<std::path::PathBuf>,
+    /// The digest of the files git says nothing of that the run reads beside ([`crate::git::untracked`]), taken at
+    /// its start. Empty when git could not list them, and in a state written before it.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub untracked: String,
+    /// The memory records the run is given (`priorDecisions`), before any recall, which may merge
+    /// the store's own copy over one. `None` when they could not be read, and in a state written
+    /// before it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub given: Option<crate::chain::cover::Given>,
+    /// The prior round nothing changed since: the run hands out no task and gives that round's
+    /// verdict, at most Warning ([`unchanged`]; realm @nick/craft, node #1054). Absent in a state
+    /// written before it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub unchanged: Option<unchanged::Unchanged>,
     pub priors: Vec<PriorFinding>,
     /// The prior round's tombstones, carried.
     pub tombstones: Vec<LedgerRow>,
@@ -225,8 +270,11 @@ pub struct Chain {
     /// When the run started, in milliseconds since the epoch: the round record's place in its
     /// chain ([`crate::chain::RoundRecord::started_at_ms`]). 0 in a state written before it.
     pub started_at_ms: u64,
-    /// The open findings of the branch's newest round a `fresh` run did not carry, named so the
-    /// report does not read as though they were judged (realm @nick/craft, node #982).
+    /// The open findings of an earlier round this run names without judging — the branch's newest
+    /// round a `fresh` run did not carry, or the newest round a rewrite left off `HEAD`'s history,
+    /// found by this run or kept by the INCOMPLETE link it builds on or the restart marker it
+    /// starts or joins an older round past — named so the report does not read as though they were judged (realm
+    /// @nick/craft, nodes #982, #1059).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub not_carried: Option<NotCarried>,
     /// Those findings' rows, which only a round that stops INCOMPLETE leaves in its link: its next
@@ -246,6 +294,18 @@ pub struct Chain {
 }
 
 impl Chain {
+    /// Whether the period lowers this round to light depth, whatever depth was asked: only when
+    /// `fullEvery` is 2 or more, the round really re-reads the whole diff (`re_review`), the prior
+    /// round finished, and the period is why with `HEAD` moved from that round's head
+    /// ([`Self::periodic`]). Any other round keeps the depth asked (realm @nick/craft, node #1057).
+    #[must_use]
+    pub fn lowers_depth(&self, re_review: ReScope) -> bool {
+        self.periodic
+            && self.period >= 2
+            && re_review == ReScope::Rescan
+            && self.prior.as_ref().is_some_and(|p| !p.incomplete)
+    }
+
     /// The priors still holding the verdict, as findings.
     #[must_use]
     pub fn gating(&self) -> Vec<Value> {

@@ -178,3 +178,22 @@ fn an_empty_read_from_an_index_that_moved_fails_as_moved_not_as_no_numbers() {
         c.metrics_failed
     );
 }
+
+/// A path the question cannot hold is one of no question: it stops no other file's, wherever it
+/// stands among them, and no later run gets its numbers either.
+#[cfg(unix)]
+#[test]
+fn a_file_whose_path_cannot_be_quoted_is_named_unread_and_the_others_are_asked() {
+    for odd in ["src/a\tb.rs", "src/z\tb.rs"] {
+        let t = tempfile::tempdir().unwrap();
+        let repo = with_files(t.path(), &["src/m.rs".into(), odd.into()]);
+        let rows = format!(r#"echo '{{{COLS},"rows":[{}]}}'"#, row("g", 1, 3));
+        let c = read(t.path(), &repo, "", &rows);
+        assert!(c.metrics_failed.is_empty(), "{odd:?}: {}", c.metrics_failed);
+        let said = format!("{odd} (its path cannot be quoted)");
+        assert_eq!(c.metrics_unread, [said]);
+        let files: Vec<&str> = c.metrics.iter().map(|m| m.file.as_str()).collect();
+        assert_eq!(files, ["src/lib.rs", "src/m.rs"], "{odd:?}");
+        assert!(c.graph_answered(), "{odd:?}: {c:?}");
+    }
+}

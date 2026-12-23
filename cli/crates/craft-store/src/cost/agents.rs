@@ -159,9 +159,7 @@ fn record_of(label: &str, lines: &[Option<Js>]) -> String {
 #[must_use]
 pub fn read_agent(run_dir: &Path, name: &str) -> RunAgent {
     let file = run_dir.join(name);
-    let text = std::fs::read(&file)
-        .map(|b| String::from_utf8_lossy(&b).into_owned())
-        .unwrap_or_default();
+    let text = std::fs::read(&file).map_or_default(|b| String::from_utf8_lossy(&b).into_owned());
     let lines: Vec<Option<Js>> = text
         .split('\n')
         .filter(|l| !l.js_trim().is_empty())

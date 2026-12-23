@@ -25,14 +25,13 @@ fn split<'a>(engine: &Engine, value: &'a str) -> Result<Option<(&'a str, &'a str
 fn image(engine: &Engine, name: &str, tag: &str, pattern: String) -> Result<Raw, Error> {
     let repo = engine
         .captures(r"^ghcr\.io/([A-Za-z0-9_.-]+)/([A-Za-z0-9_.-]+)", name)?
-        .map(|m| {
+        .map_or_default(|m| {
             format!(
                 "https://github.com/{}/{}",
                 m.get(1).map_or("", String::as_str),
                 m.get(2).map_or("", String::as_str)
             )
-        })
-        .unwrap_or_default();
+        });
     let note = if repo.is_empty() {
         String::new()
     } else {

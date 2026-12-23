@@ -1,3 +1,5 @@
+#[cfg(unix)]
+use std::path::Component;
 use std::path::{Path, PathBuf};
 
 use super::*;
@@ -18,6 +20,21 @@ fn host(kind: HostKind) -> Host {
         identity: crate::run::identity::Identity::default(),
         derived_models: Vec::new(),
     }
+}
+
+/// A run is known by the models it was told, and by pi's thinking level with none: a host left to
+/// its own model says none.
+#[test]
+fn a_host_names_the_models_it_was_told_and_none_of_its_own() {
+    let one = host(HostKind::Codex);
+    let mut other = host(HostKind::Codex);
+    assert_eq!(one.named_models(), other.named_models());
+    other.models.insert("sonnet".into(), "big".into());
+    assert_ne!(one.named_models(), other.named_models());
+    other.models.clear();
+    assert!(other.named_models().is_some_and(|m| m.contains("high")));
+    other.thinking.clear();
+    assert_eq!(other.named_models(), None);
 }
 
 fn task(dir: &Path, prompt: &str) -> Task {
@@ -756,4 +773,449 @@ fn agy_extra_read_files_resolves_run_dir_traversal_and_rejects_trailing_or_relat
             "symlinked consumers.json via .. run_dir must not be allowed"
         );
     }
+}
+
+fn canon(path: &Path) -> PathBuf {
+    craft_agent::agy::strip_windows_verbatim(&std::fs::canonicalize(path).unwrap())
+}
+
+fn write_prepared_state(run_dir: &Path, dirs: &[&Path]) {
+    let prepared: Vec<serde_json::Value> = dirs
+        .iter()
+        .enumerate()
+        .map(|(i, p)| {
+            serde_json::json!({
+                "system": format!("sys-{i}"),
+                "ref": "v1.0.0",
+                "dir": p.to_str().unwrap(),
+            })
+        })
+        .collect();
+    let state = serde_json::json!({
+        "version": 7,
+        "context": {
+            "sources": {
+                "prepared": prepared
+            }
+        }
+    });
+    std::fs::write(run_dir.join("state.json"), state.to_string()).unwrap();
+}
+
+#[test]
+fn agy_extra_read_dirs_returns_only_valid_prepared_leaves_deduplicated_in_order() {
+    let dir = tempfile::tempdir().unwrap();
+    let home = dir.path().join("home");
+    let cache_root = home.join(".craft").join("sources");
+    let repo_a = cache_root.join("github.com/org/repo-a.0123456789ab@v1.0.0");
+    let repo_a_subdir = repo_a.join("src");
+    let repo_b = cache_root.join("github.com/org/repo-b.fedcba987654@v2.0.0");
+    let bad_leaf = cache_root.join("github.com/org/plain-repo");
+    let sibling_private = cache_root.join("github.com/other-org/private.112233445566@v1.0.0");
+    let prefix_collision = home
+        .join(".craft")
+        .join("sources-other")
+        .join("github.com/org/repo.0123456789ab@v1.0.0");
+
+    // Parity check: every shape `craft_review::sources::spec::cache_segments` produces is accepted
+    // directly by `craft_agent::agy::valid_prepared_source_dir`.
+    let mut spec_repos = Vec::new();
+    for (url, rev) in [
+        ("https://github.com/solo.git", "release/1.0"),
+        ("https://github.com/org/repo.git", "v1.2.3"),
+        (
+            "https://gitlab.example.com/group/sub/my.repo",
+            "0123456789abcdef0123456789abcdef01234567",
+        ),
+        ("git@github.com:org/repo.git", "v1"),
+    ] {
+        let parts = craft_review::sources::spec::repo_parts(url).unwrap();
+        let repo = craft_review::sources::spec::cache_segments(&parts, url, rev)
+            .iter()
+            .fold(cache_root.clone(), |d, s| d.join(s));
+        std::fs::create_dir_all(&repo).unwrap();
+        assert_eq!(
+            craft_agent::agy::valid_prepared_source_dir(&repo, &cache_root),
+            Some(canon(&repo)),
+            "cache_segments output must pass valid_prepared_source_dir: {repo:?}"
+        );
+        spec_repos.push(repo);
+    }
+    let spec_repo = &spec_repos[0];
+
+    for d in [
+        &repo_a_subdir,
+        &repo_b,
+        &bad_leaf,
+        &sibling_private,
+        &prefix_collision,
+    ] {
+        std::fs::create_dir_all(d).unwrap();
+    }
+
+    let run_dir = dir.path().join("run");
+    let tasks_dir = run_dir.join("tasks");
+    std::fs::create_dir_all(&tasks_dir).unwrap();
+    let t = task(&tasks_dir, "review diff");
+
+    let repo_a_slash = PathBuf::from(format!("{}/", repo_a.display()));
+    let expected = vec![canon(&repo_a), canon(&repo_b), canon(spec_repo)];
+
+    // All-valid prepared entries (including duplicate spellings) produce zero degraded notes.
+    write_prepared_state(&run_dir, &[&repo_a_slash, &repo_a, &repo_b, spec_repo]);
+    assert_eq!(
+        agy_extra_read_dirs(&t, Some(&cache_root)),
+        (expected.clone(), None)
+    );
+
+    // Mixed valid and rejected entries keep valid dirs and emit a degraded note with the withheld count.
+    let host_container = cache_root.join("github.com");
+    let org_container = host_container.join("org");
+    write_prepared_state(
+        &run_dir,
+        &[
+            &repo_a_slash,
+            &repo_a,
+            &cache_root,
+            &host_container,
+            &org_container,
+            &repo_a_subdir,
+            &bad_leaf,
+            &prefix_collision,
+            &repo_b,
+            spec_repo,
+        ],
+    );
+    let (dirs, note) = agy_extra_read_dirs(&t, Some(&cache_root));
+    assert_eq!(dirs, expected);
+    let note = note.expect("rejected prepared dirs must emit a degraded note");
+    assert!(
+        note.contains("6 prepared external source dir(s)") && note.contains("--add-dir"),
+        "unexpected degraded note: {note}"
+    );
+
+    // Ancestor `..` in `<run_dir>` (e.g. `--run ../cli/<id>`) still resolves `state.json`.
+    let sub = dir.path().join("sub");
+    std::fs::create_dir_all(&sub).unwrap();
+    let mut parent_in_run_dir = t;
+    parent_in_run_dir.prompt_file = sub.join("..").join("run").join("tasks").join("t.md");
+    let (dirs, note) = agy_extra_read_dirs(&parent_in_run_dir, Some(&cache_root));
+    assert_eq!(dirs, expected);
+    assert!(note.is_some());
+}
+
+#[test]
+fn agy_extra_read_dirs_degraded_notes_for_missing_malformed_symlinked_state_and_missing_root() {
+    let dir = tempfile::tempdir().unwrap();
+    let cache_root = dir.path().join("sources");
+    let repo = cache_root.join("github.com/org/repo.0123456789ab@v1.0.0");
+    std::fs::create_dir_all(&repo).unwrap();
+    let run_dir = dir.path().join("run");
+    let tasks_dir = run_dir.join("tasks");
+    std::fs::create_dir_all(&tasks_dir).unwrap();
+    let t = task(&tasks_dir, "review diff");
+
+    // Missing `state.json` -> empty, no degraded note.
+    assert_eq!(
+        agy_extra_read_dirs(&t, Some(&cache_root)),
+        (Vec::<PathBuf>::new(), None)
+    );
+
+    // Valid `state.json` with no `prepared` entries -> empty, no degraded note even with `None` root.
+    for state in [
+        r#"{"version":7,"context":{"sources":{}}}"#,
+        r#"{"version":7,"context":{"sources":{"prepared":[]}}}"#,
+        r#"{"version":7}"#,
+    ] {
+        std::fs::write(run_dir.join("state.json"), state).unwrap();
+        assert_eq!(
+            agy_extra_read_dirs(&t, Some(&cache_root)),
+            (Vec::<PathBuf>::new(), None)
+        );
+        assert_eq!(agy_extra_read_dirs(&t, None), (Vec::<PathBuf>::new(), None));
+    }
+
+    // Malformed `state.json` or non-array `prepared` -> empty dirs + degraded note.
+    for bad_state in [
+        "{not json",
+        r#"{"version":7,"context":{"sources":{"prepared":"oops"}}}"#,
+    ] {
+        std::fs::write(run_dir.join("state.json"), bad_state).unwrap();
+        let (dirs, note) = agy_extra_read_dirs(&t, Some(&cache_root));
+        assert!(dirs.is_empty());
+        let note = note.expect("malformed state.json must emit a degraded note");
+        assert!(
+            note.contains("state.json") && note.contains("--add-dir"),
+            "unexpected degraded note for {bad_state}: {note}"
+        );
+    }
+
+    // Prepared entries with missing or non-string `dir` are accounted as withheld in the degraded note.
+    let bad_entries = serde_json::json!({"version": 7, "context": {"sources": {"prepared": [{}, {"dir": 42}, {"dir": repo}]}}});
+    std::fs::write(run_dir.join("state.json"), bad_entries.to_string()).unwrap();
+    let (dirs, note) = agy_extra_read_dirs(&t, Some(&cache_root));
+    assert_eq!(dirs, vec![canon(&repo)]);
+    assert!(
+        note.as_deref().is_some_and(
+            |n| n.contains("2 prepared external source dir(s)") && n.contains("--add-dir")
+        ),
+        "missing/non-string `dir` entries must be counted in degraded note: {note:?}"
+    );
+
+    // Valid `state.json`, but `sources_root == None` fails closed and emits a degraded note.
+    write_prepared_state(&run_dir, &[&repo]);
+    let (dirs, note) = agy_extra_read_dirs(&t, None);
+    assert!(dirs.is_empty());
+    let note = note.expect("missing sources_root with prepared entries must emit a degraded note");
+    assert!(
+        note.contains("1 prepared external source dir(s)") && note.contains("sources root"),
+        "unexpected degraded note: {note}"
+    );
+
+    // Symlinked `state.json` is rejected and emits a degraded note.
+    #[cfg(unix)]
+    {
+        let real_state = dir.path().join("real-state.json");
+        std::fs::rename(run_dir.join("state.json"), &real_state).unwrap();
+        std::os::unix::fs::symlink(&real_state, run_dir.join("state.json")).unwrap();
+        let (dirs, note) = agy_extra_read_dirs(&t, Some(&cache_root));
+        assert!(dirs.is_empty());
+        let note = note.expect("symlinked state.json must emit a degraded note");
+        assert!(
+            note.contains("state.json") && note.contains("not a regular file"),
+            "unexpected degraded note: {note}"
+        );
+    }
+}
+
+#[test]
+fn agy_extra_read_dirs_rejects_escaped_traversal_and_symlinked_entries() {
+    let dir = tempfile::tempdir().unwrap();
+    let cache_root = dir.path().join("sources");
+    let outside = dir.path().join("outside-secret");
+    let outside_leaf = outside.join("nested.0123456789ab@v1.0.0");
+    let inside_real = cache_root.join("github.com/org/real.0123456789ab@v1.0.0");
+    std::fs::create_dir_all(&outside_leaf).unwrap();
+    std::fs::create_dir_all(&inside_real).unwrap();
+    let regular_file = cache_root.join("github.com/org/file.0123456789ab@v1.0.0");
+    std::fs::write(&regular_file, "file").unwrap();
+
+    let run_dir = dir.path().join("run");
+    let tasks_dir = run_dir.join("tasks");
+    std::fs::create_dir_all(&tasks_dir).unwrap();
+    let t = task(&tasks_dir, "review diff");
+
+    #[cfg(unix)]
+    let unix_rejected = {
+        let leaf_escape = cache_root.join("github.com/org/link-out.0123456789ab@v1.0.0");
+        std::os::unix::fs::symlink(&outside, &leaf_escape).unwrap();
+        let leaf_inside = cache_root.join("github.com/org/link-in.0123456789ab@v1.0.0");
+        std::os::unix::fs::symlink(&inside_real, &leaf_inside).unwrap();
+        let leaf_slash = PathBuf::from(format!("{}/", leaf_inside.display()));
+
+        let esc_mid = cache_root.join("esc-mid");
+        std::os::unix::fs::symlink(&outside, &esc_mid).unwrap();
+        let through_esc_mid = esc_mid.join("nested.0123456789ab@v1.0.0");
+
+        let shallow_leaf = cache_root.join("leaf.0123456789ab@v1");
+        std::fs::create_dir_all(&shallow_leaf).unwrap();
+        let loop_mid = cache_root.join("mid");
+        std::os::unix::fs::symlink(&cache_root, &loop_mid).unwrap();
+        let collapses_to_shallow = loop_mid.join("leaf.0123456789ab@v1");
+
+        vec![
+            leaf_escape,
+            leaf_inside,
+            leaf_slash,
+            through_esc_mid,
+            collapses_to_shallow,
+        ]
+    };
+    #[cfg(not(unix))]
+    let unix_rejected: Vec<PathBuf> = Vec::new();
+
+    let rejected: Vec<PathBuf> = [
+        cache_root.clone(),
+        cache_root.join("github.com"),
+        cache_root.join("github.com/org"),
+        outside,
+        regular_file,
+        cache_root.join("github.com/org/missing.0123456789ab@v1.0.0"),
+        PathBuf::from("src"),
+        cache_root
+            .join("github.com")
+            .join("..")
+            .join("github.com/org/real.0123456789ab@v1.0.0"),
+        cache_root
+            .join(".")
+            .join("github.com/org/real.0123456789ab@v1.0.0"),
+    ]
+    .into_iter()
+    .chain(unix_rejected)
+    .collect();
+
+    let refs: Vec<&Path> = rejected.iter().map(PathBuf::as_path).collect();
+    write_prepared_state(&run_dir, &refs);
+    let (dirs, note) = agy_extra_read_dirs(&t, Some(&cache_root));
+    assert!(dirs.is_empty());
+    let note = note.expect("all-rejected prepared entries must emit a degraded note");
+    assert!(
+        note.contains(&format!(
+            "{} prepared external source dir(s)",
+            rejected.len()
+        )),
+        "unexpected degraded note: {note}"
+    );
+
+    // Symlinked `sources_root` itself is rejected and emits a degraded note.
+    #[cfg(unix)]
+    {
+        let sym_cache = dir.path().join("sym-sources");
+        std::os::unix::fs::symlink(&cache_root, &sym_cache).unwrap();
+        let via_sym = sym_cache.join("github.com/org/real.0123456789ab@v1.0.0");
+        write_prepared_state(&run_dir, &[&via_sym, &inside_real]);
+        let (dirs, note) = agy_extra_read_dirs(&t, Some(&sym_cache));
+        assert!(dirs.is_empty());
+        let note = note.expect("symlinked sources_root must emit a degraded note");
+        assert!(
+            note.contains("2 prepared external source dir(s)"),
+            "unexpected degraded note: {note}"
+        );
+    }
+
+    // Real leaf dir itself is accepted with zero degraded notes.
+    write_prepared_state(&run_dir, &[&inside_real]);
+    assert_eq!(
+        agy_extra_read_dirs(&t, Some(&cache_root)),
+        (vec![canon(&inside_real)], None)
+    );
+}
+
+#[test]
+fn prepare_deduplicates_agy_prepared_source_degraded_notes_per_round() {
+    let dir = tempfile::tempdir().unwrap();
+    let run_dir = dir.path().join("run");
+    let tasks_dir = run_dir.join("tasks");
+    std::fs::create_dir_all(&tasks_dir).unwrap();
+    let mut t1 = task(&tasks_dir, "first task");
+    t1.id = "t1".into();
+    let mut t2 = task(&tasks_dir, "second task");
+    t2.id = "t2".into();
+    let tasks = [t1, t2];
+
+    let agy_host = host(HostKind::Agy);
+    let (_stop_tx, stop) = tokio::sync::watch::channel(None);
+    let log = |_: &str| {};
+    let emit = |_: crate::run::events::Event| {};
+    let ctx = crate::run::round::RoundCtx {
+        host: &agy_host,
+        root: Path::new("/plugin"),
+        repo: dir.path(),
+        concurrency: std::num::NonZeroUsize::new(2).unwrap(),
+        deadline: None,
+        backoff: None,
+        preflight: false,
+        log: &log,
+        emit: &emit,
+        stop,
+    };
+
+    // Malformed `state.json` produces one deduplicated degraded note across both tasks.
+    std::fs::write(run_dir.join("state.json"), "{not json").unwrap();
+    let prepared = crate::run::prepare::prepare(&tasks, &ctx);
+    assert_eq!(prepared.requests.len(), 2);
+    let notes = prepared.notes(1, agy_host.name());
+    assert_eq!(
+        notes.len(),
+        1,
+        "degraded note must be deduplicated: {notes:?}"
+    );
+    assert!(
+        notes[0].starts_with("round 1: ") && notes[0].contains("state.json"),
+        "unexpected round note: {:?}",
+        notes[0]
+    );
+
+    // Rejected prepared source dir produces one deduplicated degraded note across both tasks.
+    let outside = dir.path().join("outside");
+    std::fs::create_dir_all(&outside).unwrap();
+    write_prepared_state(&run_dir, &[&outside]);
+    let prepared = crate::run::prepare::prepare(&tasks, &ctx);
+    assert_eq!(prepared.requests.len(), 2);
+    let notes = prepared.notes(2, agy_host.name());
+    assert_eq!(
+        notes.len(),
+        1,
+        "degraded note must be deduplicated: {notes:?}"
+    );
+    assert!(
+        notes[0].starts_with("round 2: ") && notes[0].contains("withheld --add-dir"),
+        "unexpected round note: {:?}",
+        notes[0]
+    );
+}
+
+#[test]
+fn host_request_with_nonce_populates_agy_extra_read_dirs_only_for_agy() {
+    const CHILD_ENV: &str = "CRAFT_TEST_HOST_SOURCES_CHILD";
+    const BASE_ENV: &str = "CRAFT_TEST_HOST_SOURCES_BASE";
+    if std::env::var_os(CHILD_ENV).is_some() {
+        let base = PathBuf::from(std::env::var_os(BASE_ENV).unwrap());
+        let cache_root = base.join("custom-sources");
+        let repo_a = cache_root.join("github.com/org/repo-a.0123456789ab@v1.0.0");
+        let run_dir = base.join("run");
+        let tasks_dir = run_dir.join("tasks");
+        let t = task(&tasks_dir, "review diff");
+        let root = (Path::new("/plugin"), base.as_path());
+
+        let (agy_req, agy_note) = host(HostKind::Agy)
+            .request_with_nonce(&t, "", root, "nonce-1")
+            .unwrap();
+        assert_eq!(agy_req.extra_read_dirs, vec![canon(&repo_a)]);
+        assert_eq!(agy_note, None);
+
+        for (kind, name) in [
+            (HostKind::Codex, "codex"),
+            (HostKind::Pi, "pi"),
+            (HostKind::OpenCode, "opencode"),
+        ] {
+            let (req, note) = host(kind)
+                .request_with_nonce(&t, "", root, "nonce-1")
+                .unwrap();
+            assert!(
+                req.extra_read_dirs.is_empty(),
+                "{name}: non-agy host must not populate extra_read_dirs even with valid CRAFT_SOURCES_DIR"
+            );
+            assert_eq!(note, None);
+        }
+        return;
+    }
+
+    let tmp = tempfile::tempdir().unwrap();
+    let base = tmp.path();
+    let cache_root = base.join("custom-sources");
+    let repo_a = cache_root.join("github.com/org/repo-a.0123456789ab@v1.0.0");
+    std::fs::create_dir_all(&repo_a).unwrap();
+    let run_dir = base.join("run");
+    let tasks_dir = run_dir.join("tasks");
+    std::fs::create_dir_all(&tasks_dir).unwrap();
+    write_prepared_state(&run_dir, &[&repo_a]);
+
+    let exe = std::env::current_exe().unwrap();
+    let output = std::process::Command::new(&exe)
+        .args([
+            "--exact",
+            "run::host::tests::host_request_with_nonce_populates_agy_extra_read_dirs_only_for_agy",
+        ])
+        .env(CHILD_ENV, "1")
+        .env(BASE_ENV, base)
+        .env("CRAFT_SOURCES_DIR", &cache_root)
+        .output()
+        .unwrap();
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(
+        output.status.success() && stdout.contains("1 passed"),
+        "child failed:\nstdout:\n{stdout}\nstderr:\n{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
 }

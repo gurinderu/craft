@@ -91,13 +91,12 @@ pub(super) fn sites(c: &Consumers, name: &str) -> Vec<(String, u32, Vec<String>)
     c.symbols
         .iter()
         .find(|s| s.name == name)
-        .map(|s| {
+        .map_or_default(|s| {
             s.sites
                 .iter()
                 .map(|x| (x.file.clone(), x.line, x.from.clone()))
                 .collect()
         })
-        .unwrap_or_default()
 }
 
 #[test]

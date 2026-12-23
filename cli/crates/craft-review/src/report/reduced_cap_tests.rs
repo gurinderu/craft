@@ -131,3 +131,68 @@ fn a_rescan_is_not_capped_even_if_delta_flag_is_set_on_state() {
     assert_eq!(v, "Approve");
     assert_eq!(verdict_line(&s, &v), "Approve");
 }
+
+/// A periodic re-read run light though full depth was asked (realm @nick/craft, node #1057): the
+/// verdict and the light section name the period and `fullEvery=1`, never an asked `depth=light`.
+#[test]
+fn a_lowered_round_names_the_period_and_the_way_to_a_full_review() {
+    let mut s = run(&[], true, ReScope::Rescan);
+    s.chain.lightened = true;
+    let mut docs = s.diff.clone();
+    docs.files = vec!["README.md".into()];
+    s.exit = crate::coverage::exit(&docs, 0, "Rust", true);
+    let v = verdict(&s);
+    let line = verdict_line(&s, &v);
+    let section = super::light::section(&s);
+    for text in [&line, &section] {
+        assert!(
+            text.contains("periodic re-read") && text.contains("`fullEvery=1` at full depth"),
+            "{text}"
+        );
+        assert!(
+            !text.contains("depth=light") && !text.contains("depth=full"),
+            "{text}"
+        );
+    }
+    assert!(section.contains("ended before any lens ran"), "{section}");
+    assert!(
+        section.contains("Re-run once the cause above is fixed; for a full review of the whole diff that still judges the chain's open findings, run the next round with `fullEvery=1` at full depth.\n"),
+        "{section}"
+    );
+    // No plan with no exit either: no lens ran, whatever ended the run.
+    s.exit = None;
+    let section = super::light::section(&s);
+    assert!(section.contains("ended before any lens ran"), "{section}");
+}
+
+/// A run with nothing changed since its prior round gives that round's verdict, never an Approve:
+/// it read nothing (realm @nick/craft, node #1054).
+#[test]
+fn a_round_that_read_nothing_softens_no_verdict_and_gives_no_approve() {
+    for (prior, given) in [
+        ("Approve", "Warning"),
+        ("Approve (nothing to review)", "Warning"),
+        ("Warning", "Warning"),
+        ("Block", "Block"),
+        ("INCOMPLETE", "INCOMPLETE"),
+    ] {
+        for light in [false, true] {
+            let mut s = run(&[], light, ReScope::Fixes);
+            s.chain.unchanged = Some(crate::rereview::unchanged::Unchanged {
+                round: 1,
+                head: "def".into(),
+                verdict: prior.into(),
+                gaps: Vec::new(),
+            });
+            s.exit = crate::rereview::unchanged::exit(&s.chain);
+            let v = verdict(&s);
+            assert_eq!(v, given, "{prior}");
+            let line = verdict_line(&s, &v);
+            assert!(line.starts_with(&format!("{given} — ")), "{line}");
+            let named = format!("round 1's verdict was {prior}");
+            assert!(line.contains(&named), "{line}");
+            let capped = line.contains("this run read nothing, so it gives at most Warning");
+            assert_eq!(capped, prior.starts_with("Approve"), "{line}");
+        }
+    }
+}

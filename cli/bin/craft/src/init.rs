@@ -206,11 +206,8 @@ pub fn init(args: &InitArgs) -> Result<ExitCode> {
         paths::named(&git::toplevel(&args.cwd)?, &args.paths)?
     };
     let held = project::load(&path)?;
-    let integrations = held
-        .as_ref()
-        .map(|p| p.integrations.clone())
-        .unwrap_or_default();
-    let held_ci = held.as_ref().map(|p| p.ci.clone()).unwrap_or_default();
+    let integrations = held.as_ref().map_or_default(|p| p.integrations.clone());
+    let held_ci = held.as_ref().map_or_default(|p| p.ci.clone());
     let recalled = memory::recalled(args.memory_externals.as_deref())?;
     let imported = memory::import(&args.cwd, &recalled, &integrations);
     let discovery = discover(&args.cwd, &integrations, &recalled, named.as_deref());

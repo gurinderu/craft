@@ -5,6 +5,7 @@ members = [
     "crates/craft-agent",
     "crates/craft-audit",
     "crates/craft-engine-map",
+    "crates/craft-kernel",
     "crates/craft-review",
     "crates/craft-step",
     "crates/craft-store",
@@ -15,7 +16,7 @@ members = [
 ]
 
 [workspace.package]
-version = "0.68.0"
+version = "0.69.0"
 edition = "2024"
 license = "MIT"
 publish = false
@@ -32,6 +33,7 @@ rquickjs = { version = "=0.14.0", default-features = false, features = ["std"] }
 # CommonMark, to find a runbook's shell blocks and numbered steps (realm @nick/craft, node #620).
 pulldown-cmark = { version = "0.13", default-features = false }
 nix = { version = "0.31", default-features = false, features = ["dir", "fs", "process", "signal", "user"] }
+proptest = "1"
 ratatui = "0.30"
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
@@ -52,6 +54,7 @@ windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_System_
 craft-agent = { path = "crates/craft-agent" }
 craft-audit = { path = "crates/craft-audit" }
 craft-engine-map = { path = "crates/craft-engine-map" }
+craft-kernel = { path = "crates/craft-kernel" }
 craft-review = { path = "crates/craft-review" }
 craft-step = { path = "crates/craft-step" }
 craft-store = { path = "crates/craft-store" }

@@ -1,0 +1,15 @@
+[package]
+name = "craft-kernel"
+description = "Pure, zero-dependency decision kernels for craft: AIMD rate pacing and review verdict/severity/quorum rules."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+
+[dev-dependencies]
+proptest.workspace = true
+
+[lints]
+workspace = true

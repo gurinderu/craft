@@ -25,7 +25,7 @@ pub(crate) type Reads = BTreeMap<String, Vec<Rule>>;
 /// The `external_directory` rules of each own agent in `debug agents`' list; an agent listed with
 /// no `permissions` at all is left out, its reads unknown.
 pub(crate) fn reads_of(list: &Value) -> Reads {
-    let agents = list.as_array().map(Vec::as_slice).unwrap_or_default();
+    let agents = list.as_array().map_or_default(Vec::as_slice);
     agents
         .iter()
         .filter_map(|a| {

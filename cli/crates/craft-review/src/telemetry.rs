@@ -165,10 +165,7 @@ pub(crate) fn verified(run: &mut RunState, settled: &[Value]) {
 /// The lenses a profile's row list names: its plan's, then each one dispatched beside them (a
 /// critic's lens, the unit-mode contract lens and coordinator), each once.
 fn lenses_of(run: &RunState, profile: &str) -> Vec<String> {
-    let mut out: Vec<String> = run
-        .plan_of(profile)
-        .map(|p| p.lenses.clone())
-        .unwrap_or_default();
+    let mut out: Vec<String> = run.plan_of(profile).map_or_default(|p| p.lenses.clone());
     let prefix = format!("{profile}:");
     for k in run.telemetry.rounds.keys() {
         if let Some(lens) = k.strip_prefix(&prefix)

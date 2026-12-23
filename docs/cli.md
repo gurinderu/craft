@@ -34,17 +34,103 @@ in `structured_output`; a tool error (other than a recovered missing-path `TOOL_
 ## Rounds of one branch
 
 A review of a branch builds on the branch's newest earlier round whose head is on `HEAD`'s history: its lenses
-read the commits since that round's head, and every finding that round left open is judged again. A re-review of
-fix commits is `--base <the last reviewed commit> --delta --full-every 0 --depth light`, with no `--fresh`.
+read the commits since that round's head, and every finding that round left open is judged again. Every
+`--full-every`-th round (default 3) reads the whole diff again instead. With `--full-every` of 2 or more, after a
+round that finished and with commits since its head, that re-read runs at light depth whatever `--depth` asks, and
+when full depth was asked its report and record (`reReview.lightened`) say so. Otherwise the round keeps the depth
+asked: with `--full-every 1`, after an unfinished round, over uncommitted edits alone, or with a `--delta` that has
+its own `--base` when origin has no default branch to read the whole branch from, which then reads only the fix
+commits.
+
+A run with nothing new since that round starts no agent and gives that round's verdict, but at most Warning: it read
+nothing, so where that round approved it says Warning, names that Approve and says why, and a Warning or a Block stays
+as it was. That round's findings and its own record stay as it left them, and the run files no round of its own, so
+the next fix round and the next repeat build on that round and its Approve; `--fresh` reads the whole diff again and
+may approve. It does so only when all of this holds:
+
+- that round's run came to its end, and `HEAD` is the very commit it read, with no uncommitted change now, nor at
+  that round's start or when it was filed, and beside it the same untracked files and the same tracked ones git is
+  told not to watch (`--skip-worktree`, `--assume-unchanged`); a round over fix commits read beside other such files
+  than the round before it vouches for neither, and nor does any beside an untracked repository, which git names by
+  its directory alone. The tree is compared at those moments only: an edit made and undone in between, while the
+  round's lenses read, is not seen. Nor may an edit inside a submodule be: one its `submodule.<name>.ignore` hides, or
+  an untracked file in it;
+- the branch's rounds read from at least as far back as this run's base, and none left out commits of the trunk
+  that this run's base takes in (a delta across a merge does, see below);
+- each of those rounds read as closely as this run asks: full depth (which a round the period
+  ran light did not), `--strict`, `--all-lenses`, unit mode, the extra and optional lenses named, the gate (red or
+  green: one that could not establish some part of the change does not count) and the mutants (cut short or sampled,
+  only up to the same budget; none tested where the change has a crate, not at all). A light run asked with
+  `--extra-lenses off`, or after a full round, does not discover the repository's own reviewers, which such a round
+  did not run either;
+- each of them had the source of every integration point the reviewer's profile names, and an answer of the code graph
+  where there was something to ask it and there is one to ask now: one the profile records as answering, indexed yet
+  or not, or, when it records none, the program a review looks for itself. One that could not fetch a source, or could
+  not read the profile, does not count, nor do the fix rounds built on it, nor one whose graph was not ready, failed a
+  question or was not there yet; so while a source or the graph stays out of reach every repeat reads the whole diff
+  again, until a round gets it. With no graph on the machine nothing is asked of a round. What the graph leaves out of
+  every answer on this commit (a file it does not index, a path no question can hold, callers past its row limits)
+  makes no difference: that round's report names it. Nor does what its time budget cut, once that answer is kept for
+  this commit, as later runs then take it and do not ask again. A round whose answer was cut and not kept does not
+  count: it had to index the commit itself or waited for another review's index, the index names no commit or another
+  one, or the answer could not be stored. Not compared: an answer cut on an earlier commit and kept for that one still
+  counts after a fix round, and one kept for this commit counts after it expired (30 days), the graph's program was
+  replaced, or in another checkout, though a fresh reading would ask again and may get more;
+- each of them read by the same means: the reviewer's profile's choice of lenses, project properties, integration
+  points and code graph, `--lens-agents`, the host, the models named to it (`--models`, `--thinking` or their
+  variables; a host left to its own model is not asked which that is, so after changing it, or the models of a Claude
+  Code session, `--fresh` reads again), the version and copy of craft, `--no-recall`, `--recall-degraded`;
+  a round stopped and resumed counts as read by others, but one another host went on with by plain `submit`s, with no
+  stop and no `--resume`, is not told apart;
+- each of them was given the same `--prior-decisions`: a record added, edited or withdrawn is a difference, one a round
+  recalled for itself is not;
+- no finding was edited in that round's link since;
+- the gate handed to this run (`--gate-from`), when there is one, is green: a red one ends the run in Block, as it does
+  under `--fresh`, and one that cannot be used, or could not establish some part of the change, makes it read again;
+- no run of the branch on this commit was ended by a red gate since that round started, whatever `--path` it had and
+  even inside another workflow (`--nested`) or with the commit checked out by no branch; one whose state cannot be
+  read, or is of another format, counts when it may be such a run; one whose gate is still going has filed nothing
+  yet, so it is not seen, and a red gate it ends on later counts only for the runs after it. Nor is a gate run alone
+  (`craft review gate`) seen: its result names neither the repository nor the branch, so hand it over with
+  `--gate-from`;
+- no other round of the branch filed its outcome on this commit since that round started, whatever its verdict and
+  whatever `--path` either had: one begun earlier and finished later, or stopped and resumed since, may have found
+  what that round did not. One whose link cannot be read counts when it may be such a round. So does a run that
+  finished on this commit and files no round, inside another workflow (`--nested`) or with the commit checked out by
+  no branch: its own state is read, and one of another named branch or of another repository does not count. Each such
+  run costs one re-read, not one on every repeat; a re-read is such a round to the others in turn, so rounds over two
+  paths repeated by turns on one commit each read again. A round still going has filed nothing yet, so it is not seen,
+  and counts only for the runs after it files; one that files no round and was stopped before its end is not seen
+  either.
+
+Otherwise the run reads the whole diff again, at the depth asked, and its report says which of these failed. This
+holds on the round a `--full-every` of 2 or more falls on too: its re-read waits for a round with something new.
+`--full-every 1` always reads the whole diff, at the depth asked, and still judges the open findings. Records added to
+the project's memory since that round, or withdrawn from it, make no difference to a run that starts no agent.
+
+A re-review of fix commits is `--base <the last reviewed commit> --delta --full-every 0 --depth light`, with no
+`--fresh`.
 `--fresh` starts a new chain — unless it comes with `--delta` and the base is the head of a round of the branch:
 then the run continues the branch's chain from its newest round, reading from that base, and its report says so. A run that does start a new chain names, in
 its report's Re-review section and its record's `reReview.notCarried`, the open findings of the newest round it
-did not carry, those at Medium and above by title and file. A delta round lists the earlier findings still
+did not carry, those at Medium and above by title and file. So does a run, `--fresh` or not, whose branch has no earlier
+round on `HEAD`'s history but one off it — the branch was rebased, force-pushed or its name reused, or `HEAD` is checked out
+behind that round's head: it names that round's open findings, which it neither judged nor carries, and a run not started
+`--fresh` says in its reason that the round's head is not on `HEAD`'s history. Names no finished round has given yet are kept
+for the next run: a run that stops INCOMPLETE keeps them in its round link, and a `--fresh` run its red gate ended, which judged
+nothing, keeps every name it held in the restart marker it leaves. The next run names them again, judging none — also a
+`--fresh --delta` run that joins an older round past that marker. Past a marker a run names, before what the marker kept, the rounds left off `HEAD`'s
+history that finished after the red run had started. A report names each round once, with what that round's own record holds
+open then, or what was kept of it when that record is gone or of another commit; it does not leave a round out because an earlier run named or
+judged it, only when this run judges it. A run that builds on an older round still on `HEAD`'s history, or a `--fresh` run that
+sets such a round aside, does not mention a newer round left off it; a restart marker is no such round.
+A delta round lists the earlier findings still
 standing in files it did not read. A run that stops INCOMPLETE leaves its round link with what it has, in a format a craft that predates it skips (it
 builds on an older round instead): the next
 round builds on it, judges again every finding it carried and every finding its own lenses had found, and reads
-again from where its lenses started. A `--fresh` run that stops so carries the open findings of the round it did
-not carry, so the next round judges them rather than lose them.
+again from where its lenses started. A `--fresh` run that stops so past a round still on `HEAD`'s history carries
+that round's open findings, so the next round judges them rather than lose them; on a rewritten branch, where that round
+is off the history, it keeps them only by name, and the next round names them again without judging them.
 
 ## A delta after merging the trunk
 

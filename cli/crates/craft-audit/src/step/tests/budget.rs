@@ -6,8 +6,7 @@ const FILES: [&str; 3] = ["src/a.rs", "src/b.rs", "tool.py"];
 
 fn unread(run: &std::path::Path) -> Vec<String> {
     std::fs::read_to_string(unread_path(run))
-        .map(|t| t.lines().map(str::to_owned).collect())
-        .unwrap_or_default()
+        .map_or_default(|t| t.lines().map(str::to_owned).collect())
 }
 
 #[test]

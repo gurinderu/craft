@@ -116,8 +116,7 @@ fn match_all(
     }
     let unmatched = decisions
         .as_ref()
-        .map(|d| unmatched_decisions(d, &prs))
-        .unwrap_or_default();
+        .map_or_default(|d| unmatched_decisions(d, &prs));
     if decisions.is_some() {
         say(out, "")?;
         say(out, "COUNTS (pr|severity|bucket):")?;

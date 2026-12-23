@@ -21,8 +21,7 @@ pub const FIELD: &str = "filingId";
 pub fn new_run_id(dir: &Path) -> String {
     let nanos = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_nanos())
-        .unwrap_or_default();
+        .map_or_default(|d| d.as_nanos());
     let seed = format!("{}\0{nanos}\0{}", dir.display(), std::process::id());
     let digest = Sha256::digest(seed.as_bytes());
     digest.iter().take(16).map(|b| format!("{b:02x}")).collect()

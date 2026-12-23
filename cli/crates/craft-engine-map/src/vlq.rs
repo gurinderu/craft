@@ -6,6 +6,8 @@ use serde::Deserialize;
 use crate::LookupError;
 
 #[cfg(test)]
+mod proptests;
+#[cfg(test)]
 mod tests;
 
 const B64: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
@@ -27,6 +29,9 @@ pub struct Segment {
 }
 
 /// The Base64 VLQ numbers of one segment.
+///
+/// # Errors
+/// Returns [`LookupError`] on an invalid Base64 digit, 64-bit VLQ overflow, or incomplete segment.
 pub fn decode_vlq(seg: &str) -> Result<Vec<i64>, LookupError> {
     let mut out = Vec::new();
     let (mut value, mut weight) = (0u64, 1u64);
@@ -60,6 +65,9 @@ pub fn decode_vlq(seg: &str) -> Result<Vec<i64>, LookupError> {
 
 /// Every segment, per generated line, in absolute positions; a generated-only one (a single field) is kept with no
 /// origin, as it ends the span of the segment before it. A segment of any other arity than 1, 4 or 5 is refused.
+///
+/// # Errors
+/// Returns [`LookupError`] if any segment fails VLQ decoding, has unsupported arity, or overflows coordinates.
 pub fn decode_mappings(mappings: &str) -> Result<Vec<Vec<Segment>>, LookupError> {
     let mut last = [0; 3];
     mappings
@@ -124,6 +132,9 @@ pub struct Original {
 
 /// Where a 1-based line and column of the generated file was written: the last segment at or before it on its
 /// line; `None` where nothing is mapped, before the first segment or in the span of a generated-only one.
+///
+/// # Errors
+/// Returns [`LookupError`] if `map.mappings` is malformed or overflows 1-based coordinates.
 pub fn original_position(
     map: &SourceMap,
     line: usize,
@@ -156,6 +167,7 @@ pub fn original_position(
 }
 
 /// `path.posix.normalize`: `.` and empty parts dropped, `..` folded into what precedes it.
+#[must_use]
 pub fn normalize(path: &str) -> String {
     let mut parts: Vec<&str> = Vec::new();
     for part in path.split('/') {

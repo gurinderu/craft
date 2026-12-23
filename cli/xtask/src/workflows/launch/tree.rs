@@ -34,8 +34,7 @@ pub fn is_call(n: Node<'_>) -> bool {
 pub fn args(n: Node<'_>) -> Vec<Node<'_>> {
     field(n, "arguments")
         .filter(|a| a.kind() == "arguments")
-        .map(named)
-        .unwrap_or_default()
+        .map_or_default(named)
 }
 
 pub fn is_ident(n: Node<'_>, src: &str, name: &str) -> bool {

@@ -245,7 +245,23 @@ pub fn file(dir: &Path, run: &RunState) -> std::io::Result<()> {
     record.incomplete = true;
     record.from = read_from(run);
     record.carry_from = carry_from(run, &record.from);
+    record.covered = chain::Covered::before(run);
+    record.not_carried = named_only(c);
     chain::file_record(dir, &record)
+}
+
+/// What an incomplete link keeps of the findings its run named without carrying: their whole
+/// summary when it kept none of their rows — a round a rewrite left off `HEAD`'s history, or what
+/// a restart marker kept —, so the round after it names them again (realm @nick/craft, node #1059).
+/// When it keeps the rows (a `fresh` run past a round on the history), the next round judges
+/// them, and only what that round itself still kept named, its `earlier`, travels as a name.
+pub(crate) fn named_only(c: &super::Chain) -> Option<super::NotCarried> {
+    let n = c.not_carried.clone()?;
+    if c.dropped.is_empty() {
+        Some(n)
+    } else {
+        n.earlier.map(|e| *e)
+    }
 }
 
 /// Files the incomplete round link of the run in `dir` from its saved state: why not, when the

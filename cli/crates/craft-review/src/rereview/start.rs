@@ -4,7 +4,7 @@ use std::collections::BTreeSet;
 use std::path::Path;
 
 use super::branch::{self, Lookup};
-use super::{Chain, Fate, PriorFinding};
+use super::{Chain, Fate, PriorFinding, dropped};
 use crate::chain;
 use crate::error::Error;
 use crate::git::{self, Diff, GitError};
@@ -112,7 +112,11 @@ pub struct Asked {
 /// the chain comes a note for the report when a given pull request's head went unchecked. A
 /// `fresh` delta whose base is a round's head continues the branch's chain from its newest round,
 /// and a `fresh` run that starts its own names the open findings of the newest round it leaves
-/// behind (realm @nick/craft, node #982).
+/// behind (realm @nick/craft, node #982); a run, `fresh` or not, whose branch has no round on
+/// `HEAD`'s history, or a restart marker whose run could not see one off it, names those of the
+/// newest round off it, and a run past a marker, a `fresh` delta that joins an older round included,
+/// or building on an INCOMPLETE link names again what that record kept named ([`unjudged`],
+/// [`dropped::beside`]; node #1059).
 ///
 /// # Errors
 /// When `cwd`'s git directory cannot be read, or a given pull request's head is not `HEAD`
@@ -158,24 +162,46 @@ pub fn begin(
         let from = delta.then(|| git::commit_of(cwd, base)).flatten();
         chain::locate(runs, cwd, key, fresh, from.as_deref())
     };
+    let named = key.1.map(|branch| chain::Key {
+        repo: key.0,
+        branch,
+        scope: key.2,
+    });
     match found {
         Err(why) => {
-            if let (chain::Unchained::Fresh, Some(branch)) = (why, key.1) {
-                let key = chain::Key {
-                    repo: key.0,
-                    branch,
-                    scope: key.2,
-                };
-                if let Some((named, rows)) = super::dropped::of(runs, cwd, key) {
-                    chain.not_carried = Some(named);
-                    chain.dropped = rows;
-                }
+            if let Some(key) = named {
+                (chain.not_carried, chain.dropped) = unjudged(runs, cwd, key, why);
             }
             chain.unchained = Some(branch::unchained(why, &resolved));
         }
-        Ok(prior) => join::join(cwd, &mut chain, prior, full_every),
+        Ok(prior) => {
+            chain.not_carried = named.and_then(|key| dropped::beside(runs, cwd, key, &prior));
+            join::join(cwd, &mut chain, prior, full_every);
+        }
     }
     Ok((chain, resolved.note.take()))
+}
+
+/// What an unchained run of `key` names without judging, and the rows it keeps of it
+/// ([`super::dropped::of`]): the open findings of the round on `HEAD`'s history a `fresh` run sets
+/// aside, with their rows for a link it leaves INCOMPLETE; or, `fresh` or not, those of a round off
+/// it, the names a restart marker kept, or both, with no rows — carrying them is not decided (realm
+/// @nick/craft, nodes #982, #1059).
+fn unjudged(
+    runs: &Path,
+    cwd: &Path,
+    key: chain::Key<'_>,
+    why: chain::Unchained,
+) -> (Option<super::NotCarried>, Vec<LedgerRow>) {
+    match why {
+        chain::Unchained::Fresh | chain::Unchained::OffHistory | chain::Unchained::Restarted => {
+            dropped::of(runs, cwd, key)
+                .map_or_else(|| (None, Vec::new()), |(named, rows)| (Some(named), rows))
+        }
+        chain::Unchained::NoBranch | chain::Unchained::NoPriorRound | chain::Unchained::Nested => {
+            (None, Vec::new())
+        }
+    }
 }
 
 /// Folds `other` into `acc` via `git::merge_base`, so a fallback base never advances past an
@@ -278,7 +304,12 @@ fn rescan_diff(
 }
 
 /// What the run's lenses review: the branch's diff on a first review or a re-scan, else the fix
-/// commits since the prior round's head — the whole diff again when nothing changed since it.
+/// commits since the prior round's head — none when nothing changed since it and the branch's rounds
+/// covered what the run asks, which the chain then names ([`super::unchanged`]): the run hands out
+/// no task and that round's verdict stands. Nothing changed but not all of it covered is a re-scan;
+/// under a red gate handed to the run, one of the change it judged, which ends there.
+/// `fullEvery` of 1 reads the whole diff whatever changed; of 2 or more, its period waits for a
+/// round with something new.
 /// When `delta_base` is true (`--delta` with an explicit `--base`), a re-scan reads the true whole
 /// branch against origin's default branch rather than the delta range.
 ///
@@ -297,16 +328,62 @@ pub fn scope(
     if chain.rescan.is_some() {
         return rescan_diff(cwd, chain, branch, delta_base, cancel);
     }
+    if chain.period == 1 {
+        chain.rescan = Some(period_why(1, prior, false));
+        return rescan_diff(cwd, chain, branch, delta_base, cancel);
+    }
     let scope = Some(chain.scope.as_str()).filter(|s| !s.is_empty());
     let delta = git::read_diff(cwd, Some(prior.read_from()), scope)?;
     if delta.files.is_empty() {
-        chain.rescan = Some("nothing changed since the prior round's head, so there were no fix commits to review on their own".into());
+        if let Some(red) = super::unchanged::red_handed(chain, &branch) {
+            chain.rescan = Some(red);
+            return Ok((branch, ReScope::Rescan, None));
+        }
+        match super::unchanged::of(cwd, chain, prior, (&branch, delta_base)) {
+            Ok(unchanged) => chain.unchanged = Some(unchanged),
+            Err(why) => {
+                chain.rescan = Some(why);
+                return rescan_diff(cwd, chain, branch, delta_base, cancel);
+            }
+        }
+    } else if chain.period > 0 {
+        // The heads, not the delta: uncommitted edits, or a start before the prior's head, fill the
+        // delta on an unchanged head.
+        chain.periodic = delta.head != prior.head;
+        chain.rescan = Some(period_why(chain.period, prior, chain.periodic));
         return rescan_diff(cwd, chain, branch, delta_base, cancel);
     }
     Ok((delta, ReScope::Fixes, None))
+}
+
+/// Why the period (`fullEvery` = `every`) reads the whole diff again after `prior`: `fullEvery: 1`
+/// asks it of every round, and a round after an unfinished one, or with `HEAD` not `moved` from
+/// `prior`'s head, keeps the depth asked (realm @nick/craft, node #1057).
+fn period_why(every: u32, prior: &super::PriorRun, moved: bool) -> String {
+    let why = format!(
+        "every {every}th round (fullEvery={every}) reviews the whole diff again, so a defect an earlier round missed in code no fix touched is found"
+    );
+    if every == 1 {
+        "fullEvery=1 asks every round to review the whole diff again, at the depth asked".into()
+    } else if prior.incomplete {
+        format!(
+            "{why}; round {} ended INCOMPLETE, so this round reads at the depth asked",
+            prior.round
+        )
+    } else if !moved {
+        format!(
+            "{why}; HEAD is still round {}'s head, so this round reads at the depth asked",
+            prior.round
+        )
+    } else {
+        why
+    }
 }
 
 mod join;
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod unjudged_tests;
