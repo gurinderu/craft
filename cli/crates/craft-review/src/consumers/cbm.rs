@@ -33,6 +33,8 @@ pub use index::Index;
 pub(super) use lock::held as index_held;
 pub use lock::scratch_locks;
 
+pub(super) use query::quotable;
+
 pub use probe::{RECORD, answers, look, probe, roots_of, said};
 pub use whole::{Call, Defined, Rows, WHOLE_ROWS};
 
