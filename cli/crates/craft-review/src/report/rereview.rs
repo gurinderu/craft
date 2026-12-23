@@ -111,7 +111,8 @@ pub(crate) fn section(state: &RunState) -> String {
     if !c.priors.is_empty() {
         out.push('\n');
     }
-    // Kept by the INCOMPLETE link this round builds on (realm @nick/craft, node #1059).
+    // Kept by the INCOMPLETE link this round builds on, or past the restart marker it stepped over
+    // to join its chain (realm @nick/craft, node #1059).
     if let Some(n) = &c.not_carried {
         out.push_str(&not_carried(n, true));
         out.push('\n');
@@ -229,7 +230,7 @@ mod tests {
         });
         let out = section(&s);
         assert!(
-            out.contains("Not carried: 2 open finding(s) (1 Medium+) of round 1 at `0123456789ab` (run /runs/r1); the chain this run continues was started without them, so none of them was judged here.\n"),
+            out.contains("Not carried: 2 open finding(s) (1 Medium+) of round 1 at `0123456789ab` (run /runs/r1); the chain this run continues does not carry them, so none of them was judged here.\n"),
             "{out}"
         );
         assert!(

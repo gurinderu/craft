@@ -5,13 +5,13 @@
 use crate::rereview::{Fate, NotCarried, Unread};
 
 /// The paragraph naming the open findings of an earlier round a run did not carry: none of them
-/// was judged here. `continued`, the run builds on an INCOMPLETE link that kept them, rather than
-/// start the new chain itself (realm @nick/craft, nodes #982, #1059).
+/// was judged here. `continued`, the run builds on a round — an INCOMPLETE link that kept them, or
+/// one it joined past a restart marker that did — rather than start the new chain itself (realm @nick/craft, nodes #982, #1059).
 pub(super) fn not_carried(n: &NotCarried, continued: bool) -> String {
     let head: String = crate::plain::line(&n.head).chars().take(12).collect();
     let run = crate::plain::line(&n.run);
     let why = if continued {
-        "the chain this run continues was started without them"
+        "the chain this run continues does not carry them"
     } else {
         "this run started a new chain"
     };

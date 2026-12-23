@@ -278,6 +278,7 @@ mod tests {
     /// The record of a round at `head` with `open` open findings, keeping the names `kept`.
     fn round(head: &str, open: usize, kept: Option<NotCarried>) -> RoundRecord {
         let row = LedgerRow {
+            severity: "High".into(),
             disposition: "open".into(),
             ..LedgerRow::default()
         };
@@ -347,6 +348,8 @@ mod tests {
             chain::file_record(dir.path(), &round(head, open, None)).unwrap();
             let want = all(&[(run.as_str(), named)][..usize::from(named > 0)]);
             assert_eq!(shown(), want, "{open} open at {head}");
+            let severe = names(&marker, None).map_or(0, |n| n.severe.len());
+            assert_eq!(severe, named, "{open} open at {head}");
         }
         std::fs::write(chain::record_path(dir.path()), "{").unwrap();
         assert_eq!(shown(), all(&[(&run, 2)]), "an unreadable one");

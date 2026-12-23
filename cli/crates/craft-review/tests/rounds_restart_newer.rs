@@ -301,16 +301,20 @@ fn a_stopped_run_that_saw_the_marker_leaves_each_round_named_once() {
     }
 }
 
-/// The finished `fresh` delta `name` from `base`, a round's head: it joins that round's chain, its
-/// adjudicators clearing what it judges or not.
-fn joined(repo: &Path, runs: &Path, name: &str, base: &str, cleared: bool) -> (Value, String) {
-    let s = step::start(&StartOptions {
+/// Starts the `fresh` delta `name` from `base`, a round's head: it joins that round's chain.
+fn join(repo: &Path, runs: &Path, name: &str, base: &str) -> Value {
+    step::start(&StartOptions {
         fresh: true,
         delta: true,
         base: Some(base.to_owned()),
         ..at(repo, runs, name)
     })
-    .unwrap();
+    .unwrap()
+}
+
+/// That run finished, its adjudicators clearing what it judges or not.
+fn joined(repo: &Path, runs: &Path, name: &str, base: &str, cleared: bool) -> (Value, String) {
+    let s = join(repo, runs, name, base);
     let done = judged(&runs.join(name), s, &[], cleared);
     assert_eq!(done["reReview"]["joined"], json!(true));
     let text = report(&done);
@@ -334,7 +338,7 @@ fn past_a_delta_that_stepped_over_the_marker(amended: bool, fresh: bool) {
     commit(repo, "src/lib.rs", "pub fn f() -> u8 { 3 }\n");
     let (done, text) = joined(repo, runs, "r5", &base, false);
     names(&done, &text, &[(1, &r3, 1)]);
-    assert_contains_all(&text, &[HIGH, "was started without them"]);
+    assert_contains_all(&text, &[HIGH, "this run continues does not carry them"]);
     if amended {
         rewrite(repo, "second fix, reworded");
     }
@@ -366,6 +370,27 @@ fn a_fresh_delta_past_the_marker_names_a_round_off_the_history_filed_after_it() 
     drive(&runs.join("r2"), slow, &high());
     let (done, text) = joined(repo, runs, "r4", &base, false);
     names(&done, &text, &[(2, &r2, 1)]);
+}
+
+/// A `fresh` delta past the marker that stops keeps what the marker kept in its link: the run
+/// building on it names it.
+#[test]
+fn a_fresh_delta_past_the_marker_that_stops_leaves_what_it_kept_to_the_next_run() {
+    let (repo, runs, gate) = (package(), tempfile::tempdir().unwrap(), red());
+    let (repo, runs) = (repo.path(), runs.path());
+    let (done, _) = finished(repo, runs, "r1", false, &[]);
+    let base = done["head"].as_str().unwrap().to_owned();
+    red_fresh(repo, runs, "r2", gate.path());
+    let r3 = commit(repo, "src/lib.rs", "pub fn f() -> u8 { 0 }\n");
+    finished(repo, runs, "r3", false, &high());
+    rewrite(repo, "fix, reworded");
+    red_fresh(repo, runs, "r4", gate.path());
+    commit(repo, "src/lib.rs", "pub fn f() -> u8 { 3 }\n");
+    join(repo, runs, "r5", &base);
+    assert_eq!(file_saved(&runs.join("r5")), None);
+    let (done, text) = finished(repo, runs, "r6", false, &[]);
+    assert_eq!(done["reReview"]["chained"], json!(true));
+    names(&done, &text, &[(1, &r3, 1)]);
 }
 
 /// The marker kept a stopped round and what that one kept: a `fresh` delta joining the stopped

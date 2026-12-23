@@ -45,9 +45,9 @@ behind that round's head: it names that round's open findings, which it neither 
 `--fresh` says in its reason that the round's head is not on `HEAD`'s history. Names no finished round has given yet are kept
 for the next run: a run that stops INCOMPLETE keeps them in its round link, and a `--fresh` run its red gate ended, which judged
 nothing, keeps every name it held in the restart marker it leaves. The next run names them again, judging none — also a
-`--fresh --delta` run that joins an older round past that marker. Past a marker a run names first the rounds left off `HEAD`'s
+`--fresh --delta` run that joins an older round past that marker. Past a marker a run names, before what the marker kept, the rounds left off `HEAD`'s
 history that finished after the red run had started. A report names each round once, with what that round's own record holds
-open then, or what was kept of it when the record is gone; it does not leave a round out because an earlier run named or
+open then, or what was kept of it when that record is gone or of another commit; it does not leave a round out because an earlier run named or
 judged it, only when this run judges it. A run that builds on an older round still on `HEAD`'s history, or a `--fresh` run that
 sets such a round aside, does not mention a newer round left off it; a restart marker is no such round.
 A delta round lists the earlier findings still
