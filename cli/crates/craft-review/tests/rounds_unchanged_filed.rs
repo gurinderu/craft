@@ -1,0 +1,192 @@
+//! A round of the branch that filed its outcome on the very commit another round read, since that
+//! one started, takes that one's verdict from the next repeat, whatever its own: it may have found
+//! what the other did not. The repeat reads the whole diff once (realm @nick/craft, node #1054).
+#![expect(
+    clippy::unwrap_used,
+    clippy::indexing_slicing,
+    reason = "the helpers of these tests fail loudly, like the tests they serve"
+)]
+
+mod common;
+
+use std::time::Duration;
+
+use common::approved::{Approved, dated, edited};
+use common::git;
+use common::periodic::stop_on_limit;
+use common::restart::package;
+use common::rounds::{at, clean_round, commit, drive, ended_at_once, found, link_of};
+use craft_review::step::{self, StartOptions};
+use serde_json::{Value, json};
+
+/// What the reason says of another round that filed its outcome.
+const FILED: &str = "another round of the branch filed its outcome on this very commit";
+/// What it says of one whose link cannot be read.
+const UNREADABLE: &str = "the round link of a run";
+
+/// Two rounds side by side: `early` starts, `r1` starts after it and approves, and only then does
+/// `early`, asked what `ask` adds, finish, its lenses reporting `first`.
+fn overlapping(ask: impl Fn(&mut StartOptions), first: &[Value]) -> Approved {
+    let (repo, runs) = (package(), tempfile::tempdir().unwrap());
+    let mut early = at(repo.path(), runs.path(), "early");
+    ask(&mut early);
+    let begun = step::start(&early).unwrap();
+    std::thread::sleep(Duration::from_millis(5));
+    let done = clean_round(&at(repo.path(), runs.path(), "r1"));
+    assert_eq!(done["verdict"], json!("Approve"), "{done}");
+    let head = done["head"].as_str().unwrap().to_owned();
+    drive(&early.run_dir, begun, first);
+    Approved {
+        repo,
+        runs,
+        gate: tempfile::tempdir().unwrap(),
+        head,
+    }
+}
+
+/// The verdict of the round started last is not the last word on the commit: one begun before it
+/// and finished after it blocked, or approved past what it alone was asked.
+#[test]
+fn a_round_begun_earlier_and_finished_later_ends_the_verdict_beside_it() {
+    let high = [found("High", "RS-X", "X: f returns 1")];
+    for (first, verdict) in [(&high[..], "Block"), (&[], "Approve")] {
+        let b = overlapping(|_| {}, first);
+        let link = link_of(&b.run("early"));
+        assert_eq!(link["covered"]["verdict"], json!(verdict));
+        b.reads_once(&b.at("r3"), FILED);
+    }
+}
+
+/// No two agents at once: a round stopped on a limit, its neighbour approved, then resumed to a
+/// Block.
+#[test]
+fn a_round_resumed_to_a_block_after_its_neighbour_approved_ends_that_verdict() {
+    let (repo, runs) = (package(), tempfile::tempdir().unwrap());
+    let early = at(repo.path(), runs.path(), "early");
+    stop_on_limit(&early);
+    std::thread::sleep(Duration::from_millis(5));
+    let done = clean_round(&at(repo.path(), runs.path(), "r1"));
+    assert_eq!(done["verdict"], json!("Approve"), "{done}");
+    let b = Approved {
+        head: done["head"].as_str().unwrap().to_owned(),
+        gate: tempfile::tempdir().unwrap(),
+        repo,
+        runs,
+    };
+    // The link the stop left is older than the round that approved.
+    b.keeps("before", "Approve");
+    let on = step::Said {
+        resume: true,
+        ..step::Said::default()
+    };
+    let s = step::submit_with(&early.run_dir, None, &on).unwrap();
+    let high = [found("High", "RS-X", "X: f returns 1")];
+    let done = drive(&early.run_dir, s, &high);
+    assert_eq!(done["verdict"], json!("Block"), "{done}");
+    b.reads_once(&b.at("r3"), FILED);
+}
+
+/// A round cut short leaves its link with what it had found by then.
+#[test]
+fn a_round_stopped_since_ends_the_verdict_beside_it() {
+    let b = overlapping(|_| {}, &[]);
+    edited(&b.run("early").join("round.json"), |l| {
+        l["version"] = json!(2);
+        l["incomplete"] = json!(true);
+        l.as_object_mut().unwrap().remove("covered");
+    });
+    b.reads_once(&b.at("r3"), FILED);
+}
+
+/// Rounds one after another are no neighbours: what the later one was started after, it was built
+/// on, and an edit of the older link since is no outcome filed.
+#[test]
+fn a_round_over_before_the_kept_one_started_does_not_count() {
+    let b = Approved::new();
+    let strict = |name: &str| StartOptions {
+        strict: true,
+        ..b.at(name)
+    };
+    std::thread::sleep(Duration::from_millis(5));
+    clean_round(&strict("r2"));
+    edited(&b.run("r1").join("round.json"), |l| {
+        l["ledger"] = json!([]);
+    });
+    ended_at_once(&step::start(&strict("r3")).unwrap());
+}
+
+#[test]
+fn a_round_of_another_path_or_out_of_the_chain_does_not_count() {
+    let path = |o: &mut StartOptions| o.path = Some("src".into());
+    let nested = |o: &mut StartOptions| o.nested = true;
+    overlapping(path, &[]).keeps("r3", "Approve");
+    overlapping(nested, &[]).keeps("r3", "Approve");
+}
+
+#[test]
+fn a_round_on_another_commit_or_branch_does_not_count() {
+    let b = Approved::new();
+    commit(b.repo.path(), "src/lib.rs", "pub fn f() -> u8 { 0 }\n");
+    git(b.repo.path(), &["checkout", "-q", "-b", "other"]);
+    clean_round(&b.at("elsewhere"));
+    git(b.repo.path(), &["reset", "-q", "--hard", &b.head]);
+    clean_round(&b.at("other"));
+    git(b.repo.path(), &["checkout", "-q", "main"]);
+    git(b.repo.path(), &["reset", "-q", "--hard", &b.head]);
+    b.keeps("r3", "Approve");
+}
+
+/// A link another craft wrote may be read by no rule of this one: of this chain on this commit it
+/// counts whatever it says, of another branch or path it does not.
+#[test]
+fn a_link_of_another_format_counts_when_it_is_of_this_chain_on_this_commit() {
+    for (key, of, counts) in [
+        ("branch", "main", true),
+        ("branch", "other", false),
+        ("scope", "src", false),
+        ("head", "0000", false),
+    ] {
+        let b = overlapping(|_| {}, &[]);
+        edited(&b.run("early").join("round.json"), |l| {
+            l["version"] = json!(9);
+            l[key] = json!(of);
+        });
+        if counts {
+            b.reads_once(&b.at("r3"), UNREADABLE);
+        } else {
+            b.keeps("r3", "Approve");
+        }
+    }
+}
+
+/// What a broken link holds beside an approved branch.
+type Text = fn(&Approved) -> String;
+
+/// A link that is not whole: counted when it names this commit or none, once, as the round read
+/// for it is newer; never when it names another commit, was written before the round, or is dated
+/// later than now, which would count for ever.
+#[test]
+fn a_broken_link_makes_the_branch_read_once_and_no_more() {
+    let here = |b: &Approved| format!("{{\"version\": 1, \"head\": \"{}\"", b.head);
+    let elsewhere = |_: &Approved| "{\"version\": 1, \"head\": \"0000\"".to_owned();
+    let empty = |_: &Approved| String::new();
+    let cases: [(Text, i64, bool); 5] = [
+        (here, 0, true),
+        (elsewhere, 0, false),
+        (empty, 0, true),
+        (empty, -3600, false),
+        (empty, 3600, false),
+    ];
+    for (text, secs, counts) in cases {
+        let b = Approved::new();
+        std::fs::create_dir(b.run("broken")).unwrap();
+        let link = b.run("broken").join("round.json");
+        std::fs::write(&link, text(&b)).unwrap();
+        dated(&link, secs);
+        if counts {
+            b.reads_once(&b.at("r3"), UNREADABLE);
+        } else {
+            b.keeps("r3", "Approve");
+        }
+    }
+}

@@ -17,6 +17,7 @@ use crate::ledger::LedgerRow;
 use crate::state::{self, Phase};
 
 mod beside;
+mod filed;
 mod red;
 mod said;
 
@@ -130,7 +131,9 @@ fn short_of(chain: &Chain, prior: &PriorRun, covered: &Covered) -> Option<String
         );
     }
     // Last, as it reads the other runs' states.
-    other_records(chain, covered).or_else(|| red::since(chain, prior))
+    other_records(chain, covered)
+        .or_else(|| red::since(chain, prior))
+        .or_else(|| filed::since(chain, prior))
 }
 
 /// Whether the run starts beside the very files git says nothing of that every round read beside.
