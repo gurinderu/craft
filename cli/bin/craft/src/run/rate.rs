@@ -162,13 +162,19 @@ fn codex_page_tail(tail: &[String]) -> Option<&[String]> {
 
 /// Whether the provider's body on one of Codex's status lines ([`CODEX_STATUS`]) is markup
 /// ([`is_page`]). Codex trims the body and cuts it at 1000 bytes, so a page that opens with a
-/// comment shows only that on this line (codex-cli 0.179.0, observed).
+/// comment shows only that on this line (codex-cli 0.179.0, observed). An `<error>` document is
+/// the provider's own answer.
 fn codex_markup(line: &str) -> bool {
     CODEX_STATUS
         .as_ref()
         .and_then(|re| re.find(line))
         .and_then(|m| line.get(m.end()..)?.split_once(": "))
-        .is_some_and(|(_, body)| is_page(body))
+        .is_some_and(|(_, body)| {
+            let error = body
+                .get(..6)
+                .is_some_and(|b| b.eq_ignore_ascii_case("<error"));
+            is_page(body) && !error
+        })
 }
 
 fn finish_codex_chunk(chunk: &[String], own: &mut Vec<(String, bool)>, kept: &mut Vec<String>) {

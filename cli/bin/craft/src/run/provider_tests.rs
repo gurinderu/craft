@@ -748,3 +748,10 @@ fn a_status_and_a_colon_is_read_but_for_a_402_that_counts() {
         }
     }
 }
+
+/// An error document is the provider's own answer, not a proxy's page.
+#[test]
+fn codex_s_402_with_an_xml_error_is_the_provider_s() {
+    let line = "ERROR: unexpected status 402 Payment Required: <error>Insufficient Balance</error>, url: u";
+    assert_eq!(stop(Codex, &quit(line, "", &[])), Some(said(line)));
+}
