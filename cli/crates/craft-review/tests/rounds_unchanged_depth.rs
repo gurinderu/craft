@@ -139,8 +139,12 @@ fn graph_missing(o: &mut StartOptions) {
     profiled(o, Vec::new(), Some(CodeGraph::indexed(&tool, "theirs")));
 }
 
+/// The same graph, there and holding the numbers of the branch's own file.
 fn graphed(o: &mut StartOptions) {
-    common::cbm::stand_in(o.run_dir.parent().unwrap(), &o.cwd);
+    let (tool, _) = common::cbm::stand_in(o.run_dir.parent().unwrap(), &o.cwd);
+    let of_lib = std::fs::read_to_string(&tool).unwrap();
+    let of_lib = of_lib.replace("web/app.ts", "src/lib.rs");
+    common::exe::write_executable(&tool, &of_lib).unwrap();
     graph_missing(o);
 }
 

@@ -29,7 +29,8 @@ pub struct Depth {
     /// Every integration point the reviewer's profile names had its source, and the profile could be
     /// read: a round without one judged another system unseen. With no point it has them all.
     pub sources: bool,
-    /// Asked, the profile records an indexed code graph; read, none so recorded went unanswered.
+    /// Asked, the profile records an indexed code graph; read, none so recorded left a question
+    /// unanswered.
     pub graph: bool,
     /// The round was stopped and resumed: another host, other models or another version of craft may
     /// have read the rest of it than `same` names, the ones it was started by.

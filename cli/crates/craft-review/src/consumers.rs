@@ -168,11 +168,16 @@ impl Consumers {
         *self == Self::default()
     }
 
-    /// Whether the code graph answered, or there was nothing to ask it.
+    /// Whether the code graph answered all it was asked, or had nothing to answer: no symbol to ask
+    /// it of, or an index that holds no numbers. A file its numbers left out ([`Self::metrics_unread`])
+    /// is no part of that: most are left out by the index itself, the same on every run.
     #[must_use]
     pub fn graph_answered(&self) -> bool {
-        let idle = graph::GraphError::NothingToAsk.to_string();
-        self.failed.is_empty() && (self.graph_skipped.is_empty() || self.graph_skipped == idle)
+        let but = |why: &str, none: &GraphError| why.is_empty() || why == none.to_string();
+        self.failed.is_empty()
+            && but(&self.graph_skipped, &GraphError::NothingToAsk)
+            && but(&self.metrics_failed, &GraphError::NoNumbers)
+            && self.graph_unasked.is_empty()
     }
 
     /// How many lines the list holds.

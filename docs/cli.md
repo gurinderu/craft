@@ -62,8 +62,10 @@ no round of its own. It does so only when all of this holds:
   did not run either;
 - each of them had what the reviewer's profile names: the source of every integration point, and the code graph where
   there was something to ask it. One that could not fetch a source, or could not read the profile, does not count, nor
-  do the fix rounds built on it; so while a source or the graph stays out of reach every repeat reads the whole diff
-  again, until a round gets it;
+  do the fix rounds built on it, nor one the graph left a changed symbol's callers unasked in, its time out or a question
+  failed; so while a source or a part of the graph's answer stays out of reach every repeat reads the whole diff again,
+  until a round gets it. A changed file whose numbers the graph did not give makes no difference: that round's report
+  names it;
 - each of them read by the same means: the reviewer's profile's choice of lenses, project properties, integration
   points and code graph, `--lens-agents`, the host, the models named to it (`--models`, `--thinking` or their
   variables; a host left to its own model is not asked which that is, so after changing it, or the models of a Claude
@@ -84,7 +86,8 @@ no round of its own. It does so only when all of this holds:
 - no other round of the branch, with the same `--path`, filed its outcome on this commit since that round started,
   whatever its verdict: one begun earlier and finished later, or stopped and resumed since, may have found what that
   round did not. One whose link cannot be read counts when it may be such a round. This costs one re-read, not one on
-  every repeat.
+  every repeat. A round still going has filed nothing yet, so it is not seen, and counts only for the runs after it
+  files.
 
 Otherwise the run reads the whole diff again, at the depth asked, and its report says which of these failed. This
 holds on the round a `--full-every` of 2 or more falls on too: its re-read waits for a round with something new.

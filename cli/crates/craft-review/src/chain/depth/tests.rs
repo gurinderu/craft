@@ -229,8 +229,8 @@ fn a_round_reached_what_ran_of_what_it_was_asked() {
 }
 
 /// What a round asked for and did not get it judged without: a source of any point, a profile that
-/// may name some, and a graph recorded as indexed, but not one there was nothing to ask of or
-/// none recorded.
+/// may name some, and a graph recorded as indexed or a part of its answer, but not one there was
+/// nothing to ask of, one whose index holds no numbers or leaves a file out, or none recorded.
 #[test]
 fn a_round_that_did_not_get_what_it_asked_for_did_not_read_with_it() {
     let got = |edit: fn(&mut RunState)| {
@@ -243,6 +243,13 @@ fn a_round_that_did_not_get_what_it_asked_for_did_not_read_with_it() {
     let unread = |s: &mut RunState| s.context.sources.skipped = "not TOML".into();
     let unasked = |s: &mut RunState| s.context.consumers.graph_skipped = "no answer".into();
     let unlisted = |s: &mut RunState| s.context.consumers.failed = "no diff".into();
+    let cut = |s: &mut RunState| s.context.consumers.graph_unasked = vec!["f (time)".into()];
+    let unmeasured = |s: &mut RunState| s.context.consumers.metrics_failed = "no answer".into();
+    let left_out = |s: &mut RunState| s.context.consumers.metrics_unread = vec!["a.rs".into()];
+    let numberless = |s: &mut RunState| {
+        let why = crate::consumers::GraphError::NoNumbers;
+        s.context.consumers.metrics_failed = why.to_string();
+    };
     let idle = |s: &mut RunState| {
         let why = crate::consumers::GraphError::NothingToAsk;
         s.context.consumers.graph_skipped = why.to_string();
@@ -255,7 +262,9 @@ fn a_round_that_did_not_get_what_it_asked_for_did_not_read_with_it() {
     };
     assert_eq!([got(point), got(unread)], [(false, true); 2]);
     assert_eq!([got(unasked), got(unlisted)], [(true, false); 2]);
-    assert_eq!([got(idle), got(none)], [(true, true); 2]);
+    assert_eq!([got(cut), got(unmeasured)], [(true, false); 2]);
+    let whole = [got(idle), got(numberless), got(left_out), got(none)];
+    assert_eq!(whole, [(true, true); 4]);
 }
 
 #[test]
