@@ -1,5 +1,49 @@
 # Changelog
 
+## [0.69.0](https://github.com/gurinderu/craft/compare/v0.68.0...v0.69.0) (2026-12-23)
+
+
+### Features
+
+* **agy:** derive verified 3-tier models from agy models catalog ([a891fb0](https://github.com/gurinderu/craft/commit/a891fb07d80c1ccde2938eba5ea38daf25d6ff8d))
+* **agy:** derive verified 3-tier models from agy models catalog ([bf182bd](https://github.com/gurinderu/craft/commit/bf182bd8c1307508ad4f108e24ed75c06c1ee93f))
+* **opencode:** run dedicated ephemeral opencode serve per direct run ([24f24cc](https://github.com/gurinderu/craft/commit/24f24cc19e5801662b4bf1fba27c93fbec93fb2e))
+* **opencode:** run dedicated ephemeral opencode serve per direct run ([f1cf495](https://github.com/gurinderu/craft/commit/f1cf4950650cf2a4e6d522eb20f3e04a31fa07ee))
+
+
+### Bug Fixes
+
+* **agy:** allow per-run prepared external source dirs via strict allowlist ([#754](https://github.com/gurinderu/craft/issues/754)) ([7cbe0c0](https://github.com/gurinderu/craft/commit/7cbe0c0a9c40150fbb9330e7e550d1e1ba4b8a65))
+* **agy:** allow reading trusted per-run consumers.json without exposing run dir ([#750](https://github.com/gurinderu/craft/issues/750)) ([5ea086a](https://github.com/gurinderu/craft/commit/5ea086a8681307d4cc428604815a3d3e12a64951))
+* **agy:** handle stop signal across agy models lookup in review, audit and triage ([8d27a28](https://github.com/gurinderu/craft/commit/8d27a28e0038ff4495bfc4adce46acb124279423))
+* **agy:** isolate agy models lookup, tighten tiering and preflight scope ([583ca49](https://github.com/gurinderu/craft/commit/583ca49559106ab31b64f7ad88013fecff049ef8))
+* **cli:** make native attempt ledger crash-durable before spawn ([#752](https://github.com/gurinderu/craft/issues/752)) ([6d13cc4](https://github.com/gurinderu/craft/commit/6d13cc4c7e0a4dcf248993538c67c3f87fe0b272))
+* **cli:** persist preflight degraded notes before dispatch and replay on resume ([#751](https://github.com/gurinderu/craft/issues/751)) ([7967f9c](https://github.com/gurinderu/craft/commit/7967f9cf4afa9495ec5df2700ac757f22af99bd7))
+* **hooks:** no frozen hook text pairs fresh with a delta re-review ([e3d0606](https://github.com/gurinderu/craft/commit/e3d060681b5eabdcb2e9167f0e0d88de0290f714))
+* **hooks:** no frozen hook text pairs fresh with a delta re-review ([11aea8a](https://github.com/gurinderu/craft/commit/11aea8a16c05c6a86028f9412cbdd00d5ffc8b75))
+* **opencode:** harden ephemeral server startup, signals, redaction, and tests ([78c6fda](https://github.com/gurinderu/craft/commit/78c6fdaa97928410715a71f700f6aab3b8d243a3))
+* **review:** forbid class JSON field and enforce rubricRead on specialty lenses ([#753](https://github.com/gurinderu/craft/issues/753)) ([2d52763](https://github.com/gurinderu/craft/commit/2d527631bd0d9a4b6d2598e6cd10fd3253c3e9fb))
+* **review:** keep a restart marker's names past a round filed after it ([0253e75](https://github.com/gurinderu/craft/commit/0253e7584bac038f5e61455d0ac059ad0fd568be))
+* **review:** keep every name a red fresh run held on its restart marker ([c0f9aa7](https://github.com/gurinderu/craft/commit/c0f9aa7a87fe52ae4b180bef8597d1424c6c67bb))
+* **review:** keep the depth asked for fullEvery 1, an explicit whole re-read ([440872f](https://github.com/gurinderu/craft/commit/440872f7648026d7d25879233d00b0192ce33ba0))
+* **review:** keep the names of off-history findings across fresh runs and red gates ([8bc3fa4](https://github.com/gurinderu/craft/commit/8bc3fa48853fd3c3857ce7f0a23b068d5ee78fa2))
+* **review:** lower a periodic round only when HEAD moved since the prior round ([c034b03](https://github.com/gurinderu/craft/commit/c034b03c81bc35441886d84fec9b875f9fd6a8cb))
+* **review:** lower a periodic round only when it re-reads a finished round's change ([b3cb5fd](https://github.com/gurinderu/craft/commit/b3cb5fd4a529ba24e0d598b8dfe8a740b2c306b7))
+* **review:** name a newer round a rewrite left past a restart marker ([d55bea7](https://github.com/gurinderu/craft/commit/d55bea775c9ea33b8af120c23de4171d6c67dfa3))
+* **review:** name a round filed after a restart marker though it started before ([b54bcc2](https://github.com/gurinderu/craft/commit/b54bcc202c97ac2659f9eed0cb7246735d4fc0b3))
+* **review:** name every kept round from its own record, once a report ([85b88cb](https://github.com/gurinderu/craft/commit/85b88cb8c21b39c2834dbb89b5470ea4db4b00fc))
+* **review:** name every round off HEAD's history filed after a restart marker ([7514e2d](https://github.com/gurinderu/craft/commit/7514e2d3bcaf47e32e5b80ed5df27d75d915b3bf))
+* **review:** name off-history findings for fresh runs and across incomplete links ([c5704ca](https://github.com/gurinderu/craft/commit/c5704ca2e8de24b7bc11f59103a9edee5cbbbc1e))
+* **review:** name the open findings a rebase or a fresh run leaves behind ([f687bfe](https://github.com/gurinderu/craft/commit/f687bfed36e33a73703fa3cdbd6a1020af7971f6))
+* **review:** name the open findings of a round a rebase left off HEAD's history ([e49da35](https://github.com/gurinderu/craft/commit/e49da35d70be73a4c8c5322345de64a1778fea3e))
+* **review:** run the periodic re-read of a branch's chain at light depth ([1a3f962](https://github.com/gurinderu/craft/commit/1a3f962ff50b96cbd6e6900fcb95078a6e192b8d))
+* **review:** run the periodic re-read of a branch's chain at light depth ([5988aad](https://github.com/gurinderu/craft/commit/5988aad9a6666e48e963b3d993450c6bb32129f0))
+* **review:** say a joined chain does not carry the rounds it names ([abd2c5b](https://github.com/gurinderu/craft/commit/abd2c5ba8fd2db3de3d94d1de1c5d4ee6ed48148))
+* **review:** write round.json atomically and preserve priors on finished INCOMPLETE rounds ([#749](https://github.com/gurinderu/craft/issues/749)) ([8c275df](https://github.com/gurinderu/craft/commit/8c275df77c0ed93463ad24dc94994a917c601afa))
+* **skills:** keep a re-review across a trunk merge a chained light delta ([d14e68d](https://github.com/gurinderu/craft/commit/d14e68dfbe9fba2d56592da50fa8a674816df8ad))
+* **skills:** keep a re-review across a trunk merge a chained light delta ([8dd24f0](https://github.com/gurinderu/craft/commit/8dd24f03476585be0576521ef8f231238c05ad56))
+* **skills:** tell a trunk merge apart as the binary does before a re-review ([85d6446](https://github.com/gurinderu/craft/commit/85d64463bf829ca3eb20427c9fc7845a351423c8))
+
 ## [0.68.0](https://github.com/gurinderu/craft/compare/v0.67.0...v0.68.0) (2026-12-19)
 
 
