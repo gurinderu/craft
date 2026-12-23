@@ -5,7 +5,6 @@ use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 
-use crate::gate::Status;
 use crate::gate::mutants::Answer;
 use crate::state::RunState;
 
@@ -116,8 +115,7 @@ impl Depth {
             d.mutants = 0;
             return Some(d);
         }
-        let answered = |t: &crate::gate::Track| t.status != Status::Unknown;
-        d.gate &= run.gate.skipped.is_empty() && run.gate.tracks.iter().all(answered);
+        d.gate &= run.gate.answered();
         d.mutants = match (d.mutants, run.gate.mutants.answer) {
             (0, _) | (_, Answer::Nothing) => 0,
             (budget, Answer::Part) => budget,

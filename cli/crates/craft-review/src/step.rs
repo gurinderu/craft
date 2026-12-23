@@ -215,6 +215,7 @@ fn keep_ask(chain: &mut rereview::Chain, cwd: &Path, opts: &StartOptions, profil
     chain.depth = Some(opts.depth(cwd, profiles));
     chain.given = crate::chain::cover::given(&opts.memory());
     chain.untracked = crate::git::untracked(cwd).unwrap_or_default();
+    chain.gate_from.clone_from(&opts.gate_from);
 }
 
 /// Builds the [`PromptContext`] for a new run.

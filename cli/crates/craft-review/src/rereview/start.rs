@@ -306,7 +306,8 @@ fn rescan_diff(
 /// What the run's lenses review: the branch's diff on a first review or a re-scan, else the fix
 /// commits since the prior round's head — none when nothing changed since it and the branch's rounds
 /// covered what the run asks, which the chain then names ([`super::unchanged`]): the run hands out
-/// no task and that round's verdict stands. Nothing changed but not all of it covered is a re-scan.
+/// no task and that round's verdict stands. Nothing changed but not all of it covered is a re-scan;
+/// under a red gate handed to the run, one of the change it judged, which ends there.
 /// `fullEvery` of 1 reads the whole diff whatever changed; of 2 or more, its period waits for a
 /// round with something new.
 /// When `delta_base` is true (`--delta` with an explicit `--base`), a re-scan reads the true whole
@@ -334,6 +335,10 @@ pub fn scope(
     let scope = Some(chain.scope.as_str()).filter(|s| !s.is_empty());
     let delta = git::read_diff(cwd, Some(prior.read_from()), scope)?;
     if delta.files.is_empty() {
+        if let Some(red) = super::unchanged::red_handed(chain, &branch) {
+            chain.rescan = Some(red);
+            return Ok((branch, ReScope::Rescan, None));
+        }
         match super::unchanged::of(cwd, chain, prior, (&branch, delta_base)) {
             Ok(unchanged) => chain.unchanged = Some(unchanged),
             Err(why) => {

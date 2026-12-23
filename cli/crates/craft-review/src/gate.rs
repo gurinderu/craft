@@ -297,6 +297,13 @@ impl Gate {
         })
     }
 
+    /// Whether it answered, red or green, for every part of the change it has a gate for: not one
+    /// skipped, nor one a track of which came out unknown.
+    #[must_use]
+    pub fn answered(&self) -> bool {
+        self.skipped.is_empty() && self.tracks.iter().all(|t| t.status != Status::Unknown)
+    }
+
     /// The provenance a verifier of `profile`'s finding is told, '' when its profile had no gate.
     #[must_use]
     pub fn provenance(&self, profile: &str) -> &str {
