@@ -113,3 +113,22 @@ fn an_added_file_deleted_beside_an_edit_is_shown_to_the_finished_lenses() {
         "a deleted file is no gap: {said}"
     );
 }
+
+/// A round some lens of which read less than its range is no full review, whatever its range is.
+#[test]
+fn a_narrowed_round_is_recorded_as_a_delta() {
+    let (repo, runs) = (branch(), tempfile::tempdir().unwrap());
+    let r1 = incomplete(repo.path(), runs.path(), |_| ());
+    assert_eq!(r1["lensScope"], json!("full"), "{r1}");
+    let asked = at(repo.path(), runs.path(), "r2");
+    let s = past_scout(&asked);
+    assert_eq!(s["lensScope"], json!("delta"), "{s}");
+    let done = drive(&asked.run_dir, s, &[], &[]);
+    assert_eq!(done["lensScope"], json!("delta"), "{done}");
+    let said = report(&done);
+    assert!(
+        !said.contains("its lenses reviewed the whole diff again"),
+        "{said}"
+    );
+    assert!(!said.contains("so the whole diff is read again"), "{said}");
+}

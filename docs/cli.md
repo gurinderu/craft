@@ -139,7 +139,7 @@ each lens starts at the last commit it was read through. A finding that round's 
 round's verifiers. The report names the lenses not sent, those that read only what changed since, and those that read
 the whole range, each with why. Such a round gives at most Warning, since not every lens read the whole change in it;
 Block and INCOMPLETE stand, and the next round builds on it as on any finished one, at the weakest depth of the rounds
-it leaned on.
+it leaned on. Its record says `lensScope: "delta"`, so it does not count as a full review of its head.
 
 Every lens reads the whole range again, and the report says why, when:
 

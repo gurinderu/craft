@@ -35,6 +35,15 @@ fn round_line(state: &RunState) -> String {
         );
     }
     let scope = match (&state.context.re_review, &c.rescan) {
+        _ if state.rounds.narrow.narrowed() => format!(
+            "its lenses and round {1}'s read the {0} between them; the lines on this round's lenses say what each read",
+            if state.context.re_review == ReScope::Fixes {
+                format!("fix commits since `{from}`")
+            } else {
+                "whole diff".into()
+            },
+            prior.round
+        ),
         (ReScope::Fixes, _) => format!("its lenses reviewed only the fix commits since `{from}`"),
         (_, Some(why)) => format!(
             "its lenses reviewed the whole diff again: {}",
