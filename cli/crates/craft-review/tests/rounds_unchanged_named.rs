@@ -12,12 +12,14 @@ mod common;
 
 use std::path::Path;
 
-use common::ids;
 use common::rebased::{
     Stop, chain_named, incomplete, names_once, names_round_one, rewrite, rewritten, stopped,
 };
 use common::restart::{finished, package, red, red_fresh};
-use common::rounds::{at, clean_round, drive, ended_at_once, found, link_of, report, round_one};
+use common::rounds::{
+    at, clean_round, commit, drive, ended_at_once, found, link_of, read_again, report, round_one,
+};
+use common::{git, ids};
 use craft_review::step::{self, StartOptions};
 use serde_json::{Value, json};
 
@@ -51,21 +53,36 @@ fn reads_first(repo: &Path, runs: &Path, name: &str) -> (Value, String) {
     (done, text)
 }
 
-/// The `fresh` delta `name` from `base`, a round's head, which must find nothing changed since that
-/// round: its step and its report.
-#[track_caller]
-fn joins_unchanged(repo: &Path, runs: &Path, name: &str, base: &str) -> (Value, String) {
-    let done = step::start(&StartOptions {
+/// The `fresh` delta `name` from `base`, a round's head.
+fn delta(repo: &Path, runs: &Path, name: &str, base: &str) -> StartOptions {
+    StartOptions {
         fresh: true,
         delta: true,
         base: Some(base.to_owned()),
         ..at(repo, runs, name)
-    })
-    .unwrap();
+    }
+}
+
+/// That delta, which must find nothing changed since the round at `base`: its step and its report.
+#[track_caller]
+fn joins_unchanged(repo: &Path, runs: &Path, name: &str, base: &str) -> (Value, String) {
+    let done = step::start(&delta(repo, runs, name, base)).unwrap();
     ended_at_once(&done);
     assert_eq!(done["reReview"]["joined"], json!(true), "{done}");
     assert_eq!(done["reReview"]["unchanged"]["head"], json!(base), "{done}");
     assert!(!runs.join(name).join("round.json").exists());
+    let text = report(&done);
+    (done, text)
+}
+
+/// That delta, which must read the whole branch, as a red gate has ended a run on `base` since the
+/// round there: its step and its report.
+#[track_caller]
+fn joins_and_reads(repo: &Path, runs: &Path, name: &str, base: &str) -> (Value, String) {
+    let asked = delta(repo, runs, name, base);
+    let s = read_again(&asked, "was ended by a red gate");
+    let done = drive(&asked.run_dir, s, &[]);
+    assert_eq!(done["reReview"]["joined"], json!(true), "{done}");
     let text = report(&done);
     (done, text)
 }
@@ -87,12 +104,40 @@ fn a_repeat_of_a_round_that_named_the_old_chain_names_nothing() {
     assert!(text.contains("- Still open: **High**"), "{text}");
 }
 
-/// A round still running on the old head while the branch is rewritten, reviewed and stopped by a
-/// red `fresh` run finishes last, so no run has named it. A `fresh` delta that steps over the
-/// marker to the reviewed round, nothing changed since, names it; and as that delta files nothing,
-/// the next plain run, which reads, names it still.
+/// A round still running on a head the branch is then rewritten from finishes last, after a red
+/// `fresh` run on an earlier commit filed its marker, so no run has named it. A `fresh` delta that
+/// steps over the marker to the reviewed round, nothing changed since, names it; and as that delta
+/// files nothing, the next plain run, which reads, names it still.
 #[test]
 fn an_unchanged_delta_past_a_marker_names_a_late_round_and_leaves_it_to_the_next_run() {
+    let (repo, runs, gate) = (package(), tempfile::tempdir().unwrap(), red());
+    let (repo, runs) = (repo.path(), runs.path());
+    let slow = step::start(&at(repo, runs, "r1")).unwrap();
+    rewrite(repo, "feat: add f, reworded");
+    let head = commit(repo, "src/lib.rs", "pub fn f() -> u8 { 0 }\n");
+    clean_round(&at(repo, runs, "r2"));
+    git(repo, &["reset", "-q", "--hard", "HEAD~1"]);
+    red_fresh(repo, runs, "r3", gate.path());
+    git(repo, &["reset", "-q", "--hard", &head]);
+    let high = [found("High", "RS-V", "V: f truncates")];
+    let late = drive(&runs.join("r1"), slow, &high)["head"].clone();
+
+    let named = |done: &Value, text: &str| {
+        assert_eq!(chain_named(done), [(json!(1), late.clone(), json!(1))]);
+        names_once(text, &[(1, late.as_str().unwrap())]);
+        assert_eq!(text.matches("V: f truncates").count(), 1, "{text}");
+    };
+    let (done, text) = joins_unchanged(repo, runs, "r4", &head);
+    named(&done, &text);
+    let (done, text) = reads_first(repo, runs, "r5");
+    named(&done, &text);
+    repeats(repo, runs, "r6", "r5");
+}
+
+/// The same with the marker on the very commit the delta joins: the delta reads the branch, names
+/// the late round as the marker's run did not see it, and, filing its round, ends the names.
+#[test]
+fn a_delta_past_a_marker_on_the_same_commit_reads_and_names_a_late_round() {
     let (repo, runs, gate) = (package(), tempfile::tempdir().unwrap(), red());
     let (repo, runs) = (repo.path(), runs.path());
     let slow = step::start(&at(repo, runs, "r1")).unwrap();
@@ -101,18 +146,10 @@ fn an_unchanged_delta_past_a_marker_names_a_late_round_and_leaves_it_to_the_next
     red_fresh(repo, runs, "r3", gate.path());
     let high = [found("High", "RS-V", "V: f truncates")];
     let late = drive(&runs.join("r1"), slow, &high)["head"].clone();
-    let (late, r2) = (late.as_str().unwrap(), r2.as_str().unwrap());
-
-    let named = |done: &Value, text: &str| {
-        assert_eq!(chain_named(done), [(json!(1), json!(late), json!(1))]);
-        names_once(text, &[(1, late)]);
-        assert_eq!(text.matches("V: f truncates").count(), 1, "{text}");
-    };
-    let (done, text) = joins_unchanged(repo, runs, "r4", r2);
-    named(&done, &text);
-    let (done, text) = reads_first(repo, runs, "r5");
-    named(&done, &text);
-    repeats(repo, runs, "r6", "r5");
+    let (done, text) = joins_and_reads(repo, runs, "r4", r2.as_str().unwrap());
+    assert_eq!(chain_named(&done), [(json!(1), late.clone(), json!(1))]);
+    names_once(&text, &[(1, late.as_str().unwrap())]);
+    repeats(repo, runs, "r5", "r4");
 }
 
 /// A red `fresh` run on the commit a finished round had approved: the next plain run reads the
@@ -144,23 +181,22 @@ fn a_run_past_a_marker_on_the_same_commit_names_what_it_kept() {
     assert_eq!(kept["verdict"], done["verdict"]);
 }
 
-/// A `fresh` delta from the head of the round before a marker on the same commit, with nothing new:
-/// it shows that round's findings as standing, not as ones it did not judge; the next plain run
-/// still reads, and names them from the marker.
+/// A `fresh` delta from the head of the round before a marker on the same commit: it reads the
+/// branch and judges that round's findings, so it does not name them as ones nobody judged, though
+/// the marker kept them; the next plain run keeps its verdict.
 #[test]
-fn an_unchanged_delta_past_a_marker_on_the_same_commit_does_not_name_the_round_it_keeps() {
+fn a_delta_past_a_marker_on_the_same_commit_judges_the_round_it_joins_and_does_not_name_it() {
     let (repo, runs, gate) = (package(), tempfile::tempdir().unwrap(), red());
     let (repo, runs) = (repo.path(), runs.path());
     let r1 = round_one(repo, runs);
     let marker = red_fresh(repo, runs, "r2", gate.path());
     assert_eq!(marker["notCarried"]["head"], json!(r1), "{marker}");
-    let (done, text) = joins_unchanged(repo, runs, "r3", &r1);
+    let (done, text) = joins_and_reads(repo, runs, "r3", &r1);
     assert_eq!(done["verdict"], json!("Block"), "{done}");
     assert_eq!(chain_named(&done), [], "{done}");
     assert!(!text.contains("Not carried"), "{text}");
     assert!(text.contains("- Still open: **High**"), "{text}");
-    let (done, text) = reads_first(repo, runs, "r4");
-    names_round_one(&done, &text, &r1);
+    repeats(repo, runs, "r4", "r3");
 }
 
 /// An INCOMPLETE link that keeps the old chain's names — of a run stopped, or of one that ended

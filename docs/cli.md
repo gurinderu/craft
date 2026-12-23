@@ -67,7 +67,9 @@ no round of its own. It does so only when all of this holds:
   stop and no `--resume`, is not told apart;
 - each of them was given the same `--prior-decisions`: a record added, edited or withdrawn is a difference, one a round
   recalled for itself is not;
-- no finding was edited in that round's link since.
+- no finding was edited in that round's link since;
+- no run of the branch on this commit was ended by a red gate since that round started; one whose state cannot be read,
+  or is of another format, counts when it may be such a run.
 
 Otherwise the run reads the whole diff again, at the depth asked, and its report says which of these failed. This
 holds on the round a `--full-every` of 2 or more falls on too: its re-read waits for a round with something new.

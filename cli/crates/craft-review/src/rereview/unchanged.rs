@@ -1,6 +1,6 @@
 //! A round with nothing new since the round it builds on, asked nothing the branch's rounds did not
 //! already read: the same commit, over the same range, as closely and by the same means, with the
-//! same records given. It hands out no task — no lens, scout, adjudicator or judge —, that round's
+//! same records given, and no run on that commit ended by a red gate since. It hands out no task — no lens, scout, adjudicator or judge —, that round's
 //! verdict stands, its findings are carried as it left them, and it files no link of its own, so the
 //! next round builds on that round still. When any of that does not hold, the whole diff is read
 //! again and the reason names what (realm @nick/craft, node #1054).
@@ -16,6 +16,7 @@ use crate::git::{self, Diff};
 use crate::ledger::LedgerRow;
 use crate::state::{self, Phase};
 
+mod red;
 mod said;
 
 pub use said::exit;
@@ -127,7 +128,8 @@ fn short_of(chain: &Chain, prior: &PriorRun, covered: &Covered) -> Option<String
                 .into(),
         );
     }
-    other_records(chain, covered)
+    // Last, as it reads the other runs' states.
+    other_records(chain, covered).or_else(|| red::since(chain, prior))
 }
 
 /// Whether the run starts beside the very files git says nothing of that every round read beside.
