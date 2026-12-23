@@ -8,7 +8,6 @@ use crate::chain::depth::{LENSES, lens_choice};
 use crate::chain::hash;
 use crate::gate::GateSetup;
 use crate::memory::Memory;
-use crate::project::GraphState;
 use crate::publish::PostSetup;
 use crate::rereview;
 use crate::sources::SourcesSetup;
@@ -226,7 +225,7 @@ impl StartOptions {
         let mutants = mutants
             .as_ref()
             .filter(|m| cfg!(unix) && own_gate && !m.off);
-        let (points, graph, indexed) = profiled(cwd, sources.as_ref());
+        let (points, graph, graph_there) = profiled(cwd, sources.as_ref());
         let same = [
             (
                 LENSES,
@@ -270,7 +269,7 @@ impl StartOptions {
             gate: gate.is_some() || gate_from.is_some(),
             mutants: mutants.map_or(0, |m| m.budget.as_secs()),
             sources: true,
-            graph: indexed,
+            graph: graph_there,
             resumed: false,
             same: same.map(|(how, by)| (how.to_owned(), by)).into(),
         }
@@ -295,17 +294,21 @@ impl StartOptions {
 }
 
 /// The digests of the integration points and of the code graph a run in `cwd` finds through
-/// `sources`, and whether that graph is one the reviewer's profile records as indexed.
+/// `sources`, and whether there is a graph for it to ask: one the profile records as answering, or,
+/// when it records none, the program a review looks for then, there to be run.
 fn profiled(cwd: &Path, sources: Option<&SourcesSetup>) -> (String, String, bool) {
     let profile = sources.map(|s| crate::sources::profile(cwd, s));
     let profile = profile.as_ref().map(|p| p.as_ref().map(Option::as_ref));
     let points = profile.map(|p| p.map(|p| p.map_or(&[][..], |p| &p.integrations)));
     let graph = profile.map(|p| p.map(|p| p.and_then(|p| p.code_graph.as_ref())));
-    let state = graph.and_then(Result::ok).flatten().map(|g| &g.state);
-    let indexed = matches!(state, Some(GraphState::Indexed { .. }));
+    let there = match graph {
+        Some(Ok(Some(g))) => g.asked(),
+        Some(Ok(None)) => sources.is_some_and(|s| crate::consumers::there(&s.code_graph)),
+        Some(Err(_)) | None => false,
+    };
     let cached = sources.map(|s| s.cache.is_ok());
     let graph = hash(&(graph, sources.map(|s| &s.code_graph)));
-    (hash(&(points, cached)), graph, indexed)
+    (hash(&(points, cached)), graph, there)
 }
 
 #[cfg(test)]

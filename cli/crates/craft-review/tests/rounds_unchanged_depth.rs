@@ -15,10 +15,13 @@ use common::rounds::{at, clean_round, commit, drive, ended_at_once, read_again, 
 use craft_review::composition::State;
 use craft_review::gate::GateSetup;
 use craft_review::gate::mutants::{BUDGET, MutantsSetup};
-use craft_review::project::{self, CodeGraph, IntegrationPoint, ProjectProfile};
+use craft_review::project::{self, CodeGraph, GraphState, IntegrationPoint, ProjectProfile};
 use craft_review::sources::{Git, SourcesSetup, spec};
 use craft_review::step::{self, StartOptions};
 use serde_json::{Value, json};
+
+/// What the reason says of a round the code graph did not answer.
+const NO_GRAPH: &str = "without an answer of the code graph";
 
 /// What a run asks beyond a plain one.
 type Ask = fn(&mut StartOptions);
@@ -139,13 +142,48 @@ fn graph_missing(o: &mut StartOptions) {
     profiled(o, Vec::new(), Some(CodeGraph::indexed(&tool, "theirs")));
 }
 
-/// The same graph, there and holding the numbers of the branch's own file.
-fn graphed(o: &mut StartOptions) {
+/// The graph's program put beside the runs, holding the numbers of the branch's own file.
+fn stand_in(o: &StartOptions) {
     let (tool, _) = common::cbm::stand_in(o.run_dir.parent().unwrap(), &o.cwd);
     let of_lib = std::fs::read_to_string(&tool).unwrap();
     let of_lib = of_lib.replace("web/app.ts", "src/lib.rs");
     common::exe::write_executable(&tool, &of_lib).unwrap();
+}
+
+/// The same graph, there.
+fn graphed(o: &mut StartOptions) {
+    stand_in(o);
     graph_missing(o);
+}
+
+/// The profile records the program beside the runs in `state`.
+fn recorded(o: &mut StartOptions, state: GraphState) {
+    let tool = o.run_dir.with_file_name("cbm").display().to_string();
+    profiled(o, Vec::new(), Some(CodeGraph { tool, state }));
+}
+
+/// A code graph the profile records as answering, though it has not indexed the repository yet.
+fn unindexed_missing(o: &mut StartOptions) {
+    let note = "none of its projects indexes this repository".into();
+    recorded(o, GraphState::Unindexed { note });
+}
+
+fn unindexed(o: &mut StartOptions) {
+    stand_in(o);
+    unindexed_missing(o);
+}
+
+/// No graph in the profile: the review looks for the program beside the runs itself.
+fn unrecorded(o: &mut StartOptions) {
+    pointless(o);
+    let tool = o.run_dir.with_file_name("cbm").display().to_string();
+    o.sources.as_mut().unwrap().code_graph = tool;
+}
+
+/// No graph in the profile, and one there that the review finds itself.
+fn found(o: &mut StartOptions) {
+    stand_in(o);
+    unrecorded(o);
 }
 
 fn frugal(o: &mut StartOptions) {
@@ -267,7 +305,7 @@ fn a_run_under_another_profile_than_the_last_round_reads_it_all_once() {
         ("confirmed", unconfirmed, plain, PROJECT),
         ("points", pointless, pointed, POINTS),
         ("deployed", pointed, repointed, POINTS),
-        ("graph", pointless, graphed, "another code graph"),
+        ("graph", found, graphed, "another code graph"),
     ]);
 }
 
@@ -309,7 +347,8 @@ fn a_run_asking_less_than_the_last_round_did_keeps_its_verdict() {
         for (name, then) in [("r2", plain as Ask), ("r3", light)] {
             let done = step::start(&asking(repo.path(), runs.path(), name, then)).unwrap();
             ended_at_once(&done);
-            assert_eq!(done["verdict"], one["verdict"]);
+            let kept = &done["reReview"]["unchanged"]["verdict"];
+            assert_eq!(kept, &one["verdict"]);
         }
     }
 }
@@ -402,16 +441,50 @@ fn a_gate_that_established_nothing_does_not_count_as_run() {
 /// reads again until it answers, and once more then.
 #[test]
 fn a_code_graph_that_did_not_answer_does_not_count_as_asked() {
-    const WHY: &str = "without the code graph its profile records";
+    let cases: [(Ask, Ask); 2] = [(graph_missing, graphed), (unindexed_missing, unindexed)];
+    for (missing, there) in cases {
+        let repo = repo();
+        let runs = tempfile::tempdir().unwrap();
+        let asked = |name: &str, ask: Ask| asking(repo.path(), runs.path(), name, ask);
+        clean_round(&asked("r1", missing));
+        for (name, ask) in [("r2", missing), ("r3", there)] {
+            let s = read_again(&asked(name, ask), NO_GRAPH);
+            drive(&runs.path().join(name), s, &[]);
+        }
+        ended_at_once(&step::start(&asked("r4", there)).unwrap());
+    }
+}
+
+/// A graph no profile records is asked of a round only once its program is there: with none, or
+/// with one `craft init` found not answering, each repeat keeps its verdict.
+#[test]
+fn a_code_graph_no_profile_records_costs_a_reading_only_once_it_is_there() {
     let repo = repo();
     let runs = tempfile::tempdir().unwrap();
     let asked = |name: &str, ask: Ask| asking(repo.path(), runs.path(), name, ask);
-    clean_round(&asked("r1", graph_missing));
-    for (name, ask) in [("r2", graph_missing as Ask), ("r3", graphed)] {
-        let s = read_again(&asked(name, ask), WHY);
-        drive(&runs.path().join(name), s, &[]);
+    clean_round(&asked("r1", unrecorded));
+    for name in ["r2", "r3"] {
+        ended_at_once(&step::start(&asked(name, unrecorded)).unwrap());
     }
-    ended_at_once(&step::start(&asked("r4", graphed)).unwrap());
+    let s = read_again(&asked("r4", found), NO_GRAPH);
+    drive(&runs.path().join("r4"), s, &[]);
+    ended_at_once(&step::start(&asked("r5", found)).unwrap());
+    // Gone again, what it answered stands.
+    std::fs::remove_file(runs.path().join("cbm")).unwrap();
+    ended_at_once(&step::start(&asked("r6", unrecorded)).unwrap());
+}
+
+#[test]
+fn a_code_graph_the_profile_says_does_not_answer_is_asked_of_no_round() {
+    let repo = repo();
+    let runs = tempfile::tempdir().unwrap();
+    let silent: Ask = |o| {
+        stand_in(o);
+        let note = "it did not answer".into();
+        recorded(o, GraphState::Unavailable { note });
+    };
+    clean_round(&asking(repo.path(), runs.path(), "r1", silent));
+    ended_at_once(&step::start(&asking(repo.path(), runs.path(), "r2", silent)).unwrap());
 }
 
 /// What the graph leaves out of every answer on this commit, here rows that do not read as a

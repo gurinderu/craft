@@ -29,8 +29,9 @@ pub struct Depth {
     /// Every integration point the reviewer's profile names had its source, and the profile could be
     /// read: a round without one judged another system unseen. With no point it has them all.
     pub sources: bool,
-    /// Asked, the profile records an indexed code graph; read, none so recorded was one a later run
-    /// of the round's commit would ask again ([`crate::consumers::Consumers::graph_answered`]).
+    /// Asked, there is a code graph to ask, one the profile records as answering or, when it records
+    /// none, one there now; read, a graph answered all a later run of the round's commit would get
+    /// of it ([`crate::consumers::Consumers::graph_answered`]), never so of a round that had none.
     pub graph: bool,
     /// The round was stopped and resumed: another host, other models or another version of craft may
     /// have read the rest of it than `same` names, the ones it was started by.
@@ -73,7 +74,7 @@ impl Depth {
             ),
             (
                 asked.graph && !self.graph,
-                "without the code graph its profile records",
+                "without an answer of the code graph",
             ),
         ];
         let flag = flags.iter().find(|(short, _)| *short);
@@ -124,6 +125,7 @@ impl Depth {
         let mut d = run.chain.depth.clone()?;
         // The period may have lowered the depth asked (realm @nick/craft, node #1057).
         d.light |= run.light;
+        d.graph = run.context.consumers.graph_answered();
         if run.exit.is_some() {
             d.extra.clear();
             d.optional.clear();
@@ -133,7 +135,6 @@ impl Depth {
         }
         d.gate &= run.gate.answered();
         d.sources &= run.context.sources.all_prepared();
-        d.graph = !d.graph || run.context.consumers.graph_answered();
         d.mutants = match (d.mutants, run.gate.mutants.answer) {
             (0, _) | (_, Answer::Nothing) => 0,
             (budget, Answer::Part) => budget,

@@ -60,14 +60,19 @@ no round of its own. It does so only when all of this holds:
   only up to the same budget; none tested where the change has a crate, not at all). A light run asked with
   `--extra-lenses off`, or after a full round, does not discover the repository's own reviewers, which such a round
   did not run either;
-- each of them had what the reviewer's profile names: the source of every integration point, and the code graph where
-  there was something to ask it. One that could not fetch a source, or could not read the profile, does not count, nor
-  do the fix rounds built on it, nor one whose graph was not ready or failed a question; so while a source or the graph
-  stays out of reach every repeat reads the whole diff again, until a round gets it. What the graph leaves out of every
-  answer on this commit (a file it does not index, callers past its row limits) makes no difference: that round's report
-  names it. Nor does what its time budget cut, once that answer is kept for this commit, as later runs then take it and
-  do not ask again. A round whose answer was cut and not kept does not count: it had to index the commit itself or waited
-  for another review's index, the index names no commit or another one, or the answer could not be stored;
+- each of them had the source of every integration point the reviewer's profile names, and an answer of the code graph
+  where there was something to ask it and there is one to ask now: one the profile records as answering, indexed yet
+  or not, or, when it records none, the program a review looks for itself. One that could not fetch a source, or could
+  not read the profile, does not count, nor do the fix rounds built on it, nor one whose graph was not ready, failed a
+  question or was not there yet; so while a source or the graph stays out of reach every repeat reads the whole diff
+  again, until a round gets it. With no graph on the machine nothing is asked of a round. What the graph leaves out of
+  every answer on this commit (a file it does not index, a path no question can hold, callers past its row limits)
+  makes no difference: that round's report names it. Nor does what its time budget cut, once that answer is kept for
+  this commit, as later runs then take it and do not ask again. A round whose answer was cut and not kept does not
+  count: it had to index the commit itself or waited for another review's index, the index names no commit or another
+  one, or the answer could not be stored. Not compared: an answer cut on an earlier commit and kept for that one still
+  counts after a fix round, and one kept for this commit counts after it expired (30 days), the graph's program was
+  replaced, or in another checkout, though a fresh reading would ask again and may get more;
 - each of them read by the same means: the reviewer's profile's choice of lenses, project properties, integration
   points and code graph, `--lens-agents`, the host, the models named to it (`--models`, `--thinking` or their
   variables; a host left to its own model is not asked which that is, so after changing it, or the models of a Claude

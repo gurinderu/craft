@@ -22,6 +22,7 @@ mod lock;
 #[cfg(test)]
 mod tests;
 
+pub(crate) use key::there;
 pub(super) use key::{Key, key};
 use key::{digest, file};
 

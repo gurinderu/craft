@@ -65,7 +65,7 @@ fn each_ask_a_depth_did_not_reach_is_named_and_a_deeper_one_meets_them_all() {
                 graph: false,
                 ..deepest()
             },
-            "without the code graph its profile records",
+            "without an answer of the code graph",
         ),
         (
             Depth {
@@ -229,8 +229,8 @@ fn a_round_reached_what_ran_of_what_it_was_asked() {
 }
 
 /// What a round asked for and did not get it judged without: a source of any point, a profile that
-/// may name some, and a graph recorded as indexed that a later run would ask again, but not one that
-/// says no more of this head, or none recorded.
+/// may name some, and a graph that a later run would ask again, whether or not there was one to ask
+/// then, but not one that says no more of this head.
 #[test]
 fn a_round_that_did_not_get_what_it_asked_for_did_not_read_with_it() {
     let got = |edit: fn(&mut RunState)| {
@@ -255,8 +255,8 @@ fn a_round_that_did_not_get_what_it_asked_for_did_not_read_with_it() {
         }
     };
     assert_eq!([got(point), got(unread)], [(false, true); 2]);
-    assert_eq!([got(again), got(unlisted)], [(true, false); 2]);
-    assert_eq!([got(left_out), got(none)], [(true, true); 2]);
+    assert_eq!([got(again), got(unlisted), got(none)], [(true, false); 3]);
+    assert_eq!(got(left_out), (true, true));
 }
 
 #[test]

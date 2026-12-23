@@ -87,6 +87,16 @@ impl CodeGraph {
         self.project().is_some()
     }
 
+    /// Whether a review asks it: it answered, whether or not it indexed the repository then, as a
+    /// review indexes craft's own project itself.
+    #[must_use]
+    pub fn asked(&self) -> bool {
+        matches!(
+            self.state,
+            GraphState::Indexed { .. } | GraphState::Unindexed { .. }
+        )
+    }
+
     /// Whether it did not answer at all.
     #[must_use]
     pub fn unavailable(&self) -> bool {
