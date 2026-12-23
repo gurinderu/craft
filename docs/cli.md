@@ -57,8 +57,13 @@ no round of its own. It does so only when all of this holds:
 - each of those rounds read as closely as this run asks: full depth (which a round the period
   ran light did not), `--strict`, `--all-lenses`, unit mode, the extra and optional lenses named, the gate (red or
   green: one that could not establish some part of the change does not count) and the mutants (cut short or sampled,
-  only up to the same budget; none tested where the change has a crate, not at all). A light run after a full round
-  does not discover the repository's own reviewers, which a full round does not run either;
+  only up to the same budget; none tested where the change has a crate, not at all). A light run asked with
+  `--extra-lenses off`, or after a full round, does not discover the repository's own reviewers, which such a round
+  did not run either;
+- each of them had what the reviewer's profile names: the source of every integration point, and the code graph where
+  there was something to ask it. One that could not fetch a source, or could not read the profile, does not count, nor
+  do the fix rounds built on it; so while a source or the graph stays out of reach every repeat reads the whole diff
+  again, until a round gets it;
 - each of them read by the same means: the reviewer's profile's choice of lenses, project properties, integration
   points and code graph, `--lens-agents`, the host, the models named to it (`--models`, `--thinking` or their
   variables; a host left to its own model is not asked which that is, so after changing it, or the models of a Claude
@@ -68,14 +73,23 @@ no round of its own. It does so only when all of this holds:
 - each of them was given the same `--prior-decisions`: a record added, edited or withdrawn is a difference, one a round
   recalled for itself is not;
 - no finding was edited in that round's link since;
-- no run of the branch on this commit was ended by a red gate since that round started; one whose state cannot be read,
+- the gate handed to this run (`--gate-from`), when there is one, is green: a red one ends the run in Block, as it does
+  under `--fresh`, and one that cannot be used, or could not establish some part of the change, makes it read again;
+- no run of the branch on this commit was ended by a red gate since that round started, whatever `--path` it had and
+  even inside another workflow (`--nested`) or with the commit checked out by no branch; one whose state cannot be read,
   or is of another format, counts when it may be such a run; one whose gate is still going has filed nothing yet, so
-  it is not seen, and a red gate it ends on later counts only for the runs after it.
+  it is not seen, and a red gate it ends on later counts only for the runs after it. Nor is a gate run alone
+  (`craft review gate`) seen: its result names neither the repository nor the branch, so hand it over with
+  `--gate-from`;
+- no other round of the branch, with the same `--path`, filed its outcome on this commit since that round started,
+  whatever its verdict: one begun earlier and finished later, or stopped and resumed since, may have found what that
+  round did not. One whose link cannot be read counts when it may be such a round. This costs one re-read, not one on
+  every repeat.
 
 Otherwise the run reads the whole diff again, at the depth asked, and its report says which of these failed. This
 holds on the round a `--full-every` of 2 or more falls on too: its re-read waits for a round with something new.
 `--full-every 1` always reads the whole diff, at the depth asked, and still judges the open findings. Records added to
-the project's memory since that round are not applied by a run that starts no agent.
+the project's memory since that round, or withdrawn from it, make no difference to a run that starts no agent.
 
 A re-review of fix commits is `--base <the last reviewed commit> --delta --full-every 0 --depth light`, with no
 `--fresh`.

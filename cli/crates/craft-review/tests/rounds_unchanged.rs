@@ -272,7 +272,12 @@ fn the_report_of_an_unchanged_round_claims_no_reading_of_its_own() {
     assert_eq!(done["lensScope"], json!("full"));
     let line = done["line"].as_str().unwrap();
     let prior = runs.path().join("r1/report.md").display().to_string();
-    for want in ["`fullEvery=1`", "`fresh`", "were not applied", &prior] {
+    for want in [
+        "`fullEvery=1`",
+        "`fresh`",
+        "make no difference here",
+        &prior,
+    ] {
         assert!(line.contains(want), "{want}: {line}");
     }
     let text = report(&done);

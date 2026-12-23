@@ -25,7 +25,7 @@ pub fn exit(chain: &Chain) -> Option<Exit> {
     Some(Exit {
         verdict: u.verdict.clone(),
         line: format!(
-            "{v} — NOTHING CHANGED since round {n} (head `{head}`): HEAD is that commit and the branch's rounds covered what this run asks, so no lens ran; round {n}'s verdict stands{open}{}. Records added to the project's memory since round {n} were not applied. `fullEvery=1` reads the whole diff again, `fresh` in a new chain",
+            "{v} — NOTHING CHANGED since round {n} (head `{head}`): HEAD is that commit and the branch's rounds covered what this run asks, so no lens ran; round {n}'s verdict stands{open}{}. Records added to the project's memory since round {n}, or withdrawn from it, make no difference here. `fullEvery=1` reads the whole diff again, `fresh` in a new chain",
             held_by(chain, u)
         ),
         not_run: None,
