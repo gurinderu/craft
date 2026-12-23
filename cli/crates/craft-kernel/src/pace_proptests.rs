@@ -117,6 +117,14 @@ proptest! {
     }
 
     #[test]
+    fn the_production_config_is_the_one_written_out(ceiling in 0usize..=4, base_us in any::<u64>()) {
+        prop_assert_eq!(
+            LaneConfig::microseconds(ceiling, base_us),
+            spec::production_config(ceiling, base_us)
+        );
+    }
+
+    #[test]
     fn a_wait_reaches_both_its_bounds_and_passes_neither(
         cfg in arb_config(),
         refusals in 0u32..=64,

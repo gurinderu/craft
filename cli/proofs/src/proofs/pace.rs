@@ -37,6 +37,13 @@ fn any_jitter(_span: u64) -> u64 {
 }
 
 #[kani::proof]
+fn the_production_config_is_the_one_written_out() {
+    let (ceiling, base_us) = (kani::any(), kani::any());
+    let cfg = LaneConfig::microseconds(ceiling, base_us);
+    assert!(cfg == spec::production_config(ceiling, base_us));
+}
+
+#[kani::proof]
 fn a_new_lane_is_within_its_ceiling() {
     let (cfg, width) = (any_config(), kani::any());
     let lane = LaneState::new(width, cfg.ceiling);

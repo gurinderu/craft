@@ -29,6 +29,23 @@ fn width_within(cfg: &LaneConfig, width: usize) -> usize {
     width.min(cfg.ceiling).max(1)
 }
 
+/// Production's lane, in microseconds: a ceiling of at least one, a backoff of at most a minute and
+/// thirty first waits, a hint trusted for two minutes, giving up after eight refusals or ten minutes
+/// held, four windows to step back up to the width last refused at.
+#[must_use]
+pub const fn production_config(ceiling: usize, base_us: u64) -> LaneConfig {
+    LaneConfig {
+        ceiling: if ceiling > 1 { ceiling } else { 1 },
+        base_wait: base_us,
+        backoff_cap: 60_000_000,
+        cap_in_bases: 30,
+        hint_cap: 120_000_000,
+        give_up_refusals: 8,
+        give_up_wait: 600_000_000,
+        probe_windows: 4,
+    }
+}
+
 /// A backoff: the first wait doubled per refusal in a row after the first, at most sixteen times,
 /// cut at both caps; jitter takes off at most its half.
 #[must_use]

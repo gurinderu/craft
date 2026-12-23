@@ -516,3 +516,17 @@ fn an_instant_before_the_first_one_seen_moves_no_hold_and_counts_no_stretch_twic
     assert_eq!(p.lanes[M].waited_at_one, before);
     assert_eq!(Duration::from_micros(before), HINT_CAP);
 }
+
+#[test]
+fn a_wait_s_jitter_is_drawn_from_its_span_in_milliseconds() {
+    let mut p = pace(8).jittered(|span_ms| span_ms / 2);
+    let now = Instant::now();
+    // The first backoff's span is its upper half, a second: half of it drawn, neither end reached.
+    assert_eq!(p.held(M, &rate(None), now), BACKOFF_BASE * 3 / 4);
+    // A hint's span is its quarter.
+    let mut q = pace(8).jittered(|span_ms| span_ms / 2);
+    assert_eq!(
+        q.held(M, &rate(Some(40)), now),
+        Duration::from_secs(40 + 10 / 2)
+    );
+}

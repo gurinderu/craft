@@ -250,5 +250,8 @@ pub fn compute_verdict(findings: &[FindingVerdict], caps: VerdictCaps) -> Verdic
 }
 
 #[cfg(test)]
+#[path = "verdict_names_tests.rs"]
+mod names_tests;
+#[cfg(test)]
 #[path = "verdict_proptests.rs"]
 mod proptests;

@@ -51,6 +51,18 @@ fn lanes() -> Vec<LaneState> {
 }
 
 #[test]
+fn the_production_config_is_the_one_written_out() {
+    for ceiling in [0, 1, 2, 8, usize::MAX] {
+        for base_us in TICKS {
+            assert_eq!(
+                LaneConfig::microseconds(ceiling, base_us),
+                spec::production_config(ceiling, base_us)
+            );
+        }
+    }
+}
+
+#[test]
 fn every_wait_reaches_both_its_bounds() {
     for cfg in configs() {
         for refusals in [0, 1, 2, 3, 5, 6, 17, 18, u32::MAX] {
