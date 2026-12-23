@@ -616,3 +616,5 @@ fn fold_base_propagates_git_errors_and_notes_unrelated_histories() {
         "unfolded commit must be deduplicated in note: {note}"
     );
 }
+
+mod periodic;

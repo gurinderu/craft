@@ -122,7 +122,7 @@ pub fn verdict_line(state: &RunState, verdict: &str) -> String {
         line
     };
     if state.light {
-        light::mark(&line)
+        light::mark(&line, state.chain.lightened)
     } else {
         line
     }

@@ -7393,12 +7393,12 @@
       "kind": "findings"
     },
     {
-      "prompt": "craft: if this report completes the fixes for the review findings, run a light re-review of the fix commits only (base: the commit the review was made on; a merge since it, as trunk merged in, means ask the human first), here in the main session with the craft:review workflow { base: <that commit>, fresh: true, delta: true, fullEvery: 0, depth: 'light', extraLenses: [] } on any language (Rust, Nix and SQL under their profiles, other source under its general lenses, in one run), before posting replies, until no Medium-or-higher finding is open.",
+      "prompt": "craft: if this report completes the fixes for the review findings, run a light re-review of the fix commits only (base: the commit the review was made on; a merge since it, as trunk merged in, means ask the human first), here in the main session with the craft:review workflow { base: <that commit>, delta: true, fullEvery: 0, depth: 'light', extraLenses: [] } on any language (Rust, Nix and SQL under their profiles, other source under its general lenses, in one run), before posting replies, until no Medium-or-higher finding is open.",
       "recent": null,
       "kind": "findings"
     },
     {
-      "prompt": "craft: if this report completes the fixes for the review findings, run a light re-review of the fix commits only (base: the commit the review was made on; a merge since it, as trunk merged in, means ask the human first), here in the main session with the craft:review workflow { base: <that commit>, fresh: true, delta: true, fullEvery: 0, depth: 'light', extraLenses: [] } on any language (Rust, Nix and SQL under their profiles, other source under its general lenses, in one run), before posting replies, until no Medium-or-higher finding is open.",
+      "prompt": "craft: if this report completes the fixes for the review findings, run a light re-review of the fix commits only (base: the commit the review was made on; a merge since it, as trunk merged in, means ask the human first), here in the main session with the craft:review workflow { base: <that commit>, delta: true, fullEvery: 0, depth: 'light', extraLenses: [] } on any language (Rust, Nix and SQL under their profiles, other source under its general lenses, in one run), before posting replies, until no Medium-or-higher finding is open.",
       "recent": "review",
       "kind": "findings"
     },

@@ -206,7 +206,8 @@ fn a_resume_from_elsewhere_saves_the_host_bin_its_tasks_run() {
     let (b, run) = Bench::started();
     let repo = b.path("repo").canonicalize().unwrap();
     std::fs::create_dir_all(repo.join("bin")).unwrap();
-    std::fs::copy(b.path("codex"), repo.join("bin/codex")).unwrap();
+    let script = std::fs::read_to_string(b.path("codex")).unwrap();
+    common::write_executable(&repo.join("bin/codex"), &script).unwrap();
     let elsewhere = b.path("elsewhere");
     std::fs::create_dir_all(&elsewhere).unwrap();
     let resume = words(&["--run", run.to_str().unwrap()]);
