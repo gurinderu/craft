@@ -5,14 +5,14 @@ and `just gate` stay fast and require no nightly toolchain).
 
 ## Targets
 
-- `plain_line` — fuzzes `craft_store::plain::line` for panic freedom, control-character stripping,
-  and idempotence (`line(&line(s)) == line(s)`).
-- `vlq_decode` — fuzzes `craft_engine_map::vlq::{decode_vlq, decode_mappings}` for panic and
-  overflow freedom on arbitrary UTF-8 inputs.
-- `rubric_boundaries` — fuzzes `craft_review::rubric_inline::{defang_fences, inlined_skills, strip_inlined_blocks}`
-  for untrusted boundary isolation and defang safety.
-- `pace_sequence` — fuzzes `craft_kernel::pace::LaneState` over arbitrary operation sequences
-  against all AIMD invariants.
+- `plain_line` — `craft_store::plain::line`: no control, bidirectional or invisible character
+  survives, whitespace is folded, the result is already a line, and plain ASCII words come through.
+- `vlq_decode` — `craft_engine_map::vlq::{decode_vlq, decode_mappings}`: no panic or overflow on any
+  text, and as many lines, segments and numbers as were written.
+- `rubric_boundaries` — `craft_review::rubric_inline::{defang_fences, inlined_skills,
+  strip_inlined_blocks}`: untrusted text yields no rubric, and only the trusted block is stripped.
+- `pace_sequence` — `craft_kernel::pace::LaneState` over any sequence of steps, each held to the
+  specification in `cli/proofs/src/specs/pace.rs`.
 
 ## Running
 

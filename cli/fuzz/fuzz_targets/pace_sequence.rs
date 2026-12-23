@@ -1,81 +1,87 @@
 #![no_main]
 
-use craft_kernel::pace::{LaneConfig, LaneState, PaceOutcome};
+//! Any sequence of a lane's steps, each held to the specification the Kani proofs hold it to.
+
+use craft_kernel::pace::{LaneConfig, LaneState};
+use craft_proofs::specs::pace as spec;
+use libfuzzer_sys::arbitrary::{self, Arbitrary};
 use libfuzzer_sys::fuzz_target;
 
-fuzz_target!(|data: &[u8]| {
-    let Some((&first, rest)) = data.split_first() else {
-        return;
+#[derive(Debug, Arbitrary)]
+enum Op {
+    Refuse {
+        behind: u8,
+        in_flight: u8,
+        hint: Option<u64>,
+        jitter: u64,
+    },
+    Held {
+        hint: Option<u32>,
+        jitter: u32,
+    },
+    Accept,
+    BeginBatch,
+    OriginMoves {
+        back: u32,
+    },
+}
+
+fn step(cfg: &LaneConfig, before: LaneState, op: &Op, now: u64) -> LaneState {
+    let mut lane = before;
+    let holds = match *op {
+        Op::Refuse {
+            behind,
+            in_flight,
+            hint,
+            jitter,
+        } => {
+            let refused = spec::Refused {
+                epoch: before.epoch.saturating_sub(u64::from(behind % 3)),
+                in_flight: usize::from(in_flight),
+                hint,
+                now,
+            };
+            let (epoch, in_flight) = (refused.epoch, refused.in_flight);
+            let outcome = lane.on_refusal(cfg, epoch, in_flight, hint, now, |_| jitter);
+            spec::refusal_is_exact(&before, cfg, refused, &lane, outcome)
+        }
+        Op::Held { hint, jitter } => {
+            let hint = hint.map(u64::from);
+            let said = lane.on_held(cfg, hint, now, |_| u64::from(jitter));
+            spec::held_is_exact(&before, cfg, hint, now, &lane, said)
+        }
+        Op::Accept => {
+            let widened = lane.on_accept(cfg);
+            spec::accept_is_exact(&before, cfg, &lane, widened)
+        }
+        Op::BeginBatch => {
+            lane.uncount();
+            spec::uncount_is_exact(&before, &lane)
+        }
+        Op::OriginMoves { back } => {
+            lane.shift_origin(u64::from(back));
+            spec::shift_is_exact(&before, u64::from(back), &lane)
+        }
     };
-    let ceiling = usize::from(first % 16) + 1;
-    let cfg = LaneConfig::milliseconds(ceiling);
-    let mut lane = LaneState::new(ceiling, ceiling);
-    let mut now: u64 = 0;
+    assert!(holds, "{op:?} at {now}: {before:?} -> {lane:?}");
+    assert!(spec::width_in_bounds(&lane, cfg), "{lane:?}");
+    lane
+}
 
-    for chunk in rest.chunks_exact(4) {
-        let tag = chunk[0] & 3;
-        let in_flight = usize::from(chunk[1] % 32);
-        let hint = if chunk[0] & 4 != 0 {
-            Some(u64::from(chunk[2]).saturating_mul(1_000))
-        } else {
-            None
-        };
-        let dt = u64::from(chunk[3]).saturating_mul(500);
-        let jitter_pct = u64::from((chunk[0] >> 3) & 15) * 100 / 15;
-        let before = lane;
-        now = now.saturating_add(dt);
-
-        match tag {
-            0 => {
-                let stale = chunk[0] & 128 != 0;
-                let epoch = if stale && before.epoch > 0 {
-                    before.epoch - 1
-                } else {
-                    before.epoch
-                };
-                let out = lane.on_refusal(&cfg, epoch, in_flight, hint, now, |span| {
-                    span.saturating_mul(jitter_pct) / 100
-                });
-                if epoch < before.epoch {
-                    assert_eq!(out, PaceOutcome::Again);
-                    assert_eq!(lane.at_one, before.at_one);
-                    assert_eq!(lane.waited_at_one, before.waited_at_one);
-                    assert_eq!(lane.width, before.width);
-                    assert_eq!(lane.epoch, before.epoch);
-                } else if before.width == 1
-                    && (before.at_one.saturating_add(1) >= cfg.give_up_refusals
-                        || before.waited_at_one >= cfg.give_up_wait)
-                {
-                    assert_eq!(out, PaceOutcome::GaveUp);
-                }
-                if let Some(old_c) = before.counted_until {
-                    assert!(lane.counted_until >= Some(old_c));
-                }
-            }
-            1 => {
-                let _ = lane.on_held(&cfg, hint, now, |span| {
-                    span.saturating_mul(jitter_pct) / 100
-                });
-                assert_eq!(lane.width, before.width);
-                assert_eq!(lane.at_one, before.at_one);
-                assert_eq!(lane.waited_at_one, before.waited_at_one);
-            }
-            2 => {
-                let _ = lane.on_accept(&cfg);
-                assert_eq!(lane.at_one, 0);
-                assert_eq!(lane.waited_at_one, 0);
-                assert_eq!(lane.counted_until, None);
-            }
-            _ => {
-                lane.uncount();
-                assert_eq!(lane.width, before.width);
-                assert_eq!(lane.resume_at, before.resume_at);
-            }
-        }
-
-        assert!(lane.width >= 1 && lane.width <= cfg.effective_ceiling());
-        if let Some(old_resume) = before.resume_at {
-            assert!(lane.resume_at >= Some(old_resume));
-        }
+fuzz_target!(|input: (u8, u8, u32, u8, u32, Vec<(Op, u32)>)| {
+    let (ceiling, width, base_us, at_one, waited_at_one, ops) = input;
+    let cfg = LaneConfig {
+        ceiling: usize::from(ceiling % 17),
+        ..LaneConfig::microseconds(1, u64::from(base_us))
+    };
+    let mut lane = LaneState::new(usize::from(width), cfg.ceiling);
+    assert!(spec::new_is_exact(usize::from(width), &cfg, &lane));
+    // Counts already begun: a sequence from none seldom reaches the give-up bound.
+    lane.at_one = u32::from(at_one % 8);
+    lane.waited_at_one = u64::from(waited_at_one);
+    let mut now = 0u64;
+    for (op, passed) in &ops {
+        now = now.saturating_add(u64::from(*passed));
+        lane = step(&cfg, lane, op, now);
     }
 });
