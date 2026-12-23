@@ -682,3 +682,69 @@ fn a_402_prefix_or_quoted_status_does_not_stop_a_429_as_a_balance_refusal() {
         assert!(stop(kind, &e).is_some(), "{kind:?} {e:?}");
     }
 }
+
+/// What follows a refusal is read as its reason unless it is a count: pi 1.10.0 prints a plain
+/// body so, `401 Unauthorized access` and `403 Forbidden region` among them (observed against a
+/// stand-in server).
+#[test]
+fn a_refusal_with_any_words_after_it_is_read_and_a_count_is_not() {
+    for line in [
+        "401 Unauthorized access",
+        "401 Unauthorized access to this model",
+        "401 Unauthorized user",
+        "401 Unauthorized Invalid token",
+        "403 Forbidden region",
+        "403 Forbidden Request blocked",
+        "403 Forbidden This model is not available in your region",
+        "403 Forbidden and logged",
+        "403 permission denied this account has no access",
+        "404 Not Found No endpoints found for x/y",
+        "400 Bad Request Error",
+        "400 Bad Request messages must alternate",
+        "400 Invalid request messages must alternate",
+        "400 Invalid request tokens must be positive",
+    ] {
+        let status = line.get(..3).and_then(|n| n.parse().ok());
+        assert_eq!(leading_status(line), status, "{line}");
+    }
+    for line in [
+        "403 forbidden tokens",
+        "403 forbidden bytes",
+        "403 forbidden jobs",
+        "403 forbidden ms",
+        "403 forbidden seconds",
+        "403 forbidden upstream tokens",
+        "403 forbidden events in the last hour",
+        "404 not found pages in the last 5 minutes",
+    ] {
+        assert_eq!(leading_status(line), None, "{line}");
+    }
+}
+
+/// After `<status>:` only a 402 is told from a count, and only by a counting phrase: its first
+/// word alone is a refusal's subject as often as a count's.
+#[test]
+fn a_status_and_a_colon_is_read_but_for_a_402_that_counts() {
+    for (line, status) in [
+        ("429: Requests per minute exceeded", 429),
+        ("429: requests over the cap", 429),
+        ("429: requests in the last minute; slow down", 429),
+        ("403: Requests to this API are blocked", 403),
+        ("400: messages: at least one message is required", 400),
+        ("402: Requests need credits", 402),
+        (
+            "402: Tokens used in the last month exceed your balance",
+            402,
+        ),
+        ("402 Payment Required tokens exhausted", 402),
+        ("402 Payment Required requests need credits", 402),
+    ] {
+        assert_eq!(leading_status(line), Some(status), "{line}");
+    }
+    for unit in ["requests", "tokens", "bytes", "ms", "seconds", "jobs"] {
+        for tail in ["", " processed before throttling", " in the last minute"] {
+            let line = format!("402: {unit}{tail}");
+            assert_eq!(leading_status(&line), None, "{line}");
+        }
+    }
+}
