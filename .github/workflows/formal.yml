@@ -16,7 +16,8 @@ permissions:
 jobs:
   kani:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    # The proofs alone take about twenty minutes one after another; installing Kani comes on top.
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
       # The CLI's toolchain, as ci.yml's rust job pins it; Kani brings its own nightly.
