@@ -20,6 +20,8 @@ pub struct Approved {
     pub runs: tempfile::TempDir,
     pub gate: tempfile::TempDir,
     pub head: String,
+    /// The part of the branch its rounds read, the whole when none.
+    pub path: Option<String>,
 }
 
 impl Approved {
@@ -40,11 +42,15 @@ impl Approved {
             runs,
             gate,
             head,
+            path: asked.path,
         }
     }
 
     pub fn at(&self, name: &str) -> StartOptions {
-        at(self.repo.path(), self.runs.path(), name)
+        StartOptions {
+            path: self.path.clone(),
+            ..at(self.repo.path(), self.runs.path(), name)
+        }
     }
 
     /// The run directory `name`.

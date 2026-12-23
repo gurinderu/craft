@@ -83,11 +83,12 @@ no round of its own. It does so only when all of this holds:
   it is not seen, and a red gate it ends on later counts only for the runs after it. Nor is a gate run alone
   (`craft review gate`) seen: its result names neither the repository nor the branch, so hand it over with
   `--gate-from`;
-- no other round of the branch, with the same `--path`, filed its outcome on this commit since that round started,
-  whatever its verdict: one begun earlier and finished later, or stopped and resumed since, may have found what that
-  round did not. One whose link cannot be read counts when it may be such a round. This costs one re-read, not one on
-  every repeat. A round still going has filed nothing yet, so it is not seen, and counts only for the runs after it
-  files.
+- no other round of the branch filed its outcome on this commit since that round started, whatever its verdict and
+  whatever `--path` either had: one begun earlier and finished later, or stopped and resumed since, may have found what
+  that round did not. One whose link cannot be read counts when it may be such a round. Each such round costs one
+  re-read, not one on every repeat; a re-read is such a round to the others in turn, so rounds over two paths repeated
+  by turns on one commit each read again. A round still going has filed nothing yet, so it is not seen, and counts only
+  for the runs after it files.
 
 Otherwise the run reads the whole diff again, at the depth asked, and its report says which of these failed. This
 holds on the round a `--full-every` of 2 or more falls on too: its re-read waits for a round with something new.

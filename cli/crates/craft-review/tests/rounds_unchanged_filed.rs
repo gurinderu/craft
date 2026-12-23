@@ -27,12 +27,25 @@ const UNREADABLE: &str = "the round link of a run";
 /// Two rounds side by side: `early` starts, `r1` starts after it and approves, and only then does
 /// `early`, asked what `ask` adds, finish, its lenses reporting `first`.
 fn overlapping(ask: impl Fn(&mut StartOptions), first: &[Value]) -> Approved {
+    overlapping_over(None, ask, first)
+}
+
+/// [`overlapping`], `r1` reading the part `path` of the branch.
+fn overlapping_over(
+    path: Option<&str>,
+    ask: impl Fn(&mut StartOptions),
+    first: &[Value],
+) -> Approved {
     let (repo, runs) = (package(), tempfile::tempdir().unwrap());
     let mut early = at(repo.path(), runs.path(), "early");
     ask(&mut early);
     let begun = step::start(&early).unwrap();
     std::thread::sleep(Duration::from_millis(5));
-    let done = clean_round(&at(repo.path(), runs.path(), "r1"));
+    let path = path.map(str::to_owned);
+    let done = clean_round(&StartOptions {
+        path: path.clone(),
+        ..at(repo.path(), runs.path(), "r1")
+    });
     assert_eq!(done["verdict"], json!("Approve"), "{done}");
     let head = done["head"].as_str().unwrap().to_owned();
     drive(&early.run_dir, begun, first);
@@ -41,6 +54,7 @@ fn overlapping(ask: impl Fn(&mut StartOptions), first: &[Value]) -> Approved {
         runs,
         gate: tempfile::tempdir().unwrap(),
         head,
+        path,
     }
 }
 
@@ -72,6 +86,7 @@ fn a_round_resumed_to_a_block_after_its_neighbour_approved_ends_that_verdict() {
         gate: tempfile::tempdir().unwrap(),
         repo,
         runs,
+        path: None,
     };
     // The link the stop left is older than the round that approved.
     b.keeps("before", "Approve");
@@ -115,6 +130,7 @@ fn rounds_stopped_since_end_the_verdict_beside_them_once() {
         gate: tempfile::tempdir().unwrap(),
         repo,
         runs,
+        path: None,
     };
     b.reads_once(&b.at("r3"), FILED);
 }
@@ -136,11 +152,28 @@ fn a_round_over_before_the_kept_one_started_does_not_count() {
     ended_at_once(&step::start(&strict("r3")).unwrap());
 }
 
+/// What a round of the whole branch blocked on may lie in the part another round approved, and what
+/// one of a part blocked on lies in the whole.
 #[test]
-fn a_round_of_another_path_or_out_of_the_chain_does_not_count() {
-    let path = |o: &mut StartOptions| o.path = Some("src".into());
+fn a_round_of_another_part_of_the_branch_ends_the_verdict_beside_it() {
+    let high = [found("High", "RS-X", "X: f returns 1")];
+    for (kept, other) in [(Some("src"), None), (None, Some("src"))] {
+        let ask = |o: &mut StartOptions| o.path = other.map(str::to_owned);
+        let b = overlapping_over(kept, ask, &high);
+        let link = link_of(&b.run("early"));
+        assert_eq!(link["covered"]["verdict"], json!("Block"));
+        assert_eq!(
+            link["scope"].as_str().unwrap_or_default(),
+            other.unwrap_or_default()
+        );
+        b.reads_once(&b.at("r3"), FILED);
+    }
+}
+
+/// A round inside another workflow files nothing for the branch's rounds.
+#[test]
+fn a_round_out_of_the_chain_does_not_count() {
     let nested = |o: &mut StartOptions| o.nested = true;
-    overlapping(path, &[]).keeps("r3", "Approve");
     overlapping(nested, &[]).keeps("r3", "Approve");
 }
 
@@ -157,14 +190,24 @@ fn a_round_on_another_commit_or_branch_does_not_count() {
     b.keeps("r3", "Approve");
 }
 
-/// A link another craft wrote may be read by no rule of this one: of this chain on this commit it
-/// counts whatever it says, of another branch or path it does not.
 #[test]
-fn a_link_of_another_format_counts_when_it_is_of_this_chain_on_this_commit() {
+fn a_round_of_another_repository_does_not_count() {
+    let b = overlapping(|_| {}, &[]);
+    edited(&b.run("early").join("round.json"), |l| {
+        l["repo"] = json!("/another/.git");
+    });
+    b.keeps("r3", "Approve");
+}
+
+/// A link another craft wrote may be read by no rule of this one: of this branch on this
+/// commit it counts whatever it says, of another branch or repository it does not.
+#[test]
+fn a_link_of_another_format_counts_when_it_is_of_this_branch_on_this_commit() {
     for (key, of, counts) in [
         ("branch", "main", true),
         ("branch", "other", false),
-        ("scope", "src", false),
+        ("scope", "src", true),
+        ("repo", "/another/.git", false),
         ("head", "0000", false),
     ] {
         let b = overlapping(|_| {}, &[]);

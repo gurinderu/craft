@@ -13,11 +13,11 @@ use crate::rereview::PriorRun;
 /// What a run beside the round says of it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Said {
-    /// Nothing, or it is of another chain or commit.
+    /// Nothing, or it is of another branch or commit.
     Nothing,
     /// The verdict no longer stands.
     Ended,
-    /// It may be of this chain on this commit, and what it came to cannot be told.
+    /// It may be of this branch on this commit, and what it came to cannot be told.
     Unreadable,
 }
 
