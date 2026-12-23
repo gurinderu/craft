@@ -58,7 +58,14 @@ pub fn found(severity: &str, rule: &str, title: &str) -> Value {
 
 /// Answers every task until the run is done: round 1's errors lens reports `first`, every
 /// verifier confirms, every adjudicator answers `still-open`.
-pub fn drive(run: &Path, mut s: Value, first: &[Value]) -> Value {
+pub fn drive(run: &Path, s: Value, first: &[Value]) -> Value {
+    judged(run, s, first, false)
+}
+
+/// [`drive`], or, with `cleared`, every verifier refuting, every adjudicator answering `resolved`
+/// and no red team breaking it: the run leaves nothing open. A batch of findings is one finding.
+pub fn judged(run: &Path, mut s: Value, first: &[Value], cleared: bool) -> Value {
+    let status = if cleared { "resolved" } else { "still-open" };
     while s["done"] == json!(false) {
         let mut answers = serde_json::Map::new();
         for id in ids(&s) {
@@ -79,10 +86,16 @@ pub fn drive(run: &Path, mut s: Value, first: &[Value]) -> Value {
             } else if id.starts_with("critic-") {
                 json!({"missingLenses": [], "notes": "coverage complete"})
             } else if id.starts_with("adjudicate-") {
-                json!({"status": "still-open", "currentLine": 1, "note": "", "invariant": "i", "attack": ""})
+                json!({"status": status, "currentLine": 1, "note": "", "invariant": "i", "attack": ""})
+            } else if id.starts_with("red-team-") {
+                json!({"defeated": false, "attack": ""})
+            } else if id.starts_with("verify-batch-") {
+                let mut one = super::verdict(cleared);
+                one["index"] = json!(0);
+                json!({"verdicts": [one]})
             } else {
                 assert!(id.starts_with("verify-"), "{id}");
-                super::verdict(false)
+                super::verdict(cleared)
             };
             answers.insert(id, a);
         }
