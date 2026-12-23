@@ -6,6 +6,7 @@
 use std::path::Path;
 use std::time::Duration;
 
+use super::lock::free;
 use super::{fixture, repo_root};
 use crate::cancel::Cancel;
 use crate::consumers::answer::Answer;
@@ -96,7 +97,7 @@ fn another_indexes(t: &Path, held: Duration) -> std::thread::JoinHandle<()> {
     std::fs::write(lock.join("owner"), "another").unwrap();
     std::thread::spawn(move || {
         std::thread::sleep(held);
-        std::fs::remove_dir_all(lock).unwrap();
+        free(&lock);
     })
 }
 
