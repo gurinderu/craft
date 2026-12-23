@@ -193,6 +193,17 @@ fn a_refused_answer_rules_nothing_out() {
     assert_eq!(judged(&more), [0, 1]);
 }
 
+/// A record that sets a carried finding aside later in the round takes it out of those named.
+#[test]
+fn a_carried_finding_a_record_set_aside_is_not_named_open() {
+    let mut chain = Round::new(vec![]).chain;
+    chain.untouched = vec![0, 1];
+    chain.priors[0].fate = Fate::SetAside;
+    chain.priors[1].fate = Fate::StillOpen;
+    let named: Vec<_> = chain.untouched_open().map(|p| &p.row.file).collect();
+    assert_eq!(named, ["src/b.rs"]);
+}
+
 #[test]
 fn a_file_git_cannot_compare_is_judged() {
     let files = [
@@ -326,6 +337,7 @@ fn what_cannot_be_shown_whole_is_judged() {
     assert!(rows < super::DELTA_LINES_MAX);
     assert_eq!(fix(&wide.repeat(rows)), all, "bytes");
     assert_eq!(fix("0\n"), all, "a change undone shows nothing");
+    assert_eq!(fix("0\0"), all, "a binary file is only named");
     let r = Round::new(vec![row("src/a.rs"); super::ASKED_MAX]);
     let (asked, judged) = r.split();
     // Place 3 is the row the helper marks quiet; an open one is judged all the same.

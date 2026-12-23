@@ -163,6 +163,11 @@ fn a_file_the_merged_trunk_changed_is_judged() {
     commit(d, "src/other.rs", ELSEWHERE);
     let s = step::start(&at(d, runs.path(), "r2")).unwrap();
     assert_eq!(adjudicators(&s), 2, "{:?}", ids(&s));
+    // The branch takes the trunk's change back: the file is as the prior round read it, yet it is
+    // in the change this round reads.
+    commit(d, "src/lib.rs", "\n\n\n\npub fn f() -> u8 { 2 }\n");
+    let s = step::start(&at(d, runs.path(), "r2-back")).unwrap();
+    assert_eq!(adjudicators(&s), 2, "{:?}", ids(&s));
 }
 
 #[test]

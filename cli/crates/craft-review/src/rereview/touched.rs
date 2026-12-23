@@ -179,12 +179,15 @@ fn ask(ctx: &PromptContext, chain: &Chain, diff: &Diff) -> Option<(Vec<usize>, S
     (asked.len() >= ASKED_MIN && whole(&delta)).then_some((asked, delta))
 }
 
-/// Whether `delta` can be shown whole; an empty one shows nothing to ask of.
+/// Whether `delta` can be shown whole: an empty one shows nothing to ask of, and a binary file's
+/// change is only named.
 fn whole(delta: &str) -> bool {
     !delta.trim().is_empty()
         && delta.len() <= DELTA_MAX
         && delta.lines().count() <= DELTA_LINES_MAX
-        && delta.lines().all(|l| l.len() <= DELTA_LINE_MAX)
+        && delta
+            .lines()
+            .all(|l| l.len() <= DELTA_LINE_MAX && !l.starts_with("Binary files "))
 }
 
 /// Whether `p` may be asked about: open, checked by a verifier, settled by its last judge if it had
