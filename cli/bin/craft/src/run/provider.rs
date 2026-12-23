@@ -276,7 +276,9 @@ pub(super) fn status_line(
 /// from their structured status slots (never from free-text `402:` or quoted `status: 402`),
 /// while Pi and agy read independent leading 402 status lines from their sanitized channels via
 /// [`leading_status`] (excluding counted prose like `402: requests processed before throttling`),
-/// never from a proxy's HTML page (realm @nick/craft, nodes #639, #1001, #1004).
+/// never from a proxy's HTML page (realm @nick/craft, nodes #639, #1001, #1004). Such a line counts
+/// beside a 429 too, in either order: neither host has a status slot of its own to weigh it
+/// against (node #995).
 fn balance_status_line(host: &Host, e: &AgentError, extra_marks: &[Marks]) -> Option<String> {
     match (host.kind, e) {
         (_, AgentError::Failed { subtype }) => {
