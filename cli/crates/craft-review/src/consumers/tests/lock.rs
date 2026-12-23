@@ -25,6 +25,14 @@ pub(super) fn lock(t: &Path) -> std::path::PathBuf {
     t.join("locks").join("proj.lock")
 }
 
+/// Frees the lock at `held` in one atomic step: moved aside, then removed. Emptied in place, it
+/// could be taken by a waiting run before its directory is removed, and that removal would fail.
+pub(super) fn free(held: &Path) {
+    let aside = held.with_extension("freed");
+    std::fs::rename(held, &aside).unwrap();
+    std::fs::remove_dir_all(aside).unwrap();
+}
+
 /// Waits up to 10 s for `done`.
 pub(super) fn eventually(done: impl Fn() -> bool) -> bool {
     let until = Instant::now() + Duration::from_secs(10);
@@ -54,7 +62,7 @@ fn an_index_that_waited_for_another_review_s_lock_says_so() {
     let held = lock(t.path());
     let freed = std::thread::spawn(move || {
         std::thread::sleep(Duration::from_millis(300));
-        std::fs::remove_dir_all(held).unwrap();
+        free(&held);
     });
     let cbm = slow(t.path(), 0);
     let waited = cbm
