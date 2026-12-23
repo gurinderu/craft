@@ -79,10 +79,12 @@ pub(super) fn answered_within(
         if cancel.is_cancelled() {
             return (Answer::stopped(), String::new());
         }
-        let (answer, lasts) = ask();
+        let (mut answer, lasts) = ask();
         // A stopped run's answer is cut by the stop, not by the graph.
-        if held.is_some() && lasts && !cancel.is_cancelled() && key.still_at(&answer.head) {
-            keep(dir, key, &answer);
+        let may = held.is_some() && lasts && !cancel.is_cancelled() && key.still_at(&answer.head);
+        // Once kept, it is what a later run gets.
+        if may && keep(dir, key, &answer) {
+            answer.again = false;
         }
         (answer, String::new())
     });
@@ -107,8 +109,9 @@ fn load(dir: &Path, key: &Key) -> Option<(Answer, i64)> {
 }
 
 /// Keeps `answer` under `dir` for `key`, written whole or not at all, and removes the answers kept
-/// longer than [`KEPT_FOR`]. Best effort: an answer that cannot be kept is asked again next run.
-fn keep(dir: &Path, key: &Key, answer: &Answer) {
+/// longer than [`KEPT_FOR`]; whether it was. Best effort: an answer that cannot be kept is asked
+/// again next run.
+fn keep(dir: &Path, key: &Key, answer: &Answer) -> bool {
     let entry = Entry {
         version: VERSION,
         key: key.clone(),
@@ -116,17 +119,19 @@ fn keep(dir: &Path, key: &Key, answer: &Answer) {
         answer: answer.clone(),
     };
     let Ok(text) = serde_json::to_string(&entry) else {
-        return;
+        return false;
     };
     if craft_store::home_dir::create_dir_all(dir).is_err() {
-        return;
+        return false;
     }
     let path = file(dir, key);
     let tmp = path.with_extension(format!("{}.tmp", std::process::id()));
-    if std::fs::write(&tmp, text).is_err() || std::fs::rename(&tmp, &path).is_err() {
+    let kept = std::fs::write(&tmp, text).is_ok() && std::fs::rename(&tmp, &path).is_ok();
+    if !kept {
         drop(std::fs::remove_file(&tmp));
     }
     prune(dir);
+    kept
 }
 
 /// Removes the files under `dir` last written longer than [`KEPT_FOR`] ago.

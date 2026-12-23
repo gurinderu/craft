@@ -75,11 +75,14 @@ fn a_first_file_the_time_cut_is_checked_against_the_index_read_again() {
 fn a_first_question_cut_by_time_is_kept_only_when_its_index_is_read_again_as_it_was() {
     for (index, kept) in [(FAILS, false), (MOVED, false), (SAME, true)] {
         let t = tempfile::tempdir().unwrap();
-        let (_, callers) = Answer::of(Ok(slow(t.path(), index)), &one_symbol(), &one_file(), false);
+        let (one, callers) =
+            Answer::of(Ok(slow(t.path(), index)), &one_symbol(), &one_file(), false);
         assert_eq!(callers, kept, "callers, index: {index}");
+        assert!(one.again, "callers, none is kept yet, index: {index}");
         let t = tempfile::tempdir().unwrap();
-        let (_, numbers) = Answer::of(Ok(slow(t.path(), index)), &[], &one_file(), true);
+        let (one, numbers) = Answer::of(Ok(slow(t.path(), index)), &[], &one_file(), true);
         assert_eq!(numbers, kept, "numbers, index: {index}");
+        assert!(one.again, "numbers, none is kept yet, index: {index}");
     }
 }
 
@@ -113,6 +116,7 @@ fn a_later_question_cut_by_time_is_kept_only_when_the_index_was_settled() {
             "{answer:?}"
         );
         assert_eq!(lasts, kept, "callers, unsettled: {unsettled}");
+        assert!(answer.again, "none is kept yet, unsettled: {unsettled}");
 
         // Metrics: first file answers (1 query), second hits the time limit (`Read.failed`).
         let t = tempfile::tempdir().unwrap();
@@ -125,5 +129,6 @@ fn a_later_question_cut_by_time_is_kept_only_when_the_index_was_settled() {
             "{answer:?}"
         );
         assert_eq!(lasts, kept, "metrics, unsettled: {unsettled}");
+        assert!(answer.again, "none is kept yet, unsettled: {unsettled}");
     }
 }

@@ -97,8 +97,8 @@ pub struct Consumers {
     /// that run kept it (realm @nick/craft, node #89): the report's alone, never a lens's brief.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub graph_reused: String,
-    /// Whether the graph was not ready, or failed a question in a way that a later run of this head
-    /// asks it again, rather than get the same answer.
+    /// Whether a later run of this head asks the graph again and may get more: it was not ready, or
+    /// failed a question, or the time cut one and its answer could not be kept for this head.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub graph_again: bool,
     /// Whether the binary brought the graph's index to this checkout, ready to ask: the consumers

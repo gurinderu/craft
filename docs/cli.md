@@ -64,8 +64,10 @@ no round of its own. It does so only when all of this holds:
   there was something to ask it. One that could not fetch a source, or could not read the profile, does not count, nor
   do the fix rounds built on it, nor one whose graph was not ready or failed a question; so while a source or the graph
   stays out of reach every repeat reads the whole diff again, until a round gets it. What the graph leaves out of every
-  answer on this commit (a file it does not index, callers past its limits or its time budget, which it is not asked again)
-  makes no difference: that round's report names it;
+  answer on this commit (a file it does not index, callers past its row limits) makes no difference: that round's report
+  names it. Nor does what its time budget cut, once that answer is kept for this commit, as later runs then take it and
+  do not ask again. A round whose answer was cut and not kept does not count: it had to index the commit itself or waited
+  for another review's index, the index names no commit or another one, or the answer could not be stored;
 - each of them read by the same means: the reviewer's profile's choice of lenses, project properties, integration
   points and code graph, `--lens-agents`, the host, the models named to it (`--models`, `--thinking` or their
   variables; a host left to its own model is not asked which that is, so after changing it, or the models of a Claude
