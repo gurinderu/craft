@@ -171,23 +171,22 @@ fn a_round_the_marker_saw_does_not_hide_one_it_could_not() {
         scope: "",
     };
     let off = || match super::last(runs.path(), repo.path(), key) {
-        Some(super::Last::Off { rounds, marker }) => {
-            let rounds: Vec<u32> = rounds.iter().map(|r| r.record.round).collect();
-            (rounds, marker.map(|m| m.dir))
+        Some(super::Last::Off(rounds)) => {
+            Vec::from_iter(rounds.iter().map(|r| (r.record.round, r.record.restart)))
         }
         _ => panic!("the round it names is off the history"),
     };
-    assert_eq!(off(), (vec![2], Some(runs.path().join("marker"))));
-    // Every round filed since comes, the later started first.
+    assert_eq!(off(), [(2, false), (1, true)]);
+    // Every round filed since comes, the later started first, the marker last.
     let late = RoundRecord {
         finished_at_ms: 22,
         ..round(&common, "main", &old, 4, 12)
     };
     file(runs.path(), "r4", &late);
-    assert_eq!(off().0, [4, 2]);
+    assert_eq!(off(), [(4, false), (2, false), (1, true)]);
     // With no marker on the history, none comes with the newest round off it.
     std::fs::remove_dir_all(runs.path().join("marker")).unwrap();
-    assert_eq!(off(), (vec![3], None));
+    assert_eq!(off(), [(3, false)]);
 }
 
 #[test]

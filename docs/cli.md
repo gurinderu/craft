@@ -42,15 +42,14 @@ its report's Re-review section and its record's `reReview.notCarried`, the open 
 did not carry, those at Medium and above by title and file. So does a run, `--fresh` or not, whose branch has no earlier
 round on `HEAD`'s history but one off it — the branch was rebased, force-pushed or its name reused, or `HEAD` is checked out
 behind that round's head: it names that round's open findings, which it neither judged nor carries, and a run not started
-`--fresh` says in its reason that the round's head is not on `HEAD`'s history. If that run stops INCOMPLETE, its round link
-keeps those names, and the round building on it names them again, until a finished round has; so does a run that does not
-build on that link — `--fresh`, or past another rewrite —, beside that link's own open findings. A `--fresh` run its red
-gate ended judged nothing and leaves only a restart marker, which keeps every name that run held — the open findings of
-the round it set aside, on `HEAD`'s history or off it, and what that round itself kept —, and the next run whose lenses
-read the branch names them, judging none; when rounds left off `HEAD`'s history finished after that red run had started,
-the next run names their open findings first, then what the marker kept, each round once and none that a later of those
-rounds, or a round it was built on, had already named or judged again. A run that builds on an older round still on `HEAD`'s history, or a `--fresh` run that sets
-such a round aside, does not mention a newer round left off it; a restart marker is no such round.
+`--fresh` says in its reason that the round's head is not on `HEAD`'s history. Names no finished round has given yet are kept
+for the next run: a run that stops INCOMPLETE keeps them in its round link, and a `--fresh` run its red gate ended, which judged
+nothing, keeps every name it held in the restart marker it leaves. The next run names them again, judging none — also a
+`--fresh --delta` run that joins an older round past that marker. Past a marker a run names first the rounds left off `HEAD`'s
+history that finished after the red run had started. A report names each round once, with what that round's own record holds
+open then, or what was kept of it when the record is gone; it does not leave a round out because an earlier run named or
+judged it, only when this run judges it. A run that builds on an older round still on `HEAD`'s history, or a `--fresh` run that
+sets such a round aside, does not mention a newer round left off it; a restart marker is no such round.
 A delta round lists the earlier findings still
 standing in files it did not read. A run that stops INCOMPLETE leaves its round link with what it has, in a format a craft that predates it skips (it
 builds on an older round instead): the next

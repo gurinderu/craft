@@ -1,7 +1,8 @@
 //! A restart marker on `HEAD`'s history beside a round a rewrite left off it: the next run, `fresh`
 //! or not, names that round when it was filed since the marker's run started, and after it what the
-//! marker kept, unless that round's own chain named it already; else what the marker kept alone. A
-//! plain run's reason says which (realm @nick/craft, node #1059).
+//! marker kept; else what the marker kept alone. A plain run's reason says which. Each round is
+//! named once a report, with what its own record holds open now, whoever named or judged it before
+//! (realm @nick/craft, node #1059).
 #![expect(
     clippy::unwrap_used,
     clippy::indexing_slicing,
@@ -10,9 +11,11 @@
 
 mod common;
 
+use std::path::Path;
+
 use common::rebased::{Stop, chain_named, names_once, rewrite, rewritten, stopped};
 use common::restart::{finished, package, red, red_fresh};
-use common::rounds::{at, commit, drive, found, link_of, round_one};
+use common::rounds::{at, commit, drive, found, judged, link_of, report, round_one};
 use common::{assert_contains_all, git};
 use craft_review::rereview::interrupted::file_saved;
 use craft_review::step::{self, StartOptions};
@@ -40,7 +43,8 @@ fn reason_is(done: &Value, fresh: bool, plain: &str) {
 }
 
 /// Round 1 — `rebased` off the history or left on it —, a red `fresh` run, a fix commit, a finished
-/// round with a High, and that commit amended: the next run names the High and only it.
+/// round with a High, and that commit amended: the next run names the High, then round 1, which
+/// the marker kept.
 fn past_a_newer_round(rebased: bool, fresh: bool) {
     let (repo, runs, gate) = (package(), tempfile::tempdir().unwrap(), red());
     let r1 = if rebased {
@@ -54,8 +58,7 @@ fn past_a_newer_round(rebased: bool, fresh: bool) {
     assert_eq!(chain_named(&done), [(json!(1), json!(r1), json!(3))]);
     rewrite(repo.path(), "fix, reworded");
     let (done, text) = finished(repo.path(), runs.path(), "r4", fresh, &[]);
-    assert_eq!(chain_named(&done), [(json!(1), json!(r3), json!(1))]);
-    names_once(&text, &[(1, &r3)]);
+    names(&done, &text, &[(1, &r3, 1), (1, &r1, 3)]);
     assert_contains_all(&text, &[HIGH]);
     reason_is(&done, fresh, OFF);
 }
@@ -251,7 +254,7 @@ fn a_round_the_marker_kept_and_filed_again_after_it_is_named_once() {
 }
 
 /// Two finished rounds past the marker, the first naming what it kept, then the branch reset to the
-/// marker's head: the next run names the second round's High alone.
+/// marker's head: the next run names the second round's High and, once more, what the marker kept.
 fn past_rounds_that_named_it(fresh: bool) {
     let (repo, runs, gate) = (package(), tempfile::tempdir().unwrap(), red());
     let (repo, runs) = (repo.path(), runs.path());
@@ -266,11 +269,11 @@ fn past_rounds_that_named_it(fresh: bool) {
     let head = marker["head"].as_str().unwrap();
     git(repo, &["reset", "-q", "--hard", head]);
     let (done, text) = finished(repo, runs, "r5", fresh, &[]);
-    names(&done, &text, &[(2, &r4, 1)]);
+    names(&done, &text, &[(2, &r4, 1), (1, &r1, 3)]);
 }
 
 #[test]
-fn what_a_marker_kept_is_not_named_again_past_a_chain_that_named_it() {
+fn what_a_marker_kept_is_named_again_past_a_chain_that_named_it() {
     past_rounds_that_named_it(false);
     past_rounds_that_named_it(true);
 }
@@ -298,9 +301,26 @@ fn a_stopped_run_that_saw_the_marker_leaves_each_round_named_once() {
     }
 }
 
-/// A `fresh` delta past the marker continues an older round's chain and names nothing the marker
-/// kept, though it started after it on a commit past its head: amended away, it hides none of it.
-fn past_a_delta_that_stepped_over_the_marker(fresh: bool) {
+/// The finished `fresh` delta `name` from `base`, a round's head: it joins that round's chain, its
+/// adjudicators clearing what it judges or not.
+fn joined(repo: &Path, runs: &Path, name: &str, base: &str, cleared: bool) -> (Value, String) {
+    let s = step::start(&StartOptions {
+        fresh: true,
+        delta: true,
+        base: Some(base.to_owned()),
+        ..at(repo, runs, name)
+    })
+    .unwrap();
+    let done = judged(&runs.join(name), s, &[], cleared);
+    assert_eq!(done["reReview"]["joined"], json!(true));
+    let text = report(&done);
+    (done, text)
+}
+
+/// A `fresh` delta past the marker continues an older round's chain and names what the marker
+/// kept, which it does not judge; the run after it names it no more, or, when that delta is
+/// amended away, names it again.
+fn past_a_delta_that_stepped_over_the_marker(amended: bool, fresh: bool) {
     let (repo, runs, gate) = (package(), tempfile::tempdir().unwrap(), red());
     let (repo, runs) = (repo.path(), runs.path());
     let (done, _) = finished(repo, runs, "r1", false, &[]);
@@ -312,26 +332,56 @@ fn past_a_delta_that_stepped_over_the_marker(fresh: bool) {
     let marker = red_fresh(repo, runs, "r4", gate.path());
     assert_eq!(marker["notCarried"]["head"], json!(r3), "{marker}");
     commit(repo, "src/lib.rs", "pub fn f() -> u8 { 3 }\n");
-    let s = step::start(&StartOptions {
-        fresh: true,
-        delta: true,
-        base: Some(base),
-        ..at(repo, runs, "r5")
-    })
-    .unwrap();
-    let done = drive(&runs.join("r5"), s, &[]);
-    assert_eq!(done["reReview"]["joined"], json!(true));
-    assert!(chain_named(&done).is_empty(), "{}", done["reReview"]);
-    rewrite(repo, "second fix, reworded");
-    let (done, text) = finished(repo, runs, "r6", fresh, &[]);
+    let (done, text) = joined(repo, runs, "r5", &base, false);
     names(&done, &text, &[(1, &r3, 1)]);
-    assert_contains_all(&text, &[HIGH]);
+    assert_contains_all(&text, &[HIGH, "was started without them"]);
+    if amended {
+        rewrite(repo, "second fix, reworded");
+    }
+    let (done, text) = finished(repo, runs, "r6", fresh, &[]);
+    let kept = [(1, r3.as_str(), 1)];
+    names(&done, &text, if amended { &kept } else { &[] });
 }
 
 #[test]
-fn a_round_past_the_marker_that_named_none_of_what_it_kept_hides_none_of_it() {
-    past_a_delta_that_stepped_over_the_marker(false);
-    past_a_delta_that_stepped_over_the_marker(true);
+fn a_fresh_delta_past_the_marker_names_what_it_kept() {
+    for fresh in [false, true] {
+        past_a_delta_that_stepped_over_the_marker(false, fresh);
+        past_a_delta_that_stepped_over_the_marker(true, fresh);
+    }
+}
+
+/// A round still running on an old head finishes after the marker: a `fresh` delta that joins an
+/// older round past that marker names it too.
+#[test]
+fn a_fresh_delta_past_the_marker_names_a_round_off_the_history_filed_after_it() {
+    let (repo, runs, gate) = (package(), tempfile::tempdir().unwrap(), red());
+    let (repo, runs) = (repo.path(), runs.path());
+    let (done, _) = finished(repo, runs, "r1", false, &[]);
+    let base = done["head"].as_str().unwrap().to_owned();
+    let r2 = commit(repo, "src/lib.rs", "pub fn f() -> u8 { 0 }\n");
+    let slow = step::start(&at(repo, runs, "r2")).unwrap();
+    rewrite(repo, "fix, reworded");
+    red_fresh(repo, runs, "r3", gate.path());
+    drive(&runs.join("r2"), slow, &high());
+    let (done, text) = joined(repo, runs, "r4", &base, false);
+    names(&done, &text, &[(2, &r2, 1)]);
+}
+
+/// The marker kept a stopped round and what that one kept: a `fresh` delta joining the stopped
+/// round judges it, and names the other once, though both the round and the marker kept it.
+#[test]
+fn a_fresh_delta_past_the_marker_names_no_round_it_judges_and_the_others_once() {
+    let (repo, runs, gate) = (package(), tempfile::tempdir().unwrap(), red());
+    let (repo, runs) = (repo.path(), runs.path());
+    let r1 = rewritten(repo, runs);
+    let r2 = commit(repo, "src/lib.rs", "pub fn f() -> u8 { 0 }\n");
+    stopped(repo, runs, "r2", false, true, Stop::Killed);
+    let marker = red_fresh(repo, runs, "r3", gate.path());
+    assert_eq!(marker["notCarried"]["head"], json!(r2), "{marker}");
+    commit(repo, "src/lib.rs", "pub fn f() -> u8 { 3 }\n");
+    let (done, text) = joined(repo, runs, "r4", &r2, false);
+    names(&done, &text, &[(1, &r1, 3)]);
 }
 
 /// Two rounds still running on two old heads while a red `fresh` run files its marker: finished
@@ -387,12 +437,12 @@ fn a_round_resumed_after_another_was_built_on_it_is_named_beside_that_one() {
 }
 
 /// Two rounds past the marker, the second judging the first's High again, then the branch reset
-/// before them: the High is named once, as the second left it.
+/// before them: each is named as its own record has it.
 fn past_a_round_built_on_another(fresh: bool) {
     let (repo, runs, gate) = (package(), tempfile::tempdir().unwrap(), red());
     let (repo, runs) = (repo.path(), runs.path());
     let marker = red_fresh(repo, runs, "r1", gate.path());
-    commit(repo, "src/lib.rs", "pub fn f() -> u8 { 0 }\n");
+    let r2 = commit(repo, "src/lib.rs", "pub fn f() -> u8 { 0 }\n");
     finished(repo, runs, "r2", false, &high());
     let r3 = commit(repo, "src/lib.rs", "pub fn f() -> u8 { 3 }\n");
     let s = step::start(&at(repo, runs, "r3")).unwrap();
@@ -400,19 +450,19 @@ fn past_a_round_built_on_another(fresh: bool) {
     let head = marker["head"].as_str().unwrap();
     git(repo, &["reset", "-q", "--hard", head]);
     let (done, text) = finished(repo, runs, "r4", fresh, &[]);
-    names(&done, &text, &[(2, &r3, 1)]);
-    assert_eq!(text.matches(HIGH).count(), 1, "{text}");
+    names(&done, &text, &[(2, &r3, 1), (1, &r2, 1)]);
 }
 
 #[test]
-fn a_round_a_later_one_was_built_on_is_not_named_beside_it() {
+fn a_round_a_later_one_was_built_on_is_named_beside_it() {
     past_a_round_built_on_another(false);
     past_a_round_built_on_another(true);
 }
 
-/// A `fresh` delta past the marker continues the very round the marker kept, judging its findings
-/// again, and is amended away: they are named once, as that delta left them.
-fn past_a_delta_that_judged_what_the_marker_kept(fresh: bool) {
+/// A `fresh` delta past the marker continues the very round the marker kept, judging its High
+/// again, and leaves the history: that round is named as its own record has it, after the delta's
+/// when it left the High open.
+fn past_a_delta_that_judged_what_the_marker_kept(cleared: bool, fresh: bool) {
     let (repo, runs, gate) = (package(), tempfile::tempdir().unwrap(), red());
     let (repo, runs) = (repo.path(), runs.path());
     let (done, _) = finished(repo, runs, "r1", false, &high());
@@ -420,22 +470,50 @@ fn past_a_delta_that_judged_what_the_marker_kept(fresh: bool) {
     let marker = red_fresh(repo, runs, "r2", gate.path());
     assert_eq!(marker["notCarried"]["head"], json!(r1), "{marker}");
     let r3 = commit(repo, "src/lib.rs", "pub fn f() -> u8 { 0 }\n");
-    let s = step::start(&StartOptions {
-        fresh: true,
-        delta: true,
-        base: Some(r1),
-        ..at(repo, runs, "r3")
-    })
-    .unwrap();
-    let done = drive(&runs.join("r3"), s, &[]);
-    assert_eq!(done["reReview"]["joined"], json!(true));
-    rewrite(repo, "fix, reworded");
+    let (done, text) = joined(repo, runs, "r3", &r1, cleared);
+    names(&done, &text, &[]);
+    git(repo, &["reset", "-q", "--hard", &r1]);
     let (done, text) = finished(repo, runs, "r4", fresh, &[]);
-    names(&done, &text, &[(2, &r3, 1)]);
+    let both = [(2, r3.as_str(), 1), (1, r1.as_str(), 1)];
+    names(&done, &text, if cleared { &both[1..] } else { &both });
+    assert_contains_all(&text, &[HIGH]);
 }
 
 #[test]
-fn what_a_marker_kept_is_not_named_beside_the_round_that_judged_it_again() {
-    past_a_delta_that_judged_what_the_marker_kept(false);
-    past_a_delta_that_judged_what_the_marker_kept(true);
+fn what_a_marker_kept_is_named_past_a_round_that_judged_it_on_code_the_branch_lost() {
+    for fresh in [false, true] {
+        past_a_delta_that_judged_what_the_marker_kept(true, fresh);
+        past_a_delta_that_judged_what_the_marker_kept(false, fresh);
+    }
+}
+
+/// Round 1 stopped with a Medium no verifier judged, then kept by a red `fresh` run's marker, or,
+/// past a rewrite, by a stopped run's link; round 1 resumed to its end, the Medium refuted or
+/// confirmed: the next run names what round 1 holds open now.
+fn past_a_kept_round_resumed(marker: bool, cleared: bool, fresh: bool) {
+    let (repo, runs, gate) = (package(), tempfile::tempdir().unwrap(), red());
+    let (repo, runs) = (repo.path(), runs.path());
+    stopped(repo, runs, "r1", false, true, Stop::Killed);
+    let r1 = link_of(&runs.join("r1"))["head"].clone();
+    if marker {
+        red_fresh(repo, runs, "r2", gate.path());
+    } else {
+        rewrite(repo, "feat: add f, reworded");
+        stopped(repo, runs, "r2", false, false, Stop::Killed);
+    }
+    let link = link_of(&runs.join("r2"));
+    assert_eq!(link["notCarried"]["head"], r1, "{link}");
+    let s = step::submit(&runs.join("r1"), None).unwrap();
+    judged(&runs.join("r1"), s, &[], cleared);
+    let (done, text) = finished(repo, runs, "r3", fresh, &[]);
+    let own = [(1, r1.as_str().unwrap(), 1)];
+    names(&done, &text, if cleared { &[] } else { &own });
+}
+
+#[test]
+fn a_kept_round_resumed_since_is_named_as_its_own_record_has_it() {
+    for (marker, cleared) in [(true, true), (true, false), (false, true), (false, false)] {
+        past_a_kept_round_resumed(marker, cleared, false);
+        past_a_kept_round_resumed(marker, cleared, true);
+    }
 }

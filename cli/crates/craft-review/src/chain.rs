@@ -175,7 +175,7 @@ impl Unchained {
 }
 
 /// The round record in `dir`, when it is one of this format.
-fn read_record(dir: &Path) -> Option<RoundRecord> {
+pub(crate) fn read_record(dir: &Path) -> Option<RoundRecord> {
     let text = std::fs::read_to_string(record_path(dir)).ok()?;
     serde_json::from_str::<RoundRecord>(&text)
         .ok()
@@ -225,21 +225,26 @@ fn off_history(cwd: &Path, r: &RoundRecord) -> bool {
 pub(crate) enum Last {
     /// On `HEAD`'s history: a round to build on, or a restart marker.
     On(Box<Prior>),
-    /// Off it: named, never built on.
-    Off {
-        /// Newest first, never empty: past a restart marker, every round its run could not see;
-        /// with nothing on the history, the newest alone.
-        rounds: Vec<Prior>,
-        /// The restart marker on `HEAD`'s history that gave way to them, whose kept names are
-        /// still to be named; `None` when nothing is on the history.
-        marker: Option<Box<Prior>>,
-    },
+    /// Off it: named, never built on. Newest first, never empty: with nothing on the history, the
+    /// newest alone; past a restart marker there, every round its run could not see, then that
+    /// marker, whose kept names are still to be named.
+    Off(Vec<Prior>),
+}
+
+impl Last {
+    /// Its rounds, in the order they are named.
+    pub(crate) fn rounds(self) -> Vec<Prior> {
+        match self {
+            Self::On(prior) => vec![*prior],
+            Self::Off(rounds) => rounds,
+        }
+    }
 }
 
 /// The round of the chain `key` under `runs` a run in `cwd` starts from: the newest one on `HEAD`'s
 /// history, or the newest one off it when none is on it, or when the newest on it is a restart
 /// marker, which reviewed nothing and names only the rounds filed before its run started: then every
-/// one filed since, as none need have seen another, with the marker beside them for the names it
+/// one filed since, as none need have seen another, and after them the marker, for the names it
 /// kept (realm @nick/craft, node #1059). A round on the history filed since a marker's run started,
 /// though its own started before, stays hidden by that marker: only rounds off the history are
 /// looked for past one.
@@ -248,7 +253,7 @@ pub(crate) fn last(runs: &Path, cwd: &Path, key: Key<'_>) -> Option<Last> {
     if on.as_ref().is_some_and(|p| !p.record.restart) {
         return on.map(Last::On);
     }
-    let rounds = on.as_ref().map_or_else(
+    let mut rounds = on.as_ref().map_or_else(
         || Vec::from_iter(newest_off_history(runs, cwd, key)),
         |marker| {
             let since = marker.record.order();
@@ -260,7 +265,8 @@ pub(crate) fn last(runs: &Path, cwd: &Path, key: Key<'_>) -> Option<Last> {
     if rounds.is_empty() {
         return on.map(Last::On);
     }
-    Some(Last::Off { rounds, marker: on })
+    rounds.extend(on.map(|marker| *marker));
+    Some(Last::Off(rounds))
 }
 
 /// The newest round under `runs` of the chain `key` that `keep` keeps.
@@ -331,7 +337,7 @@ pub fn locate(
     let branch = branch.ok_or(Unchained::NoBranch)?;
     match last(runs, cwd, key(branch)) {
         None => Err(Unchained::NoPriorRound),
-        Some(Last::Off { .. }) => Err(Unchained::OffHistory),
+        Some(Last::Off(_)) => Err(Unchained::OffHistory),
         Some(Last::On(prior)) if prior.record.restart => Err(Unchained::Restarted),
         Some(Last::On(prior)) => Ok(*prior),
     }

@@ -3,11 +3,12 @@
 //! round that judged none of them does not read as though it had (realm @nick/craft, nodes #982,
 //! #1059).
 
+use std::collections::BTreeSet;
 use std::path::Path;
 
 use serde::{Deserialize, Serialize};
 
-use crate::chain::{self, Key, Last};
+use crate::chain::{self, Key, Last, RoundRecord};
 use crate::ledger::LedgerRow;
 
 /// A finding a report names without having judged it: its site and what it says.
@@ -46,10 +47,10 @@ pub struct NotCarried {
     pub open: usize,
     /// Those at Medium or above.
     pub severe: Vec<Unread>,
-    /// The summary that round itself was still keeping, of an earlier round it named without
-    /// judging, or, after those, what a restart marker that gave way to that round was: the names
-    /// travel until a finished round has named them (realm @nick/craft, node #1059). Absent when
-    /// neither kept any, and in a summary written before it.
+    /// The next round the run names, which it judges no more than this one; the names travel, in
+    /// an INCOMPLETE round's link or a restart marker, until a finished round has named them
+    /// (realm @nick/craft, node #1059). Absent when there is none, and in a summary written before
+    /// it.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub earlier: Option<Box<NotCarried>>,
 }
@@ -63,52 +64,96 @@ pub fn severe(severity: &str) -> bool {
     )
 }
 
-/// The open findings a run of `key` that starts a new chain names, of the round the chain last left
-/// under `runs` ([`chain::last`]): on `cwd`'s history, named and as their rows, or the names a
-/// restart marker there kept; off it, named only — past a restart marker, every round its
-/// run could not see, followed by the names that marker kept ([`past_marker::names`]; realm
-/// @nick/craft, node #1059). `None` when none of them holds any, or there is no round.
+/// What a run of `key` that starts a new chain names, of the round the chain last left under `runs`
+/// ([`chain::last`]), and the rows it keeps of it: that round's open ones when it is on `cwd`'s
+/// history, none when it is off it, named only (realm @nick/craft, node #1059). `None` when nothing
+/// is open.
 pub(super) fn of(runs: &Path, cwd: &Path, key: Key<'_>) -> Option<(NotCarried, Vec<LedgerRow>)> {
-    match chain::last(runs, cwd, key)? {
-        Last::On(prior) => named(&prior),
-        Last::Off { rounds, marker } => {
-            past_marker::names(&rounds, marker.as_deref()).map(|n| (n, Vec::new()))
-        }
+    let last = chain::last(runs, cwd, key)?;
+    let rows = match &last {
+        Last::On(prior) => open(&prior.record).cloned().collect(),
+        Last::Off(_) => Vec::new(),
+    };
+    names(&last.rounds(), None).map(|n| (n, rows))
+}
+
+/// What a run of `key` building on `prior` names beside it: what `prior` kept, and, when the run
+/// joined it past a restart marker, what a run starting a new chain there would name (realm
+/// @nick/craft, node #1059).
+pub(super) fn beside(
+    runs: &Path,
+    cwd: &Path,
+    key: Key<'_>,
+    prior: &chain::Prior,
+) -> Option<NotCarried> {
+    let mut rounds = vec![prior.clone()];
+    if prior.joined {
+        let last = chain::last(runs, cwd, key);
+        rounds.extend(last.into_iter().flat_map(Last::rounds));
+    }
+    names(&rounds, Some(&prior.dir))
+}
+
+/// The open findings of each of `rounds` and, after its own, of those it kept the names of: each
+/// round once, by its run directory, and `judged`, whose findings the run judges, not at all; each
+/// the `earlier` of the one before it. Whether another run has named or judged a round is not
+/// asked: that may have been of code `HEAD` no longer has (realm @nick/craft, node #1059). `None`
+/// when none has any open.
+fn names(rounds: &[chain::Prior], judged: Option<&Path>) -> Option<NotCarried> {
+    let mut seen: BTreeSet<String> = judged.iter().map(|d| d.display().to_string()).collect();
+    let mut all = Vec::new();
+    for round in rounds {
+        let own = summary(round.dir.display().to_string(), &round.record);
+        let kept = listed(round.record.not_carried.clone()).map(present);
+        all.extend(std::iter::once(own).chain(kept));
+    }
+    all.retain(|n| seen.insert(n.run.clone()) && n.open > 0);
+    all.into_iter().rev().fold(None, |earlier, n| {
+        Some(NotCarried {
+            earlier: earlier.map(Box::new),
+            ..n
+        })
+    })
+}
+
+/// `kept` as its round's own record has it now — a run resumed since may have closed or found more
+/// —, or as it was kept when that record cannot be read or is of another head.
+fn present(kept: NotCarried) -> NotCarried {
+    match chain::read_record(Path::new(&kept.run)) {
+        Some(record) if record.head == kept.head => summary(kept.run, &record),
+        _ => kept,
     }
 }
 
-/// The open findings of `prior`, named and as their rows, with the summary `prior` itself kept of
-/// an earlier round as their `earlier`; with none open, that summary alone and no rows — an
-/// unfinished round or a restart marker that kept names (realm @nick/craft, node #1059). `None`
-/// when it holds neither.
-fn named(prior: &chain::Prior) -> Option<(NotCarried, Vec<LedgerRow>)> {
-    let kept = prior.record.not_carried.clone();
-    let open: Vec<&LedgerRow> = prior
-        .record
-        .ledger
-        .iter()
-        .filter(|r| r.disposition == "open")
-        .collect();
-    if open.is_empty() {
-        return kept.map(|n| (n, Vec::new()));
-    }
-    let named = NotCarried {
-        run: prior.dir.display().to_string(),
-        round: prior.record.round,
-        head: prior.record.head.clone(),
-        open: open.len(),
-        severe: open
-            .iter()
+/// The open rows of `record`.
+fn open(record: &RoundRecord) -> impl Iterator<Item = &LedgerRow> {
+    record.ledger.iter().filter(|r| r.disposition == "open")
+}
+
+/// The open findings of the round `record` in `run`.
+fn summary(run: String, record: &RoundRecord) -> NotCarried {
+    NotCarried {
+        run,
+        round: record.round,
+        head: record.head.clone(),
+        open: open(record).count(),
+        severe: open(record)
             .filter(|r| severe(&r.severity))
-            .copied()
             .map(Unread::of)
             .collect(),
-        earlier: kept.map(Box::new),
-    };
-    Some((named, open.into_iter().cloned().collect()))
+        earlier: None,
+    }
 }
 
-mod past_marker;
+/// The summaries of `n`, outermost first, each without its `earlier`.
+fn listed(n: Option<NotCarried>) -> impl Iterator<Item = NotCarried> {
+    let mut next = n;
+    std::iter::from_fn(move || {
+        let mut n = next.take()?;
+        next = n.earlier.take().map(|e| *e);
+        Some(n)
+    })
+}
 
 #[cfg(test)]
 mod tests {
@@ -228,5 +273,82 @@ mod tests {
             of(runs.path(), repo.path(), key).is_none(),
             "a round on the history with nothing open names nothing, however new one off it is"
         );
+    }
+
+    /// The record of a round at `head` with `open` open findings, keeping the names `kept`.
+    fn round(head: &str, open: usize, kept: Option<NotCarried>) -> RoundRecord {
+        let row = LedgerRow {
+            disposition: "open".into(),
+            ..LedgerRow::default()
+        };
+        RoundRecord {
+            not_carried: kept,
+            ..chain::record("/r", "main", head, 1, vec![row; open])
+        }
+    }
+
+    /// A summary of the round in `run` at head `h` with `open` findings, then `earlier`.
+    fn kept(run: &str, open: usize, earlier: Option<NotCarried>) -> NotCarried {
+        NotCarried {
+            earlier: earlier.map(Box::new),
+            ..summary(run.into(), &round("h", open, None))
+        }
+    }
+
+    fn prior(run: &str, record: RoundRecord) -> chain::Prior {
+        chain::Prior {
+            dir: run.into(),
+            record,
+            joined: false,
+            asked_from: None,
+        }
+    }
+
+    /// The run directories and counts named, outermost first.
+    fn shown(n: Option<NotCarried>) -> Vec<(String, usize)> {
+        listed(n).map(|n| (n.run, n.open)).collect()
+    }
+
+    fn all(named: &[(&str, usize)]) -> Vec<(String, usize)> {
+        named.iter().map(|(r, n)| ((*r).to_owned(), *n)).collect()
+    }
+
+    /// Each round's own findings, then what it kept, a round once, where it first stands, and one
+    /// with nothing open or judged by the run nowhere, whoever kept it.
+    #[test]
+    fn each_round_is_named_once_after_those_before_it_and_not_with_nothing_open() {
+        let marker = kept("/a", 1, Some(kept("/clean", 2, Some(kept("/b", 3, None)))));
+        let rounds = [
+            prior("/late", round("h", 4, Some(kept("/k", 5, None)))),
+            prior("/clean", round("h", 0, Some(kept("/a", 1, None)))),
+            prior("/marker", round("h", 0, Some(marker))),
+        ];
+        assert_eq!(
+            shown(names(&rounds, None)),
+            all(&[("/late", 4), ("/k", 5), ("/a", 1), ("/b", 3)])
+        );
+        assert_eq!(
+            shown(names(&rounds, Some(Path::new("/a")))),
+            all(&[("/late", 4), ("/k", 5), ("/b", 3)])
+        );
+        assert_eq!(names(&[prior("/c", round("h", 0, None))], None), None);
+    }
+
+    /// A kept round is named as its own record has it now, and as it was kept when that record is
+    /// of another head or cannot be read.
+    #[test]
+    fn a_kept_round_is_read_again_from_its_own_record() {
+        let dir = tempfile::tempdir().unwrap();
+        let run = dir.path().display().to_string();
+        let marker = [prior("/m", round("h", 0, Some(kept(&run, 2, None))))];
+        let shown = || shown(names(&marker, None));
+        assert_eq!(shown(), all(&[(&run, 2)]), "no record");
+        for (head, open, named) in [("h", 3, 3), ("other", 3, 2), ("h", 0, 0)] {
+            chain::file_record(dir.path(), &round(head, open, None)).unwrap();
+            let want = all(&[(run.as_str(), named)][..usize::from(named > 0)]);
+            assert_eq!(shown(), want, "{open} open at {head}");
+        }
+        std::fs::write(chain::record_path(dir.path()), "{").unwrap();
+        assert_eq!(shown(), all(&[(&run, 2)]), "an unreadable one");
     }
 }

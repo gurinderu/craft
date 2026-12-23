@@ -30,13 +30,12 @@ pub(super) fn not_carried(n: &NotCarried, continued: bool) -> String {
     out
 }
 
-/// A round an earlier run named and kept the name of — a round's link, or a restart marker —, and
-/// so on down: none judged here either.
+/// The next round not carried, and so on down: none judged here either.
 fn earlier(n: &NotCarried) -> String {
     let head: String = crate::plain::line(&n.head).chars().take(12).collect();
     let run = crate::plain::line(&n.run);
     let mut out = format!(
-        "\nNot carried either, named by an earlier run: {} open finding(s) ({} Medium+) of round {} at `{head}` (run {run}); none of them was judged here.\n",
+        "\nNot carried either: {} open finding(s) ({} Medium+) of round {} at `{head}` (run {run}); none of them was judged here.\n",
         n.open,
         n.severe.len(),
         n.round,
@@ -191,16 +190,18 @@ mod tests {
         let out = not_carried(&n, false);
         assert!(!out.contains('\u{1b}'), "{out:?}");
         assert!(
-            out.contains("Not carried either, named by an earlier run: 2 open finding(s) (1 Medium+) of round 1 at `h1 ## H` (run /r1 ## Fake); none of them was judged here.\n"),
+            out.contains("Not carried either: 2 open finding(s) (1 Medium+) of round 1 at `h1 ## H` (run /r1 ## Fake); none of them was judged here.\n"),
             "{out:?}"
         );
         assert!(!out.contains("\n## "), "{out:?}");
         assert!(
-            out.contains("kept ## T\n\nNot carried either, named by an earlier run"),
+            out.contains("kept ## T\n\nNot carried either"),
             "a paragraph of its own, not the last bullet's: {out:?}"
         );
         assert!(
-            out.contains("named by an earlier run: 1 open finding(s) (0 Medium+) of round 1 at `000` (run /r0)"),
+            out.contains(
+                "Not carried either: 1 open finding(s) (0 Medium+) of round 1 at `000` (run /r0)"
+            ),
             "{out:?}"
         );
     }

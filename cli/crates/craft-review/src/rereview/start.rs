@@ -4,7 +4,7 @@ use std::collections::BTreeSet;
 use std::path::Path;
 
 use super::branch::{self, Lookup};
-use super::{Chain, Fate, PriorFinding};
+use super::{Chain, Fate, PriorFinding, dropped};
 use crate::chain;
 use crate::error::Error;
 use crate::git::{self, Diff, GitError};
@@ -114,8 +114,9 @@ pub struct Asked {
 /// and a `fresh` run that starts its own names the open findings of the newest round it leaves
 /// behind (realm @nick/craft, node #982); a run, `fresh` or not, whose branch has no round on
 /// `HEAD`'s history, or a restart marker whose run could not see one off it, names those of the
-/// newest round off it, and a run past a marker or building on an INCOMPLETE link names again what that
-/// record kept named ([`unjudged`], [`join::join`]; node #1059).
+/// newest round off it, and a run past a marker, a `fresh` delta that joins an older round included,
+/// or building on an INCOMPLETE link names again what that record kept named ([`unjudged`],
+/// [`dropped::beside`]; node #1059).
 ///
 /// # Errors
 /// When `cwd`'s git directory cannot be read, or a given pull request's head is not `HEAD`
@@ -161,19 +162,22 @@ pub fn begin(
         let from = delta.then(|| git::commit_of(cwd, base)).flatten();
         chain::locate(runs, cwd, key, fresh, from.as_deref())
     };
+    let named = key.1.map(|branch| chain::Key {
+        repo: key.0,
+        branch,
+        scope: key.2,
+    });
     match found {
         Err(why) => {
-            if let Some(branch) = key.1 {
-                let key = chain::Key {
-                    repo: key.0,
-                    branch,
-                    scope: key.2,
-                };
+            if let Some(key) = named {
                 (chain.not_carried, chain.dropped) = unjudged(runs, cwd, key, why);
             }
             chain.unchained = Some(branch::unchained(why, &resolved));
         }
-        Ok(prior) => join::join(cwd, &mut chain, prior, full_every),
+        Ok(prior) => {
+            chain.not_carried = named.and_then(|key| dropped::beside(runs, cwd, key, &prior));
+            join::join(cwd, &mut chain, prior, full_every);
+        }
     }
     Ok((chain, resolved.note.take()))
 }
@@ -191,7 +195,7 @@ fn unjudged(
 ) -> (Option<super::NotCarried>, Vec<LedgerRow>) {
     match why {
         chain::Unchained::Fresh | chain::Unchained::OffHistory | chain::Unchained::Restarted => {
-            super::dropped::of(runs, cwd, key)
+            dropped::of(runs, cwd, key)
                 .map_or_else(|| (None, Vec::new()), |(named, rows)| (Some(named), rows))
         }
         chain::Unchained::NoBranch | chain::Unchained::NoPriorRound | chain::Unchained::Nested => {
