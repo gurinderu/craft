@@ -414,6 +414,26 @@ fn a_code_graph_that_did_not_answer_does_not_count_as_asked() {
     ended_at_once(&step::start(&asked("r4", graphed)).unwrap());
 }
 
+/// What the graph leaves out of every answer on this commit, here rows that do not read as a
+/// caller, no later run would get either.
+#[test]
+fn a_code_graph_whose_answer_is_as_whole_as_it_gets_counts_as_asked() {
+    let repo = repo();
+    let runs = tempfile::tempdir().unwrap();
+    let partly: Ask = |o| {
+        graphed(o);
+        let tool = o.run_dir.with_file_name("cbm");
+        let text = std::fs::read_to_string(&tool).unwrap();
+        let odd = text.replace(r#"*) echo '{"rows":[]}'"#, r#"*) echo '{"rows":[["x"]]}'"#);
+        assert_ne!(odd, text);
+        common::exe::write_executable(&tool, &odd).unwrap();
+    };
+    clean_round(&asking(repo.path(), runs.path(), "r1", partly));
+    let list = std::fs::read_to_string(runs.path().join("r1/state.json")).unwrap();
+    assert!(list.contains("caller rows unreadable"), "{list}");
+    ended_at_once(&step::start(&asking(repo.path(), runs.path(), "r2", partly)).unwrap());
+}
+
 /// Mutants of a crate that never started answered nothing of this commit; ones that answered for
 /// the whole change meet any budget, as a change of no crate, which has none, does.
 #[test]

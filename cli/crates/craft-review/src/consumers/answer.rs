@@ -19,6 +19,10 @@ pub(super) struct Answer {
     pub(super) skipped: String,
     pub(super) read: Option<graph::Read>,
     pub(super) metrics_failed: String,
+    /// Whether a later run of the same head asks again rather than get this: never kept, as no such
+    /// answer is.
+    #[serde(skip)]
+    pub(super) again: bool,
     /// The commit the index named when it was found ready: never kept, only checked before a keep.
     #[serde(skip)]
     pub(super) head: String,
@@ -47,6 +51,7 @@ impl Answer {
     pub(super) fn stopped() -> Self {
         Self {
             skipped: crate::cancel::STOPPED.to_owned(),
+            again: true,
             ..Self::default()
         }
     }
@@ -64,10 +69,10 @@ impl Answer {
         let r = match ready {
             Ok(r) => r,
             Err(why) => {
-                let skipped = why.to_string();
                 return (
                     Self {
-                        skipped,
+                        skipped: why.to_string(),
+                        again: !matches!(why, GraphError::NothingToAsk),
                         ..Self::default()
                     },
                     false,
@@ -113,6 +118,7 @@ impl Answer {
         out.skipped = skipped;
         out.read = read;
         out.metrics_failed = metrics_failed;
+        out.again = !keep;
         (out, keep)
     }
 
@@ -137,6 +143,7 @@ impl Answer {
         }
         out.metrics_failed = self.metrics_failed;
         out.graph_indexed = self.indexed;
+        out.graph_again = self.again;
     }
 }
 

@@ -97,6 +97,10 @@ pub struct Consumers {
     /// that run kept it (realm @nick/craft, node #89): the report's alone, never a lens's brief.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub graph_reused: String,
+    /// Whether the graph was not ready, or failed a question in a way that a later run of this head
+    /// asks it again, rather than get the same answer.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub graph_again: bool,
     /// Whether the binary brought the graph's index to this checkout, ready to ask: the consumers
     /// list's source, and the metrics lenses' gate (realm @nick/craft, node #529).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
@@ -168,16 +172,11 @@ impl Consumers {
         *self == Self::default()
     }
 
-    /// Whether the code graph answered all it was asked, or had nothing to answer: no symbol to ask
-    /// it of, or an index that holds no numbers. A file its numbers left out ([`Self::metrics_unread`])
-    /// is no part of that: most are left out by the index itself, the same on every run.
+    /// Whether the code graph said all it says of this head, a part of the change it never answers
+    /// for included, or there was nothing to ask it.
     #[must_use]
     pub fn graph_answered(&self) -> bool {
-        let but = |why: &str, none: &GraphError| why.is_empty() || why == none.to_string();
-        self.failed.is_empty()
-            && but(&self.graph_skipped, &GraphError::NothingToAsk)
-            && but(&self.metrics_failed, &GraphError::NoNumbers)
-            && self.graph_unasked.is_empty()
+        self.failed.is_empty() && !self.graph_again
     }
 
     /// How many lines the list holds.

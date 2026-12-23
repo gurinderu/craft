@@ -86,15 +86,36 @@ fn a_round_resumed_to_a_block_after_its_neighbour_approved_ends_that_verdict() {
     b.reads_once(&b.at("r3"), FILED);
 }
 
-/// A round cut short leaves its link with what it had found by then.
+/// A round cut short leaves its link with what it had found by then: two such, both begun before
+/// the round that approved and stopped while it ran, cost one re-read together.
 #[test]
-fn a_round_stopped_since_ends_the_verdict_beside_it() {
-    let b = overlapping(|_| {}, &[]);
-    edited(&b.run("early").join("round.json"), |l| {
-        l["version"] = json!(2);
-        l["incomplete"] = json!(true);
-        l.as_object_mut().unwrap().remove("covered");
-    });
+fn rounds_stopped_since_end_the_verdict_beside_them_once() {
+    let (repo, runs) = (package(), tempfile::tempdir().unwrap());
+    let kept = at(repo.path(), runs.path(), "r1");
+    let (one, two) = (
+        at(repo.path(), runs.path(), "one"),
+        at(repo.path(), runs.path(), "two"),
+    );
+    step::start(&one).unwrap();
+    step::start(&two).unwrap();
+    std::thread::sleep(Duration::from_millis(5));
+    let s = step::start(&kept).unwrap();
+    for o in [&one, &two] {
+        let stopped = step::Said {
+            limit: Some("You've hit your limit"),
+            ..step::Said::default()
+        };
+        step::submit_with(&o.run_dir, None, &stopped).unwrap();
+        assert_eq!(link_of(&o.run_dir)["incomplete"], json!(true));
+    }
+    let done = drive(&kept.run_dir, s, &[]);
+    assert_eq!(done["verdict"], json!("Approve"), "{done}");
+    let b = Approved {
+        head: done["head"].as_str().unwrap().to_owned(),
+        gate: tempfile::tempdir().unwrap(),
+        repo,
+        runs,
+    };
     b.reads_once(&b.at("r3"), FILED);
 }
 

@@ -202,6 +202,8 @@ fn a_partial_answer_is_taken_as_partial_and_said_to_be() {
     assert!(!asked, "the graph was asked again");
     assert_eq!(second.metrics_unread, first.metrics_unread);
     assert!(second.graph_reused.contains("partial"), "{second:?}");
+    let both = [first.graph_answered(), second.graph_answered()];
+    assert_eq!(both, [true; 2], "no run of this head gets more");
     assert!(section(&second).contains("partial as that run left it"));
 }
 
@@ -217,11 +219,13 @@ fn a_question_the_graph_failed_is_not_kept_and_asked_again() {
         "{first:?}"
     );
     assert!(kept_files(&s.kept()).is_empty(), "a failed answer was kept");
+    assert!(!first.graph_answered(), "{first:?}");
     std::fs::remove_file(&fail).unwrap();
     s.answers(2, "");
     let (second, asked) = s.run("base");
     assert!(asked && second.graph_reused.is_empty(), "{second:?}");
     assert_eq!(cognitive(&second), [2]);
+    assert!(second.graph_answered(), "{second:?}");
 }
 
 #[test]
@@ -246,6 +250,7 @@ fn a_later_question_of_the_callers_the_graph_failed_is_not_kept_and_asked_again(
         let (first, _) = s.run("base");
         assert!(first.graph_skipped.is_empty(), "{answered}: {first:?}");
         assert!(!first.graph_unasked.is_empty(), "{answered}: {first:?}");
+        assert!(!first.graph_answered(), "{answered}: {first:?}");
         assert!(
             kept_files(&s.kept()).is_empty(),
             "{answered}: an answer a later failure cut was kept"
@@ -278,6 +283,7 @@ fn a_later_file_the_graph_failed_is_not_kept_and_asked_again() {
     let (first, _) = s.run("base");
     assert!(first.metrics_failed.is_empty(), "{first:?}");
     assert_eq!(first.metrics_unread.len(), 1, "{first:?}");
+    assert!(!first.graph_answered(), "{first:?}");
     assert!(
         kept_files(&s.kept()).is_empty(),
         "an answer a later failure cut was kept"
@@ -311,6 +317,7 @@ fn an_index_that_was_never_ready_is_not_kept() {
     s.answers(2, "");
     let (c, _) = s.run("base");
     assert!(c.graph_skipped.contains("not of this checkout"), "{c:?}");
+    assert!(!c.graph_answered(), "{c:?}");
     assert!(
         kept_files(&s.kept()).is_empty(),
         "an unready index's answer was kept"
