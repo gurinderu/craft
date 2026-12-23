@@ -1,8 +1,13 @@
 //! `craft_kernel::pace`: one step from any lane state, so every sequence of steps with it. The
 //! config is production's with any ceiling, none among them, and any first wait; jitter answers
 //! anything, above its span too.
+//!
+//! A backoff multiplies any first wait by any doubling, which costs the solver minutes, so it is
+//! proved once: `wait_ms` by itself, over every input, never leaves the bounds its specification
+//! names. The steps that wait are then proved with [`any_wait_in_bounds`] in its place, which may
+//! answer anything within those bounds — whatever `wait_ms` answers among it.
 
-use craft_kernel::pace::{LaneConfig, LaneState, backoff_ms, clamp_hint_ms};
+use craft_kernel::pace::{LaneConfig, LaneState, backoff_ms, clamp_hint_ms, wait_ms};
 
 use crate::specs::pace as spec;
 
@@ -39,6 +44,7 @@ fn a_new_lane_is_within_its_ceiling() {
 }
 
 #[kani::proof]
+#[kani::solver(kissat)]
 fn a_backoff_reaches_both_its_bounds_and_passes_neither() {
     let (cfg, refusals) = (any_config(), kani::any());
     let backoff = |jitter: fn(u64) -> u64| {
@@ -65,6 +71,28 @@ fn a_hint_reaches_both_its_bounds_and_passes_neither() {
     assert!(clamp_hint_ms(hint, cfg.hint_cap, |_| u64::MAX) == bounds.most);
     let any = clamp_hint_ms(hint, cfg.hint_cap, any_jitter);
     assert!(bounds.least <= any && any <= bounds.most);
+}
+
+#[kani::proof]
+#[kani::solver(kissat)]
+fn a_wait_never_leaves_its_bounds() {
+    let (cfg, refusals, hint) = (any_config(), kani::any(), kani::any());
+    let bounds = spec::wait_bounds(&cfg, refusals, hint);
+    let wait = wait_ms(&cfg, refusals, hint, any_jitter);
+    assert!(bounds.least <= wait && wait <= bounds.most);
+}
+
+/// Stands for `wait_ms` in the steps below: any answer `a_wait_never_leaves_its_bounds` allows it.
+fn any_wait_in_bounds(
+    cfg: &LaneConfig,
+    refusals: u32,
+    hint: Option<u64>,
+    _jitter: impl FnMut(u64) -> u64,
+) -> u64 {
+    let bounds = spec::wait_bounds(cfg, refusals, hint);
+    let wait = kani::any();
+    kani::assume(bounds.least <= wait && wait <= bounds.most);
+    wait
 }
 
 #[kani::proof]
@@ -99,7 +127,47 @@ fn an_earlier_origin_moves_both_instants() {
     assert!(spec::shift_is_exact(&before, delta, &lane));
 }
 
+/// A refusal at `epoch`, judged whole.
+fn refuse(before: LaneState, cfg: &LaneConfig, epoch: u64) {
+    let refused = spec::Refused {
+        epoch,
+        in_flight: kani::any(),
+        hint: kani::any(),
+        now: kani::any(),
+    };
+    let mut lane = before;
+    let outcome = lane.on_refusal(
+        cfg,
+        epoch,
+        refused.in_flight,
+        refused.hint,
+        refused.now,
+        any_jitter,
+    );
+    assert!(spec::refusal_is_exact(
+        &before, cfg, refused, &lane, outcome
+    ));
+    assert!(epoch < before.epoch || spec::width_in_bounds(&lane, cfg));
+}
+
 #[kani::proof]
+#[kani::stub(craft_kernel::pace::wait_ms, any_wait_in_bounds)]
+fn a_refusal_of_an_earlier_epoch_only_holds() {
+    let (before, epoch) = (any_lane(), kani::any());
+    kani::assume(epoch < before.epoch);
+    refuse(before, &any_config(), epoch);
+}
+
+#[kani::proof]
+#[kani::stub(craft_kernel::pace::wait_ms, any_wait_in_bounds)]
+fn a_refusal_at_the_lanes_rate_slows_it_or_gives_up() {
+    let (before, epoch) = (any_lane(), kani::any());
+    kani::assume(epoch >= before.epoch);
+    refuse(before, &any_config(), epoch);
+}
+
+#[kani::proof]
+#[kani::stub(craft_kernel::pace::wait_ms, any_wait_in_bounds)]
 fn a_refusal_past_the_free_asks_only_holds() {
     let (cfg, before) = (any_config(), any_lane());
     let (mut lane, hint, now) = (before, kani::any(), kani::any());

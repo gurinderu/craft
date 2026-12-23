@@ -20,6 +20,22 @@ predicates and Kani bounded model-checking harnesses for [`craft-kernel`](../cra
 holds the rules to the same specifications; the `pace_sequence` fuzz target uses them too. A kernel
 function no production crate calls is not proved here: it leaves the kernel.
 
+## What is proved, and over what range
+
+- `harm` — every input: the domains are finite.
+- `pace` — one step from any lane state, for any first wait and any ceiling, none among them; the
+  other fields of the config are production's constants, not symbolic. A lane's life of any length
+  is a sequence of such steps. The bounds of a wait are proved on `wait_ms` itself
+  (`a_wait_never_leaves_its_bounds`); the three harnesses of a refusal replace `wait_ms` by any
+  answer within those bounds, so they rest on that proof.
+- `quorum` — the majority over every pair of counts; a panel's decision for panels of up to five
+  votes. The property test in `craft-kernel` samples panels of up to twelve.
+- `verdict` — runs of up to four findings under every combination of caps. The property test samples
+  up to sixteen.
+
+Not proved here: what `craft-agent` and `craft-review` do around the kernel — clocks, model names,
+JSON. Their own tests hold that.
+
 ## Running
 
 Standard unit tests (no Kani required):
@@ -34,3 +50,6 @@ pins):
 ```sh
 cargo kani --manifest-path cli/proofs/Cargo.toml
 ```
+
+One harness: add `--harness <part of its name>`. The whole set takes minutes, most of it in the
+backoff, wait and refusal harnesses.

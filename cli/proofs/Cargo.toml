@@ -11,6 +11,10 @@ publish = false
 [dependencies]
 craft-kernel = { path = "../crates/craft-kernel" }
 
+# The steps of a lane are proved over the bounds `wait_ms` is proved to keep (`src/proofs/pace.rs`).
+[package.metadata.kani.unstable]
+stubbing = true
+
 [lints.rust]
 unsafe_code = "warn"
 unexpected_cfgs = { level = "warn", check-cfg = ['cfg(kani)'] }

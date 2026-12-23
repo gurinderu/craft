@@ -100,10 +100,15 @@ proptest! {
     fn every_step_of_a_lane_is_the_one_its_specification_names(
         cfg in arb_config(),
         width in 0usize..=24,
+        // A lane well on its way to giving up: from nothing counted, few sequences come that far.
+        at_one in 0u32..GIVE_UP_REFUSALS,
+        waited_at_one in prop_oneof![Just(0), GIVE_UP_WAIT_MS * 1_000 - 2..=GIVE_UP_WAIT_MS * 1_000],
         ops in prop::collection::vec((arb_op(), 0u64..=200_000_000, any::<u64>()), 1..=64),
     ) {
         let mut lane = LaneState::new(width, cfg.ceiling);
         prop_assert!(spec::new_is_exact(width, &cfg, &lane));
+        lane.at_one = at_one;
+        lane.waited_at_one = waited_at_one;
         let mut now = 0u64;
         for (op, passed, jitter) in ops {
             now = now.saturating_add(passed);
@@ -141,7 +146,7 @@ proptest! {
         now in 0u64..=20_000,
         until in 0u64..=20_000,
     ) {
-        let before = LaneState { resume_at, counted_until, waited_at_one, ..LaneState::new(1, 4) };
+        let before = LaneState { waited_at_one, counted_until, resume_at, ..LaneState::new(1, 4) };
         let mut held = before;
         let said = held.hold(until);
         prop_assert!(spec::hold_is_exact(&before, until, &held, said));
