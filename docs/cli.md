@@ -133,7 +133,7 @@ that round's open findings, so the next round judges them rather than lose them;
 is off the history, it keeps them only by name, and the next round names them again without judging them.
 
 After a round that ended INCOMPLETE, a lens that round finished reads only its files changed since that round's
-head, and is not sent at all when none changed; under unit mode, the same holds for each slice of a lens. A lens that
+head, one restored to its base or deleted since among them, and is not sent at all when none changed; under unit mode, the same holds for each slice of a lens. A lens that
 gave no answer, did not finish its read or was not planned then reads the whole range. Over several INCOMPLETE rounds
 each lens starts at the last commit it was read through. A finding that round's verifiers never judged goes to this
 round's verifiers. The report names the lenses not sent, those that read only what changed since, and those that read
@@ -145,15 +145,19 @@ Every lens reads the whole range again, and the report says why, when:
 
 - that round was stopped (its run can be resumed instead), or was filed by a version that does not say what each lens
   read;
+- that round, or one it leaned on, was stopped, resumed and then ended INCOMPLETE;
 - it read uncommitted changes or a delta across a merge of the trunk, or its tree moved while it ran;
 - it refuted a finding on a panel some of whose votes could not be read, or left a question between units unanswered;
 - this run asks more or otherwise than that round read: its depth, strict mode, choice of lenses, integration points,
-  code graph, project properties, host, craft's version, the memory records given to it, or the untracked files beside
-  it;
+  code graph, project properties, host, models, agent budget (`--lens-agents`), craft's version, whether it recalls
+  the project's memory (`--no-recall`, `--recall-degraded`), the memory records given to it, or the untracked files
+  beside it;
 - `--fresh` was asked, a `--full-every` re-read is due (always with `--full-every 1`), or a release is reviewed.
 
 One lens reads the whole range when what it read does not reach back to this run's base, is not on `HEAD`'s history,
-or leaves out a file of its part, or when the repository's rules changed since.
+or leaves out a file of its part, when the repository's rules changed since, or when a file of its part is not the
+same where this run's range starts as where that reading started: a merge of the trunk changed it, and the branch may
+have dropped the trunk's side.
 
 ## A delta after merging the trunk
 

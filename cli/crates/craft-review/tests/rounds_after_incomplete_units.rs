@@ -94,6 +94,25 @@ fn only_the_lost_slice_of_a_lens_reads_its_whole_range() {
     }
 }
 
+/// A file its slice no longer holds is shown to that slice's lens all the same.
+#[test]
+fn a_file_deleted_from_a_slice_is_shown_to_the_lens_that_read_it() {
+    let (repo, runs) = (workspace(7, 120), tempfile::tempdir().unwrap());
+    let r1 = asked(repo.path(), runs.path(), "r1");
+    let first = sent(&r1);
+    drive(&r1, first, &["lens-rust-errors-r1-s1"], &json!([]));
+    git(repo.path(), &["rm", "-q", "crates/a/src/f0.rs"]);
+    git(repo.path(), &["commit", "-qm", "fix: drop f0"]);
+    let s = sent(&asked(repo.path(), runs.path(), "r2"));
+    let tasks = s["tasks"].as_array().unwrap();
+    let mut mine = tasks
+        .iter()
+        .filter(|t| t["id"] == json!("lens-rust-errors-r1-s0"));
+    let p = prompt_of(mine.next().unwrap());
+    assert!(p.contains("':(literal)crates/a/src/f0.rs'"), "{p}");
+    assert!(!p.contains("crates/a/src/f1.rs"), "{p}");
+}
+
 /// The questions its lenses left a coordinator that never answered are in no link: they ask again.
 #[test]
 fn a_lost_coordinator_of_open_questions_sends_every_lens_again() {

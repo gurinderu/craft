@@ -1,7 +1,7 @@
 //! Where the lenses of a round after an incomplete one start: what holds all of them to the whole
 //! range, known at the run's start, and what holds one dispatch, known once the plans are in.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
 use super::{LensRead, LensReads, Narrow, Start};
@@ -87,13 +87,16 @@ pub(crate) fn settle(run: &mut RunState, profiles: &[Profile]) {
     if !narrow.settled
         && let Some(prior) = &narrow.prior
     {
+        let all = planned(run, profiles);
         let mut ground = Ground {
             cwd: Path::new(&run.context.repo),
             range: &run.diff.merge_base,
             round: narrow.round,
+            planned: all.iter().map(Dispatch::key).collect(),
             touched: BTreeMap::new(),
+            moved: BTreeMap::new(),
         };
-        for d in planned(run, profiles) {
+        for d in all {
             match ground.start(&d, &prior.reads) {
                 Ok(start) => narrow.starts.insert(d.key(), start).map(drop),
                 Err(why) => narrow.whole.insert(d.key(), why).map(drop),
@@ -123,8 +126,13 @@ pub(super) struct Ground<'a> {
     pub range: &'a str,
     /// The incomplete round before.
     pub round: u32,
+    /// The keys of the dispatches this round plans.
+    pub planned: BTreeSet<String>,
     /// What git said of each commit asked of; `None` when it could not say.
     pub touched: BTreeMap<String, Option<Touched>>,
+    /// The paths that differ between each commit a reading started at and the range's start, as a
+    /// merge of the trunk moves it; `None` when git could not say.
+    pub moved: BTreeMap<String, Option<Vec<String>>>,
 }
 
 impl Ground<'_> {
@@ -141,6 +149,30 @@ impl Ground<'_> {
             .as_ref()
     }
 
+    /// The file of `d` that is not where the range starts what it was at `from`: the range now says
+    /// of it what the reading from there did not, though the file itself may be as it was read.
+    fn moved(&mut self, d: &Dispatch<'_>, from: &str) -> Result<Option<String>, String> {
+        let (cwd, range) = (self.cwd, self.range);
+        let moved = self
+            .moved
+            .entry(from.to_owned())
+            .or_insert_with(|| git::touched(cwd, from, Some(range)).ok())
+            .as_ref()
+            .ok_or("git could not say what changed under it where this range starts")?;
+        Ok(d.files().iter().find(|f| moved.contains(f)).cloned())
+    }
+
+    /// The files `reads` say `d` was read over that are not in its part now: its own, and those of
+    /// a part of the same lens no dispatch has this round.
+    fn left(&self, d: &Dispatch<'_>, reads: &[LensRead]) -> BTreeSet<String> {
+        let mine = |r: &&LensRead| {
+            let same = r.profile == d.profile.id && r.lens == d.lens;
+            r.key() == d.key() || same && !self.planned.contains(&r.key())
+        };
+        let read = reads.iter().filter(mine).flat_map(|r| &r.files);
+        read.filter(|f| !d.files().contains(f)).cloned().collect()
+    }
+
     /// Where `d` starts by what `reads` say of it, or why it reads the whole range.
     pub fn start(&mut self, d: &Dispatch<'_>, reads: &[LensRead]) -> Result<Start, String> {
         let n = self.round;
@@ -154,6 +186,12 @@ impl Ground<'_> {
         if !git::is_ancestor(self.cwd, &read.through) {
             return Err("the commit it was read through is not on HEAD's history".into());
         }
+        if let Some(f) = self.moved(d, &read.from)? {
+            return Err(format!(
+                "`{f}` is not where this range starts what it was where it was read from"
+            ));
+        }
+        let left = self.left(d, reads);
         let touched = self
             .touched(&read.through)
             .ok_or("git could not say what changed since it was read")?;
@@ -175,6 +213,9 @@ impl Ground<'_> {
                 files.push(f.clone());
             }
         }
+        // Restored to its base or deleted since: the range says nothing of it, and what is left may
+        // rest on what it held.
+        files.extend(left.into_iter().filter(|f| touched.since.contains(f)));
         Ok(Start {
             commit: read.through.clone(),
             from: read.from.clone(),

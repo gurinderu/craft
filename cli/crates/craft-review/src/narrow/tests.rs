@@ -166,12 +166,26 @@ fn plan(rules: &[&str]) -> Plan {
     .unwrap()
 }
 
-/// Where the errors lens over `own` starts after `read` was left of it.
+/// What the start of `d`, the only dispatch planned, is judged by after round 1.
+fn ground<'a>(cwd: &'a Path, range: &'a str, d: &Dispatch<'_>) -> Ground<'a> {
+    Ground {
+        cwd,
+        range,
+        round: 1,
+        planned: [d.key()].into(),
+        touched: BTreeMap::new(),
+        moved: BTreeMap::new(),
+    }
+}
+
+/// Where the errors lens over `own` starts after `read` was left of it; `blind`, when git could not
+/// say what the range's start changed since that reading's.
 fn started(
     repo: &Path,
     range: &str,
     (own, rules): (&[&str], &[&str]),
-    read: &LensRead,
+    read: &[LensRead],
+    blind: bool,
 ) -> Result<Start, String> {
     let (profile, plan) = (Profile::rust().map_err(|e| e.to_string())?, plan(rules));
     let d = Dispatch {
@@ -182,13 +196,11 @@ fn started(
         slice: None,
         start: None,
     };
-    let mut ground = Ground {
-        cwd: repo,
-        range,
-        round: 1,
-        touched: BTreeMap::new(),
-    };
-    ground.start(&d, std::slice::from_ref(read))
+    let mut ground = ground(repo, range, &d);
+    if blind {
+        ground.moved.insert(read[0].from.clone(), None);
+    }
+    ground.start(&d, read)
 }
 
 #[test]
@@ -205,7 +217,13 @@ fn a_dispatch_starts_where_it_was_read_through_only_when_nothing_goes_unread() {
         ..LensRead::default()
     };
     let start = |own: &[&str], rules: &[&str], r: &LensRead, range: &str| {
-        started(t.path(), range, (own, rules), r)
+        started(
+            t.path(),
+            range,
+            (own, rules),
+            std::slice::from_ref(r),
+            false,
+        )
     };
     // `b.rs` came after what was read, and no commit of the range before touched it.
     let s = start(
@@ -223,8 +241,32 @@ fn a_dispatch_starts_where_it_was_read_through_only_when_nothing_goes_unread() {
     // Nothing of its part changed since.
     let s = start(&["a.rs"], &[], &read(&["a.rs"], &first, &second), &first).unwrap();
     assert!(s.files.is_empty());
-    // Read from further back than this range: all of it was read.
-    start(&["a.rs"], &[], &read(&["a.rs"], &first, &third), &second).unwrap();
+    // Read from further back than this range, which starts at the same text of it.
+    let far = read(&["b.rs"], &first, &third);
+    start(&["b.rs"], &[], &far, &second).unwrap();
+
+    // It left the range since: restored to its base, or deleted.
+    let had = read(&["a.rs", "b.rs"], &first, &second);
+    let s = start(&["a.rs"], &[], &had, &first).unwrap();
+    assert_eq!(s.files, ["b.rs"]);
+    // So did the whole slice that held it; one of another lens is that lens's own.
+    let mine = read(&["a.rs"], &first, &second);
+    for (lens, files) in [("errors", strings(&["b.rs"])), ("tests", Vec::new())] {
+        let gone = LensRead {
+            lens: lens.into(),
+            slice: "gone".into(),
+            ..read(&["b.rs"], &first, &second)
+        };
+        let s = started(
+            t.path(),
+            &first,
+            (&["a.rs"], &[]),
+            &[mine.clone(), gone],
+            false,
+        )
+        .unwrap();
+        assert_eq!(s.files, files, "{lens}");
+    }
 
     let whole = |r: Result<Start, String>, why: &str| {
         let got = r.unwrap_err();
@@ -262,6 +304,12 @@ fn a_dispatch_starts_where_it_was_read_through_only_when_nothing_goes_unread() {
         ..all.clone()
     };
     whole(start(&["a.rs"], &[], &other, &first), "no complete read");
+    // Where the range starts now, `a.rs` is not what it was where the reading started.
+    let early = read(&["a.rs"], &first, &third);
+    whole(start(&["a.rs"], &[], &early, &second), "`a.rs` is not");
+    let near = read(&["a.rs"], &first, &second);
+    let blind = started(t.path(), &first, (&["a.rs"], &[]), &[near], true);
+    whole(blind, "git could not say what changed under it");
     // Read through a commit a rewrite left behind.
     git(t.path(), &["reset", "-q", "--hard", &second]);
     whole(start(&["a.rs"], &[], &all, &first), "not on HEAD's history");

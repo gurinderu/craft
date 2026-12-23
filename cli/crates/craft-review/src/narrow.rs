@@ -75,7 +75,8 @@ pub struct Start {
     /// Where that reading started.
     pub from: String,
     pub round: u32,
-    /// Its files changed since: all it reads. None left: it is not sent.
+    /// Its files changed since, those that left the range among them: all it reads. None left: it is
+    /// not sent.
     pub files: Vec<String>,
 }
 
