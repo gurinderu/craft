@@ -10,10 +10,10 @@ mod common;
 use std::path::Path;
 
 use common::after_incomplete::{
-    LENSES, branch, drive, incomplete, lenses, names, only, past_scout, prompt, whole,
+    LENSES, branch, drive, incomplete, lenses, names, only, past_scout, prompt, round, whole,
 };
 use common::git;
-use common::rounds::{at, commit, report};
+use common::rounds::{at, commit, link_of, report};
 use serde_json::{Value, json};
 
 /// The lenses round 1 finished.
@@ -70,6 +70,25 @@ fn a_merge_that_leaves_a_lens_s_files_alone_does_not_send_it_again() {
     merge_trunk(repo.path(), "src/trunk.rs", "pub fn t() {}\n");
     let s = past_scout(&at(repo.path(), runs.path(), "r2"));
     assert_eq!(names(&s), ["errors"], "{s}");
+}
+
+/// A lens not sent, as nothing of its part changed, is read from where its reading started, whatever
+/// the range starts at now, through the later head.
+#[test]
+fn a_lens_not_sent_is_filed_as_read_from_its_own_start_through_the_later_head() {
+    let (repo, runs) = (branch(), tempfile::tempdir().unwrap());
+    let read = |run: &str| {
+        let link = link_of(&runs.path().join(run));
+        let mut reads = link["lensReads"]["reads"].as_array().unwrap().iter();
+        let r = reads.find(|r| r["lens"] == json!("correctness")).unwrap();
+        (r["from"].clone(), r["through"].clone(), r["round"].clone())
+    };
+    let lost = ["lens-rust-errors", "lens-rust-tests"];
+    round(&at(repo.path(), runs.path(), "r1"), &lost, &[]);
+    let (from, ..) = read("r1");
+    merge_trunk(repo.path(), "src/trunk.rs", "pub fn t() {}\n");
+    let r2 = round(&at(repo.path(), runs.path(), "r2"), &lost[..1], &[]);
+    assert_eq!(read("r2"), (from, json!(head(&r2)), json!(1)));
 }
 
 /// The rest of the change may have rested on what the fix took back.
@@ -131,4 +150,6 @@ fn a_narrowed_round_is_recorded_as_a_delta() {
         "{said}"
     );
     assert!(!said.contains("so the whole diff is read again"), "{said}");
+    assert!(said.contains("## Would narrow (shadow)"), "{said}");
+    assert!(!said.contains("this round ran every lens"), "{said}");
 }

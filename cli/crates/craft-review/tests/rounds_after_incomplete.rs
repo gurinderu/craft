@@ -140,6 +140,32 @@ fn a_stopped_round_is_followed_by_one_that_reads_the_whole_range() {
     assert_eq!(names(&s), LENSES, "{s}");
 }
 
+/// The ledger and the read of a lens that started later hold what it was sent, not its whole part.
+#[test]
+fn a_narrowed_lens_is_recorded_by_what_it_was_sent() {
+    let (repo, runs) = (branch(), tempfile::tempdir().unwrap());
+    let r1 = head(&incomplete(repo.path(), runs.path(), |_| ()));
+    let text = "pub fn g() -> u8 { 1 }\npub fn h() {}\n";
+    commit(repo.path(), "src/other.rs", text);
+    let asked = at(repo.path(), runs.path(), "r2");
+    round(&asked, &[], &[]);
+    let ledger = std::fs::read_to_string(asked.run_dir.join("tasks.jsonl")).unwrap();
+    let size = |id: &str| {
+        let lines = ledger.lines().map(|l| serde_json::from_str(l).unwrap());
+        let mut sizes = lines.filter(|l: &Value| l["id"] == json!(id) && l["size"].is_object());
+        sizes.next().unwrap()["size"].clone()
+    };
+    assert_eq!(size("lens-rust-tests-r1"), json!({"files": 1, "lines": 1}));
+    assert_eq!(size("lens-rust-errors-r1")["files"], json!(2));
+    let link = link_of(&asked.run_dir);
+    let mut entries = link["read"]["entries"].as_array().unwrap().iter();
+    let e = entries.find(|e| e["lens"] == json!("tests")).unwrap();
+    assert_eq!(e["since"], json!(r1), "{e}");
+    let files = e["files"].as_array().unwrap();
+    let paths: Vec<&Value> = files.iter().map(|f| &f["path"]).collect();
+    assert_eq!(paths, ["src/other.rs"]);
+}
+
 #[test]
 fn a_lost_verifier_is_asked_again_and_no_lens_is() {
     let (repo, runs) = (branch(), tempfile::tempdir().unwrap());

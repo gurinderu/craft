@@ -203,10 +203,9 @@ fn started(
     ground.start(&d, read)
 }
 
-#[test]
-fn a_dispatch_starts_where_it_was_read_through_only_when_nothing_goes_unread() {
-    let (t, [first, second, third]) = repo();
-    let read = |files: &[&str], from: &str, through: &str| LensRead {
+/// A complete read of the errors lens over `files` in round 1.
+fn read(files: &[&str], from: &str, through: &str) -> LensRead {
+    LensRead {
         profile: "rust".into(),
         lens: "errors".into(),
         files: strings(files),
@@ -215,7 +214,12 @@ fn a_dispatch_starts_where_it_was_read_through_only_when_nothing_goes_unread() {
         through: through.into(),
         round: 1,
         ..LensRead::default()
-    };
+    }
+}
+
+#[test]
+fn a_dispatch_starts_where_it_was_read_through_only_when_nothing_goes_unread() {
+    let (t, [first, second, third]) = repo();
     let start = |own: &[&str], rules: &[&str], r: &LensRead, range: &str| {
         started(
             t.path(),
@@ -244,29 +248,6 @@ fn a_dispatch_starts_where_it_was_read_through_only_when_nothing_goes_unread() {
     // Read from further back than this range, which starts at the same text of it.
     let far = read(&["b.rs"], &first, &third);
     start(&["b.rs"], &[], &far, &second).unwrap();
-
-    // It left the range since: restored to its base, or deleted.
-    let had = read(&["a.rs", "b.rs"], &first, &second);
-    let s = start(&["a.rs"], &[], &had, &first).unwrap();
-    assert_eq!(s.files, ["b.rs"]);
-    // So did the whole slice that held it; one of another lens is that lens's own.
-    let mine = read(&["a.rs"], &first, &second);
-    for (lens, files) in [("errors", strings(&["b.rs"])), ("tests", Vec::new())] {
-        let gone = LensRead {
-            lens: lens.into(),
-            slice: "gone".into(),
-            ..read(&["b.rs"], &first, &second)
-        };
-        let s = started(
-            t.path(),
-            &first,
-            (&["a.rs"], &[]),
-            &[mine.clone(), gone],
-            false,
-        )
-        .unwrap();
-        assert_eq!(s.files, files, "{lens}");
-    }
 
     let whole = |r: Result<Start, String>, why: &str| {
         let got = r.unwrap_err();
@@ -310,9 +291,42 @@ fn a_dispatch_starts_where_it_was_read_through_only_when_nothing_goes_unread() {
     let near = read(&["a.rs"], &first, &second);
     let blind = started(t.path(), &first, (&["a.rs"], &[]), &[near], true);
     whole(blind, "git could not say what changed under it");
+    // Changed in the range before what was read ended, and again since: its first change was not read.
+    std::fs::write(t.path().join("a.rs"), "3\n").unwrap();
+    whole(
+        start(&["a.rs", "b.rs"], &[], &less, &first),
+        "`a.rs` was in the range",
+    );
     // Read through a commit a rewrite left behind.
     git(t.path(), &["reset", "-q", "--hard", &second]);
     whole(start(&["a.rs"], &[], &all, &first), "not on HEAD's history");
+}
+
+#[test]
+fn a_file_that_left_the_range_since_it_was_read_is_read_again() {
+    let (t, [first, second, _]) = repo();
+    // It left the range since: restored to its base, or deleted.
+    let had = read(&["a.rs", "b.rs"], &first, &second);
+    let s = started(t.path(), &first, (&["a.rs"], &[]), &[had], false).unwrap();
+    assert_eq!(s.files, ["b.rs"]);
+    // So did the whole slice that held it; one of another lens is that lens's own.
+    let mine = read(&["a.rs"], &first, &second);
+    for (lens, files) in [("errors", strings(&["b.rs"])), ("tests", Vec::new())] {
+        let gone = LensRead {
+            lens: lens.into(),
+            slice: "gone".into(),
+            ..read(&["b.rs"], &first, &second)
+        };
+        let s = started(
+            t.path(),
+            &first,
+            (&["a.rs"], &[]),
+            &[mine.clone(), gone],
+            false,
+        )
+        .unwrap();
+        assert_eq!(s.files, files, "{lens}");
+    }
 }
 
 fn listed(file: &str) -> Listed {
