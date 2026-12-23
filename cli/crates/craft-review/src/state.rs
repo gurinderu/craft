@@ -137,6 +137,11 @@ pub enum TaskKind {
     Adjudicate {
         prior: usize,
     },
+    /// Which of the prior round's open findings `priors` the fix commits could have touched (realm
+    /// @nick/craft, node #1067).
+    Touched {
+        priors: Vec<usize>,
+    },
     /// The carry-check of the prior round's finding `prior`, which its author set aside.
     CarryCheck {
         prior: usize,

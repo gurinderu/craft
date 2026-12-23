@@ -55,7 +55,7 @@ test('no frozen hook text advises a fresh delta re-review', () => {
 })
 
 // A re-review round over fix commits runs at depth light (the diff-scoped lenses once, Medium and above verified,
-// every prior the chain left open adjudicated whatever the depth), chained to the branch's last craft:review round,
+// the priors the chain left open that the fixes could have touched adjudicated whatever the depth), chained to the branch's last craft:review round,
 // never fresh; full depth is for a first review and the final full review.
 test('step 7, chained, and the review skills each host routes to run the re-review at depth light', () => {
   const skill = fs.readFileSync(new URL('../../skills/addressing-findings/SKILL.md', import.meta.url), 'utf8')

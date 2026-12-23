@@ -57,7 +57,7 @@ pub(crate) fn mark_inline_only(run: &mut RunState) -> Result<(), Error> {
 }
 
 /// Whether `kind` is a task kind that inlines rubrics (lenses, verifiers, adjudicators); all other
-/// task kinds (`Scout`, `Seam`, `Dedup`, `CarryCheck`, `Recall`, `RedTeam`, `MatchJudge`,
+/// task kinds (`Scout`, `Seam`, `Dedup`, `Touched`, `CarryCheck`, `Recall`, `RedTeam`, `MatchJudge`,
 /// `RuleJudge`, `Warmup`, `Critic`, `Extra`) never set `inline_only`.
 fn supports_inline_rubrics(kind: &TaskKind) -> bool {
     matches!(

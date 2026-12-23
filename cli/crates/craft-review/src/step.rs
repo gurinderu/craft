@@ -194,8 +194,9 @@ pub fn start(opts: &StartOptions) -> Result<Value, Error> {
         &profiles,
         opts.base.is_some() || re_review != ReScope::First,
     );
-    // The prior round's open findings are adjudicated beside the scouts: neither waits on the other.
-    let adjudicators = rereview::tasks(&run.context, &run.chain, &profiles)?;
+    // The prior round's open findings are adjudicated beside the scouts, neither waiting on the
+    // other; those the fixes may not have touched are asked about first.
+    let adjudicators = rereview::first_tasks(&run.context, &run.chain, &run.diff, &profiles)?;
     prepare_or_end(&cwd, (dir, &profiles), opts, &mut run);
     choose_units(&cwd, opts.unit_scope, &mut run, &profiles);
     choose_extra(&cwd, opts, &mut run);

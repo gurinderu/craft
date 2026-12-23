@@ -34,8 +34,15 @@ in `structured_output`; a tool error (other than a recovered missing-path `TOOL_
 ## Rounds of one branch
 
 A review of a branch builds on the branch's newest earlier round whose head is on `HEAD`'s history: its lenses
-read the commits since that round's head, and every finding that round left open is judged again. Every
-`--full-every`-th round (default 3) reads the whole diff again instead. With `--full-every` of 2 or more, after a
+read the commits since that round's head, and the findings that round left open are judged again where those
+commits could have touched them. A finding whose file changed is judged at once, a merged trunk's change and an
+uncommitted edit included. When two or more others were checked and stand in files that did not change, one cheap
+agent reads the change and names the ones it could have touched; only a finding it plainly calls untouched goes
+without a judge. That one stays open as it was, counts in the verdict, and is named in the report and the record
+(`reReview.untouched`); a later round that touches it, or reads the whole diff, judges it again. Any doubt — no clear
+answer, a change too long to show whole, a finding its last judge could not settle, a prior round that ended
+INCOMPLETE — sends the findings to their judges. Every `--full-every`-th round (default 3) reads the whole diff again
+instead, and judges every open finding. With `--full-every` of 2 or more, after a
 round that finished and with commits since its head, that re-read runs at light depth whatever `--depth` asks, and
 when full depth was asked its report and record (`reReview.lightened`) say so. Otherwise the round keeps the depth
 asked: with `--full-every 1`, after an unfinished round, over uncommitted edits alone, or with a `--delta` that has

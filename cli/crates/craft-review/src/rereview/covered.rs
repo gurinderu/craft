@@ -45,7 +45,7 @@ fn watched(row: &LedgerRow) -> bool {
 /// The paths among `pathspecs` changed in `top`'s repository since `head`, the working tree
 /// included, and those git does not track yet; `None` when git cannot tell. A rename is named by
 /// both its paths, so a file renamed away counts as changed.
-fn changed(top: &Path, head: &str, pathspecs: &[&str]) -> Option<Vec<String>> {
+pub(super) fn changed(top: &Path, head: &str, pathspecs: &[&str]) -> Option<Vec<String>> {
     let mut diff = vec!["diff", "--name-only", "--no-renames", "-z", head, "--"];
     diff.extend(pathspecs);
     let mut new = vec!["ls-files", "-z", "--others", "--exclude-standard", "--"];

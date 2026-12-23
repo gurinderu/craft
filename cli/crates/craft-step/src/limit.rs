@@ -21,6 +21,7 @@ mod tests {
         for (kind, minutes) in [
             ("scout", 15),
             ("recall", 15),
+            ("touched", 15),
             ("lens", 90),
             ("dimension", 90),
             ("verify", 30),

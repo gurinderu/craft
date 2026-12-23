@@ -70,6 +70,7 @@ impl TaskKind {
             | Self::Verify { .. }
             | Self::VerifyBatch { .. }
             | Self::Adjudicate { .. }
+            | Self::Touched { .. }
             | Self::CarryCheck { .. }
             | Self::Recall { .. }
             | Self::RedTeam { .. }
@@ -96,6 +97,7 @@ impl craft_step::Kind for TaskKind {
             Self::Verify { .. } => "verify",
             Self::VerifyBatch { .. } => "verifyBatch",
             Self::Adjudicate { .. } => "adjudicate",
+            Self::Touched { .. } => "touched",
             Self::CarryCheck { .. } => "carryCheck",
             Self::Recall { .. } => "recall",
             Self::RedTeam { .. } => "redTeam",
@@ -159,6 +161,7 @@ mod tests {
                 findings: Vec::new(),
             },
             TaskKind::Adjudicate { prior: 0 },
+            TaskKind::Touched { priors: vec![0] },
             TaskKind::CarryCheck { prior: 0 },
             TaskKind::Recall { cut: 0, grouped: 0 },
             TaskKind::RedTeam { prior: 0 },

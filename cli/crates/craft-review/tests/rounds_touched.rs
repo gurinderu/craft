@@ -1,0 +1,272 @@
+//! A round of fix commits judges again only the open findings its fixes could have touched (realm
+//! @nick/craft, node #1067): the others are asked about once, on the cheap model, and the ones
+//! named untouched are carried open as they stand.
+
+mod common;
+
+use std::path::Path;
+
+use common::rounds::{adjudicators, at, commit, drive, link_of, repo, report, round_one};
+use common::{assert_contains_all, git, ids, prompt_of, scout, submit};
+use craft_review::step::{self, Said, StartOptions};
+use serde_json::{Value, json};
+
+/// The one task that says which open findings the fixes could have touched.
+const ASK: &str = "touched";
+const ELSEWHERE: &str = "pub fn g() -> u8 { 7 }\n";
+
+/// What an adjudicator answers of a finding still there.
+fn stands() -> Value {
+    json!({"status": "still-open", "currentLine": 1, "note": "", "invariant": "i", "attack": ""})
+}
+
+/// The selection's answer over `(id, verdict)`.
+fn said(verdicts: &[(usize, &str)]) -> Value {
+    let one = |(id, v): &(usize, &str)| json!({"id": id, "verdict": v, "why": "w"});
+    json!({"findings": verdicts.iter().map(one).collect::<Vec<_>>()})
+}
+
+/// Round 2 over a fix in the file `file` after a round that left two Highs in `src/lib.rs`.
+#[expect(clippy::unwrap_used, reason = "test helper fails loudly")]
+fn after_fix(repo: &Path, runs: &Path, file: &str) -> Value {
+    round_one(repo, runs);
+    commit(repo, file, ELSEWHERE);
+    step::start(&at(repo, runs, "r2")).unwrap()
+}
+
+#[expect(clippy::unwrap_used, reason = "test helper fails loudly")]
+fn row<'a>(link: &'a Value, title: &str) -> &'a Value {
+    let rows = link["ledger"].as_array().unwrap();
+    rows.iter().find(|r| r["title"] == json!(title)).unwrap()
+}
+
+#[test]
+fn a_fix_elsewhere_asks_once_which_findings_it_touched() {
+    let (repo, runs) = (repo(), tempfile::tempdir().unwrap());
+    let s = after_fix(repo.path(), runs.path(), "src/other.rs");
+    assert_eq!(ids(&s), ["scout-rust", ASK]);
+    let ask = &s["tasks"][1];
+    assert_eq!(ask["model"], json!("haiku"));
+    assert_contains_all(
+        &prompt_of(ask),
+        &[
+            "X: f returns 1",
+            "Y: f has no error path",
+            "+pub fn g() -> u8 { 7 }",
+        ],
+    );
+    let s = submit(
+        &runs.path().join("r2"),
+        json!({"scout-rust": scout("small", &["errors"]), ASK: said(&[(0, "untouched"), (1, "touched")])}),
+    );
+    assert_eq!(ids(&s), ["adjudicate-1"], "before any lens");
+    assert_eq!(s["phase"], json!("scout"));
+    let s = submit(&runs.path().join("r2"), json!({"adjudicate-1": stands()}));
+    assert!(ids(&s).iter().all(|id| id.starts_with("lens-")), "{s}");
+}
+
+#[test]
+fn an_untouched_finding_is_carried_as_it_is() {
+    let (repo, runs) = (repo(), tempfile::tempdir().unwrap());
+    let r2 = runs.path().join("r2");
+    after_fix(repo.path(), runs.path(), "src/other.rs");
+    let resolved =
+        json!({"status": "resolved", "currentLine": 1, "note": "", "invariant": "i", "attack": ""});
+    submit(
+        &r2,
+        json!({"scout-rust": scout("small", &["errors"]), ASK: said(&[(0, "untouched"), (1, "touched")])}),
+    );
+    let s = submit(&r2, json!({"adjudicate-1": resolved}));
+    assert_eq!(ids(&s), ["red-team-1"], "the judged one's red team stands");
+    let done = drive(&r2, s, &[]);
+    assert_eq!(done["verdict"], json!("Block"), "the carried High holds it");
+    let re = &done["reReview"];
+    assert_eq!((&re["resolved"], &re["stillOpen"]), (&json!(1), &json!(1)));
+    assert_eq!(
+        re["untouched"],
+        json!([{"file": "src/lib.rs", "line": 1, "title": "X: f returns 1"}])
+    );
+    let (r1, link) = (link_of(&runs.path().join("r1")), link_of(&r2));
+    assert_eq!(row(&link, "X: f returns 1"), row(&r1, "X: f returns 1"));
+    assert_contains_all(
+        &report(&done),
+        &[
+            "1 of the still-open ones was carried without an adjudicator",
+            "- Still open (not judged again: no fix commit touched it): **High** `src/lib.rs:1` — X: f returns 1",
+        ],
+    );
+}
+
+#[test]
+fn a_carried_finding_is_judged_once_a_later_fix_touches_it() {
+    let (repo, runs) = (repo(), tempfile::tempdir().unwrap());
+    let r2 = runs.path().join("r2");
+    after_fix(repo.path(), runs.path(), "src/other.rs");
+    let both = said(&[(0, "untouched"), (1, "untouched")]);
+    let s = submit(
+        &r2,
+        json!({"scout-rust": scout("small", &["errors"]), ASK: both}),
+    );
+    assert_eq!(adjudicators(&s), 0, "{s}");
+    let done = drive(&r2, s, &[]);
+    assert_eq!(done["reReview"]["stillOpen"], json!(2), "{done}");
+    commit(repo.path(), "src/lib.rs", "pub fn f() -> u8 { 0 }\n");
+    let s = step::start(&at(repo.path(), runs.path(), "r3")).unwrap();
+    assert_eq!(ids(&s), ["scout-rust", "adjudicate-0", "adjudicate-1"]);
+    let done = drive(&runs.path().join("r3"), s, &[]);
+    assert_eq!(done["reReview"].get("untouched"), None, "{done}");
+}
+
+#[test]
+fn a_changed_file_sends_its_findings_straight_to_their_judges() {
+    for (what, change) in [
+        (
+            "a commit",
+            &(|d: &Path| {
+                commit(d, "src/lib.rs", "pub fn f() -> u8 { 0 }\n");
+            }) as &dyn Fn(&Path),
+        ),
+        ("an uncommitted edit", &|d| {
+            commit(d, "src/other.rs", ELSEWHERE);
+            std::fs::write(d.join("src/lib.rs"), "pub fn f() -> u8 { 0 }\n").unwrap();
+        }),
+        ("a rename", &|d| {
+            git(d, &["mv", "src/lib.rs", "src/moved.rs"]);
+            git(d, &["commit", "-qm", "fix"]);
+        }),
+    ] {
+        let (repo, runs) = (repo(), tempfile::tempdir().unwrap());
+        round_one(repo.path(), runs.path());
+        change(repo.path());
+        let s = step::start(&at(repo.path(), runs.path(), "r2")).unwrap();
+        assert_eq!(adjudicators(&s), 2, "{what}: {:?}", ids(&s));
+        assert!(!ids(&s).contains(&ASK.to_owned()), "{what}");
+    }
+}
+
+/// The trunk's own change of the finding's file is no fix of the branch, and yet the code the
+/// finding stands on is not what its last judge read.
+#[test]
+fn a_file_the_merged_trunk_changed_is_judged() {
+    let (repo, runs) = (repo(), tempfile::tempdir().unwrap());
+    let d = repo.path();
+    std::fs::write(d.join("src/lib.rs"), "\n\n\n\npub fn f() -> u8 { 1 }\n").unwrap();
+    git(d, &["commit", "-qam", "chore: room"]);
+    git(d, &["update-ref", "refs/remotes/origin/main", "HEAD"]);
+    commit(d, "src/lib.rs", "\n\n\n\npub fn f() -> u8 { 2 }\n");
+    round_one(d, runs.path());
+    git(d, &["checkout", "-q", "--detach", "origin/main"]);
+    commit(d, "src/lib.rs", "// trunk\n\n\n\npub fn f() -> u8 { 1 }\n");
+    git(d, &["update-ref", "refs/remotes/origin/main", "HEAD"]);
+    git(d, &["checkout", "-q", "main"]);
+    git(d, &["merge", "-q", "--no-ff", "-m", "merge", "origin/main"]);
+    commit(d, "src/other.rs", ELSEWHERE);
+    let s = step::start(&at(d, runs.path(), "r2")).unwrap();
+    assert_eq!(adjudicators(&s), 2, "{:?}", ids(&s));
+}
+
+#[test]
+fn a_whole_diff_round_judges_every_finding() {
+    let (repo, runs) = (repo(), tempfile::tempdir().unwrap());
+    round_one(repo.path(), runs.path());
+    commit(repo.path(), "src/other.rs", ELSEWHERE);
+    for full_every in [1, 2] {
+        let s = step::start(&StartOptions {
+            full_every,
+            ..at(repo.path(), runs.path(), &format!("whole-{full_every}"))
+        })
+        .unwrap();
+        assert_eq!(adjudicators(&s), 2, "{full_every}: {:?}", ids(&s));
+        assert!(!ids(&s).contains(&ASK.to_owned()), "{full_every}");
+    }
+}
+
+#[test]
+fn one_quiet_finding_goes_straight_to_its_judge() {
+    let (repo, runs) = (repo(), tempfile::tempdir().unwrap());
+    round_one(repo.path(), runs.path());
+    let path = runs.path().join("r1/round.json");
+    let mut link = link_of(&runs.path().join("r1"));
+    link["ledger"].as_array_mut().unwrap().remove(1);
+    std::fs::write(&path, link.to_string()).unwrap();
+    commit(repo.path(), "src/other.rs", ELSEWHERE);
+    let s = step::start(&at(repo.path(), runs.path(), "r2")).unwrap();
+    assert_eq!(ids(&s), ["scout-rust", "adjudicate-0"]);
+}
+
+#[test]
+fn a_selection_that_gives_no_answer_leaves_every_finding_to_its_judge() {
+    let off_schema = json!({"findings": [{"id": 0, "verdict": "no idea", "why": "w"}]});
+    for bad in [off_schema, Value::Null] {
+        let (repo, runs) = (repo(), tempfile::tempdir().unwrap());
+        let r2 = runs.path().join("r2");
+        after_fix(repo.path(), runs.path(), "src/other.rs");
+        let mut s = submit(
+            &r2,
+            json!({"scout-rust": scout("small", &["errors"]), ASK: bad}),
+        );
+        while ids(&s) == [ASK] {
+            s = submit(&r2, json!({ASK: bad}));
+        }
+        assert_eq!(ids(&s), ["adjudicate-0", "adjudicate-1"], "{bad}");
+        let done = drive(&r2, s, &[]);
+        assert_contains_all(
+            &report(&done),
+            &["which open findings the fixes could have touched gave no valid answer"],
+        );
+        assert_eq!(done["reReview"].get("untouched"), None);
+    }
+}
+
+#[test]
+fn a_stop_during_the_selection_keeps_both_open_and_resumes() {
+    let (repo, runs) = (repo(), tempfile::tempdir().unwrap());
+    let r2 = runs.path().join("r2");
+    after_fix(repo.path(), runs.path(), "src/other.rs");
+    let limit = Said {
+        limit: Some("You've hit your limit"),
+        ..Said::default()
+    };
+    let given = json!({"scout-rust": scout("small", &["errors"])});
+    let s = step::submit_with(&r2, given.as_object(), &limit).unwrap();
+    assert_eq!(s["stopped"]["cause"], json!("limit"), "{s}");
+    let link = link_of(&r2);
+    for title in ["X: f returns 1", "Y: f has no error path"] {
+        assert_eq!(row(&link, title)["disposition"], json!("open"), "{link}");
+    }
+    let resume = Said {
+        resume: true,
+        ..Said::default()
+    };
+    let s = step::submit_with(&r2, None, &resume).unwrap();
+    assert_eq!(ids(&s), [ASK], "handed out again");
+    let s = submit(&r2, json!({ASK: said(&[(0, "untouched"), (1, "unsure")])}));
+    assert_eq!(ids(&s), ["adjudicate-1"]);
+    let done = drive(&r2, s, &[]);
+    assert_eq!(done["reReview"]["stillOpen"], json!(2), "{done}");
+    assert_eq!(done["verdict"], json!("Block"));
+}
+
+/// A red gate ends the run before any lens, with no scout: the selection and the judges it leaves
+/// still run.
+#[test]
+fn a_red_gate_round_still_selects() {
+    let (repo, runs) = (repo(), tempfile::tempdir().unwrap());
+    let r2 = runs.path().join("r2");
+    after_fix(repo.path(), runs.path(), "src/other.rs");
+    let mut state = craft_review::state::load(&r2).unwrap();
+    state.gate.tracks.push(craft_review::gate::Track {
+        profile: "rust".into(),
+        status: craft_review::gate::Status::Fail,
+        failed_checks: vec!["clippy".into()],
+        ..craft_review::gate::Track::default()
+    });
+    state.exit = state.gate.exit();
+    state.tasks.retain(|t| t.id == ASK);
+    craft_review::state::save(&r2, &state).unwrap();
+    let s = submit(&r2, json!({ASK: said(&[(0, "untouched"), (1, "touched")])}));
+    assert_eq!(ids(&s), ["adjudicate-1"]);
+    let done = submit(&r2, json!({"adjudicate-1": stands()}));
+    assert_eq!(done["done"], json!(true), "{done}");
+    assert_eq!(done["reReview"]["stillOpen"], json!(2), "{done}");
+}

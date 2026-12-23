@@ -48,11 +48,11 @@ pub struct Plan {
 }
 
 /// A task's deadline by its kind, armed at its first dispatch and shared by its fallback: the
-/// scout's 15 minutes, a lens's 90 — a single lens legitimately ran 46 — and 30 for the rest.
+/// scout's 15 minutes, and the 15 of what other tasks wait on beside it, a lens's 90 — a single lens legitimately ran 46 — and 30 for the rest.
 #[must_use]
 pub fn deadline_ms(kind: Option<&str>) -> u64 {
     match kind.unwrap_or_default() {
-        "scout" | "recall" | "warmup" => 900_000,
+        "scout" | "recall" | "warmup" | "touched" => 900_000,
         "lens" | "criticLens" | "extra" | "seam" | "dimension" => 5_400_000,
         _ => 1_800_000,
     }

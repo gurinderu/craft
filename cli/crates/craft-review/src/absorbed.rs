@@ -136,6 +136,26 @@ fn split(why: &str) -> (String, Vec<String>, usize) {
     (base, sites, more)
 }
 
+/// The named sites `why` absorbed, and how many more it only counts.
+pub(crate) fn sites(why: &str) -> (Vec<String>, usize) {
+    let (_, sites, more) = split(why);
+    (sites, more)
+}
+
+/// Whether `why` carries the mark of a round that left its prior open with no judge's word on the
+/// code: the judge did not run or could not tell, or the round reopened it after the judges ran.
+pub(crate) fn unsettled(why: &str) -> bool {
+    [
+        " — UNVERIFIED (adjudicator could not tell)",
+        " — still-open (adjudicator did not run",
+        REOPENED,
+        RULE_LET_GO,
+        DEFERRAL_RELEASED,
+    ]
+    .iter()
+    .any(|m| why.contains(m))
+}
+
 /// The rationale as a prompt gets it, the absorbed sites lifted off, as `withoutAbsorbed`.
 #[must_use]
 pub fn without_absorbed(why: &str) -> String {

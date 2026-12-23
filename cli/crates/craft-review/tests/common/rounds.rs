@@ -85,8 +85,8 @@ pub fn judged(run: &Path, mut s: Value, first: &[Value], cleared: bool) -> Value
                 super::remembered::nothing()
             } else if id.starts_with("critic-") {
                 json!({"missingLenses": [], "notes": "coverage complete"})
-            } else if id.starts_with("adjudicate-") {
-                json!({"status": status, "currentLine": 1, "note": "", "invariant": "i", "attack": ""})
+            } else if let Some(a) = of_priors(&id, status) {
+                a
             } else if id.starts_with("red-team-") {
                 json!({"defeated": false, "attack": ""})
             } else if id.starts_with("verify-batch-") {
@@ -102,6 +102,17 @@ pub fn judged(run: &Path, mut s: Value, first: &[Value], cleared: bool) -> Value
         s = submit(run, Value::Object(answers));
     }
     s
+}
+
+/// The answer to `id` when it is about the prior round's findings: each adjudicator says `status`,
+/// and the agent asked which the fixes touched names none, so each keeps its adjudicator.
+fn of_priors(id: &str, status: &str) -> Option<Value> {
+    if id == "touched" {
+        return Some(json!({"findings": []}));
+    }
+    id.starts_with("adjudicate-").then(
+        || json!({"status": status, "currentLine": 1, "note": "", "invariant": "i", "attack": ""}),
+    )
 }
 
 /// How many of the step's tasks adjudicate a prior finding.

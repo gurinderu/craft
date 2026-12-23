@@ -26,6 +26,7 @@ mod judge;
 mod red_team;
 mod reverify;
 mod start;
+mod touched;
 pub mod unchanged;
 
 pub use absorb::absorb;
@@ -36,6 +37,7 @@ pub use judge::{hold_deferrals, judge, tasks};
 pub use red_team::{take as take_attacks, tasks as attack_tasks};
 pub(crate) use reverify::take as reverify;
 pub use start::{Asked, begin, scope};
+pub use touched::{first_tasks, second_tasks};
 #[cfg(test)]
 use {carry::TOMBSTONES_MAX, start::take_ledger};
 
@@ -78,7 +80,8 @@ pub enum Fate {
 pub struct PriorFinding {
     pub row: LedgerRow,
     pub fate: Fate,
-    /// Its adjudicator answered this round, so its line is where the defect sits now.
+    /// Its adjudicator answered this round, or its file did not change since the last one read it,
+    /// so its line is where the defect sits now.
     #[serde(default)]
     pub located: bool,
     /// The record a memory judge says its code goes against (`memoryContradicts`), when one does.
@@ -287,6 +290,11 @@ pub struct Chain {
     /// so a state written before it reads as a run that reopened none.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub reopened: Vec<usize>,
+    /// The priors, by their place in `priors`, carried still open without an adjudicator: no fix
+    /// commit touched them ([`touched`]; realm @nick/craft, node #1067). Optional, so a state
+    /// written before it reads as a run that judged them all.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub untouched: Vec<usize>,
     /// What the prior round read, as its record filed it, handed from [`begin`] to the run's
     /// shadow ([`crate::read::shadow`]) and never kept in the state.
     #[serde(skip)]
@@ -314,6 +322,15 @@ impl Chain {
             .filter(|p| p.gates())
             .map(|p| p.row.finding())
             .collect()
+    }
+
+    /// The priors carried still open without an adjudicator ([`Self::untouched`]), those a record
+    /// set aside since left out.
+    pub(crate) fn untouched_open(&self) -> impl Iterator<Item = &PriorFinding> {
+        self.untouched
+            .iter()
+            .filter_map(|&i| self.priors.get(i))
+            .filter(|p| p.fate == Fate::StillOpen)
     }
 
     /// The priors still open, regressed or carried unverified that a memory judge marked as going
