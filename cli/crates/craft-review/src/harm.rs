@@ -14,45 +14,26 @@ pub(crate) use test_gap::{
     promised, raise_weak_floor, reach_is_regression, verifier_lines, weak_floor_note,
 };
 
+use craft_kernel::verdict::{HarmLevel, Severity, TestGap, harm_ceiling};
 use craft_store::js::JsStr;
 use serde_json::{Map, Value};
-
-/// Every level, worst first, with the highest severity it allows.
-pub(crate) const LEVELS: [(&str, &str); 10] = [
-    ("data-loss", "Critical"),
-    ("security", "Critical"),
-    ("outage", "Critical"),
-    ("irreversible", "Critical"),
-    ("intent-unmet", "Critical"),
-    ("repo-rule", "Critical"),
-    ("operator-recovery", "Medium"),
-    ("self-healing", "Low"),
-    ("text", "Low"),
-    ("none", "Low"),
-];
-
-/// Severity ordering, worst first.
-const RANK: [&str; 5] = ["Critical", "High", "Medium", "Low", "Info"];
-
-/// Lint seeds that report style and idiom: one that names no harm is read as level `none`.
-const LINT_SEED_SOURCES: [&str; 4] = ["clippy-pedantic", "statix", "deadnix", "fmt"];
 
 const REPO_RULE: &str = "repo-rule";
 const INTENT_UNMET: &str = "intent-unmet";
 
+/// Lint seeds that report style and idiom: one that names no harm is read as level `none`.
+const LINT_SEED_SOURCES: [&str; 4] = ["clippy-pedantic", "statix", "deadnix", "fmt"];
+
 fn ceiling(level: &str) -> Option<&'static str> {
-    LEVELS.iter().find(|(l, _)| *l == level).map(|(_, c)| *c)
+    HarmLevel::parse(level).map(|h| h.ceiling().as_str())
 }
 
 fn level_rank(level: &str) -> usize {
-    LEVELS
-        .iter()
-        .position(|(l, _)| *l == level)
-        .unwrap_or(LEVELS.len())
+    HarmLevel::parse(level).map_or(HarmLevel::ALL.len(), HarmLevel::rank)
 }
 
 fn severity_rank(severity: &str) -> Option<usize> {
-    RANK.iter().position(|s| *s == severity)
+    Severity::parse(severity).map(Severity::worst_first_rank)
 }
 
 fn text<'a>(v: &'a Value, k: &str) -> Option<&'a str> {
@@ -102,44 +83,42 @@ fn note(f: &mut Map<String, Value>, why: &str) {
     f.insert("why".into(), Value::String(format!("{old} ({why})")));
 }
 
-/// The most `f` is allowed and why: its level's row, but a weak assertion naming its regression
-/// no more than should-fix, whatever level it names or none (realm @nick/craft, node #527), and a
-/// missing test on `intent-unmet` no more than should-fix (node #1047).
-fn limit(f: &Value) -> Option<(&'static str, String)> {
-    let level = effective_level(f);
-    let row = level.and_then(|l| Some((ceiling(l)?, l)));
-    let weak = test_gap::is_weak(f).then_some(test_gap::WEAK_CEILING);
-    let held = |top| severity_rank(top) < severity_rank(test_gap::WEAK_CEILING);
-    match (row, weak) {
-        (Some((top, l)), Some(w)) if held(top) => Some((
-            w,
+/// The most `f` is allowed and why: delegates the ceiling calculation to [`harm_ceiling`].
+fn limit(f: &Value) -> Option<(Severity, String)> {
+    let harm = effective_level(f).and_then(HarmLevel::parse);
+    let test_gap = if test_gap::is_weak(f) {
+        TestGap::WeakAssertion
+    } else if test_gap::is_missing(f) {
+        TestGap::Missing
+    } else {
+        TestGap::None
+    };
+    let top = harm_ceiling(harm, test_gap)?;
+    let w = top.as_str();
+    let reason = match (harm, test_gap) {
+        (Some(level), TestGap::WeakAssertion) if level.ceiling() > Severity::Medium => {
             format!(
-                "weak assertion, harm level {l}: the test is the missing guard, not the defect, so at most {w}"
-            ),
-        )),
-        (None, Some(w)) => Some((
-            w,
-            format!("weak assertion naming no known harm level: at most {w}"),
-        )),
-        (Some((top, l)), None) if l == INTENT_UNMET && test_gap::is_missing(f) && held(top) => {
-            let w = test_gap::WEAK_CEILING;
-            Some((
-                w,
-                format!("missing test, harm level {l}: a test gap on intent-unmet is at most {w}"),
-            ))
+                "weak assertion, harm level {}: the test is the missing guard, not the defect, so at most {w}",
+                level.as_str()
+            )
         }
-        (Some((top, l)), _) => Some((
-            top,
-            if test_gap::unnamed(f) {
-                format!(
-                    "a weak assertion naming no regression is read as harm level {l}, which allows at most {top}"
-                )
-            } else {
-                format!("harm level {l} allows at most {top}")
-            },
-        )),
-        (None, None) => None,
-    }
+        (None, TestGap::WeakAssertion) => {
+            format!("weak assertion naming no known harm level: at most {w}")
+        }
+        (Some(HarmLevel::IntentUnmet), TestGap::Missing) => {
+            format!(
+                "missing test, harm level {}: a test gap on intent-unmet is at most {w}",
+                HarmLevel::IntentUnmet.as_str()
+            )
+        }
+        (Some(level), _) if test_gap::unnamed(f) => format!(
+            "a weak assertion naming no regression is read as harm level {}, which allows at most {w}",
+            level.as_str()
+        ),
+        (Some(level), _) => format!("harm level {} allows at most {w}", level.as_str()),
+        (None, TestGap::None | TestGap::Missing) => return None,
+    };
+    Some((top, reason))
 }
 
 /// `f` lowered to its harm level's ceiling, with a note saying so; unchanged when it names no
@@ -149,13 +128,12 @@ pub(crate) fn cap(f: &Value) -> Value {
         return f.clone();
     };
     let severity = text(f, "severity").unwrap_or("");
-    let worse = severity_rank(severity)
-        .zip(severity_rank(top))
-        .is_some_and(|(at, max)| at < max);
+    let worse = Severity::parse(severity).is_some_and(|at| at > top);
     let mut out = f.as_object().cloned().unwrap_or_default();
     if worse {
-        let why = format!("lowered to {top} from {severity}: harm cap — {reason}");
-        out.insert("severity".into(), Value::String(top.to_owned()));
+        let top_str = top.as_str();
+        let why = format!("lowered to {top_str} from {severity}: harm cap — {reason}");
+        out.insert("severity".into(), Value::String(top_str.to_owned()));
         note(&mut out, &why);
     }
     Value::Object(out)

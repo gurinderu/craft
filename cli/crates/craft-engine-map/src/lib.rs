@@ -11,7 +11,7 @@ use std::path::{Path, PathBuf};
 
 mod harness;
 mod place;
-mod vlq;
+pub mod vlq;
 
 pub use place::{Place, locate};
 

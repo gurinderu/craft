@@ -431,5 +431,8 @@ fn split_blocks(text: &str) -> Vec<String> {
 }
 
 #[cfg(test)]
+#[path = "rubric_inline_proptests.rs"]
+mod proptests;
+#[cfg(test)]
 #[path = "rubric_inline_tests.rs"]
 mod tests;

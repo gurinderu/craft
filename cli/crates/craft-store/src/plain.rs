@@ -190,5 +190,8 @@ fn string(chars: &mut Peekable<Chars<'_>>) -> bool {
 }
 
 #[cfg(test)]
+#[path = "plain_proptests.rs"]
+mod proptests;
+#[cfg(test)]
 #[path = "plain_tests.rs"]
 mod tests;
