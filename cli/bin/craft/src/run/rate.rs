@@ -10,7 +10,7 @@ mod hint;
 use std::borrow::Cow;
 use std::sync::LazyLock;
 
-use craft_agent::opencode::stream::Marks;
+use craft_agent::opencode::stream::{Marks, is_page};
 use craft_agent::pace::Refusal;
 use craft_agent::{AgentError, AgentReply};
 use craft_review::plain;
@@ -159,59 +159,72 @@ fn codex_page_tail(tail: &[String]) -> Option<&[String]> {
     None
 }
 
-fn finish_codex_chunk(
-    header: String,
-    tail: &[String],
-    own: &mut Vec<(String, bool)>,
-    kept: &mut Vec<String>,
-) {
-    if page(&header) {
-        own.push((header.clone(), true));
-        let mut chunk = header;
-        for line in tail {
-            chunk.push('\n');
-            chunk.push_str(line);
-        }
-        kept.push(strip_html(&chunk).into_owned());
-    } else if let Some(page_tail) = codex_page_tail(tail) {
-        own.push((header, true));
-        kept.push(strip_html(&page_tail.join("\n")).into_owned());
-    } else {
-        own.push((header.clone(), false));
-        kept.push(header);
-        if !tail.is_empty() {
-            kept.push(strip_html(&tail.join("\n")).into_owned());
-        }
-    }
+/// Whether the provider's body on one of Codex's status lines ([`CODEX_STATUS`]) is markup
+/// ([`is_page`]). Codex trims the body and cuts it at 1000 bytes, so a page that opens with a
+/// comment shows only that on this line (codex-cli 0.179.0, observed).
+fn codex_markup(line: &str) -> bool {
+    CODEX_STATUS
+        .as_ref()
+        .and_then(|re| re.find(line))
+        .and_then(|m| line.get(m.end()..)?.split_once(": "))
+        .is_some_and(|(_, body)| is_page(body))
 }
 
-/// Partition Codex's `stderr` at `codex_own` boundaries: each `codex_own` line paired with
+fn finish_codex_chunk(chunk: &[String], own: &mut Vec<(String, bool)>, kept: &mut Vec<String>) {
+    let Some((header, tail)) = chunk.split_first() else {
+        return;
+    };
+    let mut keep = |lines: &[String]| {
+        if !lines.is_empty() {
+            kept.push(strip_html(&lines.join("\n")).into_owned());
+        }
+    };
+    if !codex_own(header) {
+        keep(chunk);
+        return;
+    }
+    let is_page = if page(header) {
+        keep(chunk);
+        true
+    } else if codex_markup(header) {
+        // What the page says before its document opens is the page's too.
+        keep(
+            tail.iter()
+                .position(|l| page(l))
+                .and_then(|at| tail.get(at..))
+                .unwrap_or_default(),
+        );
+        true
+    } else if let Some(page_tail) = codex_page_tail(tail) {
+        keep(page_tail);
+        true
+    } else {
+        keep(std::slice::from_ref(header));
+        keep(tail);
+        false
+    };
+    own.push((header.clone(), is_page));
+}
+
+/// Partition Codex's `stderr` at its `ERROR: ` lines: each `codex_own` line paired with
 /// whether it opens an inline or immediately-adjacent HTML proxy page, and all non-page lines
-/// with proxy HTML documents stripped (realm @nick/craft, node #1001).
+/// with proxy HTML documents stripped (realm @nick/craft, node #1001). Every `ERROR: ` line
+/// starts a part of its own, so a document left open before it — a page Codex cut short, markup
+/// in a command's output — never hides the usage limit or the refused model it says.
 fn scan_codex_stderr(stderr: &str) -> (Vec<(String, bool)>, String) {
+    static ERROR_LINE: LazyLock<Option<Regex>> =
+        LazyLock::new(|| Regex::new(r"^(?:\[[^\]]*\]\s*)?ERROR: ").ok());
     let mut own = Vec::new();
     let mut kept = Vec::new();
-    let mut pending: Option<(String, Vec<String>)> = None;
-    let mut leading = Vec::new();
+    let mut chunk: Vec<String> = Vec::new();
     for line in plain::lines(stderr) {
-        if codex_own(&line) {
-            if let Some((header, tail)) = pending.replace((line, Vec::new())) {
-                finish_codex_chunk(header, &tail, &mut own, &mut kept);
-            } else if !leading.is_empty() {
-                kept.push(strip_html(&leading.join("\n")).into_owned());
-                leading.clear();
-            }
-        } else if let Some((_, tail)) = &mut pending {
-            tail.push(line);
-        } else {
-            leading.push(line);
+        if ERROR_LINE.as_ref().is_some_and(|re| re.is_match(&line)) {
+            finish_codex_chunk(&chunk, &mut own, &mut kept);
+            chunk.clear();
         }
+        chunk.push(line);
     }
-    if let Some((header, tail)) = pending {
-        finish_codex_chunk(header, &tail, &mut own, &mut kept);
-    } else if !leading.is_empty() {
-        kept.push(strip_html(&leading.join("\n")).into_owned());
-    }
+    finish_codex_chunk(&chunk, &mut own, &mut kept);
     (own, kept.join("\n"))
 }
 

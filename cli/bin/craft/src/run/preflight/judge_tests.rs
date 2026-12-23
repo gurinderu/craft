@@ -1187,6 +1187,7 @@ fn codex_diagnostics_after_closed_html_page_are_preserved_and_non_page_402_is_no
     for stderr in [
         "ERROR: unexpected status 502 Bad Gateway: <html><body>Proxy</body></html>\nNot logged in",
         "ERROR: unexpected status 402 Payment Required:\n<!DOCTYPE html><html><body>Proxy</body></html>\nNot logged in",
+        "ERROR: unexpected status 402 Payment Required: <!--\n  Proxy\n-->\n<!DOCTYPE html><html><body>Proxy</body></html>\nNot logged in",
     ] {
         let out = quit(stderr, &[]);
         let res = judged(&codex, &out, &[]);
@@ -1247,5 +1248,73 @@ fn pi_and_agy_reject_counted_prose_after_402_colon_beside_rate_limit() {
                 "{kind:?}: {answer:?}"
             );
         }
+    }
+}
+
+/// codex-cli 0.179.0 against a stand-in proxy: the page's body starts on the status line, whatever
+/// it opens with, and is cut at 1000 bytes, so its document may never close.
+#[test]
+fn a_codex_page_opening_with_a_comment_or_cut_short_stops_nothing() {
+    let codex = host(Codex);
+    for stderr in [
+        "ERROR: Reconnecting... 1/1\nERROR: unexpected status 402 Payment Required: <!--\n  You've hit your usage limit\n-->\n<!DOCTYPE html>\n<html><body>Not logged in</body></html>, url: http://x/v1/responses",
+        "ERROR: unexpected status 402 Payment Required: <!--\n  Not logged in..., url: http://x/v1/responses",
+        "ERROR: unexpected status 402 Payment Required: <!DOCTYPE html>\n<html>\n<style>\n.c44 { color: red;..., url: http://x/v1/responses",
+    ] {
+        let page = quit(&format!("{stderr}\n{stderr}"), &[]);
+        assert!(
+            matches!(judged(&codex, &page, &[]), Judged::Noted(_)),
+            "{stderr}"
+        );
+        let e = page.as_ref().unwrap_err();
+        assert!(!crate::run::outcome::stops(&codex, e), "{stderr}");
+        assert!(refusal_of(&codex, &page).is_none(), "{stderr}");
+    }
+}
+
+/// Codex's stderr carries its commands' output: markup of the reviewed repository, or a page cut
+/// short, never closes there and must not hide the stop Codex itself says after it.
+#[test]
+fn an_unclosed_document_before_codex_s_own_stop_does_not_hide_it() {
+    let codex = host(Codex);
+    let limit = "ERROR: You\u{2019}ve hit your usage limit. Upgrade to Pro (https://chatgpt.com/explore/pro) or try again later.";
+    let model = "ERROR: The 'o9' model is not supported when using Codex with a ChatGPT account.";
+    for before in [
+        "exec\nhead -2 web/index.html succeeded:\n<!doctype html>\n<html lang=\"en\">",
+        "ERROR: unexpected status 502 Bad Gateway: <html>\n<head>..., url: http://x/v1/responses",
+    ] {
+        let stopped = quit(&format!("{before}\n{limit}\n{limit}"), &[]);
+        assert!(
+            matches!(judged(&codex, &stopped, &[]), Judged::Limit(_)),
+            "{before}"
+        );
+        assert!(
+            crate::run::outcome::stops(&codex, stopped.as_ref().unwrap_err()),
+            "{before}"
+        );
+        let refusing = quit(&format!("{before}\n{model}"), &[]);
+        assert!(refused(&judged(&codex, &refusing, &[])).contains("'o9' model"));
+    }
+}
+
+/// pi 1.10.0's failed message against a stand-in proxy answering 402: the status, a space and the
+/// body as it came, so a page that opens with a comment or never closes shows no status of its own.
+#[test]
+fn a_page_as_pi_prints_it_leaves_the_model_unchecked() {
+    let pi = host(Pi);
+    for said in [
+        "402 <html>\r\n<head><title>402</title></head>\r\n<body>\r\n<h1>402 Payment Required</h1>\r\n</body>\r\n</html>\r\n",
+        "402 <!--\n  Proxy notice\n-->\n<!DOCTYPE html>\n<html><body>Blocked</body></html>\n",
+        "402 <!DOCTYPE html>\n<html>\n<style>\n.c0 { color: red; }\n402: Payment Required",
+    ] {
+        let page = quit("", &[said.into()]);
+        assert!(
+            matches!(judged(&pi, &page, &[]), Judged::Noted(_)),
+            "{said}"
+        );
+        assert!(
+            !crate::run::outcome::stops(&pi, page.as_ref().unwrap_err()),
+            "{said}"
+        );
     }
 }
