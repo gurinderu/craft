@@ -9,9 +9,10 @@ use std::time::{Duration, Instant};
 use serde_json::Value;
 
 use super::super::lines::Lines;
+use super::plan::Plan;
 use super::wait::{WAITING, Wait};
 use super::worker::{self, Came};
-use super::{Mutants, not_run};
+use super::{Answer, Mutants, not_run};
 
 /// How long a worker asked to stop has to stop cargo-mutants and write its result.
 const STOP_GRACE: Duration = Duration::from_secs(10);
@@ -19,18 +20,20 @@ const POLL: Duration = Duration::from_millis(200);
 
 /// Joins a launched worker: waits as `wait` says, asks it to stop past that, and returns the
 /// survivors' findings and the line the report says of the run. Nothing when none was launched.
-/// A run that fell short of a whole answer is kept in [`Mutants::short`] as well.
+/// How a run fell short of what it was to run is kept in [`Mutants::short`], and how much of the
+/// change it answered for in [`Mutants::answer`].
 pub(crate) fn join_within(m: &mut Mutants, wait: Wait) -> (Vec<Value>, Option<String>) {
     if !m.running() {
         return (Vec::new(), None);
     }
     m.joined = true;
-    let (found, line, short) = joined(m, wait);
+    let (found, line, (short, answer)) = joined(m, wait);
     let left = super::left::said(Path::new(&m.dir), STOP_GRACE);
     let line = match line {
         Some(l) if !left.is_empty() => Some(format!("{l}; {}", left.join("; "))),
         line => line,
     };
+    m.answer = answer;
     if let (true, Some(line)) = (short, &line) {
         m.short.clone_from(line);
     }
@@ -50,24 +53,29 @@ pub(crate) fn join(m: &mut Mutants, wait: Duration) -> (Vec<Value>, Option<Strin
     )
 }
 
-/// What a launched run came to, and whether it fell short of a whole answer.
-fn joined(m: &Mutants, wait: Wait) -> (Vec<Value>, Option<String>, bool) {
+/// What a launched run came to, whether it fell short of what it was to run, and how much of the
+/// change it answered for.
+fn joined(m: &Mutants, wait: Wait) -> (Vec<Value>, Option<String>, (bool, Answer)) {
     let dir = PathBuf::from(&m.dir);
     let came = waited(&dir, wait).or_else(|| stop(&dir));
     // Why it was stopped, said beside what it got that far.
     let stopped = matches!(came, Some(Came::Stopped)).then(|| stopped_why(&dir, wait));
-    let plan = super::plan::Plan::read(&dir).unwrap_or_default();
+    let plan = Plan::read(&dir).unwrap_or_default();
     let read = match super::said::read(&plan, &dir) {
         Ok(Some(read)) => read,
         Ok(None) => {
             if matches!(came, Some(Came::NoMutants)) {
-                return (Vec::new(), Some(NONE_IN_CHANGE.into()), false);
+                return (
+                    Vec::new(),
+                    Some(NONE_IN_CHANGE.into()),
+                    (false, Answer::Whole),
+                );
             }
             let why = match &stopped {
                 Some(why) => format!("{why}, before cargo-mutants wrote anything"),
                 None => why_none(came.as_ref(), &dir),
             };
-            return (Vec::new(), Some(not_run(&why)), true);
+            return (Vec::new(), Some(not_run(&why)), (true, Answer::Nothing));
         }
         Err(e) => {
             return (
@@ -75,7 +83,7 @@ fn joined(m: &Mutants, wait: Wait) -> (Vec<Value>, Option<String>, bool) {
                 Some(format!(
                     "mutants of the change ran, but their outcomes could not be read: {e}"
                 )),
-                true,
+                (true, Answer::Nothing),
             );
         }
     };
@@ -90,7 +98,7 @@ fn joined(m: &Mutants, wait: Wait) -> (Vec<Value>, Option<String>, bool) {
                 Some(format!(
                     "mutants of the change wrote outcomes, but the change's lines could not be read ({e}): no survivor was kept"
                 )),
-                true,
+                (true, Answer::Nothing),
             );
         }
     };
@@ -100,7 +108,21 @@ fn joined(m: &Mutants, wait: Wait) -> (Vec<Value>, Option<String>, bool) {
         (Some(l), Some(why)) => Some(format!("{l} ({why})")),
         (line, _) => line,
     };
-    (found, line, short)
+    let answer = how_much(short, &plan, read.tested);
+    (found, line, (short, answer))
+}
+
+/// How much of the change a run that `tested` so many answered for: a sample of `plan`'s mutants,
+/// though it ran to its end, is as much of them as its budget held.
+pub(super) fn how_much(short: bool, plan: &Plan, tested: u32) -> Answer {
+    let chosen: u32 = plan.runs.iter().map(|run| run.chosen).sum();
+    if !short && chosen >= plan.found {
+        Answer::Whole
+    } else if tested == 0 {
+        Answer::Nothing
+    } else {
+        Answer::Part
+    }
 }
 
 /// The worker's result: at once when it has one, else within `wait`, the join saying meanwhile

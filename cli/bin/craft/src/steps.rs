@@ -61,8 +61,9 @@ pub struct StartArgs {
     pub delta: bool,
     /// Every this-many-th round of a branch's chain reviews the whole diff again rather than the
     /// fix commits since the prior round; 0, never. With 2 or more, after a finished round and with
-    /// commits since its head, that re-read runs light whatever `--depth` asks; otherwise the round
-    /// keeps the depth asked.
+    /// commits since its head, that re-read runs light whatever `--depth` asks, and with nothing new
+    /// it waits for a round with something new; otherwise a round that reads keeps the depth asked.
+    /// With 1 every run reads the whole diff, at the depth asked.
     #[arg(long, default_value_t = 3)]
     pub full_every: u32,
     /// The agent budget of the lens rounds: a later round whose lens tasks would take them past it
@@ -161,6 +162,10 @@ pub struct StartArgs {
     /// sets its backend; absent, the record names `claude-code`, whose engine drives `start` itself.
     #[arg(skip)]
     pub runtime: Option<String>,
+    /// The models `craft review run` told that host to run the tasks on; absent, none were named,
+    /// or the host drives `start` itself.
+    #[arg(skip)]
+    pub models: Option<String>,
     /// The command that drives the run when `craft review run` does, which its resume lines name
     /// (realm @nick/craft, node #856); absent, the step protocol's own.
     #[arg(skip)]
@@ -396,6 +401,7 @@ pub(crate) fn start_step(args: &StartArgs, cancel: &craft_review::cancel::Cancel
         chain_gh: Some(craft_review::publish::PostSetup::default()),
         worktrees: crate::init::worktrees_dir(),
         runtime: args.runtime.clone(),
+        models: args.models.clone(),
         driven: args.driven.clone(),
         cancel: cancel.clone(),
     };

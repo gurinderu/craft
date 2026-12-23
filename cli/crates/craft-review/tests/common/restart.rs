@@ -64,8 +64,28 @@ pub fn red_fresh(repo: &Path, runs: &Path, name: &str, tools: &Path) -> Value {
     link
 }
 
+/// The plain run `asked`, asking what no round covered, ended by the red gate in `tools`: it files
+/// nothing for the branch's next round.
+pub fn red_plain(asked: StartOptions, tools: &Path) {
+    let gate = GateSetup {
+        path: Some(tools.as_os_str().to_owned()),
+        ..GateSetup::default()
+    };
+    let run = asked.run_dir.clone();
+    let done = step::start(&StartOptions {
+        strict: true,
+        gate: Some(gate),
+        ..asked
+    })
+    .unwrap();
+    assert_eq!(done["verdict"], json!("Block"), "{done}");
+    assert_eq!(done["reReview"]["unchanged"], json!(null), "{done}");
+    assert!(!run.join("round.json").exists());
+}
+
 /// The finished run `name`, `fresh` or not, with no gate, its errors lens reporting `first`: its
-/// step and its report. It judges no prior finding.
+/// step and its report. It judges no prior finding, nor does one that hands out no task: a repeat of
+/// a finished round.
 pub fn finished(
     repo: &Path,
     runs: &Path,
@@ -78,7 +98,9 @@ pub fn finished(
         ..at(repo, runs, name)
     })
     .unwrap();
-    assert_eq!(adjudicators(&s), 0, "{:?}", ids(&s));
+    if s["done"] == json!(false) {
+        assert_eq!(adjudicators(&s), 0, "{:?}", ids(&s));
+    }
     let done = drive(&runs.join(name), s, first);
     let text = report(&done);
     (done, text)

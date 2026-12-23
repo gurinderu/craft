@@ -26,6 +26,7 @@ mod judge;
 mod red_team;
 mod reverify;
 mod start;
+pub mod unchanged;
 
 pub use absorb::absorb;
 pub use carry::{ledger, resolved_note};
@@ -147,6 +148,13 @@ pub struct PriorRun {
     /// the unreviewed range.
     #[serde(default, skip_serializing_if = "CarryFrom::is_default")]
     pub carry_from: CarryFrom,
+    /// What the chain's rounds covered up to that one, as its link says it; `None` when it does
+    /// not (realm @nick/craft, node #1054).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub covered: Option<crate::chain::Covered>,
+    /// The rows of its link are not those it filed: the author dismissed a finding since.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub edited: bool,
 }
 
 impl PriorRun {
@@ -225,6 +233,28 @@ pub struct Chain {
     /// record name. Optional, so a state written before it reads as a run that lowered nothing.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub lightened: bool,
+    /// How the run is asked to read, which its link says of the round it finishes. Absent
+    /// in a state written before it, whose link then says nothing.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub depth: Option<crate::chain::Depth>,
+    /// The directory of the gate handed to the run (`--gate-from`), whose answer decides whether an
+    /// earlier round's verdict may stand. Never kept in the state.
+    #[serde(skip)]
+    pub gate_from: Option<std::path::PathBuf>,
+    /// The digest of the files git says nothing of that the run reads beside ([`crate::git::untracked`]), taken at
+    /// its start. Empty when git could not list them, and in a state written before it.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub untracked: String,
+    /// The memory records the run is given (`priorDecisions`), before any recall, which may merge
+    /// the store's own copy over one. `None` when they could not be read, and in a state written
+    /// before it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub given: Option<crate::chain::cover::Given>,
+    /// The prior round nothing changed since: the run hands out no task and gives that round's
+    /// verdict, at most Warning ([`unchanged`]; realm @nick/craft, node #1054). Absent in a state
+    /// written before it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub unchanged: Option<unchanged::Unchanged>,
     pub priors: Vec<PriorFinding>,
     /// The prior round's tombstones, carried.
     pub tombstones: Vec<LedgerRow>,

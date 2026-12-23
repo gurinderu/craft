@@ -6,6 +6,7 @@
 )]
 
 pub mod allowed;
+pub mod approved;
 pub mod catalogue;
 pub mod cbm;
 pub mod commits;
@@ -125,6 +126,7 @@ pub fn opts(repo: &Path, run: &Path) -> StartOptions {
         chain_gh: None,
         worktrees: None,
         runtime: None,
+        models: None,
         driven: None,
         cancel: craft_review::cancel::Cancel::default(),
     }

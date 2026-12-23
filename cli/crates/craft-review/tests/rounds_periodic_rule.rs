@@ -6,7 +6,7 @@ mod common;
 
 use common::periodic::{assert_full, at, edit, fix, run, stop_on_limit};
 use common::{fixture, git};
-use craft_review::step::StartOptions;
+use craft_review::step::{self, StartOptions};
 use serde_json::{Value, json};
 
 #[test]
@@ -55,8 +55,40 @@ fn a_period_after_an_incomplete_fix_commit_round_reads_the_whole_diff_at_the_dep
     assert_full(&started, &done, &runs.join("r3"));
 }
 
+/// With nothing new the period waits: the run starts no agent and takes over the round's verdict (realm
+/// @nick/craft, node #1054). Asked more than that round covered, it reads the whole diff, at the
+/// depth asked.
 #[test]
-fn a_period_on_an_unchanged_head_keeps_the_depth_asked() {
+fn a_period_on_an_unchanged_head_reads_nothing_or_all_at_the_depth_asked() {
+    let repo = fixture(true);
+    let runs = tempfile::tempdir().unwrap();
+    let runs = runs.path();
+    let every = |name| StartOptions {
+        full_every: 2,
+        ..at(repo.path(), runs, name)
+    };
+    let (_, first) = run(&every("r1"));
+    let done = step::start(&every("same")).unwrap();
+    assert_eq!(done["done"], json!(true), "{done}");
+    let kept = &done["reReview"]["unchanged"];
+    assert_eq!(kept["verdict"], first["verdict"], "{done}");
+    assert_eq!(kept["round"], json!(1), "{done}");
+    assert_eq!(done["reReview"].get("lightened"), None, "{done}");
+
+    let (started, done) = run(&StartOptions {
+        strict: true,
+        ..every("r2")
+    });
+    assert_eq!(done["reReview"]["scope"], json!("rescan"), "{done}");
+    let why = done["reReview"]["rescan"].as_str().unwrap();
+    assert!(why.contains("without strict mode"), "{why}");
+    assert_full(&started, &done, &runs.join("r2"));
+}
+
+/// The round the period lowered read at light depth, whatever was asked of it: a full run on its
+/// head reads, one asked light is answered by it.
+#[test]
+fn a_full_run_on_the_head_of_a_round_the_period_lowered_reads_it_all() {
     let repo = fixture(true);
     let runs = tempfile::tempdir().unwrap();
     let runs = runs.path();
@@ -65,16 +97,23 @@ fn a_period_on_an_unchanged_head_keeps_the_depth_asked() {
         ..at(repo.path(), runs, name)
     };
     run(&every("r1"));
-    let (started, done) = run(&every("r2"));
+    fix(repo.path(), 2);
+    let (_, lowered) = run(&every("r2"));
+    assert_eq!(lowered["reReview"]["lightened"], json!(true), "{lowered}");
+    let light = step::start(&StartOptions {
+        light: true,
+        ..every("light")
+    })
+    .unwrap();
+    assert_eq!(light["done"], json!(true), "{light}");
+    assert_eq!(light["reReview"]["unchanged"]["round"], json!(2), "{light}");
+
+    let (started, done) = run(&every("r3"));
     assert_eq!(done["reReview"]["scope"], json!("rescan"), "{done}");
-    assert!(
-        done["reReview"]["rescan"]
-            .as_str()
-            .unwrap()
-            .starts_with("nothing changed since the prior round's head"),
-        "{done}"
-    );
-    assert_full(&started, &done, &runs.join("r2"));
+    let why = done["reReview"]["rescan"].as_str().unwrap();
+    assert!(why.contains("at light depth"), "{why}");
+    assert_full(&started, &done, &runs.join("r3"));
+    assert_eq!(done["verdict"], json!("Approve"), "{done}");
 }
 
 /// Uncommitted edits on the prior round's head are no change of the head: the period reads the whole

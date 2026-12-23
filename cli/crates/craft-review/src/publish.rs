@@ -154,7 +154,8 @@ fn post_sorted(
         sorting.defects.iter().partition(|d| !d.file.is_empty());
     let mut posted = if with_file.is_empty() {
         Posted {
-            reason: "no defect to post".into(),
+            reason: crate::rereview::unchanged::not_posted(&run.chain)
+                .unwrap_or_else(|| "no defect to post".into()),
             ..Posted::default()
         }
     } else if run.diff.dirty {

@@ -4,6 +4,8 @@ use std::path::{Path, PathBuf};
 
 use serde_json::Value;
 
+use crate::chain::depth::{LENSES, lens_choice};
+use crate::chain::hash;
 use crate::gate::GateSetup;
 use crate::memory::Memory;
 use crate::publish::PostSetup;
@@ -31,6 +33,8 @@ pub struct StartOptions {
     /// Every this-many-th round of a chain reviews the whole diff again; 0, never. With 2 or more,
     /// after a finished round and with commits since its head, that re-read runs light whatever
     /// `light` asks ([`crate::rereview::Chain::lowers_depth`]); otherwise the depth asked stands.
+    /// Of 2 or more, with nothing new since that round, it waits for one with something new; 1
+    /// reads the whole diff every time.
     pub full_every: u32,
     /// The agent budget of the lens rounds (`--lens-agents`): a later round whose lens tasks would
     /// take the rounds past it is not bought; `None`, the first round's lens tasks plus those of
@@ -122,6 +126,9 @@ pub struct StartOptions {
     /// run's worktree itself; `None`, the Claude Code plugin's review engine drives them through
     /// `start` and `submit`, its task agents in the session's directory.
     pub runtime: Option<String>,
+    /// The models that host was told to run the tasks on, as the driver names them; `None`, none
+    /// were named, or the driver of the steps does not say.
+    pub models: Option<String>,
     /// The command that drives the run when the binary does, for the resume lines the run names
     /// ([`crate::state::RunState::driven`]); its host binary as given, which the start roots in
     /// the repository the run's tasks start in ([`craft_step::stop::Driven::rooted`]).
@@ -148,6 +155,126 @@ impl StartOptions {
             .recalling(self.recall, self.recall_degraded.as_deref())
     }
 
+    /// How the run in `cwd` is asked to read, over `profiles`, for the rounds before it to be judged
+    /// by (realm @nick/craft, node #1054). Every option is named here, with no `..`: a new one does
+    /// not compile until it is put in one of the three groups, so none is silently taken as read.
+    pub(super) fn depth(
+        &self,
+        cwd: &Path,
+        profiles: &[crate::profile::Profile],
+    ) -> crate::chain::Depth {
+        let Self {
+            // Ordered: the branch's rounds must have read no less.
+            light,
+            strict,
+            all_lenses,
+            unit_scope,
+            extra_lenses,
+            optional,
+            gate,
+            gate_from,
+            mutants,
+            // Ordered by the commits themselves, which `rereview::unchanged` compares: how far back
+            // the run reads, and whether it leaves out what a merge brought.
+            base: _,
+            delta: _,
+            // Equal: what else decides what is read, or by what.
+            lenses,
+            lenses_unread,
+            allowed,
+            allowed_unread,
+            project,
+            project_unread,
+            sources,
+            lens_agents,
+            craft_root,
+            craft_version,
+            runtime,
+            models,
+            recall,
+            recall_degraded,
+            // Equal too, compared apart: the records one by one (`chain::cover::given`), the path as
+            // part of the chain's key.
+            prior_decisions: _,
+            path: _,
+            // No effect on what is read of the commit the run stands on. The directories it works
+            // in; `session` among them, where a light pass finds the repository's own reviewers: a
+            // known limit, `docs/cli.md` names it.
+            cwd: _,
+            run_dir: _,
+            runs: _,
+            session: _,
+            worktrees: _,
+            // Whether there is a round to build on, and which.
+            fresh: _,
+            full_every: _,
+            nested: _,
+            pr: _,
+            chain_gh: _,
+            // What the report says beside the reading.
+            allowed_from: _,
+            allowed_from_unread: _,
+            // Publishing, resuming and stopping.
+            comment: _,
+            driven: _,
+            cancel: _,
+        } = self;
+        // A gate handed on from the launching run has no mutants of its own, nor any other host
+        // than a Unix one.
+        let own_gate = gate.is_some() && gate_from.is_none();
+        let mutants = mutants
+            .as_ref()
+            .filter(|m| cfg!(unix) && own_gate && !m.off);
+        let (points, graph, graph_there) = profiled(cwd, sources.as_ref());
+        let same = [
+            (
+                LENSES,
+                hash(&(
+                    lens_choice(lenses, allowed.as_deref()),
+                    lenses_unread,
+                    allowed_unread,
+                )),
+            ),
+            (
+                "with other project properties in the reviewer's profile",
+                hash(&(project, project_unread)),
+            ),
+            (
+                "with other integration points in the reviewer's profile",
+                points,
+            ),
+            ("with another code graph", graph),
+            (
+                "on another agent budget of the lens rounds (`--lens-agents`)",
+                hash(lens_agents),
+            ),
+            (
+                "with another version or copy of craft",
+                hash(&(env!("CARGO_PKG_VERSION"), craft_version, craft_root)),
+            ),
+            ("on another host", hash(runtime)),
+            ("on other models", hash(models)),
+            (
+                "with another recall of the project's memory (`--no-recall`, `--recall-degraded`)",
+                hash(&(recall, recall_degraded.is_some())),
+            ),
+        ];
+        crate::chain::Depth {
+            light: *light,
+            strict: *strict,
+            all_lenses: *all_lenses,
+            unit_scope: *unit_scope,
+            extra: crate::extra::request(extra_lenses.as_deref(), *light).agents,
+            optional: crate::optional::request(optional.as_deref(), profiles).0,
+            gate: gate.is_some() || gate_from.is_some(),
+            mutants: mutants.map_or(0, |m| m.budget.as_secs()),
+            sources: true,
+            graph: graph_there,
+            resumed: false,
+            same: same.map(|(how, by)| (how.to_owned(), by)).into(),
+        }
+    }
+
     /// Where earlier runs are looked for: `runs`, else the run directory's parent.
     pub(super) fn runs_or_parent(&self) -> Option<PathBuf> {
         self.runs
@@ -165,3 +292,24 @@ impl StartOptions {
         }
     }
 }
+
+/// The digests of the integration points and of the code graph a run in `cwd` finds through
+/// `sources`, and whether there is a graph for it to ask: one the profile records as answering, or,
+/// when it records none, the program a review looks for then, there to be run.
+fn profiled(cwd: &Path, sources: Option<&SourcesSetup>) -> (String, String, bool) {
+    let profile = sources.map(|s| crate::sources::profile(cwd, s));
+    let profile = profile.as_ref().map(|p| p.as_ref().map(Option::as_ref));
+    let points = profile.map(|p| p.map(|p| p.map_or(&[][..], |p| &p.integrations)));
+    let graph = profile.map(|p| p.map(|p| p.and_then(|p| p.code_graph.as_ref())));
+    let there = match graph {
+        Some(Ok(Some(g))) => g.asked(),
+        Some(Ok(None)) => sources.is_some_and(|s| crate::consumers::there(&s.code_graph)),
+        Some(Err(_)) | None => false,
+    };
+    let cached = sources.map(|s| s.cache.is_ok());
+    let graph = hash(&(graph, sources.map(|s| &s.code_graph)));
+    (hash(&(points, cached)), graph, there)
+}
+
+#[cfg(test)]
+mod tests;

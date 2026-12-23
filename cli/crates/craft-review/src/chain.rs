@@ -12,6 +12,12 @@ use serde::{Deserialize, Serialize};
 use crate::git;
 use crate::ledger::LedgerRow;
 
+pub mod cover;
+pub mod depth;
+
+pub use cover::Covered;
+pub use depth::Depth;
+
 /// The round record's format; a record of another format is not read as a round.
 const ROUND_VERSION: u32 = 1;
 /// The format of an incomplete round's record: a binary that knows only [`ROUND_VERSION`] skips
@@ -69,6 +75,11 @@ pub struct RoundRecord {
     /// none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub read: Option<crate::read::Read>,
+    /// What the chain's rounds covered up to this one, which a run nothing changed before inherits
+    /// the verdict by; in an incomplete round's record, what those before it did. Absent in a
+    /// record written before it, whose verdict no run inherits (realm @nick/craft, node #1054).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub covered: Option<Covered>,
     /// The open findings of an earlier round this run named and left no rows of, which the next
     /// run names again until a finished round has (realm @nick/craft, node #1059): in an
     /// incomplete round's record, those of a round left off `HEAD`'s history; in a restart
@@ -458,8 +469,17 @@ pub fn record(
         from: String::new(),
         carry_from: String::new(),
         read: None,
+        covered: None,
         not_carried: None,
     }
+}
+
+/// The digest of `value` as JSON.
+pub(crate) fn hash(value: &impl Serialize) -> String {
+    use sha2::Digest as _;
+    let text = serde_json::to_string(value).unwrap_or_default();
+    let bytes = sha2::Sha256::digest(text.as_bytes());
+    bytes.iter().map(|b| format!("{b:02x}")).collect()
 }
 
 #[cfg(test)]

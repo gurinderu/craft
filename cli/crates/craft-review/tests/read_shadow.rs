@@ -95,11 +95,26 @@ fn run_as(repo: &Path, runs: &Path, name: &str, asked: Asked<'_>) -> (Value, Vec
     drive(&dir, s, asked.intent)
 }
 
-/// The shadow of the second of two rounds on one head, the second asked `second`.
+/// Marks the round in `<runs>/<name>` as one that ended INCOMPLETE over the whole branch: a round
+/// on its head after it reads the whole diff again, where a round with nothing changed since a
+/// finished one runs no lens at all (realm @nick/craft, node #1054).
+fn whole_again(runs: &Path, name: &str) {
+    let mut link = round_json(runs, name);
+    link["version"] = json!(2);
+    link["incomplete"] = json!(true);
+    let path = runs.join(name).join("round.json");
+    std::fs::write(path, link.to_string()).unwrap();
+}
+
+/// The shadow of the second of two rounds on one head, the first finished, the second asked
+/// `second`: the same ask again is made to read by [`whole_again`].
 fn second_round(second: Asked<'_>) -> Value {
     let repo = fixture(true);
     let runs = tempfile::tempdir().unwrap();
     run(repo.path(), runs.path(), "r1", 0);
+    if !second.strict {
+        whole_again(runs.path(), "r1");
+    }
     let (done, _) = run_as(repo.path(), runs.path(), "r2", second);
     done["narrowedShadow"].clone()
 }
@@ -187,6 +202,7 @@ fn a_same_head_repeat_says_what_it_would_skip_and_runs_every_lens() {
     let repo = fixture(true);
     let runs = tempfile::tempdir().unwrap();
     let (_, first) = run(repo.path(), runs.path(), "r1", 0);
+    whole_again(runs.path(), "r1");
     // A re-review's framing differs from a first review's, and frames the same read.
     let (done, second) = run(repo.path(), runs.path(), "r2", 0);
     assert_eq!(first.len(), second.len(), "no lens skipped: {second:?}");
@@ -245,6 +261,7 @@ fn a_prior_round_without_a_read_holds_the_shadow_full() {
     let mut old = round_json(runs.path(), "r1");
     old.as_object_mut().unwrap().remove("read");
     std::fs::write(&path, old.to_string()).unwrap();
+    whole_again(runs.path(), "r1");
     let (done, _) = run(repo.path(), runs.path(), "r2", 0);
     let shadow = &done["narrowedShadow"];
     assert_eq!(
@@ -265,6 +282,9 @@ fn a_scheduled_rescan_stays_full() {
     let repo = fixture(true);
     let runs = tempfile::tempdir().unwrap();
     run(repo.path(), runs.path(), "r1", 2);
+    // The period waits for a round with something new (realm @nick/craft, node #1054).
+    std::fs::write(repo.path().join("src/lib.rs"), "pub fn f() -> u8 { 2 }\n").unwrap();
+    common::git(repo.path(), &["commit", "-qam", "fix: f"]);
     let (done, _) = run(repo.path(), runs.path(), "r2", 2);
     let shadow = &done["narrowedShadow"];
     assert_eq!(shadow["pairs"], 0, "{shadow}");

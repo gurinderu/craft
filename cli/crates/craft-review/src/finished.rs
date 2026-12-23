@@ -57,7 +57,8 @@ pub(crate) fn step(dir: &Path, run: &RunState, verdict: &str) -> Value {
 /// and a stopped run's record name too: a run stopped and resumed files a record per part, each
 /// saying the round it stood in, not a first review's.
 pub(crate) fn name_chain(step: &mut Value, run: &RunState) {
-    let delta = run.context.re_review.is_delta(run.delta);
+    // A round nothing changed before read no fixes: its verdict is the whole chain's.
+    let delta = run.context.re_review.is_delta(run.delta) && run.chain.unchanged.is_none();
     let chain = json!({
         "round": run.chain.round.max(1), "lensScope": if delta { "delta" } else { "full" },
         "head": run.diff.head, "base": base(run), "path": run.context.scope,
@@ -145,6 +146,11 @@ fn re_review(run: &RunState) -> Value {
         }
         if c.prior.as_ref().is_some_and(|p| p.incomplete) {
             obj.insert("priorIncomplete".into(), json!(true));
+        }
+        // Nothing changed since the prior round: no lens ran, its verdict stood (realm
+        // @nick/craft, node #1054).
+        if let Some(u) = &c.unchanged {
+            obj.insert("unchanged".into(), json!(u));
         }
         // The periodic re-read ran light, not at the full depth asked (realm @nick/craft, node #1057).
         if c.lightened {

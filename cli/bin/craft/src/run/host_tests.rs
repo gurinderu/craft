@@ -22,6 +22,21 @@ fn host(kind: HostKind) -> Host {
     }
 }
 
+/// A run is known by the models it was told, and by pi's thinking level with none: a host left to
+/// its own model says none.
+#[test]
+fn a_host_names_the_models_it_was_told_and_none_of_its_own() {
+    let one = host(HostKind::Codex);
+    let mut other = host(HostKind::Codex);
+    assert_eq!(one.named_models(), other.named_models());
+    other.models.insert("sonnet".into(), "big".into());
+    assert_ne!(one.named_models(), other.named_models());
+    other.models.clear();
+    assert!(other.named_models().is_some_and(|m| m.contains("high")));
+    other.thinking.clear();
+    assert_eq!(other.named_models(), None);
+}
+
 fn task(dir: &Path, prompt: &str) -> Task {
     std::fs::write(dir.join("t.md"), prompt).unwrap();
     std::fs::write(dir.join("t.schema.json"), r#"{"type": "object"}"#).unwrap();

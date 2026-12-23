@@ -304,7 +304,12 @@ fn rescan_diff(
 }
 
 /// What the run's lenses review: the branch's diff on a first review or a re-scan, else the fix
-/// commits since the prior round's head — the whole diff again when nothing changed since it.
+/// commits since the prior round's head — none when nothing changed since it and the branch's rounds
+/// covered what the run asks, which the chain then names ([`super::unchanged`]): the run hands out
+/// no task and that round's verdict stands. Nothing changed but not all of it covered is a re-scan;
+/// under a red gate handed to the run, one of the change it judged, which ends there.
+/// `fullEvery` of 1 reads the whole diff whatever changed; of 2 or more, its period waits for a
+/// round with something new.
 /// When `delta_base` is true (`--delta` with an explicit `--base`), a re-scan reads the true whole
 /// branch against origin's default branch rather than the delta range.
 ///
@@ -323,13 +328,25 @@ pub fn scope(
     if chain.rescan.is_some() {
         return rescan_diff(cwd, chain, branch, delta_base, cancel);
     }
+    if chain.period == 1 {
+        chain.rescan = Some(period_why(1, prior, false));
+        return rescan_diff(cwd, chain, branch, delta_base, cancel);
+    }
     let scope = Some(chain.scope.as_str()).filter(|s| !s.is_empty());
     let delta = git::read_diff(cwd, Some(prior.read_from()), scope)?;
     if delta.files.is_empty() {
-        chain.rescan = Some("nothing changed since the prior round's head, so there were no fix commits to review on their own".into());
-        return rescan_diff(cwd, chain, branch, delta_base, cancel);
-    }
-    if chain.period > 0 {
+        if let Some(red) = super::unchanged::red_handed(chain, &branch) {
+            chain.rescan = Some(red);
+            return Ok((branch, ReScope::Rescan, None));
+        }
+        match super::unchanged::of(cwd, chain, prior, (&branch, delta_base)) {
+            Ok(unchanged) => chain.unchanged = Some(unchanged),
+            Err(why) => {
+                chain.rescan = Some(why);
+                return rescan_diff(cwd, chain, branch, delta_base, cancel);
+            }
+        }
+    } else if chain.period > 0 {
         // The heads, not the delta: uncommitted edits, or a start before the prior's head, fill the
         // delta on an unchanged head.
         chain.periodic = delta.head != prior.head;

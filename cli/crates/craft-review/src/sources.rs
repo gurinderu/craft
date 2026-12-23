@@ -68,6 +68,12 @@ impl Sources {
     pub fn is_empty(&self) -> bool {
         *self == Self::default()
     }
+
+    /// Whether every integration point has its source, the profile that names them read.
+    #[must_use]
+    pub fn all_prepared(&self) -> bool {
+        self.skipped.is_empty() && self.prepared.len() == self.systems.len()
+    }
 }
 
 /// Where a run finds its integration points and puts their sources.
@@ -98,14 +104,21 @@ pub fn cache_root(set: Option<&str>, home: Option<&Path>) -> Result<PathBuf, Str
 
 pub(crate) use craft_step::left::chain;
 
+/// The reviewer's profile of the repository at `cwd`, `None` when there is none; `Err`, why it
+/// could not be read.
+pub(crate) fn profile(
+    cwd: &Path,
+    setup: &SourcesSetup,
+) -> Result<Option<project::ProjectProfile>, String> {
+    let (path, _) = project::profile_path(&setup.projects, cwd).map_err(|e| chain(&e))?;
+    project::load(&path).map_err(|e| chain(&e))
+}
+
 /// The sources of the integration points the profile of the repository at `cwd` names; nothing
 /// when it has none. A profile that cannot be read is named, and the review goes on without.
 #[must_use]
 pub fn for_repo(cwd: &Path, setup: &SourcesSetup) -> Sources {
-    let loaded = project::profile_path(&setup.projects, cwd)
-        .map_err(|e| chain(&e))
-        .and_then(|(path, _)| project::load(&path).map_err(|e| chain(&e)));
-    match loaded {
+    match profile(cwd, setup) {
         Ok(Some(p)) => prepare(
             &p.integrations,
             setup.cache.as_deref().map_err(String::as_str),

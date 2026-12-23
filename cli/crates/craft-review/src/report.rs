@@ -140,7 +140,8 @@ pub fn verdict_line(state: &RunState, verdict: &str) -> String {
     } else {
         line
     };
-    if state.light {
+    // A round that ran no lens because nothing changed is no light pass of anything.
+    if state.light && state.chain.unchanged.is_none() {
         light::mark(&line, state.chain.lightened)
     } else {
         line
@@ -474,7 +475,7 @@ pub fn markdown(state: &RunState, verdict: &str) -> String {
             out.push_str(&format!("- {}\n", one_line(n)));
         }
     }
-    if state.light {
+    if state.light && state.chain.unchanged.is_none() {
         out.push_str(&light::section(state));
     }
     out.push_str(&crate::extra::section(state));
@@ -532,7 +533,7 @@ pub fn capped(state: &RunState) -> Vec<String> {
 /// The host's notes, the rubric skills no path was found for, a recall that may not have read the
 /// store (its query failed, its agent died or gave no list or could not reach the pinned backend,
 /// its answer was truncated, or the launcher's recall was so), the gate's
-/// unread changed lines, a mutants run that fell short of a whole answer, then the CONSUMERS lines no lens marked per line and no seam pass read (realm @nick/craft, node #531).
+/// unread changed lines, a mutants run that fell short of what it was to run, then the CONSUMERS lines no lens marked per line and no seam pass read (realm @nick/craft, node #531).
 #[must_use]
 pub fn degraded_notes(state: &RunState) -> Vec<String> {
     let mut notes = state.degraded.clone();

@@ -119,6 +119,7 @@ pub fn start(opts: &StartOptions) -> Result<Value, Error> {
         opts.chain_lookup(dir),
     )?;
     chain.worktree = laid.map(|l| l.line);
+    keep_ask(&mut chain, &cwd, opts, &profiles);
     let pr_note = chain.worktree.clone().into_iter().chain(pr_note);
     let resolved = resolve_scope(&cwd, &mut chain, branch_diff, opts)?;
     let (diff, re_review) = (resolved.diff, resolved.re_review);
@@ -206,6 +207,15 @@ pub fn start(opts: &StartOptions) -> Result<Value, Error> {
     )?;
     run.tasks.extend(adjudicators);
     first_step(dir, &mut run)
+}
+
+/// Keeps in `chain` what the run is asked and the tree in `cwd` it starts beside, which decide
+/// whether an earlier round answers it (realm @nick/craft, node #1054).
+fn keep_ask(chain: &mut rereview::Chain, cwd: &Path, opts: &StartOptions, profiles: &[Profile]) {
+    chain.depth = Some(opts.depth(cwd, profiles));
+    chain.given = crate::chain::cover::given(&opts.memory());
+    chain.untracked = crate::git::untracked(cwd).unwrap_or_default();
+    chain.gate_from.clone_from(&opts.gate_from);
 }
 
 /// Builds the [`PromptContext`] for a new run.
@@ -395,8 +405,13 @@ fn prepare_or_end(
 
 /// The coverage exit of a new `run` over `profiles`, `based` when its base was given or it
 /// re-reviews; a runbook the signal could not read holds a run that would end with nothing to
-/// review at Warning: what went unread is no approval.
+/// review at Warning: what went unread is no approval. A run with nothing changed since the round
+/// it builds on ends at that round's verdict instead, at most Warning (realm @nick/craft, node
+/// #1054).
 fn coverage_exit(run: &RunState, profiles: &[Profile], based: bool) -> Option<coverage::Exit> {
+    if let Some(exit) = rereview::unchanged::exit(&run.chain) {
+        return Some(exit);
+    }
     let exit = coverage::exit(
         &run.diff,
         run.tracks.len(),
@@ -483,7 +498,11 @@ fn repo_of(opts: &StartOptions) -> Result<std::path::PathBuf, StepError> {
 /// found, so nothing to post).
 fn first_step(dir: &Path, run: &mut RunState) -> Result<Value, Error> {
     if run.tasks.is_empty() {
-        if run.exit.is_some() {
+        if run.chain.unchanged.is_some() {
+            // Nothing changed since the prior round: no memory judge either, its findings carried
+            // as it left them (realm @nick/craft, node #1054).
+            crate::phases::finish(dir, run)?;
+        } else if run.exit.is_some() {
             settle_memory(dir, run)?;
         } else {
             // No scout to wait on: the reviewer's allowed list names no lens of any part (realm
@@ -572,6 +591,9 @@ pub fn submit_with(
     keep_base(&mut run);
     if said.resume || (run.stopped.is_some() && said.limit.is_none()) {
         crate::resume::unmoved(&run)?;
+        if let Some(depth) = &mut run.chain.depth {
+            depth.resumed = true;
+        }
     }
     if run.stopped.is_some() && said.limit.is_some() {
         return stop::step(dir, &run);

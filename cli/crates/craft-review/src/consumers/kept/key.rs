@@ -119,6 +119,13 @@ pub(super) fn located(
         .find(|p| p.is_file())
 }
 
+/// Whether the program `tool` names is there to be run; it is not run to see.
+#[must_use]
+pub fn there(tool: &str) -> bool {
+    located(tool, std::env::var_os("PATH"), std::env::consts::EXE_SUFFIX)
+        .is_some_and(|p| p.is_file())
+}
+
 /// The name `key` is kept and locked under: the digest of all it holds.
 pub(super) fn digest(key: &Key) -> String {
     let json = serde_json::to_string(key).unwrap_or_default();

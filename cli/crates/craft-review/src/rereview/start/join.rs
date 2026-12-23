@@ -106,6 +106,10 @@ pub(super) fn join(cwd: &Path, chain: &mut Chain, prior: Prior, full_every: u32)
     let base = covered_base(&record, &since, &carry_from);
     let mut quiet = quiet_deferrals(cwd, &record.ledger);
     quiet.extend(super::super::covered::quiet(cwd, &base, &record.ledger));
+    let edited = record
+        .covered
+        .as_ref()
+        .is_some_and(|c| c.ledger != chain::cover::digest(&record.ledger));
     chain.prior_read = record.read;
     chain.prior = Some(PriorRun {
         dir: dir.display().to_string(),
@@ -115,6 +119,8 @@ pub(super) fn join(cwd: &Path, chain: &mut Chain, prior: Prior, full_every: u32)
         incomplete: record.incomplete,
         since,
         carry_from,
+        covered: record.covered,
+        edited,
     });
     take_ledger(chain, record.ledger, &quiet);
 }
