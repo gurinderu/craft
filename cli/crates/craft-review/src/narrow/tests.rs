@@ -4,16 +4,18 @@ use std::path::Path;
 use serde_json::{Value, json};
 
 use super::filed::lost;
-use super::start::Ground;
+use super::start::{Ground, begin};
 use super::{LensRead, LensReads, Narrow, Start, lines};
 use crate::chain::Depth;
+use crate::chain::cover::Given;
 use crate::consumers::{Consumers, Listed};
+use crate::git::Diff;
 use crate::git::across::Across;
 use crate::git::tests::git;
 use crate::plan::Plan;
 use crate::profile::Profile;
 use crate::prompts::{PromptContext, ReScope};
-use crate::rereview::{Chain, Fate, take_unjudged};
+use crate::rereview::{Chain, Fate, PriorRun, take_unjudged};
 use crate::rounds::Dispatch;
 use crate::state::{RunState, STATE_VERSION};
 use crate::units::Slice;
@@ -402,4 +404,75 @@ fn the_report_names_the_lenses_of_the_profile_alone() {
         "",
         "every lens read the whole range as ever"
     );
+}
+
+/// One change to what a run starts from.
+type Edit = fn(&mut Chain, &mut Diff);
+
+/// What holds every lens of a round after an incomplete one to the whole range, whatever each read.
+#[test]
+fn a_round_leans_on_the_incomplete_one_before_only_when_nothing_holds_it() {
+    let chain = || Chain {
+        prior: Some(PriorRun {
+            round: 1,
+            incomplete: true,
+            ..PriorRun::default()
+        }),
+        untracked: "u".into(),
+        given: Some(Given::default()),
+        prior_lens_reads: Some(LensReads {
+            untracked: "u".into(),
+            given: Some(Given::default()),
+            ..LensReads::default()
+        }),
+        ..Chain::default()
+    };
+    let begun = |edit: &dyn Fn(&mut Chain, &mut Diff)| {
+        let (mut chain, mut diff) = (chain(), run(Path::new("/r"), "h").diff);
+        edit(&mut chain, &mut diff);
+        begin(&mut chain, &diff)
+    };
+    let free = begun(&|_, _| ());
+    assert_eq!((free.held(), free.prior.is_some()), (None, true));
+    let finished = begun(&|c, _| c.prior.as_mut().unwrap().incomplete = false);
+    assert!(
+        finished.is_empty(),
+        "a finished round leaves nothing to lean on"
+    );
+
+    let holds: [(Edit, &str); 8] = [
+        (|c, _| c.prior_lens_reads = None, "round 1 was stopped"),
+        (
+            |c, _| c.prior.as_mut().unwrap().joined = true,
+            "`fresh` was asked",
+        ),
+        (|c, _| c.period = 3, "is due (fullEvery=3)"),
+        (|c, _| c.release = true, "a release is reviewed whole"),
+        (
+            |_, d| {
+                d.across = Some(Across {
+                    synthetic: "s".into(),
+                    ..Across::default()
+                });
+            },
+            "across a merge of the trunk",
+        ),
+        (
+            |c, _| c.prior_lens_reads.as_mut().unwrap().depth.resumed = true,
+            "stopped and resumed",
+        ),
+        (|c, _| c.untracked = "v".into(), "the untracked files"),
+        (
+            |c, _| {
+                c.untracked.clear();
+                c.prior_lens_reads.as_mut().unwrap().untracked.clear();
+            },
+            "the untracked files",
+        ),
+    ];
+    for (edit, why) in holds {
+        let n = begun(&edit);
+        assert!(n.held().is_some_and(|h| h.contains(why)), "{why}: {n:?}");
+        assert!(n.prior.is_none(), "{why}");
+    }
 }
