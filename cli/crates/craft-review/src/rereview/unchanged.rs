@@ -76,7 +76,7 @@ fn kept(chain: &Chain, prior: &PriorRun, covered: &Covered) -> Unchanged {
         round: prior.round,
         head: prior.head.clone(),
         verdict: covered.verdict.clone(),
-        gaps: read.map(|r| r.capped.clone()).unwrap_or_default(),
+        gaps: read.map_or_default(|r| r.capped.clone()),
     }
 }
 
