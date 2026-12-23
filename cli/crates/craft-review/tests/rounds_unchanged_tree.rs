@@ -411,32 +411,48 @@ fn with_a_dead_lens(run: &Path, mut s: Value) -> Value {
     s
 }
 
-/// A round resumed after a stop may have been read by another host, model or version of craft than
-/// the one it was started by, and nor is it vouched for by a round of fixes after it.
-#[test]
-fn a_round_stopped_and_resumed_is_read_again() {
-    let repo = repo();
-    let runs = tempfile::tempdir().unwrap();
-    let r1 = at(repo.path(), runs.path(), "r1");
-    step::start(&r1).unwrap();
+/// Starts the run `asked`, stops it on a limit, and drives it on to its end after a resume, or a
+/// plain submit.
+fn stopped_and_resumed(asked: &StartOptions, resume: bool) {
+    step::start(asked).unwrap();
     let limit = step::Said {
         limit: Some("You've hit your limit"),
         ..step::Said::default()
     };
-    step::submit_with(&r1.run_dir, None, &limit).unwrap();
-    let resume = step::Said {
-        resume: true,
+    step::submit_with(&asked.run_dir, None, &limit).unwrap();
+    let on = step::Said {
+        resume,
         ..step::Said::default()
     };
-    let s = step::submit_with(&r1.run_dir, None, &resume).unwrap();
-    drive(&r1.run_dir, s, &[]);
-    read_again(&at(repo.path(), runs.path(), "r2"), RESUMED);
-    commit(repo.path(), "src/lib.rs", FIXED);
-    clean_round(&at(repo.path(), runs.path(), "r3"));
-    let whole = at(repo.path(), runs.path(), "r4");
-    let s = read_again(&whole, RESUMED);
-    drive(&whole.run_dir, s, &[]);
-    ended_at_once(&step::start(&at(repo.path(), runs.path(), "r5")).unwrap());
+    let s = step::submit_with(&asked.run_dir, None, &on).unwrap();
+    drive(&asked.run_dir, s, &[]);
+}
+
+/// A round resumed after a stop may have been read by another host, model or version of craft than
+/// the one it was started by: neither it nor a round of fixes after or before it answers a run.
+#[test]
+fn a_round_stopped_and_resumed_is_read_again() {
+    for (resume, first) in [(true, true), (false, false)] {
+        let repo = repo();
+        let runs = tempfile::tempdir().unwrap();
+        let start = |name: &str| at(repo.path(), runs.path(), name);
+        if first {
+            stopped_and_resumed(&start("r1"), resume);
+            read_again(&start("again"), RESUMED);
+        } else {
+            clean_round(&start("r1"));
+        }
+        commit(repo.path(), "src/lib.rs", FIXED);
+        if first {
+            clean_round(&start("r2"));
+        } else {
+            stopped_and_resumed(&start("r2"), resume);
+        }
+        let whole = start("r3");
+        let s = read_again(&whole, RESUMED);
+        drive(&whole.run_dir, s, &[]);
+        ended_at_once(&step::start(&start("r4")).unwrap());
+    }
 }
 
 const RESUMED: &str = "a round of the branch was stopped and resumed";

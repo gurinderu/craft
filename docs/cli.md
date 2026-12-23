@@ -63,7 +63,8 @@ no round of its own. It does so only when all of this holds:
   points and code graph, `--lens-agents`, the host, the models named to it (`--models`, `--thinking` or their
   variables; a host left to its own model is not asked which that is, so after changing it, or the models of a Claude
   Code session, `--fresh` reads again), the version and copy of craft, `--no-recall`, `--recall-degraded`;
-  a round stopped and resumed counts as read by others;
+  a round stopped and resumed counts as read by others, but one another host went on with by plain `submit`s, with no
+  stop and no `--resume`, is not told apart;
 - each of them was given the same `--prior-decisions`: a record added, edited or withdrawn is a difference, one a round
   recalled for itself is not;
 - no finding was edited in that round's link since.
