@@ -211,6 +211,30 @@ fn a_given_record_the_store_holds_in_other_words_is_no_new_one() {
     ended_at_once(&step::start(&given("r2")).unwrap());
 }
 
+/// A record a round recalled for itself was never given, so a run given none withdraws nothing.
+#[test]
+fn a_record_a_round_recalled_for_itself_is_no_withdrawn_one() {
+    let repo = repo();
+    let runs = tempfile::tempdir().unwrap();
+    let recall = json!({
+        "backend": "repo", "why": "the .craft/memory directory",
+        "decisions": [{
+            "id": "decision-0123456789", "kind": "decision", "title": "g is unnamed on purpose",
+            "body": "the caller wants it", "scope": "src/other.rs", "status": "active",
+            "date": "2026-05-01"
+        }]
+    });
+    let recalling = |name: &str| StartOptions {
+        recall: true,
+        ..at(repo.path(), runs.path(), name)
+    };
+    let first = step::start(&recalling("r1")).unwrap();
+    common::remembered::drive(&runs.path().join("r1"), first, &[], &recall);
+    let state = std::fs::read_to_string(runs.path().join("r1/state.json")).unwrap();
+    assert!(state.contains("g is unnamed on purpose"), "recalled");
+    ended_at_once(&step::start(&recalling("r2")).unwrap());
+}
+
 #[test]
 fn asked_to_comment_an_unchanged_round_posts_nothing_and_names_the_run_to_publish() {
     let repo = repo();

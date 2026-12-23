@@ -74,6 +74,10 @@ pub fn drive(run: &Path, mut s: Value, first: &[Value]) -> Value {
                 lens("x", &[])
             } else if id.starts_with("dedup-") {
                 json!({"groups": []})
+            } else if id == "memory-recall" {
+                super::remembered::nothing()
+            } else if id.starts_with("critic-") {
+                json!({"missingLenses": [], "notes": "coverage complete"})
             } else if id.starts_with("adjudicate-") {
                 json!({"status": "still-open", "currentLine": 1, "note": "", "invariant": "i", "attack": ""})
             } else {

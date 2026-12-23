@@ -78,6 +78,14 @@ impl Host {
             server.shutdown().await;
         }
     }
+
+    /// The model each tier was told to run on, with pi's thinking levels; `None`, no model was
+    /// named: the host runs its own, which craft does not see.
+    pub(crate) fn named_models(&self) -> Option<String> {
+        let named = !self.models.is_empty() || !self.thinking.is_empty();
+        named.then(|| format!("{:?} {:?}", self.models, self.thinking))
+    }
+
     /// The host as the log and the notes name it.
     pub(crate) fn name(&self) -> &'static str {
         match self.kind {

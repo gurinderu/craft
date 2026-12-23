@@ -1,8 +1,12 @@
+use std::collections::BTreeMap;
+
 use serde_json::json;
 
-use super::{Depth, MIXED, composition};
+use super::{Depth, LENSES, MIXED, lens_choice};
+use crate::chain::hash;
 use crate::composition::State;
 use crate::gate::mutants::Answer;
+use crate::gate::{Status, Track};
 use crate::state::{RunState, STATE_VERSION};
 
 /// A round that read everything a run can ask.
@@ -12,15 +16,20 @@ pub(in crate::chain) fn deepest() -> Depth {
         strict: true,
         all_lenses: true,
         unit_scope: true,
-        composition: "c".into(),
         extra: vec!["a".into(), "b".into()],
         optional: vec!["o".into(), "p".into()],
         gate: true,
         mutants: 600,
+        same: same(&[(LENSES, "c"), ("on another host", "h")]),
     }
 }
 
-/// A finished run over `m..h` asked [`deepest`], whose gate ran and came out unknown.
+fn same(of: &[(&str, &str)]) -> BTreeMap<String, String> {
+    let own = |(how, by): &(&str, &str)| ((*how).to_owned(), (*by).to_owned());
+    of.iter().map(own).collect()
+}
+
+/// A finished run over `m..h` asked [`deepest`], whose gate had no part to judge.
 pub(in crate::chain) fn run() -> RunState {
     let mut s: RunState = serde_json::from_value(json!({
         "version": STATE_VERSION,
@@ -40,13 +49,7 @@ pub(in crate::chain) fn run() -> RunState {
 fn each_ask_a_depth_did_not_reach_is_named_and_a_deeper_one_meets_them_all() {
     let deep = deepest();
     assert_eq!(deep.short_of(&deep), None);
-    // Every lens ran: whatever choice of them is asked was met.
-    let asked = Depth {
-        composition: "other".into(),
-        ..Depth::default()
-    };
-    assert_eq!(deep.short_of(&asked), None);
-    let cases: [(Depth, &str); 10] = [
+    let cases: [(Depth, &str); 9] = [
         (
             Depth {
                 light: true,
@@ -80,7 +83,7 @@ fn each_ask_a_depth_did_not_reach_is_named_and_a_deeper_one_meets_them_all() {
                 gate: false,
                 ..deepest()
             },
-            "without the mechanical gate",
+            "without the mechanical gate, or with one that established nothing",
         ),
         (
             Depth {
@@ -110,14 +113,6 @@ fn each_ask_a_depth_did_not_reach_is_named_and_a_deeper_one_meets_them_all() {
             },
             "without the optional lens `o`",
         ),
-        (
-            Depth {
-                all_lenses: false,
-                composition: "x".into(),
-                ..deepest()
-            },
-            "with another choice of lenses",
-        ),
     ];
     for (read, why) in cases {
         let asked = Depth {
@@ -130,17 +125,38 @@ fn each_ask_a_depth_did_not_reach_is_named_and_a_deeper_one_meets_them_all() {
 }
 
 #[test]
+fn what_must_be_the_same_is_named_when_a_round_had_another_or_said_none() {
+    let deep = deepest();
+    assert_eq!(deep.unlike(&deep), None);
+    let asked = |lenses: &str, host: &str| Depth {
+        same: same(&[(LENSES, lenses), ("on another host", host)]),
+        ..Depth::default()
+    };
+    // Every lens ran: whatever choice of them is asked was met, and nothing else with it.
+    assert_eq!(deep.unlike(&asked("other", "h")), None);
+    assert_eq!(deep.unlike(&asked("other", "x")), Some("on another host"));
+    let chosen = Depth {
+        all_lenses: false,
+        ..deepest()
+    };
+    assert_eq!(chosen.unlike(&asked("c", "h")), None);
+    assert_eq!(chosen.unlike(&asked("other", "h")), Some(LENSES));
+    // A link that says nothing of it did not share it.
+    assert_eq!(Depth::default().unlike(&deep), Some("on another host"));
+}
+
+#[test]
 fn rounds_together_read_as_closely_as_the_shallowest() {
     let other = Depth {
         light: true,
-        composition: "d".into(),
+        same: same(&[(LENSES, "d"), ("on another host", "h")]),
         extra: vec!["b".into()],
         optional: vec!["p".into()],
         ..Depth::default()
     };
     let want = Depth {
         light: true,
-        composition: MIXED.into(),
+        same: same(&[(LENSES, MIXED), ("on another host", "h")]),
         extra: vec!["b".into()],
         optional: vec!["p".into()],
         ..Depth::default()
@@ -195,12 +211,30 @@ fn a_round_reached_what_ran_of_what_it_was_asked() {
 }
 
 #[test]
+fn a_gate_with_a_track_left_unknown_established_nothing() {
+    let mut s = run();
+    let track = |status| Track {
+        status,
+        ..Track::default()
+    };
+    s.gate.tracks = vec![
+        track(Status::Pass),
+        track(Status::Fail),
+        track(Status::Nothing),
+    ];
+    assert!(Depth::reached(&s).unwrap().gate);
+    s.gate.tracks.push(track(Status::Unknown));
+    assert!(!Depth::reached(&s).unwrap().gate);
+}
+
+#[test]
 fn a_choice_of_lenses_is_the_same_whatever_its_order() {
     let lens = |n: &str, s| (n.to_owned(), s);
     let one = [lens("a", State::Off), lens("b", State::FirstRound)];
     let two = [lens("b", State::FirstRound), lens("a", State::Off)];
     let names = |n: &[&str]| n.iter().map(|s| (*s).to_owned()).collect::<Vec<_>>();
-    let of = |l: &[(String, State)], a: Option<&[&str]>| composition(l, a.map(names).as_deref());
+    let of =
+        |l: &[(String, State)], a: Option<&[&str]>| hash(&lens_choice(l, a.map(names).as_deref()));
     assert_eq!(of(&one, Some(&["x", "y"])), of(&two, Some(&["y", "x"])));
     assert_ne!(of(&one, None), of(&one, Some(&[])));
     assert_ne!(of(&one, None), of(&[lens("a", State::Off)], None));

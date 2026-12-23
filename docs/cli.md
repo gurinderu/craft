@@ -47,13 +47,23 @@ no round of its own. It does so only when all of this holds:
 
 - that round's run came to its end, and `HEAD` is the very commit it read, with no uncommitted change now, nor at
   that round's start or when it was filed, and beside it the same untracked files and the same tracked ones git is
-  told not to watch (`--skip-worktree`, `--assume-unchanged`). The tree is compared at those moments only: an edit
-  made and undone in between, while the round's lenses read, is not seen;
+  told not to watch (`--skip-worktree`, `--assume-unchanged`); a round over fix commits read beside other such files
+  than the round before it vouches for neither. The tree is compared at those moments only: an edit made and undone
+  in between, while the round's lenses read, is not seen. Nor may an edit inside a submodule be: one its
+  `submodule.<name>.ignore` hides, or an untracked file in it;
 - the branch's rounds read from at least as far back as this run's base, and none left out commits of the trunk
   that this run's base takes in (a delta across a merge does, see below);
 - each of those rounds read as closely as this run asks: full depth (which a round the period
-  ran light did not), `--strict`, the lenses, unit mode, the gate, the mutants (cut short or sampled, only up to the
-  same budget; none tested where the change has a crate, not at all) and every record of `--prior-decisions`;
+  ran light did not), `--strict`, `--all-lenses`, unit mode, the extra and optional lenses named, the gate (red or
+  green: one that could not establish some part of the change does not count) and the mutants (cut short or sampled,
+  only up to the same budget; none tested where the change has a crate, not at all). A light run after a full round
+  does not discover the repository's own reviewers, which a full round does not run either;
+- each of them read by the same means: the reviewer's profile's choice of lenses, project properties, integration
+  points and code graph, `--lens-agents`, the host, the models named to it (`--models`, `--thinking` or their
+  variables; a host left to its own model is not asked which that is, so after changing it, or the models of a Claude
+  Code session, `--fresh` reads again), the version and copy of craft, `--no-recall`, `--recall-degraded`;
+- each of them was given the same `--prior-decisions`: a record added, edited or withdrawn is a difference, one a round
+  recalled for itself is not;
 - no finding was edited in that round's link since.
 
 Otherwise the run reads the whole diff again, at the depth asked, and its report says which of these failed. This

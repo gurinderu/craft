@@ -212,8 +212,8 @@ pub fn start(opts: &StartOptions) -> Result<Value, Error> {
 /// Keeps in `chain` what the run is asked and the tree in `cwd` it starts beside, which decide
 /// whether an earlier round answers it (realm @nick/craft, node #1054).
 fn keep_ask(chain: &mut rereview::Chain, cwd: &Path, opts: &StartOptions, profiles: &[Profile]) {
-    chain.depth = Some(opts.depth(profiles));
-    chain.given = crate::read::given(&opts.memory());
+    chain.depth = Some(opts.depth(cwd, profiles));
+    chain.given = crate::chain::cover::given(&opts.memory());
     chain.untracked = crate::git::untracked(cwd).unwrap_or_default();
 }
 

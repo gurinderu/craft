@@ -1,9 +1,9 @@
 //! A round with nothing new since the round it builds on, asked nothing the branch's rounds did not
-//! already read: the same commit, over the same range, as closely, with the same records given. It
-//! hands out no task — no lens, scout, adjudicator or judge —, that round's verdict stands, its
-//! findings are carried as it left them, and it files no link of its own, so the next round builds
-//! on that round still. When any of that does not hold, the whole diff is read again and the reason
-//! names what (realm @nick/craft, node #1054).
+//! already read: the same commit, over the same range, as closely and by the same means, with the
+//! same records given. It hands out no task — no lens, scout, adjudicator or judge —, that round's
+//! verdict stands, its findings are carried as it left them, and it files no link of its own, so the
+//! next round builds on that round still. When any of that does not hold, the whole diff is read
+//! again and the reason names what (realm @nick/craft, node #1054).
 
 use std::path::Path;
 
@@ -11,9 +11,9 @@ use serde::{Deserialize, Serialize};
 
 use super::{Chain, PriorRun};
 use crate::chain::Covered;
+use crate::chain::cover::Given;
 use crate::git::{self, Diff};
 use crate::ledger::LedgerRow;
-use crate::read::Held;
 use crate::state::{self, Phase};
 
 mod said;
@@ -101,6 +101,9 @@ fn short_of(chain: &Chain, prior: &PriorRun, covered: &Covered) -> Option<String
             "a round of the branch ran {how}, short of what this run asks"
         ));
     }
+    if let Some(how) = covered.depth.unlike(&asked) {
+        return Some(format!("a round of the branch ran {how} than this run"));
+    }
     if state::phase_of(Path::new(&prior.dir)) != Some(Phase::Done) {
         return Some(format!("round {n}'s run did not come to its end"));
     }
@@ -113,14 +116,15 @@ fn short_of(chain: &Chain, prior: &PriorRun, covered: &Covered) -> Option<String
         ));
     }
     if !beside(chain, covered) {
-        return Some(format!(
-            "the untracked files, or those git is told not to watch, are not known to be the ones round {n} read beside"
-        ));
+        return Some(
+            "the untracked files, or those git is told not to watch, are not known to be the ones the branch's rounds read beside"
+                .into(),
+        );
     }
-    new_records(chain, covered)
+    other_records(chain, covered)
 }
 
-/// Whether the run starts beside the very files git says nothing of that the last round read.
+/// Whether the run starts beside the very files git says nothing of that every round read beside.
 fn beside(chain: &Chain, covered: &Covered) -> bool {
     !chain.untracked.is_empty() && covered.untracked == chain.untracked
 }
@@ -144,22 +148,36 @@ fn moved(prior: &PriorRun, branch: &Diff) -> Option<String> {
     }
 }
 
-/// The records this run was given that not every round that `covered` the branch had, as a reason
-/// names them, or that they could not be read; `None` when they all had them.
-fn new_records(chain: &Chain, covered: &Covered) -> Option<String> {
-    let Some(given) = &chain.given else {
+/// How the records this run is given are not those every round that `covered` the branch was, a new
+/// one or a withdrawn one, or that either could not be read; `None` when they are the same.
+fn other_records(chain: &Chain, covered: &Covered) -> Option<String> {
+    let Some(now) = &chain.given else {
         return Some("the memory records given to this run could not be read".into());
     };
-    let fresh = |g: &&Held| !covered.records.contains(&g.digest());
-    let new: Vec<&str> = given.iter().filter(fresh).map(Held::label).collect();
-    let first = new.first()?;
-    let more = match new.len() {
-        1 => String::new(),
-        n => format!(" and {} more", n - 1),
+    let Some(then) = &covered.given else {
+        return Some(
+            "the branch's rounds were not given the same memory records, or one's could not be read"
+                .into(),
+        );
     };
-    Some(format!(
-        "this run is given a memory record a round of the branch did not have as it stands (`{first}`{more})"
-    ))
+    let new = beyond(now, then).map(|r| {
+        format!(
+            "this run is given a memory record the branch's rounds did not have as it stands ({r})"
+        )
+    });
+    let gone = beyond(then, now)
+        .map(|r| format!("this run is not given a memory record the branch's rounds were ({r})"));
+    new.or(gone)
+}
+
+/// The records of `given` that are not among `known`, the first by its id; `None` when all are.
+fn beyond(given: &Given, known: &Given) -> Option<String> {
+    let mut only = given.iter().filter(|(by, _)| !known.contains_key(*by));
+    let (_, first) = only.next()?;
+    Some(match only.count() {
+        0 => format!("`{first}`"),
+        n => format!("`{first}` and {n} more"),
+    })
 }
 
 /// The ledger a run `chain` found unchanged leaves: the prior round's rows as it left them, its

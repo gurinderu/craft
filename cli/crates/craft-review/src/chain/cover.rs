@@ -2,16 +2,20 @@
 //! read, how closely, beside what, and the verdict they came to. A run nothing changed before
 //! inherits that verdict only when it asks for no more (realm @nick/craft, node #1054).
 
-use std::collections::BTreeSet;
+use std::collections::BTreeMap;
 use std::path::Path;
 
 use serde::{Deserialize, Serialize};
 
 use super::Depth;
 use crate::ledger::LedgerRow;
+use crate::memory::Memory;
 use crate::prompts::ReScope;
-use crate::read::Held;
 use crate::state::RunState;
+
+/// Memory records given to a run (`priorDecisions`): each one's digest, with the id a reason names
+/// it by.
+pub type Given = BTreeMap<String, String>;
 
 /// What a chain's rounds covered up to one of them.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -24,15 +28,16 @@ pub struct Covered {
     /// commit no round read. An edit made and undone in between is not seen.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub dirty: bool,
-    /// The digest of the files git says nothing of that the last of them read beside
-    /// ([`crate::git::untracked`]), empty when its filing found others than its start.
+    /// The digest of the files git says nothing of that every one of them read beside
+    /// ([`crate::git::untracked`]), empty when one of them read beside others than the round before
+    /// it, or its filing found others than its start.
     pub untracked: String,
     /// The trunk's commits whose merge one of them read across, leaving out what it brought.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub brought: Vec<String>,
-    /// The digests of the memory records every one of them had, as given and as a recall left them
-    /// ([`Held::digest`]).
-    pub records: Vec<String>,
+    /// The memory records every one of them was given, never those it recalled for itself; `None`
+    /// when they were not given the same, or one's could not be read.
+    pub given: Option<Given>,
     pub verdict: String,
     /// The digest of the round's ledger as it filed it, which an edit of a row no longer matches.
     pub ledger: String,
@@ -50,7 +55,7 @@ impl Covered {
             dirty: run.diff.dirty,
             untracked: run.chain.untracked.clone(),
             brought: brought(run),
-            records: records(run),
+            given: applied(run),
             verdict: verdict.to_owned(),
             ledger: digest(&run.chain.ledger),
         };
@@ -63,7 +68,10 @@ impl Covered {
                 own.depth = own.depth.weakest(&before.depth);
                 own.dirty |= before.dirty;
                 own.brought.extend(before.brought.iter().cloned());
-                own.records.retain(|r| before.records.contains(r));
+                if own.untracked != before.untracked {
+                    own.untracked.clear();
+                }
+                own.given = own.given.filter(|g| before.given.as_ref() == Some(g));
             }
             None => prior.read_from().clone_into(&mut own.merge_base),
         }
@@ -98,15 +106,23 @@ fn brought(run: &RunState) -> Vec<String> {
     across.map(|a| a.parent.clone()).collect()
 }
 
-/// The records `run` had for what it read: none for one that ended before its lenses.
-fn records(run: &RunState) -> Vec<String> {
+/// The records the launcher gave a run, from its `memory` before any recall; `None` when its list
+/// could not be read. The whole record counts, its author and date among it.
+pub(crate) fn given(memory: &Memory) -> Option<Given> {
+    let of = |d: &crate::memory::PriorDecision| {
+        let label = d.keys().next().unwrap_or_default().to_owned();
+        (super::hash(d), label)
+    };
+    let read = memory.unread.is_none();
+    read.then(|| memory.decisions.iter().map(of).collect())
+}
+
+/// The records `run` was given for what it read: none for one that ended before its lenses.
+fn applied(run: &RunState) -> Option<Given> {
     if run.exit.is_some() {
-        return Vec::new();
+        return Some(Given::new());
     }
-    let held = crate::read::records(&run.memory);
-    let given = run.chain.given.iter().flatten();
-    let all: BTreeSet<String> = held.iter().chain(given).map(Held::digest).collect();
-    all.into_iter().collect()
+    run.chain.given.clone()
 }
 
 /// The round `run` reads on from, when it reads only the commits since it.

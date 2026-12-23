@@ -1,4 +1,4 @@
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use super::StartOptions;
@@ -26,7 +26,7 @@ fn a_run_asks_for_the_gate_it_is_given_and_mutants_only_beside_its_own() {
             mutants,
             ..StartOptions::default()
         };
-        let d = options.depth(&[]);
+        let d = options.depth(Path::new("."), &[]);
         (d.gate, d.mutants)
     };
     assert_eq!(asked(false, false, mutants(false)), (false, 0));

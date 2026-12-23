@@ -191,7 +191,7 @@ fn a_run_that_died_past_its_link_vouches_for_nothing() {
     again("r3");
 }
 
-const BESIDE: &str = "are not known to be the ones round 1 read beside";
+const BESIDE: &str = "are not known to be the ones the branch's rounds read beside";
 
 /// A round reads and builds the tree as it stands, a file nobody committed yet among it: an edit of
 /// it, a new name or its removal is another tree. A file git ignores is none of it.
@@ -233,6 +233,38 @@ fn an_edit_git_was_told_not_to_watch_is_no_part_of_the_commit() {
         git(repo.path(), &["update-index", show, "src/lib.rs"]);
         git(repo.path(), &["checkout", "-q", "--", "."]);
         read_again(&at(repo.path(), runs.path(), "r2"), BESIDE);
+    }
+}
+
+/// What a file git says nothing of hid from one round, a round over later fixes does not read: only
+/// a whole reading beside the files as they are now vouches for the branch again.
+#[test]
+fn a_fix_round_beside_other_unwatched_files_vouches_for_no_round_before_it() {
+    for tracked in [false, true] {
+        let repo = repo();
+        let d = repo.path();
+        let runs = tempfile::tempdir().unwrap();
+        let file = d.join(if tracked { "src/lib.rs" } else { "src/new.rs" });
+        if tracked {
+            git(d, &["update-index", "--skip-worktree", "src/lib.rs"]);
+        }
+        std::fs::write(&file, FIXED).unwrap();
+        clean_round(&at(d, runs.path(), "r1"));
+        if tracked {
+            git(d, &["update-index", "--no-skip-worktree", "src/lib.rs"]);
+            git(d, &["checkout", "-q", "--", "."]);
+        } else {
+            std::fs::remove_file(&file).unwrap();
+        }
+        commit(d, "src/other.rs", "pub fn g() -> u8 { 1 }\n");
+        clean_round(&at(d, runs.path(), "r2"));
+        // Nor does another round of fixes beside the same files as the last.
+        commit(d, "src/other.rs", "pub fn g() -> u8 { 2 }\n");
+        clean_round(&at(d, runs.path(), "r3"));
+        let whole = at(d, runs.path(), "r4");
+        let s = read_again(&whole, BESIDE);
+        drive(&whole.run_dir, s, &[]);
+        ended_at_once(&step::start(&at(d, runs.path(), "r5")).unwrap());
     }
 }
 

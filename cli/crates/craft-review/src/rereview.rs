@@ -233,7 +233,7 @@ pub struct Chain {
     /// record name. Optional, so a state written before it reads as a run that lowered nothing.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub lightened: bool,
-    /// How closely the run is asked to read, which its link says of the round it finishes. Absent
+    /// How the run is asked to read, which its link says of the round it finishes. Absent
     /// in a state written before it, whose link then says nothing.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub depth: Option<crate::chain::Depth>,
@@ -241,11 +241,11 @@ pub struct Chain {
     /// its start. Empty when git could not list them, and in a state written before it.
     #[serde(skip_serializing_if = "String::is_empty")]
     pub untracked: String,
-    /// The memory records the run is given (`priorDecisions`), as given: a recall may merge the
-    /// store's own copy over one. `None` when they could not be read, and in a state written
+    /// The memory records the run is given (`priorDecisions`), before any recall, which may merge
+    /// the store's own copy over one. `None` when they could not be read, and in a state written
     /// before it.
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub given: Option<Vec<crate::read::Held>>,
+    pub given: Option<crate::chain::cover::Given>,
     /// The prior round nothing changed since: the run hands out no task and that round's verdict
     /// stands ([`unchanged`]; realm @nick/craft, node #1054). Absent in a state written before it.
     #[serde(skip_serializing_if = "Option::is_none")]

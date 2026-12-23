@@ -1,12 +1,16 @@
-//! How closely a run is asked to read, and how closely a round did (realm @nick/craft, node
+//! How closely a run is asked to read and by what, and how a round did (realm @nick/craft, node
 //! #1054).
+
+use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 
+use crate::gate::Status;
 use crate::gate::mutants::Answer;
 use crate::state::RunState;
 
-/// How closely a run is asked to read, and a round read: the depth, the lenses and the checks.
+/// How closely a run is asked to read, and a round read: the depth, the lenses and the checks, which
+/// a round must reach, and what else decides its reading, which must be the same.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct Depth {
@@ -14,34 +18,39 @@ pub struct Depth {
     pub strict: bool,
     pub all_lenses: bool,
     pub unit_scope: bool,
-    /// The digest of the reviewer's profile's choice of lenses, [`MIXED`] over rounds that differ.
-    pub composition: String,
     /// The extra lenses named, never those a light pass discovers for itself.
     pub extra: Vec<String>,
     pub optional: Vec<String>,
-    /// The mechanical gate, one that came out unknown included.
+    /// The mechanical gate, red or green: one a track of which came out unknown is none.
     pub gate: bool,
     /// The seconds the mutants beside it may take, 0 without them. Mutants that gave their whole
     /// answer reached any budget; ones cut short, the budget they had and no longer one; ones that
     /// tested nothing, none.
     pub mutants: u64,
+    /// What must be the same, by how a reason says it was not: each one's digest, [`MIXED`] over
+    /// rounds that differ.
+    pub same: BTreeMap<String, String>,
 }
 
-/// The composition of rounds that did not share one: no run's own.
+/// The digest of what rounds did not share: no run's own.
 const MIXED: &str = "mixed";
+/// The reviewer's profile's choice of lenses in [`Depth::same`], which rounds that ran every lens
+/// met whatever it is.
+pub const LENSES: &str = "with another choice of lenses in the reviewer's profile";
 
 impl Depth {
     /// What `asked` asks that this depth did not reach, as a reason says it; `None` when nothing.
     #[must_use]
     pub fn short_of(&self, asked: &Self) -> Option<String> {
-        let composed = self.all_lenses || self.composition == asked.composition;
         let flags = [
             (self.light && !asked.light, "at light depth"),
             (asked.strict && !self.strict, "without strict mode"),
             (asked.all_lenses && !self.all_lenses, "without every lens"),
             (asked.unit_scope && !self.unit_scope, "outside unit mode"),
-            (!composed, "with another choice of lenses"),
-            (asked.gate && !self.gate, "without the mechanical gate"),
+            (
+                asked.gate && !self.gate,
+                "without the mechanical gate, or with one that established nothing",
+            ),
             (
                 asked.mutants > 0 && self.mutants == 0,
                 "without the mutants",
@@ -57,6 +66,19 @@ impl Depth {
             .or_else(|| without("optional", &asked.optional, &self.optional))
     }
 
+    /// How `asked` is to be read otherwise than this was, as a reason says it; `None` when nothing
+    /// that must be the same differs.
+    #[must_use]
+    pub fn unlike<'a>(&self, asked: &'a Self) -> Option<&'a str> {
+        let met = |how: &str| self.all_lenses && how == LENSES;
+        let mut others = asked
+            .same
+            .iter()
+            .filter(|(how, by)| self.same.get(*how) != Some(by));
+        let how = others.find(|(how, _)| !met(how));
+        how.map(|(how, _)| how.as_str())
+    }
+
     /// The weaker of this depth and `other`: a round over fix commits reads them alone, so its
     /// chain is read no more closely than its shallowest round.
     pub(super) fn weakest(mut self, other: &Self) -> Self {
@@ -66,8 +88,10 @@ impl Depth {
         self.unit_scope &= other.unit_scope;
         self.gate &= other.gate;
         self.mutants = self.mutants.min(other.mutants);
-        if self.composition != other.composition {
-            self.composition = MIXED.into();
+        for (how, by) in &mut self.same {
+            if other.same.get(how) != Some(by) {
+                MIXED.clone_into(by);
+            }
         }
         self.extra.retain(|e| other.extra.contains(e));
         self.optional.retain(|o| other.optional.contains(o));
@@ -88,7 +112,8 @@ impl Depth {
             d.mutants = 0;
             return Some(d);
         }
-        d.gate &= run.gate.skipped.is_empty();
+        let answered = |t: &crate::gate::Track| t.status != Status::Unknown;
+        d.gate &= run.gate.skipped.is_empty() && run.gate.tracks.iter().all(answered);
         d.mutants = match (d.mutants, run.gate.mutants.answer) {
             (0, _) | (_, Answer::Nothing) => 0,
             (budget, Answer::Part) => budget,
@@ -111,20 +136,20 @@ fn without(kind: &str, asked: &[String], ran: &[String]) -> Option<String> {
     Some(format!("without the {kind} lens `{missing}`"))
 }
 
-/// The digest of the reviewer's profile's choice of lenses: each one's state and the allowed list,
-/// whatever their order.
+/// The reviewer's profile's choice of lenses: each one's state and the allowed list, whatever their
+/// order.
 #[must_use]
-pub fn composition(
-    lenses: &[(String, crate::composition::State)],
-    allowed: Option<&[String]>,
-) -> String {
+pub fn lens_choice<'a>(
+    lenses: &'a [(String, crate::composition::State)],
+    allowed: Option<&'a [String]>,
+) -> impl Serialize + use<'a> {
     let mut lenses: Vec<_> = lenses.iter().collect();
     lenses.sort_by(|a, b| a.0.cmp(&b.0));
-    let mut allowed = allowed.map(<[String]>::to_vec);
+    let mut allowed: Option<Vec<_>> = allowed.map(|a| a.iter().collect());
     if let Some(a) = &mut allowed {
         a.sort();
     }
-    super::hash(&(lenses, allowed))
+    (lenses, allowed)
 }
 
 #[cfg(test)]

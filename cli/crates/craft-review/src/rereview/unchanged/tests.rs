@@ -1,11 +1,11 @@
 use serde_json::json;
 
 use super::said::held_by;
-use super::{Unchanged, beside, exit, moved, new_records};
+use super::{Unchanged, beside, exit, moved, other_records};
 use crate::chain::Covered;
+use crate::chain::cover::Given;
 use crate::git::Diff;
 use crate::ledger::LedgerRow;
-use crate::read::Held;
 use crate::rereview::{Chain, Fate, PriorFinding, PriorRun};
 
 fn branch(head: &str, dirty: bool) -> Diff {
@@ -47,14 +47,6 @@ fn only_the_commit_a_finished_round_read_to_its_head_is_the_same_one() {
     }
 }
 
-fn held(id: &str, text: &str) -> Held {
-    Held {
-        id: id.into(),
-        text: text.into(),
-        ..Held::default()
-    }
-}
-
 #[test]
 fn a_list_of_untracked_files_git_could_not_give_matches_none() {
     let of = |now: &str, then: &str| {
@@ -73,44 +65,43 @@ fn a_list_of_untracked_files_git_could_not_give_matches_none() {
 }
 
 #[test]
-fn a_record_the_rounds_had_as_it_stands_is_no_new_one() {
-    let mut chain = Chain {
-        given: Some(vec![held("a", "1"), held("b", "2"), held("c", "3")]),
-        ..Chain::default()
+fn the_records_given_must_be_the_ones_the_rounds_were_given() {
+    let of = |ids: &[&str]| -> Given {
+        let digest = |id: &&str| (format!("{id} as it stands"), (*id).to_owned());
+        ids.iter().map(digest).collect()
     };
-    let had = |records: &[Held]| Covered {
-        records: records.iter().map(Held::digest).collect(),
-        ..Covered::default()
+    let said = |now: Option<Given>, then: Option<Given>| {
+        let chain = Chain {
+            given: now,
+            ..Chain::default()
+        };
+        let covered = Covered {
+            given: then,
+            ..Covered::default()
+        };
+        other_records(&chain, &covered)
     };
-    // What it says counts, not the id it came by.
-    let all = had(&[held("c", "3"), held("x", "1"), held("b", "2")]);
-    assert_eq!(new_records(&chain, &all), None);
-    let said = new_records(&chain, &had(&[held("a", "1"), held("b", "1")])).unwrap();
-    assert!(said.contains("(`b` and 1 more)"), "{said}");
-    let wider = Held {
-        scope: "src".into(),
-        ..held("a", "1")
-    };
-    let kind = Held {
-        kind: "rule".into(),
-        ..held("a", "1")
-    };
-    let lens = Held {
-        lens: "errors".into(),
-        ..held("a", "1")
-    };
-    let deferred = Held {
-        deferred: true,
-        ..held("a", "1")
-    };
-    for other in [wider, kind, lens, deferred] {
-        chain.given = Some(vec![other]);
-        let said = new_records(&chain, &all).unwrap();
-        assert!(said.contains("(`a`)"), "{said}");
+    let (none, one, three) = (of(&[]), of(&["a"]), of(&["a", "b", "c"]));
+    assert_eq!(said(Some(three.clone()), Some(three.clone())), None);
+    assert_eq!(said(Some(none.clone()), Some(none)), None);
+    for (now, then, why) in [
+        (
+            Some(three),
+            Some(one.clone()),
+            "did not have as it stands (`b` and 1 more)",
+        ),
+        (
+            Some(one.clone()),
+            Some(of(&["a", "b"])),
+            "is not given a memory record the branch's rounds were (`b`)",
+        ),
+        (None, Some(one.clone()), "could not be read"),
+        (Some(one), None, "were not given the same memory records"),
+        (None, None, "given to this run could not be read"),
+    ] {
+        let said = said(now, then).unwrap();
+        assert!(said.contains(why), "{why}: {said}");
     }
-    chain.given = None;
-    let said = new_records(&chain, &all).unwrap();
-    assert!(said.contains("could not be read"));
 }
 
 #[test]

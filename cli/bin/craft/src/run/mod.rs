@@ -425,6 +425,7 @@ pub async fn run(mut args: RunArgs) -> Result<ExitCode> {
         .backend
         .to_possible_value()
         .map(|v| v.get_name().to_owned());
+    start.models = host.named_models();
     let proto = InProcess {
         start,
         record_root: root.clone(),

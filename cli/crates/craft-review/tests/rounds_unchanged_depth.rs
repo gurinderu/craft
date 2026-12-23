@@ -1,6 +1,10 @@
 //! A round nothing changed before inherits the last verdict only when the branch's rounds read as
-//! closely as it asks: a full review is not answered by a light one, a gated one by one without a
-//! gate (realm @nick/craft, node #1054).
+//! closely as it asks and by the same means: a full review is not answered by a light one, a gated
+//! one by one without a gate, nor any by one under another profile (realm @nick/craft, node #1054).
+#![expect(
+    clippy::unwrap_used,
+    reason = "the helpers of these tests fail loudly, like the tests they serve"
+)]
 
 mod common;
 
@@ -11,6 +15,8 @@ use common::rounds::{at, clean_round, commit, drive, ended_at_once, read_again, 
 use craft_review::composition::State;
 use craft_review::gate::GateSetup;
 use craft_review::gate::mutants::{BUDGET, MutantsSetup};
+use craft_review::project::{self, CodeGraph, IntegrationPoint, ProjectProfile};
+use craft_review::sources::{Git, SourcesSetup};
 use craft_review::step::{self, StartOptions};
 use serde_json::{Value, json};
 
@@ -53,7 +59,8 @@ fn composed(o: &mut StartOptions) {
     o.lenses = vec![("rust:concurrency".into(), State::Off)];
 }
 
-/// A gate whose tools are not installed: it runs, and stays unknown.
+/// A gate whose tools are not installed: over a change of no crate it has nothing to establish, and
+/// over a crate it stays unknown.
 fn gated(o: &mut StartOptions) {
     o.gate = Some(GateSetup {
         path: Some("/nowhere".into()),
@@ -72,6 +79,88 @@ fn mutated(o: &mut StartOptions) {
         note: String::new(),
         scratch: None,
     });
+}
+
+fn unlisted(o: &mut StartOptions) {
+    o.allowed_unread = "not TOML".into();
+}
+
+fn controlled(o: &mut StartOptions) {
+    o.project.controllers = true;
+    o.project.security_paths = vec!["src".into()];
+}
+
+fn unconfirmed(o: &mut StartOptions) {
+    o.project_unread = "not TOML".into();
+}
+
+/// The reviewer's profile, kept beside the runs, with `points` and `graph`.
+fn profiled(o: &mut StartOptions, points: Vec<IntegrationPoint>, graph: Option<CodeGraph>) {
+    let projects = o.run_dir.with_file_name("projects");
+    let (path, common) = project::profile_path(&projects, &o.cwd).unwrap();
+    let mut profile = ProjectProfile::new(common, points, Vec::new()).unwrap();
+    profile.code_graph = graph;
+    project::save(&path, &profile).unwrap();
+    o.sources = Some(SourcesSetup {
+        projects,
+        cache: Err("no cache in the tests".into()),
+        git: Git::prompt_free(),
+        code_graph: String::new(),
+    });
+}
+
+fn pointless(o: &mut StartOptions) {
+    profiled(o, Vec::new(), None);
+}
+
+fn point(rev: &str) -> Vec<IntegrationPoint> {
+    let at = format!("kube-ovn=https://example.com/kube-ovn/kube-ovn@{rev}");
+    vec![IntegrationPoint::parse(&at).unwrap()]
+}
+
+fn pointed(o: &mut StartOptions) {
+    profiled(o, point("v1.0.0"), None);
+}
+
+fn repointed(o: &mut StartOptions) {
+    profiled(o, point("v1.1.0"), None);
+}
+
+fn graphed(o: &mut StartOptions) {
+    let graph = CodeGraph::indexed("/nowhere/cbm", "theirs");
+    profiled(o, Vec::new(), Some(graph));
+}
+
+fn frugal(o: &mut StartOptions) {
+    o.lens_agents = Some(4);
+}
+
+fn lavish(o: &mut StartOptions) {
+    o.lens_agents = Some(50);
+}
+
+fn hosted(o: &mut StartOptions) {
+    o.runtime = Some("pi".into());
+}
+
+fn modelled(o: &mut StartOptions) {
+    o.models = Some("haiku everywhere".into());
+}
+
+fn newer(o: &mut StartOptions) {
+    o.craft_version = Some("9.9.10".into());
+}
+
+fn rootless(o: &mut StartOptions) {
+    o.craft_root = None;
+}
+
+fn recalling(o: &mut StartOptions) {
+    o.recall = true;
+}
+
+fn degraded(o: &mut StartOptions) {
+    o.recall_degraded = Some("its query failed".into());
 }
 
 fn record(id: &str, reason: &str) -> Value {
@@ -94,48 +183,108 @@ fn given_edited(o: &mut StartOptions) {
     o.prior_decisions = Some(Ok(json!([record("d-1", "no caller wants it")])));
 }
 
+/// A record whose decision `who` made: only a human's sets a High aside.
+fn decided(o: &mut StartOptions, who: &str) {
+    let mut d = record("d-1", "the caller wants it");
+    d.as_object_mut()
+        .unwrap()
+        .insert("decidedBy".into(), json!(who));
+    o.prior_decisions = Some(Ok(json!([d])));
+}
+
+fn given_by_human(o: &mut StartOptions) {
+    decided(o, "human");
+}
+
+fn given_by_agent(o: &mut StartOptions) {
+    decided(o, "agent");
+}
+
 fn given_unread(o: &mut StartOptions) {
     o.prior_decisions = Some(Err("not JSON".into()));
 }
 
-/// Each ask a finished round did not meet reads the whole diff again and names what was missing;
-/// that round finished, the same ask is met.
+/// For each case, a round asked `first` does not answer a run asking `then`: it reads the whole
+/// diff again, naming `why`, and once that round finished the same ask is met.
+fn read_all_once(cases: &[(&str, Ask, Ask, &str)]) {
+    for (name, first, then, why) in cases {
+        let repo = repo();
+        let runs = tempfile::tempdir().unwrap();
+        clean_round(&asking(repo.path(), runs.path(), "r1", *first));
+        let again = asking(repo.path(), runs.path(), "r2", *then);
+        let s = read_again(&again, why);
+        // A list that cannot be read is never known to be the same.
+        if *name == "unread" {
+            continue;
+        }
+        drive(&again.run_dir, s, &[]);
+        let met = step::start(&asking(repo.path(), runs.path(), "r3", *then)).unwrap();
+        ended_at_once(&met);
+    }
+}
+
 #[test]
 fn a_run_asking_more_than_the_last_round_did_reads_it_all_once() {
-    let cases: [(&str, Ask, Ask, &str); 13] = [
+    read_all_once(&[
         ("full", light, plain, "light depth"),
         ("strict", plain, strict, "without strict mode"),
         ("all", plain, all_lenses, "without every lens"),
         ("unit", plain, unit, "outside unit mode"),
         ("extra", plain, extra, "without the extra lens `reviewer`"),
         ("optional", plain, optional, "without the optional lens"),
-        ("composed", composed, plain, "another choice of lenses"),
         ("gate", plain, gated, "without the mechanical gate"),
         ("mutants", gated, mutated, "without the mutants"),
+    ]);
+}
+
+/// What the reviewer's profile says of the project decides the lenses and what they read.
+#[test]
+fn a_run_under_another_profile_than_the_last_round_reads_it_all_once() {
+    const LENSES: &str = "another choice of lenses";
+    const PROJECT: &str = "other project properties";
+    const POINTS: &str = "other integration points";
+    read_all_once(&[
+        ("composed", composed, plain, LENSES),
+        ("unlisted", unlisted, plain, LENSES),
+        ("properties", plain, controlled, PROJECT),
+        ("confirmed", unconfirmed, plain, PROJECT),
+        ("points", pointless, pointed, POINTS),
+        ("deployed", pointed, repointed, POINTS),
+        ("graph", pointless, graphed, "another code graph"),
+    ]);
+}
+
+#[test]
+fn a_run_read_by_other_means_than_the_last_round_reads_it_all_once() {
+    const COPY: &str = "another version or copy of craft";
+    read_all_once(&[
+        ("budget", frugal, lavish, "`--lens-agents`"),
+        ("host", plain, hosted, "on another host than this run"),
+        ("models", plain, modelled, "on other models than this run"),
+        ("version", plain, newer, COPY),
+        ("rubrics", rootless, plain, COPY),
+        ("recall", recalling, plain, "`--no-recall`"),
+        ("degraded", degraded, plain, "`--recall-degraded`"),
+    ]);
+}
+
+#[test]
+fn a_run_given_other_records_than_the_last_round_reads_it_all_once() {
+    read_all_once(&[
         ("record", plain, given, "`d-1`"),
         ("more", given, given_more, "`d-2`"),
         ("edited", given, given_edited, "`d-1`"),
+        ("demoted", given_by_human, given_by_agent, "`d-1`"),
+        ("withdrawn", given, plain, "is not given a memory record"),
+        ("fewer", given_more, given, "were (`d-2`)"),
         ("unread", plain, given_unread, "could not be read"),
-    ];
-    for (name, first, then, why) in cases {
-        let repo = repo();
-        let runs = tempfile::tempdir().unwrap();
-        clean_round(&asking(repo.path(), runs.path(), "r1", first));
-        let again = asking(repo.path(), runs.path(), "r2", then);
-        let s = read_again(&again, why);
-        if name == "unread" {
-            continue;
-        }
-        drive(&again.run_dir, s, &[]);
-        let met = step::start(&asking(repo.path(), runs.path(), "r3", then)).unwrap();
-        ended_at_once(&met);
-    }
+    ]);
 }
 
 /// What a run does not ask for never costs a reading.
 #[test]
 fn a_run_asking_less_than_the_last_round_did_keeps_its_verdict() {
-    let more: [Ask; 7] = [plain, strict, all_lenses, extra, mutated, given, given_more];
+    let more: [Ask; 5] = [plain, strict, all_lenses, extra, mutated];
     for first in more {
         let repo = repo();
         let runs = tempfile::tempdir().unwrap();
@@ -148,16 +297,22 @@ fn a_run_asking_less_than_the_last_round_did_keeps_its_verdict() {
     }
 }
 
-/// A round over fix commits reads them alone, so the chain is no deeper than its shallowest round.
+/// A round over fix commits reads them alone, so the chain is no deeper than its shallowest round,
+/// and rounds that read by different means answer no run.
 #[test]
 fn a_fix_round_carries_the_weakest_depth_of_its_chain() {
-    let cases: [(Ask, Ask, Ask, &str); 6] = [
+    const RECORDS: &str = "were not given the same memory records";
+    let cases: [(Ask, Ask, Ask, &str); 10] = [
         (light, plain, plain, "light depth"),
         (plain, light, plain, "light depth"),
         (plain, strict, strict, "without strict mode"),
         (plain, extra, extra, "without the extra lens"),
         (plain, gated, gated, "without the mechanical gate"),
-        (plain, given, given, "`d-1`"),
+        (plain, given, given, RECORDS),
+        (given, plain, plain, RECORDS),
+        (plain, given_unread, plain, RECORDS),
+        (controlled, plain, plain, "other project properties"),
+        (plain, frugal, frugal, "`--lens-agents`"),
     ];
     for (first, fix, then, why) in cases {
         let repo = repo();
@@ -181,20 +336,63 @@ fn the_same_ask_after_a_fix_round_is_met() {
     }
 }
 
-/// Mutants of a crate that never started answered nothing of this commit; ones that answered for
-/// the whole change meet any budget, as a change of no crate, which has none, does.
+/// The rounds craft's own fix loop runs: a full one, light ones over the fixes, and a light repeat.
 #[test]
-fn only_mutants_that_answered_meet_a_run_asking_for_them() {
+fn light_fix_rounds_after_a_full_one_answer_a_light_run() {
     let repo = repo();
     let runs = tempfile::tempdir().unwrap();
+    clean_round(&asking(repo.path(), runs.path(), "r1", plain));
+    for (name, fixed) in [("r2", "2"), ("r3", "3")] {
+        let text = format!("pub fn f() -> u8 {{ {fixed} }}\n");
+        commit(repo.path(), "src/lib.rs", &text);
+        clean_round(&asking(repo.path(), runs.path(), name, light));
+    }
+    ended_at_once(&step::start(&asking(repo.path(), runs.path(), "r4", light)).unwrap());
+}
+
+/// The fixture's branch over a crate of its own, so its gate has something to establish.
+fn crate_repo() -> tempfile::TempDir {
+    let repo = repo();
     let manifest = "[package]\nname = \"f\"\nversion = \"0.1.0\"\nedition = \"2021\"\n";
     std::fs::write(repo.path().join("Cargo.toml"), manifest).unwrap();
     git(repo.path(), &["add", "."]);
     commit(repo.path(), "src/lib.rs", "pub fn f() -> u8 { 2 }\n");
+    repo
+}
+
+/// A gate that could not build the crate said nothing of it: once its tools are there, the run
+/// asking for the gate gets one.
+#[test]
+fn a_gate_that_established_nothing_does_not_count_as_run() {
+    let repo = crate_repo();
+    let runs = tempfile::tempdir().unwrap();
+    clean_round(&asking(repo.path(), runs.path(), "r1", gated));
+    let tools = tempfile::tempdir().unwrap();
+    common::exe::write_executable(&tools.path().join("cargo"), "#!/bin/sh\n").unwrap();
+    let installed = |name: &str| StartOptions {
+        gate: Some(GateSetup {
+            path: Some(tools.path().into()),
+            ..GateSetup::default()
+        }),
+        ..at(repo.path(), runs.path(), name)
+    };
+    let s = read_again(&installed("r2"), "one that established nothing");
+    drive(&runs.path().join("r2"), s, &[]);
+    ended_at_once(&step::start(&installed("r3")).unwrap());
+}
+
+/// Mutants of a crate that never started answered nothing of this commit; ones that answered for
+/// the whole change meet any budget, as a change of no crate, which has none, does.
+#[test]
+fn only_mutants_that_answered_meet_a_run_asking_for_them() {
+    let repo = crate_repo();
+    let runs = tempfile::tempdir().unwrap();
     let asked = |name: &str| asking(repo.path(), runs.path(), name, mutated);
     clean_round(&asked("r1"));
     let link = runs.path().join("r1/round.json");
     let mut raw: Value = serde_json::from_str(&std::fs::read_to_string(&link).unwrap()).unwrap();
+    // As though its gate had built the crate, which the mutants go beside.
+    *raw.pointer_mut("/covered/depth/gate").unwrap() = json!(true);
     let mutants = raw.pointer_mut("/covered/depth/mutants").unwrap();
     assert_eq!(*mutants, json!(0));
     *mutants = json!(u64::MAX);
