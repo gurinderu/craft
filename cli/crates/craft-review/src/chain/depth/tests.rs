@@ -20,6 +20,8 @@ pub(in crate::chain) fn deepest() -> Depth {
         optional: vec!["o".into(), "p".into()],
         gate: true,
         mutants: 600,
+        sources: true,
+        graph: true,
         resumed: false,
         same: same(&[(LENSES, "c"), ("on another host", "h")]),
     }
@@ -50,7 +52,21 @@ pub(in crate::chain) fn run() -> RunState {
 fn each_ask_a_depth_did_not_reach_is_named_and_a_deeper_one_meets_them_all() {
     let deep = deepest();
     assert_eq!(deep.short_of(&deep), None);
-    let cases: [(Depth, &str); 9] = [
+    let cases: [(Depth, &str); 11] = [
+        (
+            Depth {
+                sources: false,
+                ..deepest()
+            },
+            "without the sources of an integration point it asked for",
+        ),
+        (
+            Depth {
+                graph: false,
+                ..deepest()
+            },
+            "without the code graph its profile records",
+        ),
         (
             Depth {
                 light: true,
@@ -180,6 +196,7 @@ fn a_round_reached_what_ran_of_what_it_was_asked() {
     assert!(!reached.light, "neither asked light nor lowered");
     assert!(reached.gate);
     assert_eq!(reached.mutants, 0, "never launched, or abandoned");
+    assert!(reached.sources && reached.graph, "nothing to obtain");
     s.light = true;
     let lowered = Depth::reached(&s).unwrap();
     assert!(lowered.light, "lowered by the period");
@@ -209,6 +226,36 @@ fn a_round_reached_what_ran_of_what_it_was_asked() {
     // A run started before its ask was kept says nothing.
     s.chain.depth = None;
     assert_eq!(Depth::reached(&s), None);
+}
+
+/// What a round asked for and did not get it judged without: a source of any point, a profile that
+/// may name some, and a graph recorded as indexed, but not one there was nothing to ask of or
+/// none recorded.
+#[test]
+fn a_round_that_did_not_get_what_it_asked_for_did_not_read_with_it() {
+    let got = |edit: fn(&mut RunState)| {
+        let mut s = run();
+        edit(&mut s);
+        let d = Depth::reached(&s).unwrap();
+        (d.sources, d.graph)
+    };
+    let point = |s: &mut RunState| s.context.sources.systems = vec!["sys".into()];
+    let unread = |s: &mut RunState| s.context.sources.skipped = "not TOML".into();
+    let unasked = |s: &mut RunState| s.context.consumers.graph_skipped = "no answer".into();
+    let unlisted = |s: &mut RunState| s.context.consumers.failed = "no diff".into();
+    let idle = |s: &mut RunState| {
+        let why = crate::consumers::GraphError::NothingToAsk;
+        s.context.consumers.graph_skipped = why.to_string();
+    };
+    let none = |s: &mut RunState| {
+        s.context.consumers.graph_skipped = "no graph".into();
+        if let Some(d) = &mut s.chain.depth {
+            d.graph = false;
+        }
+    };
+    assert_eq!([got(point), got(unread)], [(false, true); 2]);
+    assert_eq!([got(unasked), got(unlisted)], [(true, false); 2]);
+    assert_eq!([got(idle), got(none)], [(true, true); 2]);
 }
 
 #[test]

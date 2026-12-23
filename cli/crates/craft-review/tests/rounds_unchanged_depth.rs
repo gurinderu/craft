@@ -16,7 +16,7 @@ use craft_review::composition::State;
 use craft_review::gate::GateSetup;
 use craft_review::gate::mutants::{BUDGET, MutantsSetup};
 use craft_review::project::{self, CodeGraph, IntegrationPoint, ProjectProfile};
-use craft_review::sources::{Git, SourcesSetup};
+use craft_review::sources::{Git, SourcesSetup, spec};
 use craft_review::step::{self, StartOptions};
 use serde_json::{Value, json};
 
@@ -101,9 +101,16 @@ fn profiled(o: &mut StartOptions, points: Vec<IntegrationPoint>, graph: Option<C
     let mut profile = ProjectProfile::new(common, points, Vec::new()).unwrap();
     profile.code_graph = graph;
     project::save(&path, &profile).unwrap();
+    // Every source is in the cache already, so a run gets the ones it asks for.
+    let cache = o.run_dir.with_file_name("sources");
+    for p in &profile.integrations {
+        let parts = spec::repo_parts(&p.repo).unwrap();
+        let segments = spec::cache_segments(&parts, &p.repo, &p.rev);
+        std::fs::create_dir_all(segments.iter().fold(cache.clone(), |d, s| d.join(s))).unwrap();
+    }
     o.sources = Some(SourcesSetup {
         projects,
-        cache: Err("no cache in the tests".into()),
+        cache: Ok(cache),
         git: Git::prompt_free(),
         code_graph: String::new(),
     });
@@ -126,9 +133,15 @@ fn repointed(o: &mut StartOptions) {
     profiled(o, point("v1.1.0"), None);
 }
 
+/// A code graph the profile records, its program beside the runs.
+fn graph_missing(o: &mut StartOptions) {
+    let tool = o.run_dir.with_file_name("cbm").display().to_string();
+    profiled(o, Vec::new(), Some(CodeGraph::indexed(&tool, "theirs")));
+}
+
 fn graphed(o: &mut StartOptions) {
-    let graph = CodeGraph::indexed("/nowhere/cbm", "theirs");
-    profiled(o, Vec::new(), Some(graph));
+    common::cbm::stand_in(o.run_dir.parent().unwrap(), &o.cwd);
+    graph_missing(o);
 }
 
 fn frugal(o: &mut StartOptions) {
@@ -379,6 +392,22 @@ fn a_gate_that_established_nothing_does_not_count_as_run() {
     let s = read_again(&installed("r2"), "one that established nothing");
     drive(&runs.path().join("r2"), s, &[]);
     ended_at_once(&step::start(&installed("r3")).unwrap());
+}
+
+/// A graph the profile records and the round could not ask is one it judged without: each repeat
+/// reads again until it answers, and once more then.
+#[test]
+fn a_code_graph_that_did_not_answer_does_not_count_as_asked() {
+    const WHY: &str = "without the code graph its profile records";
+    let repo = repo();
+    let runs = tempfile::tempdir().unwrap();
+    let asked = |name: &str, ask: Ask| asking(repo.path(), runs.path(), name, ask);
+    clean_round(&asked("r1", graph_missing));
+    for (name, ask) in [("r2", graph_missing as Ask), ("r3", graphed)] {
+        let s = read_again(&asked(name, ask), WHY);
+        drive(&runs.path().join(name), s, &[]);
+    }
+    ended_at_once(&step::start(&asked("r4", graphed)).unwrap());
 }
 
 /// Mutants of a crate that never started answered nothing of this commit; ones that answered for

@@ -68,6 +68,12 @@ impl Sources {
     pub fn is_empty(&self) -> bool {
         *self == Self::default()
     }
+
+    /// Whether every integration point has its source, the profile that names them read.
+    #[must_use]
+    pub fn all_prepared(&self) -> bool {
+        self.skipped.is_empty() && self.prepared.len() == self.systems.len()
+    }
 }
 
 /// Where a run finds its integration points and puts their sources.

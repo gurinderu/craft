@@ -26,6 +26,11 @@ pub struct Depth {
     /// answer reached any budget; ones cut short, the budget they had and no longer one; ones that
     /// tested nothing, none.
     pub mutants: u64,
+    /// Every integration point the reviewer's profile names had its source, and the profile could be
+    /// read: a round without one judged another system unseen. With no point it has them all.
+    pub sources: bool,
+    /// Asked, the profile records an indexed code graph; read, none so recorded went unanswered.
+    pub graph: bool,
     /// The round was stopped and resumed: another host, other models or another version of craft may
     /// have read the rest of it than `same` names, the ones it was started by.
     pub resumed: bool,
@@ -61,6 +66,14 @@ impl Depth {
                 asked.mutants > self.mutants,
                 "with mutants cut short on a smaller budget",
             ),
+            (
+                asked.sources && !self.sources,
+                "without the sources of an integration point it asked for",
+            ),
+            (
+                asked.graph && !self.graph,
+                "without the code graph its profile records",
+            ),
         ];
         let flag = flags.iter().find(|(short, _)| *short);
         flag.map(|(_, how)| (*how).to_owned())
@@ -89,6 +102,8 @@ impl Depth {
         self.all_lenses &= other.all_lenses;
         self.unit_scope &= other.unit_scope;
         self.gate &= other.gate;
+        self.sources &= other.sources;
+        self.graph &= other.graph;
         self.resumed |= other.resumed;
         self.mutants = self.mutants.min(other.mutants);
         for (how, by) in &mut self.same {
@@ -116,6 +131,8 @@ impl Depth {
             return Some(d);
         }
         d.gate &= run.gate.answered();
+        d.sources &= run.context.sources.all_prepared();
+        d.graph = !d.graph || run.context.consumers.graph_answered();
         d.mutants = match (d.mutants, run.gate.mutants.answer) {
             (0, _) | (_, Answer::Nothing) => 0,
             (budget, Answer::Part) => budget,

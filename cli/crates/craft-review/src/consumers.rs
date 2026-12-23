@@ -168,6 +168,13 @@ impl Consumers {
         *self == Self::default()
     }
 
+    /// Whether the code graph answered, or there was nothing to ask it.
+    #[must_use]
+    pub fn graph_answered(&self) -> bool {
+        let idle = graph::GraphError::NothingToAsk.to_string();
+        self.failed.is_empty() && (self.graph_skipped.is_empty() || self.graph_skipped == idle)
+    }
+
     /// How many lines the list holds.
     #[must_use]
     pub fn lines(&self) -> usize {

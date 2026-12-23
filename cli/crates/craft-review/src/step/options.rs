@@ -8,6 +8,7 @@ use crate::chain::depth::{LENSES, lens_choice};
 use crate::chain::hash;
 use crate::gate::GateSetup;
 use crate::memory::Memory;
+use crate::project::GraphState;
 use crate::publish::PostSetup;
 use crate::rereview;
 use crate::sources::SourcesSetup;
@@ -225,12 +226,7 @@ impl StartOptions {
         let mutants = mutants
             .as_ref()
             .filter(|m| cfg!(unix) && own_gate && !m.off);
-        let profile = sources.as_ref().map(|s| crate::sources::profile(cwd, s));
-        let profile = profile.as_ref().map(|p| p.as_ref().map(Option::as_ref));
-        let points = profile.map(|p| p.map(|p| p.map_or(&[][..], |p| &p.integrations)));
-        let graph = profile.map(|p| p.map(|p| p.and_then(|p| p.code_graph.as_ref())));
-        let graph = (graph, sources.as_ref().map(|s| &s.code_graph));
-        let cached = sources.as_ref().map(|s| s.cache.is_ok());
+        let (points, graph, indexed) = profiled(cwd, sources.as_ref());
         let same = [
             (
                 LENSES,
@@ -246,9 +242,9 @@ impl StartOptions {
             ),
             (
                 "with other integration points in the reviewer's profile",
-                hash(&(points, cached)),
+                points,
             ),
-            ("with another code graph", hash(&graph)),
+            ("with another code graph", graph),
             (
                 "on another agent budget of the lens rounds (`--lens-agents`)",
                 hash(lens_agents),
@@ -273,6 +269,8 @@ impl StartOptions {
             optional: crate::optional::request(optional.as_deref(), profiles).0,
             gate: gate.is_some() || gate_from.is_some(),
             mutants: mutants.map_or(0, |m| m.budget.as_secs()),
+            sources: true,
+            graph: indexed,
             resumed: false,
             same: same.map(|(how, by)| (how.to_owned(), by)).into(),
         }
@@ -294,6 +292,20 @@ impl StartOptions {
             dir: dir.join("chain"),
         }
     }
+}
+
+/// The digests of the integration points and of the code graph a run in `cwd` finds through
+/// `sources`, and whether that graph is one the reviewer's profile records as indexed.
+fn profiled(cwd: &Path, sources: Option<&SourcesSetup>) -> (String, String, bool) {
+    let profile = sources.map(|s| crate::sources::profile(cwd, s));
+    let profile = profile.as_ref().map(|p| p.as_ref().map(Option::as_ref));
+    let points = profile.map(|p| p.map(|p| p.map_or(&[][..], |p| &p.integrations)));
+    let graph = profile.map(|p| p.map(|p| p.and_then(|p| p.code_graph.as_ref())));
+    let state = graph.and_then(Result::ok).flatten().map(|g| &g.state);
+    let indexed = matches!(state, Some(GraphState::Indexed { .. }));
+    let cached = sources.map(|s| s.cache.is_ok());
+    let graph = hash(&(graph, sources.map(|s| &s.code_graph)));
+    (hash(&(points, cached)), graph, indexed)
 }
 
 #[cfg(test)]
