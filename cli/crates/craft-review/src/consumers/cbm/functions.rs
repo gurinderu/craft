@@ -94,8 +94,7 @@ impl Cbm {
         let names: Vec<&str> = answer
             .get("columns")
             .and_then(Value::as_array)
-            .map(|c| c.iter().filter_map(Value::as_str).collect())
-            .unwrap_or_default();
+            .map_or_default(|c| c.iter().filter_map(Value::as_str).collect());
         let at = |p: &str| names.iter().position(|n| n.strip_prefix("f.") == Some(p));
         if let Some(p) = SPAN.into_iter().find(|p| at(p).is_none()) {
             return Err(CbmError::Graph(format!(

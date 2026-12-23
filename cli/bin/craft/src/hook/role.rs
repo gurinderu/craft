@@ -63,8 +63,7 @@ impl Ctx {
     /// The hook log's lines, read only when a decision needs them.
     fn logged(&self) -> Vec<Value> {
         self.log()
-            .map(|f| entry::read(&f).unwrap_or_default())
-            .unwrap_or_default()
+            .map_or_default(|f| entry::read(&f).unwrap_or_default())
     }
 }
 

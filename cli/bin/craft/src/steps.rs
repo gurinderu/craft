@@ -297,8 +297,7 @@ pub(crate) fn stamped(mut step: Value, began: Instant) -> Value {
     // 0 on a clock set before the epoch: the host then reads no wall time from it.
     let at = SystemTime::now()
         .duration_since(UNIX_EPOCH)
-        .map(ms)
-        .unwrap_or_default();
+        .map_or_default(ms);
     if let Some(obj) = step.as_object_mut() {
         obj.insert("at".into(), Value::from(at));
         obj.insert("took".into(), Value::from(ms(began.elapsed())));
@@ -316,8 +315,7 @@ fn run_dir_in(home: Option<PathBuf>) -> Result<PathBuf> {
     let home = home.context("neither HOME nor the passwd entry names a home; pass --run-dir")?;
     let secs = SystemTime::now()
         .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_secs())
-        .unwrap_or_default();
+        .map_or_default(|d| d.as_secs());
     Ok(Path::new(&home)
         .join(".craft/runs/cli")
         .join(format!("{secs}-{}", std::process::id())))

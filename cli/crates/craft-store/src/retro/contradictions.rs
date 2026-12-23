@@ -107,7 +107,7 @@ impl Contradictions {
             .iter()
             .map(|f| {
                 let f = f.as_obj();
-                let fp = f.map(|f| f.text_units("fp")).unwrap_or_default();
+                let fp = f.map_or_default(|f| f.text_units("fp"));
                 (f.and_then(|f| f.get("toPr")).cloned(), fp)
             })
             .collect();

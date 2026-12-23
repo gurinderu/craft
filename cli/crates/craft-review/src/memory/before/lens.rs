@@ -107,7 +107,7 @@ impl Memory {
                         b.why
                     );
                     if b.owner && !self.owner_questions.contains(&b.why) {
-                        self.owner_questions.push(b.why.clone());
+                        self.owner_questions.push(b.why);
                     }
                     back.push(apply::noted(&f, "why", &note, &[]));
                 }

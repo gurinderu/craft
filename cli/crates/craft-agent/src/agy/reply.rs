@@ -698,7 +698,7 @@ impl Stream {
                 }
             }
             Some("result") if self.result.is_none() => {
-                self.result = Some(event.get_mut("result").map(Value::take).unwrap_or_default());
+                self.result = Some(event.get_mut("result").map_or_default(Value::take));
             }
             Some("step_update")
                 if self.result.is_none()

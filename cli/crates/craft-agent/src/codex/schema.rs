@@ -39,8 +39,7 @@ pub fn strict(schema: &Value) -> Value {
 fn required(s: &Map<String, Value>) -> Vec<&str> {
     s.get("required")
         .and_then(Value::as_array)
-        .map(|r| r.iter().filter_map(Value::as_str).collect())
-        .unwrap_or_default()
+        .map_or_default(|r| r.iter().filter_map(Value::as_str).collect())
 }
 
 /// One object level made strict, its properties first.

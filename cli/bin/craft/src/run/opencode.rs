@@ -284,7 +284,7 @@ pub(crate) async fn preflight(
         .as_deref()
         .filter(|_| major >= 2)
         .and_then(|s| serde_json::from_str::<serde_json::Value>(s).ok());
-    let reads = json.as_ref().map(reads_of).unwrap_or_default();
+    let reads = json.as_ref().map_or_default(reads_of);
     let agents = match &json {
         Some(list) => agents_of(list),
         None => said

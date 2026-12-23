@@ -90,13 +90,12 @@ pub(super) fn tell(step: &mut Map<String, Value>, filing: &Value) {
     let notes: Vec<String> = step
         .get("degraded")
         .and_then(Value::as_array)
-        .map(|a| {
+        .map_or_default(|a| {
             a.iter()
                 .filter_map(Value::as_str)
                 .map(str::to_owned)
                 .collect()
-        })
-        .unwrap_or_default();
+        });
     let notes = retold(&notes, note);
     if notes.is_empty() {
         step.remove("degraded");

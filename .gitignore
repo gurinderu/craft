@@ -9,6 +9,12 @@ reports/mutation/
 stryker-setup-*.js
 .vitest/
 cli/target/
+cli/proofs/target/
+cli/proofs/Cargo.lock
+cli/fuzz/target/
+cli/fuzz/Cargo.lock
+cli/fuzz/corpus/
+cli/fuzz/artifacts/
 # cargo-mutants output: kept in the session scratch, never committed
 mutants.out/
 mutants.out.old/

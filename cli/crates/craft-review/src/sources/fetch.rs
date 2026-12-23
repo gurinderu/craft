@@ -26,7 +26,7 @@ impl Git {
         {
             return Ok(v.clone());
         }
-        let nor = v.map(|v| format!(" (nor is {v})")).unwrap_or_default();
+        let nor = v.map_or_default(|v| format!(" (nor is {v})"));
         Err(format!(
             "{rev} is not a tag{nor} or a commit — a branch would be cached stale"
         ))
@@ -113,8 +113,7 @@ pub fn cached_copy(
 fn tmp_of(target: &Path) -> PathBuf {
     let nanos = SystemTime::now()
         .duration_since(SystemTime::UNIX_EPOCH)
-        .map(|d| d.subsec_nanos())
-        .unwrap_or_default();
+        .map_or_default(|d| d.subsec_nanos());
     let mut name = target.as_os_str().to_owned();
     name.push(format!(".tmp-{}-{nanos:08x}", std::process::id()));
     PathBuf::from(name)

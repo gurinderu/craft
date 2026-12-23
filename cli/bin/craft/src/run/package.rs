@@ -83,13 +83,11 @@ fn taken(base: &Path, generation: &Path, version: &str) -> Result<PathBuf, Optio
 /// keeps from its collection.
 fn copies(npm: &Path) -> Vec<(u128, PathBuf)> {
     let names = |p: &Path| -> Vec<String> {
-        std::fs::read_dir(p)
-            .map(|d| {
-                d.filter_map(Result::ok)
-                    .filter_map(|e| e.file_name().into_string().ok())
-                    .collect()
-            })
-            .unwrap_or_default()
+        std::fs::read_dir(p).map_or_default(|d| {
+            d.filter_map(Result::ok)
+                .filter_map(|e| e.file_name().into_string().ok())
+                .collect()
+        })
     };
     names(npm)
         .into_iter()

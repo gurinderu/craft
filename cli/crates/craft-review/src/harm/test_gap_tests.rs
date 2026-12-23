@@ -115,6 +115,61 @@ fn a_weak_assertion_with_no_known_harm_level_is_still_held_to_should_fix() {
 }
 
 #[test]
+fn every_cap_says_which_rule_lowered_the_finding() {
+    let weak = json!({});
+    let unnamed = json!({"regression": ""});
+    let missing = json!({"testGap": "missing"});
+    let other = json!({"testGap": "missing", "source": "correctness"});
+    for (kind, level, says) in [
+        (
+            &weak,
+            "security",
+            "Medium from Critical: harm cap — weak assertion, harm level security: the test is the missing guard, not the defect, so at most Medium",
+        ),
+        (
+            &weak,
+            "operator-recovery",
+            "Medium from Critical: harm cap — harm level operator-recovery allows at most Medium",
+        ),
+        (
+            &weak,
+            "text",
+            "Low from Critical: harm cap — harm level text allows at most Low",
+        ),
+        (
+            &weak,
+            "",
+            "Medium from Critical: harm cap — weak assertion naming no known harm level: at most Medium",
+        ),
+        (
+            &unnamed,
+            "security",
+            "Low from Critical: harm cap — a weak assertion naming no regression is read as harm level none, which allows at most Low",
+        ),
+        (
+            &missing,
+            "intent-unmet",
+            "Medium from Critical: harm cap — missing test, harm level intent-unmet: a test gap on intent-unmet is at most Medium",
+        ),
+        (
+            &missing,
+            "operator-recovery",
+            "Medium from Critical: harm cap — harm level operator-recovery allows at most Medium",
+        ),
+        (
+            &other,
+            "self-healing",
+            "Low from Critical: harm cap — harm level self-healing allows at most Low",
+        ),
+    ] {
+        let mut f = gap(kind);
+        f["severity"] = json!("Critical");
+        f["harmLevel"] = json!(level);
+        assert_eq!(cap(&f)["why"], format!("w (lowered to {says})"));
+    }
+}
+
+#[test]
 fn a_weak_assertion_merged_with_a_gate_seed_keeps_its_test_gap_reading() {
     let merged = gap(&json!({"severity": "High", "harmLevel": "security",
                              "sources": ["tests", "clippy"]}));

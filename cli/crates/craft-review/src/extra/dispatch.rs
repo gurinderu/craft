@@ -21,8 +21,7 @@ pub(crate) fn tasks(run: &mut RunState) -> Result<Vec<Task>, ContentError> {
         .tracks
         .first()
         .and_then(|t| t.plan.as_ref())
-        .map(|p| p.repo_rules.clone())
-        .unwrap_or_default();
+        .map_or_default(|p| p.repo_rules.clone());
     let mut out = Vec::new();
     for (i, agent) in run.extra.agents.iter().enumerate() {
         let safe: String = agent

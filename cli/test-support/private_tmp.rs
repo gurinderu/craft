@@ -8,10 +8,11 @@ use std::path::{Path, PathBuf};
 
 /// The root the directories are made in: `private-tmp` under `CARGO_TARGET_TMPDIR` for an
 /// integration test, else under the target directory the test binary sits in
-/// (`<target>/<profile>/deps/<binary>`); made private to its user.
+/// (`<target>/<profile>/deps/<binary>` or `<target>/<profile>/build/<pkg>/<hash>/out/<binary>`);
+/// made private to its user.
 ///
 /// # Errors
-/// When the test binary sits in no `deps` directory, or the root cannot be made.
+/// When the test binary sits in no recognised Cargo target layout, or the root cannot be made.
 pub fn root() -> std::io::Result<PathBuf> {
     let base = match option_env!("CARGO_TARGET_TMPDIR") {
         Some(dir) => PathBuf::from(dir),
@@ -24,12 +25,26 @@ pub fn root() -> std::io::Result<PathBuf> {
 
 fn target_of_this_binary() -> std::io::Result<PathBuf> {
     let exe = std::env::current_exe()?;
-    exe.ancestors()
-        .find(|a| a.file_name().is_some_and(|n| n == "deps"))
-        .and_then(Path::parent)
-        .and_then(Path::parent)
-        .map(Path::to_path_buf)
-        .ok_or_else(|| std::io::Error::other("the test binary sits in no <target>/<profile>/deps"))
+    target_of_binary(&exe).ok_or_else(|| {
+        std::io::Error::other(
+            "the test binary sits in no <target>/<profile>/deps or <target>/<profile>/build/<pkg>/<hash>/out",
+        )
+    })
+}
+
+fn target_of_binary(exe: &Path) -> Option<PathBuf> {
+    let dir = exe.parent()?;
+    let anchor = if dir.file_name().is_some_and(|n| n == "deps") {
+        dir
+    } else if dir.file_name().is_some_and(|n| n == "out") {
+        dir.parent()?
+            .parent()?
+            .parent()
+            .filter(|a| a.file_name().is_some_and(|n| n == "build"))?
+    } else {
+        return None;
+    };
+    anchor.parent()?.parent().map(Path::to_path_buf)
 }
 
 #[cfg(unix)]
@@ -55,4 +70,25 @@ pub fn tempdir() -> std::io::Result<tempfile::TempDir> {
     tempfile::Builder::new()
         .prefix("craft-")
         .tempdir_in(root()?)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::target_of_binary;
+    use std::path::{Path, PathBuf};
+
+    #[test]
+    fn target_dir_is_found_under_both_cargo_layouts() {
+        assert_eq!(
+            target_of_binary(Path::new("/w/cli/target/debug/deps/craft_review-abc")),
+            Some(PathBuf::from("/w/cli/target"))
+        );
+        assert_eq!(
+            target_of_binary(Path::new(
+                "/w/cli/target/debug/build/craft-review/d4d03559/out/craft_review-d4d03559"
+            )),
+            Some(PathBuf::from("/w/cli/target"))
+        );
+        assert_eq!(target_of_binary(Path::new("/tmp/other/bin")), None);
+    }
 }

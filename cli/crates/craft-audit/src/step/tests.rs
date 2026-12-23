@@ -50,7 +50,7 @@ impl Writer for Fake {
     fn write(&self, call: &Call<'_>) -> Result<Value, WriteError> {
         let (kept, mut request) = (super::filing::read(call.run), call.request.clone());
         request["keptAtWrite"] = json!(kept.as_ref().map(|f| &f.record));
-        request["lostAtWrite"] = json!(kept.map(|f| f.lost).unwrap_or_default());
+        request["lostAtWrite"] = json!(kept.map_or_default(|f| f.lost));
         let report = std::fs::read_to_string(super::report_path(call.run)).ok();
         request["atWrite"] = json!({
             "report": report.is_some(),
@@ -133,14 +133,11 @@ pub(super) fn open(s: &Scratch, args: Args, w: &dyn Writer) -> Value {
 }
 
 pub(super) fn ids(step: &Value) -> Vec<String> {
-    step["tasks"]
-        .as_array()
-        .map(|t| {
-            t.iter()
-                .map(|t| t["id"].as_str().unwrap().to_owned())
-                .collect()
-        })
-        .unwrap_or_default()
+    step["tasks"].as_array().map_or_default(|t| {
+        t.iter()
+            .map(|t| t["id"].as_str().unwrap().to_owned())
+            .collect()
+    })
 }
 
 /// Writes `answer` as task `id`'s answer file.

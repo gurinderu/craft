@@ -136,8 +136,7 @@ pub(super) fn blocked(
         let tail = ids
             .first()
             .filter(|id| !has_control(id))
-            .map(|id| format!(" ({id})"))
-            .unwrap_or_default();
+            .map_or_default(|id| format!(" ({id})"));
         let label = format!("passed decision #{i}{tail}");
         match opposed(x, &hits, &over) {
             Err(why) => {

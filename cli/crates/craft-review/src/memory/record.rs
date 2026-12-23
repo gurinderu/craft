@@ -92,8 +92,7 @@ impl PriorDecision {
 /// A string field trimmed, '' when it is no string (`decisionText`).
 pub(super) fn text(v: Option<&Value>) -> String {
     v.and_then(Value::as_str)
-        .map(|s| s.js_trim().to_owned())
-        .unwrap_or_default()
+        .map_or_default(|s| s.js_trim().to_owned())
 }
 
 /// Whether `s` holds a control character, a newline among them.

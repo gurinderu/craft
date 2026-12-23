@@ -39,7 +39,7 @@ pub(super) fn end(
     w: &dyn Writer,
 ) -> Result<Js, TriageError> {
     let filed = super::filing::file(dir, s, &done.record, w)?;
-    let lost = filed.as_ref().map(|f| f.lost.clone()).unwrap_or_default();
+    let lost = filed.as_ref().map_or_default(|f| f.lost.clone());
     let lead = craft_store::lost::section(&lost);
     let plan = with_degraded(done.plan(&lost), &s.degraded, &lead);
     write(dir, &plan, &done.record)?;

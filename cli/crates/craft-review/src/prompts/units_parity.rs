@@ -19,7 +19,7 @@ fn slice(v: &Value) -> Slice {
     Slice {
         key: v["key"].as_str().unwrap().into(),
         files: strings(&v["files"]),
-        units: v.get("units").map(strings).unwrap_or_default(),
+        units: v.get("units").map_or_default(strings),
     }
 }
 

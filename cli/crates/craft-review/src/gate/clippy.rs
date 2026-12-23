@@ -88,7 +88,7 @@ fn diags(out: &str) -> Vec<Diag> {
                 .find(|s| s.get("is_primary") == Some(&Value::Bool(true)))?;
             Some(Diag {
                 level: s(m, "level"),
-                code: m.get("code").map(|c| s(c, "code")).unwrap_or_default(),
+                code: m.get("code").map_or_default(|c| s(c, "code")),
                 message: s(m, "message"),
                 file: s(span, "file_name"),
                 manifest: s(&v, "manifest_path"),

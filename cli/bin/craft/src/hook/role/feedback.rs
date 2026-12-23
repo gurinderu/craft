@@ -126,8 +126,7 @@ pub fn work_on_feedback(text: &str) -> bool {
         .iter()
         .map(|c| {
             WORD.get()
-                .map(|r| r.find_iter(c).map(|m| m.as_str()).collect())
-                .unwrap_or_default()
+                .map_or_default(|r| r.find_iter(c).map(|m| m.as_str()).collect())
         })
         .collect();
     let targets: Vec<Vec<usize>> = words.iter().map(|w| targets_in(w)).collect();

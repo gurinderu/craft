@@ -68,8 +68,7 @@ pub fn continuation(prompt: &str) -> bool {
     let lower = prompt.to_lowercase();
     let words: Vec<&str> = WORD
         .get()
-        .map(|r| r.find_iter(&lower).map(|m| m.as_str()).collect())
-        .unwrap_or_default();
+        .map_or_default(|r| r.find_iter(&lower).map(|m| m.as_str()).collect());
     if words.is_empty() || words.len() > 8 {
         return false;
     }

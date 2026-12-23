@@ -36,7 +36,7 @@ impl Named {
                     label: task.map_or_else(|| r.label.clone(), |t| t.label.clone()),
                     agent: r.agent.clone(),
                     model: r.model.clone(),
-                    tier: task.map(|t| t.model.clone()).unwrap_or_default(),
+                    tier: task.map_or_default(|t| t.model.clone()),
                 }
             })
             .collect()

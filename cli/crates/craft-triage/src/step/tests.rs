@@ -225,7 +225,7 @@ fn every_case_run_on_the_protocol_ends_with_the_engines_plan_and_record() {
         let gist = if let Value::Object(p) = &plan {
             ("summary", p.get("summary").cloned().unwrap_or_default())
         } else {
-            ("failed", plan.clone())
+            ("failed", plan)
         };
         assert_eq!(st[gist.0], gist.1, "{name}: the status's {}", gist.0);
         // The Workflow's answer, the same on the status as on the step it lost.

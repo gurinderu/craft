@@ -2,6 +2,8 @@
 
 mod headers;
 mod markup;
+#[cfg(test)]
+mod proptests;
 mod scan;
 #[cfg(test)]
 mod tests;
