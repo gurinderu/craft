@@ -15,8 +15,8 @@ use crate::rereview::PriorRun;
 pub(super) enum Said {
     /// Nothing, or it is of another branch or commit.
     Nothing,
-    /// The verdict no longer stands.
-    Ended,
+    /// The verdict no longer stands, for what the run did, as a reason says it.
+    Ended(&'static str),
     /// It may be of this branch on this commit, and what it came to cannot be told.
     Unreadable,
 }

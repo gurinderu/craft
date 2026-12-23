@@ -1,5 +1,5 @@
 //! A round of the branch that filed its outcome on the very commit another round read, since that
-//! one started, takes that one's verdict from the next repeat, whatever its own: it may have found
+//! one started, or a run that finished there and files none, takes that one's verdict from the next repeat, whatever its own: it may have found
 //! what the other did not. The repeat reads the whole diff once (realm @nick/craft, node #1054).
 #![expect(
     clippy::unwrap_used,
@@ -21,6 +21,8 @@ use serde_json::{Value, json};
 
 /// What the reason says of another round that filed its outcome.
 const FILED: &str = "another round of the branch filed its outcome on this very commit";
+/// What it says of a finished run that files none.
+const OUTSIDE: &str = "finished outside the branch's chain of rounds";
 /// What it says of one whose link cannot be read.
 const UNREADABLE: &str = "the round link of a run";
 
@@ -175,11 +177,66 @@ fn a_round_of_another_part_of_the_branch_ends_the_verdict_beside_it() {
     }
 }
 
-/// A round inside another workflow files nothing for the branch's rounds.
+/// How a run is asked, and on which branch, none for a detached `HEAD`.
+type Out = (bool, Option<&'static str>);
+
+/// A branch round 1 approved, and beside it the finished run `out` of the same commit, its lenses
+/// reporting `first`, which files no link.
+fn beside_unfiled((nested, branch): Out, first: &[Value]) -> Approved {
+    let b = Approved::new();
+    match branch {
+        Some("main") => {}
+        Some(name) => git(b.repo.path(), &["checkout", "-q", "-b", name]),
+        None => git(b.repo.path(), &["checkout", "-q", "--detach"]),
+    }
+    let out = StartOptions {
+        nested,
+        ..b.at("out")
+    };
+    let done = drive(&out.run_dir, step::start(&out).unwrap(), first);
+    assert_eq!(done["done"], json!(true), "{done}");
+    assert!(!b.run("out").join("round.json").exists());
+    git(b.repo.path(), &["checkout", "-q", "main"]);
+    b
+}
+
+/// A run inside another workflow, or of a commit no branch has checked out, files nothing for the
+/// branch's rounds, and what it found stands in its own state: a Block, or an Approve that may
+/// have named a finding below it.
 #[test]
-fn a_round_out_of_the_chain_does_not_count() {
-    let nested = |o: &mut StartOptions| o.nested = true;
-    overlapping(nested, &[]).keeps("r3", "Approve");
+fn a_finished_run_out_of_the_chain_ends_the_verdict_beside_it() {
+    let high = [found("High", "RS-X", "X: f returns 1")];
+    for out in [(false, None), (true, Some("main")), (true, None)] {
+        for first in [&high[..], &[]] {
+            let b = beside_unfiled(out, first);
+            b.reads_once(&b.at("r3"), OUTSIDE);
+        }
+    }
+}
+
+#[test]
+fn a_run_out_of_the_chain_of_another_branch_or_repository_does_not_count() {
+    beside_unfiled((true, Some("other")), &[]).keeps("r3", "Approve");
+    for out in [(false, None), (true, Some("main"))] {
+        let b = beside_unfiled(out, &[]);
+        edited(&b.run("out").join("state.json"), |s| {
+            s["chain"]["repo"] = json!("/another/.git");
+        });
+        b.keeps("r3", "Approve");
+    }
+}
+
+/// One still going has come to nothing yet.
+#[test]
+fn a_run_out_of_the_chain_still_going_does_not_count() {
+    let b = Approved::new();
+    let nested = StartOptions {
+        nested: true,
+        ..b.at("out")
+    };
+    let s = step::start(&nested).unwrap();
+    assert_eq!(s["done"], json!(false), "{s}");
+    b.keeps("r3", "Approve");
 }
 
 #[test]

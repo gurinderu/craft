@@ -29,7 +29,7 @@ pub(super) fn since(chain: &Chain, prior: &PriorRun) -> Option<String> {
             |r| {
                 let ours = ours((&r.repo, &r.branch, &r.head), chain, &prior.head);
                 if ours && r.finished_at_ms >= started {
-                    Said::Ended
+                    Said::Ended("filed its outcome")
                 } else {
                     Said::Nothing
                 }
@@ -38,8 +38,8 @@ pub(super) fn since(chain: &Chain, prior: &PriorRun) -> Option<String> {
     };
     beside::find(prior, said, |said, at| match said {
         Said::Nothing => None,
-        Said::Ended => Some(format!(
-            "another round of the branch filed its outcome on this very commit since round {n} started (run {at})"
+        Said::Ended(how) => Some(format!(
+            "another round of the branch {how} on this very commit since round {n} started (run {at})"
         )),
         Said::Unreadable => Some(format!(
             "the round link of a run since round {n} started cannot be read by this craft, so it may be another round's on this commit (run {at})"

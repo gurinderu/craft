@@ -21,8 +21,8 @@ use crate::state::{self, Phase};
 
 mod beside;
 mod filed;
-mod red;
 mod said;
+mod unfiled;
 
 pub use said::exit;
 pub(crate) use said::not_posted;
@@ -150,7 +150,7 @@ fn since(chain: &Chain, prior: &PriorRun, branch: &Diff) -> Option<String> {
                 why.unwrap_or_default()
             )
         })
-        .or_else(|| red::since(chain, prior))
+        .or_else(|| unfiled::since(chain, prior))
         .or_else(|| filed::since(chain, prior))
 }
 

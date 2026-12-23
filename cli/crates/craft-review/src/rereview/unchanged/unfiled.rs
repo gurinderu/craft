@@ -1,8 +1,11 @@
-//! Whether a red gate has ended a run of this branch on the very commit a round read since that
-//! round started, whatever part of the branch the run was asked for: a build broken in a part is
-//! broken in the whole. A plain run so ended files nothing for the next round, and a `fresh` one a
-//! marker a `fresh` delta steps past, so the runs themselves are looked at, not the chain (realm
-//! @nick/craft, node #1054).
+//! Whether a run whose outcome no link of the chain holds came to one on the very commit a round
+//! read since that round started, whatever part of the branch it was asked for: one a red gate
+//! ended, since a build broken in a part is broken in the whole, or one that finished out of the
+//! chain, inside another workflow (`--nested`) or on no branch (a detached `HEAD`), which may have
+//! found what the round did not. A plain red run files nothing for the next round, a `fresh` one a
+//! marker a `fresh` delta steps past, and a run out of the chain nothing either, so the runs' own
+//! states are read. A run with nothing changed files nothing too, but is of a branch and of its
+//! chain, so it never counts (realm @nick/craft, node #1054).
 
 use std::path::Path;
 
@@ -13,9 +16,10 @@ use crate::gate::Status;
 use crate::rereview::{Chain, PriorRun};
 use crate::state::{STATE_VERSION, state_path};
 
-/// Why the verdict of `prior` no longer stands for `chain`: a run beside it that a red gate ended
-/// on its commit since it started, or one whose state cannot be read and may be such a run. Only
-/// the states written since are read; so each counts until the round read for it, which is newer.
+/// Why the verdict of `prior` no longer stands for `chain`: a run beside it that a red gate ended,
+/// or that finished out of the chain, on its commit since it started, or one whose state cannot be
+/// read and may be such a run. Only the states written since are read; so each counts until the
+/// round read for it, which is newer.
 pub(super) fn since(chain: &Chain, prior: &PriorRun) -> Option<String> {
     let n = prior.round;
     let said = |run: &Path, started| {
@@ -25,11 +29,11 @@ pub(super) fn since(chain: &Chain, prior: &PriorRun) -> Option<String> {
     };
     beside::find(prior, said, |said, at| match said {
         Said::Nothing => None,
-        Said::Ended => Some(format!(
-            "a run on this very commit was ended by a red gate since round {n} started (run {at})"
+        Said::Ended(how) => Some(format!(
+            "a run on this very commit {how} since round {n} started (run {at})"
         )),
         Said::Unreadable => Some(format!(
-            "the state of a run since round {n} started cannot be read by this craft, so a red gate may have ended it on this commit (run {at})"
+            "the state of a run since round {n} started cannot be read by this craft, so what it came to on this commit is not known (run {at})"
         )),
     })
 }
@@ -43,6 +47,9 @@ struct Only {
     diff: Option<OnlyDiff>,
     #[serde(default)]
     gate: OnlyGate,
+    /// Where it stands, whatever another craft writes there.
+    #[serde(default)]
+    phase: serde_json::Value,
 }
 
 #[derive(Default, Deserialize)]
@@ -50,6 +57,7 @@ struct Only {
 struct OnlyChain {
     repo: String,
     branch: Option<String>,
+    nested: bool,
 }
 
 #[derive(Deserialize)]
@@ -87,7 +95,9 @@ fn told(text: &str, chain: &Chain, head: &str) -> Said {
     } else if run.version != STATE_VERSION {
         Said::Unreadable
     } else if run.gate.tracks.iter().any(|t| t.status == Status::Fail) {
-        Said::Ended
+        Said::Ended("was ended by a red gate")
+    } else if run.phase == "done" && (of.nested || of.branch.is_none()) {
+        Said::Ended("finished outside the branch's chain of rounds")
     } else {
         Said::Nothing
     }

@@ -88,17 +88,20 @@ may approve. It does so only when all of this holds:
 - the gate handed to this run (`--gate-from`), when there is one, is green: a red one ends the run in Block, as it does
   under `--fresh`, and one that cannot be used, or could not establish some part of the change, makes it read again;
 - no run of the branch on this commit was ended by a red gate since that round started, whatever `--path` it had and
-  even inside another workflow (`--nested`) or with the commit checked out by no branch; one whose state cannot be read,
-  or is of another format, counts when it may be such a run; one whose gate is still going has filed nothing yet, so
-  it is not seen, and a red gate it ends on later counts only for the runs after it. Nor is a gate run alone
+  even inside another workflow (`--nested`) or with the commit checked out by no branch; one whose state cannot be
+  read, or is of another format, counts when it may be such a run; one whose gate is still going has filed nothing
+  yet, so it is not seen, and a red gate it ends on later counts only for the runs after it. Nor is a gate run alone
   (`craft review gate`) seen: its result names neither the repository nor the branch, so hand it over with
   `--gate-from`;
 - no other round of the branch filed its outcome on this commit since that round started, whatever its verdict and
-  whatever `--path` either had: one begun earlier and finished later, or stopped and resumed since, may have found what
-  that round did not. One whose link cannot be read counts when it may be such a round. Each such round costs one
-  re-read, not one on every repeat; a re-read is such a round to the others in turn, so rounds over two paths repeated
-  by turns on one commit each read again. A round still going has filed nothing yet, so it is not seen, and counts only
-  for the runs after it files.
+  whatever `--path` either had: one begun earlier and finished later, or stopped and resumed since, may have found
+  what that round did not. One whose link cannot be read counts when it may be such a round. So does a run that
+  finished on this commit and files no round, inside another workflow (`--nested`) or with the commit checked out by
+  no branch: its own state is read, and one of another named branch or of another repository does not count. Each such
+  run costs one re-read, not one on every repeat; a re-read is such a round to the others in turn, so rounds over two
+  paths repeated by turns on one commit each read again. A round still going has filed nothing yet, so it is not seen,
+  and counts only for the runs after it files; one that files no round and was stopped before its end is not seen
+  either.
 
 Otherwise the run reads the whole diff again, at the depth asked, and its report says which of these failed. This
 holds on the round a `--full-every` of 2 or more falls on too: its re-read waits for a round with something new.
