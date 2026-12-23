@@ -34,7 +34,7 @@ the author, listed as doubtful.
 ## Order of work
 
 1. Read the change with **sweeps.md** §4 first: call sites, helpers, readers of written fields.
-2. For each defect, name its **class** (classes.md) and its **harm** (severity.md).
+2. For each defect, identify its **class** (classes.md — conceptual grouping for sweeps and prose, not a JSON field) and name its **harm** (severity.md).
 3. Run the **sibling sweep** (sweeps.md §1) for every class you found, and the **early-exit diff**
    (§2) for every early return the change touches.
 4. Rate by the harm cap. A finding with no nameable harm is optional or Low, not dropped.
