@@ -406,7 +406,8 @@ fn prepare_or_end(
 /// The coverage exit of a new `run` over `profiles`, `based` when its base was given or it
 /// re-reviews; a runbook the signal could not read holds a run that would end with nothing to
 /// review at Warning: what went unread is no approval. A run with nothing changed since the round
-/// it builds on ends at that round's verdict instead (realm @nick/craft, node #1054).
+/// it builds on ends at that round's verdict instead, at most Warning (realm @nick/craft, node
+/// #1054).
 fn coverage_exit(run: &RunState, profiles: &[Profile], based: bool) -> Option<coverage::Exit> {
     if let Some(exit) = rereview::unchanged::exit(&run.chain) {
         return Some(exit);

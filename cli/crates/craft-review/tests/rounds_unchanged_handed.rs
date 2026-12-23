@@ -106,7 +106,8 @@ fn a_green_gate_handed_on_keeps_the_verdict() {
     let from = alone_in(&b, None, tools.path(), "pass");
     let done = step::start(&handed(&b, "r2", from)).unwrap();
     ended_at_once(&done);
-    assert_eq!(done["verdict"], json!("Approve"), "{done}");
+    let kept = &done["reReview"]["unchanged"]["verdict"];
+    assert_eq!(kept, &json!("Approve"), "{done}");
 }
 
 /// Of a gate that says nothing of this change the run knows no more than without one.

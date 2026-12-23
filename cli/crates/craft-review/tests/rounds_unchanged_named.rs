@@ -178,7 +178,7 @@ fn a_run_past_a_marker_on_the_same_commit_names_what_it_kept() {
     names_round_one(&done, &text, &r1);
     names_once(&text, &[(1, &r1)]);
     let kept = repeats(repo, runs, "r4", "r3");
-    assert_eq!(kept["verdict"], done["verdict"]);
+    assert_eq!(kept["reReview"]["unchanged"]["verdict"], done["verdict"]);
 }
 
 /// A `fresh` delta from the head of the round before a marker on the same commit: it reads the
@@ -240,5 +240,5 @@ fn the_same_tree_under_a_new_commit_is_read_whole_and_the_old_chain_named() {
     names_round_one(&done, &text, &r1);
     names_once(&text, &[(1, &r1)]);
     let kept = repeats(repo, runs, "r4", "r3");
-    assert_eq!(kept["verdict"], done["verdict"]);
+    assert_eq!(kept["reReview"]["unchanged"]["verdict"], done["verdict"]);
 }

@@ -164,3 +164,35 @@ fn a_lowered_round_names_the_period_and_the_way_to_a_full_review() {
     let section = super::light::section(&s);
     assert!(section.contains("ended before any lens ran"), "{section}");
 }
+
+/// A run with nothing changed since its prior round gives that round's verdict, never an Approve:
+/// it read nothing (realm @nick/craft, node #1054).
+#[test]
+fn a_round_that_read_nothing_softens_no_verdict_and_gives_no_approve() {
+    for (prior, given) in [
+        ("Approve", "Warning"),
+        ("Approve (nothing to review)", "Warning"),
+        ("Warning", "Warning"),
+        ("Block", "Block"),
+        ("INCOMPLETE", "INCOMPLETE"),
+    ] {
+        for light in [false, true] {
+            let mut s = run(&[], light, ReScope::Fixes);
+            s.chain.unchanged = Some(crate::rereview::unchanged::Unchanged {
+                round: 1,
+                head: "def".into(),
+                verdict: prior.into(),
+                gaps: Vec::new(),
+            });
+            s.exit = crate::rereview::unchanged::exit(&s.chain);
+            let v = verdict(&s);
+            assert_eq!(v, given, "{prior}");
+            let line = verdict_line(&s, &v);
+            assert!(line.starts_with(&format!("{given} — ")), "{line}");
+            let named = format!("round 1's verdict was {prior}");
+            assert!(line.contains(&named), "{line}");
+            let capped = line.contains("this run read nothing, so it gives at most Warning");
+            assert_eq!(capped, prior.starts_with("Approve"), "{line}");
+        }
+    }
+}

@@ -58,12 +58,20 @@ impl Approved {
         self.runs.path().join(name)
     }
 
-    /// The repeat `name` starts no agent and keeps `verdict`.
+    /// The repeat `name` starts no agent and keeps `verdict`, given as a Warning when it is an
+    /// Approve.
     #[track_caller]
     pub fn keeps(&self, name: &str, verdict: &str) {
         let done = step::start(&self.at(name)).unwrap();
         ended_at_once(&done);
-        assert_eq!(done["verdict"], json!(verdict), "{done}");
+        let kept = &done["reReview"]["unchanged"]["verdict"];
+        assert_eq!(kept, &json!(verdict), "{done}");
+        let given = if verdict == "Approve" {
+            "Warning"
+        } else {
+            verdict
+        };
+        assert_eq!(done["verdict"], json!(given), "{done}");
     }
 
     /// The run `asked` reads the whole diff again because of `why`, and once it has finished with
@@ -74,7 +82,9 @@ impl Approved {
         let high = [found("High", "RS-V", "V: f truncates")];
         let done = drive(&asked.run_dir, s, &high);
         assert_eq!(done["verdict"], json!("Block"), "{done}");
-        self.keeps("after", "Block");
+        for repeat in ["after", "after2", "after3"] {
+            self.keeps(repeat, "Block");
+        }
     }
 }
 

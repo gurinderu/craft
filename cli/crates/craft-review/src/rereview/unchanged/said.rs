@@ -1,4 +1,4 @@
-//! What a round nothing changed before says: the verdict it keeps and where that verdict's own
+//! What a round nothing changed before says: the verdict it takes over and where that verdict's own
 //! run stands (realm @nick/craft, node #1054).
 
 use std::path::Path;
@@ -7,7 +7,8 @@ use super::Unchanged;
 use crate::coverage::Exit;
 use crate::rereview::Chain;
 
-/// The exit of a run `chain` found unchanged since its prior round: that round's verdict.
+/// The exit of a run `chain` found unchanged since its prior round: that round's verdict, which the
+/// report caps when it is an Approve (`report/reduced_cap.rs`).
 #[must_use]
 pub fn exit(chain: &Chain) -> Option<Exit> {
     let u = chain.unchanged.as_ref()?;
@@ -25,7 +26,7 @@ pub fn exit(chain: &Chain) -> Option<Exit> {
     Some(Exit {
         verdict: u.verdict.clone(),
         line: format!(
-            "{v} — NOTHING CHANGED since round {n} (head `{head}`): HEAD is that commit and the branch's rounds covered what this run asks, so no lens ran; round {n}'s verdict stands{open}{}. Records added to the project's memory since round {n}, or withdrawn from it, make no difference here. `fullEvery=1` reads the whole diff again, `fresh` in a new chain",
+            "{v} — NOTHING CHANGED since round {n} (head `{head}`): HEAD is that commit and the branch's rounds covered what this run asks, so no lens ran; round {n}'s verdict was {v}{open}{}. Records added to the project's memory since round {n}, or withdrawn from it, make no difference here. `fresh` reads the whole diff again in a new chain, `fullEvery=1` in this one",
             held_by(chain, u)
         ),
         not_run: None,

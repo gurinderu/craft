@@ -55,7 +55,7 @@ fn a_period_after_an_incomplete_fix_commit_round_reads_the_whole_diff_at_the_dep
     assert_full(&started, &done, &runs.join("r3"));
 }
 
-/// With nothing new the period waits: the run starts no agent and keeps the round's verdict (realm
+/// With nothing new the period waits: the run starts no agent and takes over the round's verdict (realm
 /// @nick/craft, node #1054). Asked more than that round covered, it reads the whole diff, at the
 /// depth asked.
 #[test]
@@ -70,8 +70,9 @@ fn a_period_on_an_unchanged_head_reads_nothing_or_all_at_the_depth_asked() {
     let (_, first) = run(&every("r1"));
     let done = step::start(&every("same")).unwrap();
     assert_eq!(done["done"], json!(true), "{done}");
-    assert_eq!(done["verdict"], first["verdict"], "{done}");
-    assert_eq!(done["reReview"]["unchanged"]["round"], json!(1), "{done}");
+    let kept = &done["reReview"]["unchanged"];
+    assert_eq!(kept["verdict"], first["verdict"], "{done}");
+    assert_eq!(kept["round"], json!(1), "{done}");
     assert_eq!(done["reReview"].get("lightened"), None, "{done}");
 
     let (started, done) = run(&StartOptions {

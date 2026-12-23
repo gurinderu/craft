@@ -11,7 +11,7 @@ mod common;
 use std::path::Path;
 
 use common::rounds::{
-    at, clean_round, commit, drive, ended_at_once, link_of, repo, report, round_one,
+    at, clean_round, commit, drive, ended_at_once, found, link_of, repo, report, round_one,
 };
 use craft_review::step::{self, StartOptions};
 use serde_json::{Value, json};
@@ -100,21 +100,81 @@ fn an_unchanged_delta_from_the_prior_head_ends_the_same_way() {
     assert_eq!(done["reReview"]["unchanged"]["head"], json!(head));
 }
 
+/// A run that read nothing approves nothing: it names round 1's Approve and why it gives less,
+/// everywhere the verdict goes, however often it is repeated and whatever depth it asks; round 1's
+/// own record keeps its Approve.
 #[test]
-fn an_unchanged_light_round_of_an_approved_round_keeps_its_approve() {
+fn a_repeat_of_an_approved_round_gives_at_most_a_warning_and_says_why() {
     let repo = repo();
     let runs = tempfile::tempdir().unwrap();
     let first = clean_round(&at(repo.path(), runs.path(), "r1"));
     assert_eq!(first["verdict"], json!("Approve"), "{first}");
-    let done = step::start(&StartOptions {
-        light: true,
-        ..at(repo.path(), runs.path(), "r2")
-    })
-    .unwrap();
+    let kept = |file: &str| std::fs::read(runs.path().join("r1").join(file)).unwrap();
+    let own = ["round.json", "state.json", "report.md"].map(kept);
+    for (name, light) in [("r2", false), ("r3", false), ("r4", true)] {
+        let done = step::start(&StartOptions {
+            light,
+            ..at(repo.path(), runs.path(), name)
+        })
+        .unwrap();
+        ended_at_once(&done);
+        assert_eq!(done["verdict"], json!("Warning"), "{done}");
+        let line = done["line"].as_str().unwrap();
+        for want in [
+            "Warning — NOTHING CHANGED since round 1",
+            "round 1's verdict was Approve",
+            "this run read nothing, so it gives at most Warning",
+            "`fresh` reads the whole diff again",
+        ] {
+            assert!(line.contains(want), "{want}: {line}");
+        }
+        assert!(!line.contains("light"), "{line}");
+        assert!(report(&done).contains(line), "{line}");
+        let state = std::fs::read_to_string(runs.path().join(name).join("state.json")).unwrap();
+        let state: serde_json::Value = serde_json::from_str(&state).unwrap();
+        assert_eq!(state["verdict"], json!("Warning"));
+        assert!(!runs.path().join(name).join("round.json").exists());
+        assert_eq!(done["reReview"]["unchanged"]["round"], json!(1));
+        assert_eq!(done["reReview"]["unchanged"]["verdict"], json!("Approve"));
+    }
+    assert_eq!(["round.json", "state.json", "report.md"].map(kept), own);
+}
+
+#[test]
+fn a_warning_is_kept_as_it_is_with_no_cap_named() {
+    let repo = repo();
+    let runs = tempfile::tempdir().unwrap();
+    let r1 = at(repo.path(), runs.path(), "r1");
+    let medium = [found("Medium", "RS-M", "M: f is unnamed")];
+    let first = drive(&r1.run_dir, step::start(&r1).unwrap(), &medium);
+    assert_eq!(first["verdict"], json!("Warning"), "{first}");
+    let done = step::start(&at(repo.path(), runs.path(), "r2")).unwrap();
     ended_at_once(&done);
-    // Round 1 approved this very tree; a light round that read nothing neither caps nor raises it.
-    assert_eq!(done["verdict"], json!("Approve"), "{done}");
-    assert!(!done["line"].as_str().unwrap().contains("light pass"));
+    assert_eq!(done["verdict"], json!("Warning"), "{done}");
+    let line = done["line"].as_str().unwrap();
+    assert!(line.contains("round 1's verdict was Warning"), "{line}");
+    assert!(!line.contains("at most"), "{line}");
+}
+
+/// The cap is of the repeat alone: the fix round after it builds on the round that approved, and a
+/// `fresh` run approves again.
+#[test]
+fn a_repeat_of_an_approved_round_takes_nothing_from_the_rounds_after_it() {
+    let repo = repo();
+    let runs = tempfile::tempdir().unwrap();
+    clean_round(&at(repo.path(), runs.path(), "r1"));
+    ended_at_once(&step::start(&at(repo.path(), runs.path(), "r2")).unwrap());
+    let fresh = clean_round(&StartOptions {
+        fresh: true,
+        ..at(repo.path(), &runs.path().join("apart"), "fresh")
+    });
+    assert_eq!(fresh["verdict"], json!("Approve"), "{fresh}");
+    commit(repo.path(), "src/lib.rs", "pub fn f() -> u8 { 0 }\n");
+    let done = clean_round(&at(repo.path(), runs.path(), "r3"));
+    assert_eq!(done["round"], json!(2), "{done}");
+    let prior = done["reReview"]["priorRun"].as_str().unwrap();
+    assert!(Path::new(prior).ends_with("r1"), "{prior}");
+    assert_eq!(done["reReview"]["scope"], json!("fixes"), "{done}");
 }
 
 /// Everything the ledger carries stays as the round left it, a row its author would have judged

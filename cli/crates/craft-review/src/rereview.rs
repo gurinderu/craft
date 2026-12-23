@@ -250,8 +250,9 @@ pub struct Chain {
     /// before it.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub given: Option<crate::chain::cover::Given>,
-    /// The prior round nothing changed since: the run hands out no task and that round's verdict
-    /// stands ([`unchanged`]; realm @nick/craft, node #1054). Absent in a state written before it.
+    /// The prior round nothing changed since: the run hands out no task and gives that round's
+    /// verdict, at most Warning ([`unchanged`]; realm @nick/craft, node #1054). Absent in a state
+    /// written before it.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub unchanged: Option<unchanged::Unchanged>,
     pub priors: Vec<PriorFinding>,

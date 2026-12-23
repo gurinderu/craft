@@ -119,6 +119,7 @@ fn an_inherited_verdict_names_its_report_its_gaps_and_only_findings_it_has() {
     let line = exit(&chain).unwrap().line;
     assert!(line.starts_with("Approve — NOTHING CHANGED since round 1"));
     assert!(line.contains("`/runs/r1/report.md`"), "{line}");
+    assert!(line.contains("round 1's verdict was Approve"), "{line}");
     assert!(
         !line.contains("open findings") && !line.contains("it named"),
         "{line}"

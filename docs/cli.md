@@ -42,8 +42,11 @@ asked: with `--full-every 1`, after an unfinished round, over uncommitted edits 
 its own `--base` when origin has no default branch to read the whole branch from, which then reads only the fix
 commits.
 
-A run with nothing new since that round starts no agent: that round's verdict and findings stand, and the run files
-no round of its own. It does so only when all of this holds:
+A run with nothing new since that round starts no agent and gives that round's verdict, but at most Warning: it read
+nothing, so where that round approved it says Warning, names that Approve and says why, and a Warning or a Block stays
+as it was. That round's findings and its own record stay as it left them, and the run files no round of its own, so
+the next fix round and the next repeat build on that round and its Approve; `--fresh` reads the whole diff again and
+may approve. It does so only when all of this holds:
 
 - that round's run came to its end, and `HEAD` is the very commit it read, with no uncommitted change now, nor at
   that round's start or when it was filed, and beside it the same untracked files and the same tracked ones git is

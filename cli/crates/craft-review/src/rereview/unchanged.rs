@@ -1,11 +1,11 @@
 //! A round with nothing new since the round it builds on, asked nothing the branch's rounds did not
 //! already read: the same commit, over the same range, as closely and by the same means, with the
 //! same records given, no gate handed to it that is not green, and since that round started no run
-//! on that commit ended by a red gate and no other round filed there. It hands out no task — no lens,
-//! scout, adjudicator or judge —, that round's verdict stands, its findings are carried as it left
-//! them, and it files no link of its own, so the next round builds on that round still. When any of
-//! that does not hold, the whole diff is read again and the reason names what (realm @nick/craft,
-//! node #1054).
+//! on that commit ended by a red gate and no other finished there. It hands out no task — no lens,
+//! scout, adjudicator or judge —, gives that round's verdict, an Approve as a Warning since it read
+//! nothing (`report/reduced_cap.rs`), carries its findings as it left them, and files no link of its
+//! own, so the next round builds on that round, and its Approve, still. When any of that does not
+//! hold, the whole diff is read again and the reason names what (realm @nick/craft, node #1054).
 
 use std::path::Path;
 
@@ -33,7 +33,7 @@ pub(crate) use said::not_posted;
 pub struct Unchanged {
     pub round: u32,
     pub head: String,
-    /// That round's verdict, as its link names it.
+    /// That round's verdict, as its link names it: this run's own is at most Warning.
     pub verdict: String,
     /// The coverage gaps it named, which may be what held its verdict.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
