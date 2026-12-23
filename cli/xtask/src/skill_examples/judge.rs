@@ -71,11 +71,7 @@ fn failed_for_real(errors: &[(Kind, &Diag)], codes: &[String]) -> bool {
 }
 
 fn judge_one(sent: &Sent, checked: &Checked, out: &mut Judged) {
-    let diags = checked
-        .errors
-        .get(&sent.name)
-        .map(Vec::as_slice)
-        .unwrap_or_default();
+    let diags = checked.errors.get(&sent.name).map_or_default(Vec::as_slice);
     let errors: Vec<(Kind, &Diag)> = diags
         .iter()
         .map(|d| (kind(d, &sent.shaped, &checked.roots), d))

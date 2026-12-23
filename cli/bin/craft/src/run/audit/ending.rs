@@ -44,7 +44,7 @@ fn cut_of<'a>(ending: &'a Ending, r: &Running) -> Option<(PathBuf, Option<&'a st
 /// The answer to a resume of a run its start cut short during the gate: a new audit, never a
 /// resume hint — and, when the resume's recovery filed the stop, what that filing did (`record`).
 fn cut_answer(run: &Path, r: &Running, record: Option<&str>) -> Answer {
-    let record = record.map(|line| format!("{line}\n\n")).unwrap_or_default();
+    let record = record.map_or_default(|line| format!("{line}\n\n"));
     Answer {
         text: format!(
             "Audit stopped: the run in {} was cut short while its mechanical gate ran, so no lens ran, and a resume does not run the gate again.\n\nStart a new audit: this command without `--run`; a `--run-dir` you give must be another directory than {0}.\n\n{record}{}",
@@ -87,7 +87,7 @@ fn finished<P: Protocol>(
     r: &mut Running,
     run: Option<String>,
 ) -> Answer {
-    let hint = r.run.as_deref().map(|p| d.hint(p)).unwrap_or_default();
+    let hint = r.run.as_deref().map_or_default(|p| d.hint(p));
     let (complete, body) = match outcome(&step) {
         Ok(Outcome::Stopped(why)) => {
             clear(&mut step);

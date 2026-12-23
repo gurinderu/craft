@@ -42,7 +42,7 @@ fn escape(seq: &str) -> Vec<u16> {
     let body = seq.strip_prefix('\\').unwrap_or(seq);
     let unit = |code: u32| match char::from_u32(code) {
         Some(c) => c.encode_utf16(&mut [0; 2]).to_vec(),
-        None => u16::try_from(code).map(|u| vec![u]).unwrap_or_default(),
+        None => u16::try_from(code).map_or_default(|u| vec![u]),
     };
     let hex = |h: &str| u32::from_str_radix(h.trim_matches(['{', '}']), 16).ok();
     let as_written = || body.encode_utf16().collect();

@@ -79,11 +79,7 @@ fn a_run_the_binary_did_not_finish_stops_where_it_stands_and_is_filed_for_its_ca
     ] {
         for record in [None, Some(json!({"phase": "verify", "round": 2}))] {
             let f = Fake {
-                status: Some(
-                    record
-                        .clone()
-                        .unwrap_or_else(|| status(false, "none", None)),
-                ),
+                status: Some(record.unwrap_or_else(|| status(false, "none", None))),
                 ..Fake::default()
             };
             let got = ended(&args(harness, limit, false), &f, &Unasked, None).unwrap();

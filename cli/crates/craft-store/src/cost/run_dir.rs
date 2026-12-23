@@ -6,13 +6,11 @@ use std::path::{Path, PathBuf};
 
 /// The entries of `dir` by name, sorted; none when it cannot be listed.
 pub(crate) fn entries(dir: &Path) -> Vec<String> {
-    let mut out: Vec<String> = std::fs::read_dir(dir)
-        .map(|r| {
-            r.flatten()
-                .map(|e| e.file_name().to_string_lossy().into_owned())
-                .collect()
-        })
-        .unwrap_or_default();
+    let mut out: Vec<String> = std::fs::read_dir(dir).map_or_default(|r| {
+        r.flatten()
+            .map(|e| e.file_name().to_string_lossy().into_owned())
+            .collect()
+    });
     out.sort();
     out
 }

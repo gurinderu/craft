@@ -174,8 +174,7 @@ fn lenient_pulls<'de, D: serde::Deserializer<'de>>(de: D) -> Result<Vec<Pull>, D
         })
     };
     Ok(v.as_array()
-        .map(|ps| ps.iter().filter_map(pull).collect())
-        .unwrap_or_default())
+        .map_or_default(|ps| ps.iter().filter_map(pull).collect()))
 }
 
 /// A string field, '' when it is anything else.

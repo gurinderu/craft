@@ -84,8 +84,7 @@ impl Keys {
         self.scripts
             .iter()
             .find(|(n, _)| n == name)
-            .map(|(_, body)| self.of(body))
-            .unwrap_or_default()
+            .map_or_default(|(_, body)| self.of(body))
     }
 }
 

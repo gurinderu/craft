@@ -58,7 +58,7 @@ impl Finding {
 /// a source with an unpaired surrogate, which names no engine).
 #[must_use]
 pub fn report_source(said: Option<&str>) -> String {
-    let said = said.map(str::js_trim).unwrap_or_default();
+    let said = said.map_or_default(str::js_trim);
     if REPORT_SOURCES.contains(&said) {
         said.to_owned()
     } else {

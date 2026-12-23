@@ -100,9 +100,7 @@ pub(super) fn section(state: &RunState) -> String {
     let mut skipped: Vec<&str> = Vec::new();
     let mut kept: Vec<&str> = Vec::new();
     for (profile, plan) in &plans {
-        let whole = Profile::load(profile)
-            .map(|p| p.flagged(|l| l.whole_diff))
-            .unwrap_or_default();
+        let whole = Profile::load(profile).map_or_default(|p| p.flagged(|l| l.whole_diff));
         for l in &plan.light_skipped {
             push_once(&mut skipped, l);
         }

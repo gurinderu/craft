@@ -154,8 +154,7 @@ pub fn leave(
         .collect();
     let base = file
         .file_name()
-        .map(|n| n.to_string_lossy().into_owned())
-        .unwrap_or_default();
+        .map_or_default(|n| n.to_string_lossy().into_owned());
     for way in std::iter::once(by_retry(record, at)).chain(by_run_dir(record, at)) {
         let body = Obj::new()
             .with("file", Js::str(&base))

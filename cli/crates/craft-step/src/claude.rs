@@ -242,7 +242,7 @@ pub fn submitting(
     observed::keep(dir, &merged)?;
     observed::forget_taken(dir);
     let (retired, retired_log) = if resume {
-        let mine = own.map(|o| derive::derive(&[o], &memo)).unwrap_or_default();
+        let mine = own.map_or_default(|o| derive::derive(&[o], &memo));
         (mine.retired, mine.retired_log)
     } else {
         (d.retired, d.retired_log)

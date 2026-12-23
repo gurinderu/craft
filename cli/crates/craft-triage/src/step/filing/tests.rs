@@ -16,7 +16,7 @@ struct Asked(RefCell<Vec<Value>>);
 
 impl Writer for Asked {
     fn write(&self, call: &Call<'_>) -> Result<Value, WriteError> {
-        let during = read(call.run).map(|f| f.record).unwrap_or_default();
+        let during = read(call.run).map_or_default(|f| f.record);
         let mut req = call.request.clone();
         req["during"] = Value::String(during);
         self.0.borrow_mut().push(req);

@@ -22,8 +22,7 @@ pub fn unmarked(answer: &Value, listed: &[String]) -> Vec<String> {
     let marks: Vec<&str> = answer
         .get("consumers")
         .and_then(Value::as_array)
-        .map(Vec::as_slice)
-        .unwrap_or_default()
+        .map_or_default(Vec::as_slice)
         .iter()
         .filter_map(|m| m.get("site").and_then(Value::as_str))
         .collect();

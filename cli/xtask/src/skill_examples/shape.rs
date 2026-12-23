@@ -50,7 +50,7 @@ pub fn shape(at: &str, lines: &[String]) -> Shaped {
     let src = lines.join("\n");
     let tree = parse(&src);
     let roles = tree.as_ref().and_then(|t| roles(t, &src, lines.len()));
-    let nested = tree.as_ref().map(|t| nested(t, &src)).unwrap_or_default();
+    let nested = tree.as_ref().map_or_default(|t| nested(t, &src));
     let (mut text, mut map) = (String::new(), Vec::new());
     push(&mut text, &mut map, &format!("// {at}"), None);
     let pass = |text: &mut String, map: &mut Vec<Option<usize>>, keep: &dyn Fn(usize) -> bool| {

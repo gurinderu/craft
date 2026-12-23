@@ -101,9 +101,7 @@ fn none_section(discovery: &str) -> String {
 pub fn section(run: &RunState) -> String {
     let e = &run.extra;
     if e.how == How::Off || !e.reached {
-        return cut_line(e)
-            .map(|l| format!("\n\n## Extra lenses\n{l}\n"))
-            .unwrap_or_default();
+        return cut_line(e).map_or_default(|l| format!("\n\n## Extra lenses\n{l}\n"));
     }
     if let Some(exit) = &e.exit {
         return exit_section(e, exit);

@@ -110,8 +110,7 @@ pub fn record_path(dir: &Path) -> PathBuf {
 pub fn now_ms() -> u64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
-        .map(|d| u64::try_from(d.as_millis()).unwrap_or(u64::MAX))
-        .unwrap_or_default()
+        .map_or_default(|d| u64::try_from(d.as_millis()).unwrap_or(u64::MAX))
 }
 
 /// The prior round a run builds on: where its run is and what it recorded.

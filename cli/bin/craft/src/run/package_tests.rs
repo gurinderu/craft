@@ -378,7 +378,7 @@ fn a_copy_reached_through_a_link_is_refused_and_said() {
             chmod(&npm, 0o777);
         }
         let heard = RefCell::new(Vec::new());
-        let got = cached(Some(cache.clone()), None, "1.2.3", &|l| {
+        let got = cached(Some(cache), None, "1.2.3", &|l| {
             heard.borrow_mut().push(l.to_owned());
         });
         assert_eq!(got, None, "{at}");

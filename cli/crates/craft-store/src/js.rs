@@ -124,8 +124,7 @@ impl Obj {
     pub fn text_units(&self, k: &str) -> JsString {
         self.get(k)
             .filter(|v| v.is_string())
-            .map(Js::to_js_text)
-            .unwrap_or_default()
+            .map_or_default(Js::to_js_text)
     }
 
     /// # Errors

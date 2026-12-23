@@ -50,7 +50,7 @@ jobs:
       # would otherwise have to add itself.
       - uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc
         with:
-          toolchain: '1.99.0'
+          toolchain: '1.100.1'
           components: rustfmt, clippy
       # Only a release tag is published: vX.Y.Z, a tag on the remote at the checked-out commit, and release-please's
       # manifest at that version. Anything else fails here, before the branch or the tag is touched.

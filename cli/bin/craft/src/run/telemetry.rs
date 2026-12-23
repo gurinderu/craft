@@ -45,7 +45,7 @@ impl Lost {
     /// the record — how to file it again.
     pub(crate) fn settled(&mut self, finished: &Value, again: &str, log: &dyn Fn(&str)) -> String {
         let filing = finished.get("filing");
-        let record = filing.map(|f| text(f, "record")).unwrap_or_default();
+        let record = filing.map_or_default(|f| text(f, "record"));
         if record == "filed" {
             return self.section();
         }

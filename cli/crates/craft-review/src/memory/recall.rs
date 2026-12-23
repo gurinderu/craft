@@ -107,8 +107,7 @@ fn stale_ids(list: Option<&Value>) -> Vec<String> {
 /// One line of an answer's text, its whitespace collapsed (`recallText`).
 pub(super) fn one_line(v: Option<&Value>) -> String {
     v.and_then(Value::as_str)
-        .map(|s| s.js_split_whitespace().collect::<Vec<_>>().join(" "))
-        .unwrap_or_default()
+        .map_or_default(|s| s.js_split_whitespace().collect::<Vec<_>>().join(" "))
 }
 
 /// The records of a recalled list, each tagged with `kind` when it carries none.
@@ -121,8 +120,7 @@ fn of_kind(list: Option<&Value>, kind: &str) -> Vec<Value> {
         v
     };
     list.and_then(Value::as_array)
-        .map(|l| l.iter().map(tag).collect())
-        .unwrap_or_default()
+        .map_or_default(|l| l.iter().map(tag).collect())
 }
 
 /// Whether `id` has the memory skill's form, `<kind>-` and 10 hex characters.

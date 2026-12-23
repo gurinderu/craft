@@ -20,9 +20,7 @@ const TOOL_LENSES: [&str; 9] = [
 
 /// The lens names a value carries, as `lensWords`: split on `,`, `;` and `|`, folded.
 fn words(v: Option<&Value>) -> Vec<String> {
-    v.and_then(Value::as_str)
-        .map(lens_words)
-        .unwrap_or_default()
+    v.and_then(Value::as_str).map_or_default(lens_words)
 }
 
 /// The lens names a text carries, as `lensWords`.
