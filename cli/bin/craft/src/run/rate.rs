@@ -10,7 +10,7 @@ mod hint;
 use std::borrow::Cow;
 use std::sync::LazyLock;
 
-use craft_agent::opencode::stream::{Marks, is_page};
+use craft_agent::opencode::stream::{Marks, STATUS_429, is_page};
 use craft_agent::pace::Refusal;
 use craft_agent::{AgentError, AgentReply};
 use craft_review::plain;
@@ -19,6 +19,7 @@ use regex::Regex;
 use super::HostKind;
 use super::host::Host;
 use super::limit::usage_limit_text;
+use super::outcome::child_failure;
 use super::provider::{balance_text, channels, child_is_page, page, status_line, usage_cap_text};
 
 pub(crate) use hint::retry_hint;
@@ -329,6 +330,40 @@ pub(super) fn host_words_with_marks(
     }
 }
 
+/// The 429 `host` itself states of an answer that was a page, as its own slot says it — opencode's
+/// event status and the wait beside it, a delegated child's kind, Codex's status line up to the
+/// body —, never a word of the page: a throttle asks for a wait whoever sent it, and pacing stops
+/// nothing (realm @nick/craft, node #889). Pi and agy have no such slot.
+fn paged_rate(host: &Host, e: &AgentError, extra_marks: &[Marks]) -> Option<String> {
+    let said = match (host.kind, e) {
+        (_, AgentError::Failed { subtype }) => {
+            let (kind, _) = child_failure(subtype)?;
+            (child_is_page(subtype) && kind.split("; ").any(|m| m == STATUS_429)).then_some(kind)
+        }
+        (HostKind::OpenCode, AgentError::Quit { errors, marks, .. }) => errors
+            .iter()
+            .zip(effective_marks(marks, extra_marks))
+            .find(|(err, mark)| mark.status == Some(429) && (mark.page || page(err)))
+            // The reader's own marks close the event's words (`stream::error_of`).
+            .map(|(err, _)| {
+                err.rfind(STATUS_429)
+                    .and_then(|at| err.get(at..)?.strip_suffix(')'))
+                    .unwrap_or(STATUS_429)
+            }),
+        (
+            HostKind::Codex,
+            AgentError::Quit { stderr, .. } | AgentError::NoAnswer { stderr, .. },
+        ) => {
+            return codex_own_lines(stderr)
+                .into_iter()
+                .find(|(line, is_page)| *is_page && codex_status(line) == Some(429))
+                .map(|(line, _)| line.split(": <").next().unwrap_or_default().to_owned());
+        }
+        _ => None,
+    };
+    said.map(plain::line)
+}
+
 fn opencode_whole(stderr: &str, stdout: &str, errors: &[String], marks: &[Marks]) -> String {
     let kept: Vec<&str> = errors
         .iter()
@@ -427,14 +462,15 @@ pub(super) fn whole(host: &Host, e: &AgentError) -> String {
 /// The refusal for the request rate `outcome` is, on `host`, read from the host's own words
 /// ([`host_words_with_marks`]); `None` for an answer, any other failure, and one that says the
 /// usage limit, a missing login or a refusal for the account's balance or quota — a 429 for an
-/// exhausted quota among them —, which stop the run instead.
+/// exhausted quota among them —, which stop the run instead. A page's own words say none of these,
+/// but a 429 the host states of it is a refusal still ([`paged_rate`]).
 pub(crate) fn refusal_of_with_marks(
     host: &Host,
     outcome: &Result<AgentReply, AgentError>,
     extra_marks: &[Marks],
 ) -> Option<Refusal> {
     let Err(e) = outcome else { return None };
-    let words = host_words_with_marks(host, e, extra_marks)?;
+    let words = host_words_with_marks(host, e, extra_marks).unwrap_or_default();
     let all = whole_with_marks(host, e, extra_marks);
     if usage_limit_text(&all).is_some()
         || host.not_logged_in(&all).is_some()
@@ -443,10 +479,13 @@ pub(crate) fn refusal_of_with_marks(
     {
         return None;
     }
+    let paged = paged_rate(host, e, extra_marks);
     Some(Refusal {
+        hint: retry_hint(&provider_words(host.kind, &words))
+            .or_else(|| retry_hint(paged.as_deref()?)),
         said: status_line(host, e, |s| s == 429)
-            .or_else(|| provider_line(host.kind, &words, &RATE))?,
-        hint: retry_hint(&provider_words(host.kind, &words)),
+            .or_else(|| provider_line(host.kind, &words, &RATE))
+            .or(paged)?,
     })
 }
 

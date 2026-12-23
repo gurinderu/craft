@@ -1318,3 +1318,92 @@ fn a_page_as_pi_prints_it_leaves_the_model_unchecked() {
         );
     }
 }
+
+/// A 429 the host states in its own slot paces the run whoever answered it, its wait kept, and a
+/// page's words are read for no stop; a page on any other status neither paces nor stops (realm
+/// @nick/craft, node #889).
+#[test]
+fn a_429_the_host_states_paces_the_run_though_its_body_is_a_page() {
+    let page = "<html><title>429</title>(status 429) You've hit your usage limit. Insufficient Balance. Not logged in. Try again in 99s</html>";
+    let new = |status: u16| {
+        format!(
+            r#"{{"type":"error","error":{{"type":"provider.quota","message":"Provider request failed with HTTP {status} (status 429)","status":{status},"retryAfterMs":7000,"response":{{"body":"{page}"}}}}}}"#
+        )
+    };
+    let old = |status: u16| {
+        format!(
+            r#"{{"type":"error","error":{{"name":"APIError","data":{{"message":"{page}","statusCode":{status},"responseHeaders":{{"retry-after":"7"}},"responseBody":"{page}"}}}}}}"#
+        )
+    };
+    let inline = |status: u16| {
+        format!(
+            r#"{{"type":"error","error":{{"message":"{page}","status":{status},"retryAfterMs":7000}}}}"#
+        )
+    };
+    let child = |status: u16, words: &str| {
+        let subtype = format!(
+            "the child session failed (provider.quota; status {status}{}): {words}",
+            if words == page { "" } else { "; page" }
+        );
+        (Err(AgentError::Failed { subtype }), Vec::new())
+    };
+    let codex = |status: u16, body: &str| {
+        let line = format!("ERROR: unexpected status {status} Reason: {body}, url: u");
+        (quit(&line, &[]), Vec::new())
+    };
+    let forms = |status: u16| {
+        [
+            ("event", OpenCode, opencode_said(&new(status)), Some(7)),
+            ("1.x event", OpenCode, opencode_said(&old(status)), Some(7)),
+            (
+                "page in words",
+                OpenCode,
+                opencode_said(&inline(status)),
+                Some(7),
+            ),
+            (
+                "child",
+                OpenCode,
+                child(status, "Insufficient Balance (status 429)"),
+                None,
+            ),
+            ("child's page", OpenCode, child(status, page), None),
+            ("codex", Codex, codex(status, page), None),
+            (
+                "codex comment",
+                Codex,
+                codex(status, "<!--\nx\n-->\n<html>Not logged in</html>"),
+                None,
+            ),
+        ]
+    };
+    for (name, kind, (outcome, marks), wait) in forms(429) {
+        let h = host(kind);
+        assert!(
+            !crate::run::outcome::stops(&h, outcome.as_ref().unwrap_err()),
+            "{name}"
+        );
+        let refusal = refusal_of(&h, &outcome).unwrap_or_else(|| panic!("{name} is not paced"));
+        assert_eq!(refusal.hint, wait.map(Duration::from_secs), "{name}");
+        assert!(
+            refusal.said.contains("status 429"),
+            "{name}: {}",
+            refusal.said
+        );
+        assert!(!refusal.said.contains('<'), "{name}: {}", refusal.said);
+        let got = judged(&h, &outcome, &marks);
+        assert!(matches!(got, Judged::Said(_)), "{name}: {got:?}");
+    }
+    for status in [402, 403, 503] {
+        for (name, kind, (outcome, marks), _) in forms(status) {
+            let h = host(kind);
+            assert!(
+                !crate::run::outcome::stops(&h, outcome.as_ref().unwrap_err()),
+                "{status} {name}"
+            );
+            assert!(refusal_of(&h, &outcome).is_none(), "{status} {name}");
+            let got = judged(&h, &outcome, &marks);
+            assert!(matches!(got, Judged::Noted(_)), "{status} {name}: {got:?}");
+        }
+    }
+}

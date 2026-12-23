@@ -35,7 +35,7 @@ test('each case of child-failure-cases.json is the message a child failed so thr
   const { ChildSessionFailed } = await import('./host.ts')
   /** @type {{ type: string, detail: string, side: { status: number, body: string }, message: string }[]} */
   const cases = JSON.parse(await readFile(new URL('./child-failure-cases.json', import.meta.url), 'utf8'))
-  assert.equal(cases.length, 11)
+  assert.equal(cases.length, 12)
   for (const c of cases) assert.equal(new ChildSessionFailed(c.type, c.detail, c.side).message, c.message)
 })
 

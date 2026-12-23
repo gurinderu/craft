@@ -606,12 +606,13 @@ fn the_plugin_s_messages_come_to_what_their_cases_name_at_preflight() {
             let want = match c["preflight"].as_str()? {
                 "noted" => Noted,
                 "refused" => Refused,
+                "rate" => Rate,
                 _ => return None,
             };
             Some((c["message"].as_str()?.to_owned(), want))
         })
         .collect();
-    for arm in [Noted, Refused] {
+    for arm in [Noted, Refused, Rate] {
         assert!(
             named.iter().any(|(_, w)| *w == arm),
             "the cases name a message a preflight makes {arm:?}"

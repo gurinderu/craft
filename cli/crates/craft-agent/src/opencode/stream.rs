@@ -181,10 +181,11 @@ pub const BALANCE_CODES: [&str; 5] = [
 /// An error event's words: its `message`, else the `message` under its `data` (how opencode 1.19.6
 /// prints a provider's refusal — realm @nick/craft, node #732), else its `type`, else the event as
 /// printed. When the provider's response body is a proxy's HTML page ([`is_page`]), those plain
-/// words are returned alone with no bracketed marks appended, while [`marks_of`] still records the
-/// raw status, type, and `page: true` for structured readers (nodes #923, #1001). Otherwise, after
-/// them in brackets, what the event carries apart from its words and a refusal for the request
-/// rate is read by (realm @nick/craft, node #889): [`STATUS_429`] whenever the provider's status
+/// words are returned alone with no bracketed marks appended — save a 429's, which asks for a wait
+/// whoever sent it (node #889) —, while [`marks_of`] still records the raw status, type, and
+/// `page: true` for structured readers (nodes #923, #1001). Otherwise, after them in brackets,
+/// what the event carries apart from its words and a refusal for the request rate is read by
+/// (realm @nick/craft, node #889): [`STATUS_429`] whenever the provider's status
 /// was a 429 — `error.status`, as opencode 2.4.3 prints it, or `data.statusCode`, as 1.x does —
 /// whatever the words say of it, so the reader judges the mark and never the words' own number;
 /// [`STATUS_402`] for a 402; `status <n>` for any other 4xx or 5xx, by which a model's preflight
@@ -205,11 +206,11 @@ fn error_of(event: &Value) -> String {
     .map_or_else(|| event.to_string(), str::to_owned);
     // A proxy's HTML page carries no provider status, quota or balance mark of its own: keep
     // only the message words so neither preflight nor a normal run stops on a proxy's 402/4xx
-    // (realm @nick/craft, nodes #923, #1001).
-    if is_page(body_of(error, data)) {
+    // (realm @nick/craft, nodes #923, #1001). A 429 stops nothing and keeps its mark and wait.
+    let status = status_of(error, data);
+    if status != Some(429) && is_page(body_of(error, data)) {
         return words;
     }
-    let status = status_of(error, data);
     let mut more = Vec::new();
     // `status 429` and `status 402` are [`STATUS_429`] and [`STATUS_402`].
     if let Some(s @ 400..=599) = status {
