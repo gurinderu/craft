@@ -494,3 +494,25 @@ fn a_refusal_past_free_asks_reports_the_hold_in_force() {
     q.refused(M, 0, 1, &rate(Some(3600)), now);
     assert_eq!(q.held(M, &rate(Some(0)), now), HINT_CAP);
 }
+
+#[test]
+fn an_instant_before_the_first_one_seen_moves_no_hold_and_counts_no_stretch_twice() {
+    let mut p = pace(1);
+    let later = Instant::now() + Duration::from_secs(600);
+    p.refused(M, 0, 1, &rate(Some(120)), later);
+    let held = Some(later + HINT_CAP);
+    assert_eq!(p.held_until(M, later), held);
+    // Another model's refusal, stamped five minutes earlier: every lane keeps its instants.
+    let earlier = later.checked_sub(Duration::from_secs(300)).unwrap();
+    p.held("other", &rate(Some(0)), earlier);
+    assert_eq!(p.held_until(M, later), held);
+    assert_eq!(
+        p.held_until("other", earlier),
+        Some(earlier + BACKOFF_BASE / 2)
+    );
+    // The two minutes counted already are counted still: within them a refusal adds nothing.
+    let before = p.lanes[M].waited_at_one;
+    p.refused(M, p.epoch(M), 1, &rate(Some(0)), later);
+    assert_eq!(p.lanes[M].waited_at_one, before);
+    assert_eq!(Duration::from_micros(before), HINT_CAP);
+}

@@ -1,0 +1,152 @@
+use craft_kernel::pace::{
+    GIVE_UP_REFUSALS, GIVE_UP_WAIT_MS, LaneConfig, LaneState, PROBE_WINDOWS, backoff_ms,
+    clamp_hint_ms,
+};
+
+use crate::specs::pace as spec;
+
+const TICKS: [u64; 5] = [0, 1_000, 2_000_000, 700_000_000, u64::MAX];
+const JITTERS: [u64; 3] = [0, 500_000, u64::MAX];
+const HINTS: [Option<u64>; 4] = [None, Some(0), Some(5_000_000), Some(u64::MAX)];
+
+fn configs() -> impl Iterator<Item = LaneConfig> {
+    [0, 1, 2, 5, 8]
+        .into_iter()
+        .flat_map(|ceiling| [1_000, 2_000_000, u64::MAX].map(|base| (ceiling, base)))
+        .map(|(ceiling, base)| LaneConfig {
+            ceiling,
+            ..LaneConfig::microseconds(1, base)
+        })
+}
+
+/// Lanes at the edges of each count, held and not.
+fn lanes() -> Vec<LaneState> {
+    let mut all = Vec::new();
+    for width in [0usize, 1, 2, 7, 9] {
+        for (refusals, at_one) in [
+            (0, 0),
+            (3, GIVE_UP_REFUSALS - 2),
+            (40, GIVE_UP_REFUSALS - 1),
+        ] {
+            for waited_at_one in [0, GIVE_UP_WAIT_MS * 1_000 - 1, GIVE_UP_WAIT_MS * 1_000] {
+                for resume_at in [None, Some(3_000_000), Some(900_000_000)] {
+                    for streak in [0, width.saturating_sub(1), width * PROBE_WINDOWS] {
+                        all.push(LaneState {
+                            width,
+                            epoch: 4,
+                            streak,
+                            refusals,
+                            at_one,
+                            waited_at_one,
+                            counted_until: resume_at.map(|at| at / 2),
+                            resume_at,
+                            refused_at: (refusals > 0).then_some(width + 1),
+                        });
+                    }
+                }
+            }
+        }
+    }
+    all
+}
+
+#[test]
+fn every_wait_reaches_both_its_bounds() {
+    for cfg in configs() {
+        for refusals in [0, 1, 2, 3, 5, 6, 17, 18, u32::MAX] {
+            let backoff = |draw| {
+                backoff_ms(
+                    refusals,
+                    cfg.base_wait,
+                    cfg.backoff_cap,
+                    cfg.cap_in_bases,
+                    |_| draw,
+                )
+            };
+            let bounds = spec::backoff_bounds(&cfg, refusals);
+            assert_eq!((backoff(0), backoff(u64::MAX)), (bounds.least, bounds.most));
+        }
+        for hint in [0, 3, 1_000_000, u64::MAX] {
+            let hinted = |draw| clamp_hint_ms(hint, cfg.hint_cap, |_| draw);
+            let bounds = spec::hint_bounds(&cfg, hint);
+            assert_eq!((hinted(0), hinted(u64::MAX)), (bounds.least, bounds.most));
+        }
+    }
+}
+
+#[test]
+fn every_refusal_does_what_its_specification_says() {
+    for cfg in configs() {
+        for before in lanes() {
+            for (epoch, in_flight) in [(3, 4), (4, 0), (4, 1), (4, 5), (5, 9)] {
+                for (hint, now, jitter) in HINTS
+                    .into_iter()
+                    .flat_map(|h| TICKS.map(|t| (h, t)))
+                    .flat_map(|(h, t)| JITTERS.map(|j| (h, t, j)))
+                {
+                    let refused = spec::Refused {
+                        epoch,
+                        in_flight,
+                        hint,
+                        now,
+                    };
+                    let mut lane = before;
+                    let out = lane.on_refusal(&cfg, epoch, in_flight, hint, now, |_| jitter);
+                    assert!(
+                        spec::refusal_is_exact(&before, &cfg, refused, &lane, out),
+                        "{cfg:?} {refused:?} jitter={jitter}: {before:?} -> {lane:?} {out:?}"
+                    );
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn every_other_step_does_what_its_specification_says() {
+    for cfg in configs() {
+        for width in [0, 1, 4, 99] {
+            let lane = LaneState::new(width, cfg.ceiling);
+            assert!(spec::new_is_exact(width, &cfg, &lane), "{cfg:?} {lane:?}");
+        }
+        for before in lanes() {
+            let mut lane = before;
+            let widened = lane.on_accept(&cfg);
+            assert!(
+                spec::accept_is_exact(&before, &cfg, &lane, widened),
+                "{cfg:?}: {before:?} -> {lane:?} {widened:?}"
+            );
+            assert!(spec::width_in_bounds(&lane, &cfg));
+            for (hint, now) in HINTS.into_iter().flat_map(|h| TICKS.map(|t| (h, t))) {
+                let mut lane = before;
+                let said = lane.on_held(&cfg, hint, now, |span| span / 2);
+                assert!(
+                    spec::held_is_exact(&before, &cfg, hint, now, &lane, said),
+                    "{cfg:?} {hint:?} at {now}: {before:?} -> {lane:?} {said}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn every_change_of_a_lanes_instants_does_what_its_specification_says() {
+    for before in lanes() {
+        let mut lane = before;
+        lane.uncount();
+        assert!(spec::uncount_is_exact(&before, &lane));
+        for at in TICKS {
+            let mut lane = before;
+            let said = lane.hold(at);
+            assert!(spec::hold_is_exact(&before, at, &lane, said));
+            let mut lane = before;
+            lane.shift_origin(at);
+            assert!(spec::shift_is_exact(&before, at, &lane));
+            for until in TICKS {
+                let mut lane = before;
+                lane.count_held(at, until);
+                assert!(spec::count_is_exact(&before, at, until, &lane));
+            }
+        }
+    }
+}

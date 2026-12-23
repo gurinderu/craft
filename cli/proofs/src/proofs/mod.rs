@@ -1,4 +1,6 @@
-//! Kani formal verification harnesses (compiled only under `#[cfg(kani)]`).
+//! Kani proof harnesses (compiled only under `#[cfg(kani)]`).
 
-pub mod pace;
-pub mod verdict;
+mod harm;
+mod pace;
+mod quorum;
+mod verdict;

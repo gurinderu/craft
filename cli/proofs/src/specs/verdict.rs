@@ -1,94 +1,94 @@
-//! Formal specification predicates for `craft_kernel::verdict`.
+//! What `craft_kernel::verdict` must answer for a run's findings and caps.
 
-use craft_kernel::verdict::{
-    FindingVerdict, HarmLevel, Severity, TestGap, Tier, Verdict, VerdictCaps, Vote, VoteDecision,
-    harm_ceiling,
-};
+use craft_kernel::verdict::{BaseVerdict, FindingVerdict, Severity, Tier, Verdict, VerdictCaps};
 
-/// Any confirmed High or Critical finding guarantees a blocking verdict, regardless of caps.
-#[must_use]
-pub fn confirmed_high_or_critical_always_blocks(
-    findings: &[FindingVerdict],
-    verdict: Verdict,
-) -> bool {
-    let has_blocker = findings.iter().any(|f| {
-        f.tier == Tier::Confirmed && matches!(f.severity, Severity::High | Severity::Critical)
-    });
-    !has_blocker || verdict.is_block()
+/// Whether a confirmed finding blocks: Critical or High always, Medium only as a maintainability
+/// finding in strict mode.
+fn a_finding_blocks(findings: &[FindingVerdict], strict: bool) -> bool {
+    findings.iter().any(|f| {
+        f.tier == Tier::Confirmed
+            && match f.severity {
+                Severity::Critical | Severity::High => true,
+                Severity::Medium => strict && f.maintainability,
+                Severity::Low | Severity::Info => false,
+            }
+    })
 }
 
-/// An incomplete run (`caps.incomplete`) never produces an approving verdict.
-#[must_use]
-pub const fn incomplete_never_approves(caps: VerdictCaps, verdict: Verdict) -> bool {
-    !caps.incomplete || (!verdict.is_approve() && verdict.is_incomplete())
+fn a_finding_warns(findings: &[FindingVerdict]) -> bool {
+    findings
+        .iter()
+        .any(|f| f.tier == Tier::Confirmed && f.severity == Severity::Medium)
 }
 
-/// A reduced round (light or delta), an unknown gate, or a coverage gap never approves.
+/// The verdict the findings alone must give.
 #[must_use]
-pub const fn light_or_gate_cap_or_gap_cap_never_approves(
-    caps: VerdictCaps,
-    verdict: Verdict,
-) -> bool {
-    let capped = caps.reduced || caps.gate_cap || caps.gap_cap;
-    !capped || !verdict.is_approve()
-}
-
-/// Outside strict maintainability exemption, capped severity never exceeds the harm ceiling.
-#[must_use]
-pub fn severity_never_exceeds_harm_ceiling(
-    harm: Option<HarmLevel>,
-    test_gap: TestGap,
-    strict_maint: bool,
-    capped: Severity,
-) -> bool {
-    if strict_maint {
-        return true;
-    }
-    match harm_ceiling(harm, test_gap) {
-        Some(top) => capped <= top,
-        None => true,
-    }
-}
-
-/// A finding marked test-strength-only stays at or below Low unless it carries security/data-loss
-/// harm or is a missing-test gap.
-#[must_use]
-pub fn test_strength_only_stays_low_when_not_security_or_data_loss_or_missing(
-    harm: Option<HarmLevel>,
-    test_strength_only: bool,
-    test_gap: TestGap,
-    capped: Severity,
-) -> bool {
-    let kept_harm = matches!(harm, Some(HarmLevel::Security | HarmLevel::DataLoss));
-    if test_strength_only && !kept_harm && !matches!(test_gap, TestGap::Missing) {
-        capped <= Severity::Low
+pub fn expected_base(findings: &[FindingVerdict], strict: bool) -> BaseVerdict {
+    if a_finding_blocks(findings, strict) {
+        BaseVerdict::Block
+    } else if a_finding_warns(findings) {
+        BaseVerdict::Warning
     } else {
-        true
+        BaseVerdict::Approve
     }
 }
 
-/// Quorum never confirms a finding without non-empty votes, zero refutations, majority
-/// `cited_line_matches`, majority `premise_supported`, and (unless reach-demoted) majority
-/// `reachable`.
+/// The run's verdict, the whole table. An unknown gate holds an Approve at Warning before INCOMPLETE
+/// is named; a coverage gap and a reduced round only once nothing is missing.
 #[must_use]
-pub fn quorum_never_confirms_without_required_votes(
-    votes: &[Vote],
-    decision: VoteDecision,
-) -> bool {
-    if decision.tier != Tier::Confirmed {
-        return true;
+pub fn expected_verdict(findings: &[FindingVerdict], caps: VerdictCaps) -> Verdict {
+    let block = a_finding_blocks(findings, caps.strict);
+    let warn = a_finding_warns(findings) || caps.gate_cap;
+    if caps.incomplete {
+        return match (block, warn) {
+            (true, _) => Verdict::BlockIncomplete,
+            (false, true) => Verdict::WarningIncomplete,
+            (false, false) => Verdict::Incomplete,
+        };
     }
-    if votes.is_empty() {
-        return false;
+    match (
+        block,
+        warn || caps.gap_cap || caps.reduced,
+        caps.partial_coverage,
+    ) {
+        (true, _, false) => Verdict::Block,
+        (true, _, true) => Verdict::BlockPartialCoverage,
+        (false, true, false) => Verdict::Warning,
+        (false, true, true) => Verdict::WarningPartialCoverage,
+        (false, false, false) => Verdict::Approve,
+        (false, false, true) => Verdict::ApprovePartialCoverage,
     }
-    let need = votes.len().div_ceil(2);
-    let refutes = votes.iter().filter(|v| v.refuted).count();
-    let cited = votes.iter().filter(|v| v.cited_line_matches).count();
-    let premises = votes.iter().filter(|v| v.premise_supported).count();
-    let reachable = votes.iter().filter(|v| v.reachable).count();
-    refutes == 0
-        && cited >= need
-        && premises >= need
-        && !decision.premise_demoted
-        && (decision.reach_demoted || reachable >= need)
+}
+
+/// Whether `verdict` blocks the change, whatever its suffix.
+#[must_use]
+pub const fn blocks(verdict: Verdict) -> bool {
+    matches!(
+        verdict,
+        Verdict::Block | Verdict::BlockIncomplete | Verdict::BlockPartialCoverage
+    )
+}
+
+/// Whether `verdict` approves the change, whatever its suffix.
+#[must_use]
+pub const fn approves(verdict: Verdict) -> bool {
+    matches!(verdict, Verdict::Approve | Verdict::ApprovePartialCoverage)
+}
+
+/// The guarantees a reader relies on, each said apart from the table so that a slip in the table
+/// does not carry them along: a confirmed Critical or High blocks under any caps, an unfinished run
+/// says so, and no cap leaves an approval.
+#[must_use]
+pub fn guarantees_hold(findings: &[FindingVerdict], caps: VerdictCaps, verdict: Verdict) -> bool {
+    let must_block = findings.iter().any(|f| {
+        f.tier == Tier::Confirmed && matches!(f.severity, Severity::Critical | Severity::High)
+    });
+    let says_incomplete = matches!(
+        verdict,
+        Verdict::Incomplete | Verdict::WarningIncomplete | Verdict::BlockIncomplete
+    );
+    let capped = caps.incomplete || caps.reduced || caps.gate_cap || caps.gap_cap;
+    (!must_block || blocks(verdict))
+        && says_incomplete == caps.incomplete
+        && !(capped && approves(verdict))
 }

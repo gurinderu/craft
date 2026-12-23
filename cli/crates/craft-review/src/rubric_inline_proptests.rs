@@ -54,7 +54,7 @@ proptest! {
     }
 
     #[test]
-    fn strip_inlined_blocks_preserves_untrusted_tail_verbatim(
+    fn strip_inlined_blocks_leaves_the_untrusted_tail_alone_and_whole(
         boundary_idx in 0..UNTRUSTED_BOUNDARIES.len(),
         untrusted in spoofed_prose(),
     ) {
@@ -63,10 +63,6 @@ proptest! {
         let prompt = format!(
             "{INLINED_OPEN_PREFIX}review-rules ===\nbody\n{INLINED_CLOSE_PREFIX}review-rules ===\n{tail}"
         );
-        let stripped = strip_inlined_blocks(&prompt);
-        prop_assert!(
-            stripped.ends_with(&tail),
-            "tail altered by strip_inlined_blocks:\nexpected suffix: {tail:?}\ngot: {stripped:?}"
-        );
+        prop_assert_eq!(strip_inlined_blocks(&prompt), tail);
     }
 }

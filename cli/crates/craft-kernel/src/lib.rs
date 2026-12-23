@@ -6,3 +6,13 @@
 
 pub mod pace;
 pub mod verdict;
+
+/// The specifications the Kani proofs hold these rules to, held here by property tests too
+/// (`cli/proofs/src/specs`).
+#[cfg(test)]
+#[path = "../../../proofs/src/specs/mod.rs"]
+pub mod specs;
+
+// The specifications name this crate as the proofs do.
+#[cfg(test)]
+extern crate self as craft_kernel;

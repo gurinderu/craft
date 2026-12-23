@@ -1,20 +1,21 @@
-//! Kani proof harnesses for `craft_kernel::pace`.
+//! `craft_kernel::pace`: one step from any lane state, so every sequence of steps with it. The
+//! config is production's with any ceiling, none among them, and any first wait; jitter answers
+//! anything, above its span too.
 
-use craft_kernel::pace::{LaneConfig, LaneState};
+use craft_kernel::pace::{LaneConfig, LaneState, backoff_ms, clamp_hint_ms};
 
 use crate::specs::pace as spec;
 
 fn any_config() -> LaneConfig {
-    let ceiling: usize = kani::any();
-    kani::assume((1..=64).contains(&ceiling));
-    LaneConfig::milliseconds(ceiling)
+    LaneConfig {
+        ceiling: kani::any(),
+        ..LaneConfig::microseconds(1, kani::any())
+    }
 }
 
-fn any_lane(cfg: &LaneConfig) -> LaneState {
-    let width: usize = kani::any();
-    kani::assume(width >= 1 && width <= cfg.effective_ceiling());
+fn any_lane() -> LaneState {
     LaneState {
-        width,
+        width: kani::any(),
         epoch: kani::any(),
         streak: kani::any(),
         refusals: kani::any(),
@@ -26,94 +27,91 @@ fn any_lane(cfg: &LaneConfig) -> LaneState {
     }
 }
 
-fn bounded_jitter(span: u64) -> u64 {
-    let draw: u64 = kani::any();
-    kani::assume(draw <= span);
-    draw
+fn any_jitter(_span: u64) -> u64 {
+    kani::any()
 }
 
 #[kani::proof]
-fn prove_width_in_bounds_on_refusal() {
-    let cfg = any_config();
-    let mut lane = any_lane(&cfg);
-    let epoch: u64 = kani::any();
-    let in_flight: usize = kani::any();
-    let hint: Option<u64> = kani::any();
-    let now: u64 = kani::any();
-
-    let _ = lane.on_refusal(&cfg, epoch, in_flight, hint, now, bounded_jitter);
-    assert!(spec::width_in_bounds(&lane, &cfg));
+fn a_new_lane_is_within_its_ceiling() {
+    let (cfg, width) = (any_config(), kani::any());
+    let lane = LaneState::new(width, cfg.ceiling);
+    assert!(spec::new_is_exact(width, &cfg, &lane));
 }
 
 #[kani::proof]
-fn prove_width_in_bounds_on_accept() {
-    let cfg = any_config();
-    let mut lane = any_lane(&cfg);
-
-    let _ = lane.on_accept(&cfg);
-    assert!(spec::width_in_bounds(&lane, &cfg));
+fn a_backoff_reaches_both_its_bounds_and_passes_neither() {
+    let (cfg, refusals) = (any_config(), kani::any());
+    let backoff = |jitter: fn(u64) -> u64| {
+        backoff_ms(
+            refusals,
+            cfg.base_wait,
+            cfg.backoff_cap,
+            cfg.cap_in_bases,
+            jitter,
+        )
+    };
+    let bounds = spec::backoff_bounds(&cfg, refusals);
+    assert!(backoff(|_| 0) == bounds.least);
+    assert!(backoff(|_| u64::MAX) == bounds.most);
+    let any = backoff(any_jitter);
+    assert!(bounds.least <= any && any <= bounds.most);
 }
 
 #[kani::proof]
-fn prove_hold_is_monotonic() {
-    let cfg = any_config();
-    let mut lane = any_lane(&cfg);
-    let old_resume = lane.resume_at;
-    let until: u64 = kani::any();
-
-    let _ = lane.hold(until);
-    assert!(spec::hold_is_monotonic(old_resume, lane.resume_at));
+fn a_hint_reaches_both_its_bounds_and_passes_neither() {
+    let (cfg, hint) = (any_config(), kani::any());
+    let bounds = spec::hint_bounds(&cfg, hint);
+    assert!(clamp_hint_ms(hint, cfg.hint_cap, |_| 0) == bounds.least);
+    assert!(clamp_hint_ms(hint, cfg.hint_cap, |_| u64::MAX) == bounds.most);
+    let any = clamp_hint_ms(hint, cfg.hint_cap, any_jitter);
+    assert!(bounds.least <= any && any <= bounds.most);
 }
 
 #[kani::proof]
-fn prove_counted_wait_no_double_count() {
-    let cfg = any_config();
-    let mut lane = any_lane(&cfg);
-    let old_until = lane.counted_until;
-    let old_waited = lane.waited_at_one;
-    let now: u64 = kani::any();
-    let until: u64 = kani::any();
+fn a_hold_is_never_shortened() {
+    let before = any_lane();
+    let (mut lane, until) = (before, kani::any());
+    let said = lane.hold(until);
+    assert!(spec::hold_is_exact(&before, until, &lane, said));
+}
 
+#[kani::proof]
+fn held_time_is_counted_once() {
+    let before = any_lane();
+    let (mut lane, now, until) = (before, kani::any(), kani::any());
     lane.count_held(now, until);
-    assert!(spec::counted_wait_no_double_count(
-        old_until,
-        old_waited,
-        lane.counted_until,
-        lane.waited_at_one,
-        now,
-        until,
-    ));
+    assert!(spec::count_is_exact(&before, now, until, &lane));
 }
 
 #[kani::proof]
-fn prove_stale_epoch_preserves_budget() {
-    let cfg = any_config();
-    let mut lane = any_lane(&cfg);
-    let before = lane;
-    let epoch: u64 = kani::any();
-    kani::assume(epoch < before.epoch);
-    let in_flight: usize = kani::any();
-    let hint: Option<u64> = kani::any();
-    let now: u64 = kani::any();
-
-    let outcome = lane.on_refusal(&cfg, epoch, in_flight, hint, now, bounded_jitter);
-    assert!(spec::stale_epoch_preserves_budget(
-        &before, &lane, epoch, outcome
-    ));
+fn a_new_batch_forgets_the_counts_alone() {
+    let before = any_lane();
+    let mut lane = before;
+    lane.uncount();
+    assert!(spec::uncount_is_exact(&before, &lane));
 }
 
 #[kani::proof]
-fn prove_give_up_soundness() {
-    let cfg = any_config();
-    let mut lane = any_lane(&cfg);
-    kani::assume(lane.width == 1);
-    let before = lane;
-    let epoch: u64 = kani::any();
-    kani::assume(epoch >= before.epoch);
-    let in_flight: usize = kani::any();
-    let hint: Option<u64> = kani::any();
-    let now: u64 = kani::any();
+fn an_earlier_origin_moves_both_instants() {
+    let before = any_lane();
+    let (mut lane, delta) = (before, kani::any());
+    lane.shift_origin(delta);
+    assert!(spec::shift_is_exact(&before, delta, &lane));
+}
 
-    let outcome = lane.on_refusal(&cfg, epoch, in_flight, hint, now, bounded_jitter);
-    assert!(spec::give_up_soundness(&before, &cfg, epoch, outcome));
+#[kani::proof]
+fn a_refusal_past_the_free_asks_only_holds() {
+    let (cfg, before) = (any_config(), any_lane());
+    let (mut lane, hint, now) = (before, kani::any(), kani::any());
+    let said = lane.on_held(&cfg, hint, now, any_jitter);
+    assert!(spec::held_is_exact(&before, &cfg, hint, now, &lane, said));
+}
+
+#[kani::proof]
+fn an_accepted_request_widens_by_one_after_its_windows() {
+    let (cfg, before) = (any_config(), any_lane());
+    let mut lane = before;
+    let widened = lane.on_accept(&cfg);
+    assert!(spec::accept_is_exact(&before, &cfg, &lane, widened));
+    assert!(spec::width_in_bounds(&lane, &cfg));
 }

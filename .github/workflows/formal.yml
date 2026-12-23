@@ -19,12 +19,13 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
+      # The CLI's toolchain, as ci.yml's rust job pins it; Kani brings its own nightly.
+      - uses: dtolnay/rust-toolchain@1.99.0
       - name: Run executable spec tests
         run: cargo test --manifest-path cli/proofs/Cargo.toml
       - name: Install Kani
         run: |
-          cargo install --locked kani-verifier
+          cargo install --locked --version 0.68.0 kani-verifier
           cargo kani setup
       - name: Run Kani proofs
         run: cargo kani --manifest-path cli/proofs/Cargo.toml

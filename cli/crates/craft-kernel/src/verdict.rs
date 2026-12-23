@@ -3,7 +3,7 @@
 pub mod harm;
 pub mod quorum;
 
-pub use harm::{HarmLevel, TestGap, cap_severity, harm_ceiling, hold_test_strength};
+pub use harm::{HarmLevel, TestGap, harm_ceiling, hold_test_strength};
 pub use quorum::{Vote, VoteDecision, strict_majority, tier_from_votes};
 
 /// Finding severity, ordered from least severe ([`Severity::Info`]) to most severe ([`Severity::Critical`]).
@@ -44,7 +44,7 @@ impl Severity {
 
     /// Parses a severity name case-insensitively (ASCII).
     #[must_use]
-    pub fn parse_ascii_ci(s: &str) -> Option<Self> {
+    pub const fn parse_ascii_ci(s: &str) -> Option<Self> {
         if s.eq_ignore_ascii_case("critical") {
             Some(Self::Critical)
         } else if s.eq_ignore_ascii_case("high") {
@@ -101,30 +101,6 @@ pub enum Tier {
     Suspected,
     Refuted,
     Unverified,
-}
-
-impl Tier {
-    /// Canonical lowercase tier name used in serialized findings.
-    #[must_use]
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::Confirmed => "confirmed",
-            Self::Suspected => "suspected",
-            Self::Refuted => "refuted",
-            Self::Unverified => "unverified",
-        }
-    }
-
-    /// Parses a tier string; missing or unknown values map to [`Tier::Unverified`].
-    #[must_use]
-    pub fn parse(s: Option<&str>) -> Self {
-        match s {
-            Some("confirmed") => Self::Confirmed,
-            Some("suspected") => Self::Suspected,
-            Some("refuted") => Self::Refuted,
-            _ => Self::Unverified,
-        }
-    }
 }
 
 /// Finding-derived base verdict before incomplete / partial-coverage suffixes.
@@ -210,30 +186,6 @@ impl Verdict {
             Self::WarningPartialCoverage => "Warning (PARTIAL COVERAGE)",
             Self::BlockPartialCoverage => "Block (PARTIAL COVERAGE)",
         }
-    }
-
-    /// Whether this verdict approves the change (with or without partial coverage).
-    #[must_use]
-    pub const fn is_approve(self) -> bool {
-        matches!(self, Self::Approve | Self::ApprovePartialCoverage)
-    }
-
-    /// Whether this verdict blocks the change (even when incomplete or partial coverage).
-    #[must_use]
-    pub const fn is_block(self) -> bool {
-        matches!(
-            self,
-            Self::Block | Self::BlockIncomplete | Self::BlockPartialCoverage
-        )
-    }
-
-    /// Whether this verdict marks the run as incomplete.
-    #[must_use]
-    pub const fn is_incomplete(self) -> bool {
-        matches!(
-            self,
-            Self::Incomplete | Self::WarningIncomplete | Self::BlockIncomplete
-        )
     }
 }
 

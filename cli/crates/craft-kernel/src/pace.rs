@@ -1,8 +1,8 @@
 //! Pure integer AIMD rate-pacing state machine (realm `@nick/craft`, node #889).
 //!
-//! All timestamps and waits are expressed as monotonic `u64` ticks (milliseconds by default via
-//! [`LaneConfig::milliseconds`], or microseconds via [`LaneConfig::microseconds`] when sub-ms
-//! fidelity is required). Every arithmetic operation saturates so arbitrary inputs never panic.
+//! All timestamps and waits are monotonic `u64` ticks of the caller's choosing;
+//! [`LaneConfig::microseconds`] is the production configuration. Every arithmetic operation
+//! saturates, so arbitrary inputs never panic.
 
 /// Default first backoff wait in milliseconds (2 s).
 pub const BACKOFF_BASE_MS: u64 = 2_000;
@@ -43,22 +43,7 @@ pub struct LaneConfig {
 }
 
 impl LaneConfig {
-    /// Standard production configuration in integer milliseconds.
-    #[must_use]
-    pub const fn milliseconds(ceiling: usize) -> Self {
-        Self {
-            ceiling: if ceiling == 0 { 1 } else { ceiling },
-            base_wait: BACKOFF_BASE_MS,
-            backoff_cap: BACKOFF_CAP_MS,
-            cap_in_bases: CAP_IN_BASES,
-            hint_cap: HINT_CAP_MS,
-            give_up_refusals: GIVE_UP_REFUSALS,
-            give_up_wait: GIVE_UP_WAIT_MS,
-            probe_windows: PROBE_WINDOWS,
-        }
-    }
-
-    /// Standard production configuration scaled to integer microseconds with custom `base_us`.
+    /// The production configuration, in microseconds, its first backoff wait `base_us`.
     #[must_use]
     pub const fn microseconds(ceiling: usize, base_us: u64) -> Self {
         Self {
@@ -150,10 +135,9 @@ pub fn wait_ms(
         cfg.cap_in_bases,
         &mut jitter,
     );
-    match hint_ms {
-        None => backoff,
-        Some(hint) => backoff.max(clamp_hint_ms(hint, cfg.hint_cap, jitter)),
-    }
+    hint_ms.map_or(backoff, |hint| {
+        backoff.max(clamp_hint_ms(hint, cfg.hint_cap, jitter))
+    })
 }
 
 impl LaneState {
@@ -210,7 +194,7 @@ impl LaneState {
     }
 
     /// Shifts stored timestamps forward by `delta` when the caller's time origin moves earlier.
-    pub fn shift_origin(&mut self, delta: u64) {
+    pub const fn shift_origin(&mut self, delta: u64) {
         if let Some(at) = self.resume_at.as_mut() {
             *at = at.saturating_add(delta);
         }

@@ -57,17 +57,6 @@ impl From<kernel::Tier> for Tier {
     }
 }
 
-impl From<Tier> for kernel::Tier {
-    fn from(t: Tier) -> Self {
-        match t {
-            Tier::Confirmed => Self::Confirmed,
-            Tier::Suspected => Self::Suspected,
-            Tier::Refuted => Self::Refuted,
-            Tier::Unverified => Self::Unverified,
-        }
-    }
-}
-
 /// One step lower, as `DEMOTE` in `integrations/shared/review-verify.mjs`; an unknown severity is kept.
 pub(crate) fn demote(severity: &str) -> Option<&'static str> {
     KernelSeverity::parse(severity).map(|s| s.demote().as_str())

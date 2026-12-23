@@ -5,19 +5,20 @@ predicates and Kani bounded model-checking harnesses for [`craft-kernel`](../cra
 
 ## Layout
 
-- `src/specs/pace.rs` — Pure specification predicates for AIMD rate pacing (`width_in_bounds`,
-  `hold_is_monotonic`, `counted_wait_no_double_count`, `stale_epoch_preserves_budget`,
-  `give_up_soundness`).
-- `src/specs/verdict.rs` — Pure specification predicates for review verdicts, harm capping, and
-  verifier quorum (`confirmed_high_or_critical_always_blocks`, `incomplete_never_approves`,
-  `light_or_gate_cap_or_gap_cap_never_approves`, `severity_never_exceeds_harm_ceiling`,
-  `test_strength_only_stays_low_when_not_security_or_data_loss_or_missing`,
-  `quorum_never_confirms_without_required_votes`).
-- `src/proofs/pace.rs` & `src/proofs/verdict.rs` — `#[cfg(kani)] #[kani::proof]` harnesses verifying
-  each predicate symbolically against `craft-kernel`. Production code stays 100% free of Kani
-  attributes.
-- `src/tests.rs` — Exhaustive and boundary unit tests running the same `specs/` predicates under
-  standard `cargo test` without Kani installed.
+- `src/specs/` — what each kernel rule must answer, written out and never read back from the rule
+  it judges: `pace` (the whole lane state after each step, and the bounds of a wait), `harm` (the
+  ceiling table, the demotion, the test-strength hold), `quorum` (a panel's decision) and `verdict`
+  (the verdict table and the guarantees a reader relies on).
+- `src/composed.rs` — the harm rules in the order `craft-review` calls them; not a specification.
+- `src/proofs/` — `#[cfg(kani)] #[kani::proof]` harnesses holding `craft-kernel` to the
+  specifications, a module per specification. A harness over a slice names its largest length and
+  its unwind bound. Production code stays free of Kani attributes.
+- `src/tests/` — the same specifications under `cargo test`, without Kani: exhaustively where the
+  domain is finite, over a grid of edges where it is not.
+
+`craft-kernel`'s property tests include `src/specs/` by path, so the workspace's own `cargo test`
+holds the rules to the same specifications; the `pace_sequence` fuzz target uses them too. A kernel
+function no production crate calls is not proved here: it leaves the kernel.
 
 ## Running
 
@@ -27,7 +28,8 @@ Standard unit tests (no Kani required):
 cargo test --manifest-path cli/proofs/Cargo.toml
 ```
 
-Kani formal verification (requires `kani-verifier`, see `.github/workflows/formal.yml`):
+Kani formal verification (requires `kani-verifier` at the version `.github/workflows/formal.yml`
+pins):
 
 ```sh
 cargo kani --manifest-path cli/proofs/Cargo.toml

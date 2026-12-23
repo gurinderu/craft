@@ -1,6 +1,6 @@
 use proptest::prelude::*;
 
-use super::{B64, decode_mappings, decode_vlq};
+use super::{B64, Segment, decode_mappings, decode_vlq};
 
 fn encode_vlq_one(n: i64, out: &mut String) {
     let unsigned = n.unsigned_abs();
@@ -24,6 +24,38 @@ fn encode_vlq(nums: &[i64]) -> String {
         encode_vlq_one(n, &mut out);
     }
     out
+}
+
+/// A segment at any absolute position, generated-only or with an origin.
+fn arb_segment() -> impl Strategy<Value = Segment> {
+    let position = || 0i64..=100_000;
+    let origin = prop::option::of((position(), position(), position()));
+    (position(), origin).prop_map(|(column, origin)| Segment {
+        column,
+        origin: origin.map(|(source, line, col)| [source, line, col]),
+    })
+}
+
+/// `lines` as version 3 writes them: a column relative to the one before it on its line, an origin
+/// to the last one written on any line.
+fn encode_mappings(lines: &[Vec<Segment>]) -> String {
+    let mut last = [0; 3];
+    let mut text = Vec::new();
+    for line in lines {
+        let mut column = 0;
+        let mut segments = Vec::new();
+        for segment in line {
+            let mut fields = vec![segment.column - column];
+            column = segment.column;
+            if let Some(origin) = segment.origin {
+                fields.extend(origin.iter().zip(last).map(|(at, before)| at - before));
+                last = origin;
+            }
+            segments.push(encode_vlq(&fields));
+        }
+        text.push(segments.join(","));
+    }
+    text.join(";")
 }
 
 proptest! {
@@ -51,22 +83,10 @@ proptest! {
     }
 
     #[test]
-    fn valid_mappings_round_trip_without_error(
-        deltas in prop::collection::vec(
-            (0i64..=1_000, -100i64..=100, -100i64..=100, -100i64..=100),
-            0..=12,
-        ),
+    fn mappings_decode_to_the_positions_they_were_written_from(
+        lines in prop::collection::vec(prop::collection::vec(arb_segment(), 0..=8), 1..=5),
     ) {
-        let segs: Vec<String> = deltas
-            .iter()
-            .map(|&(g, s, l, c)| encode_vlq(&[g, s, l, c]))
-            .collect();
-        let mappings = segs.join(",");
-        let decoded = decode_mappings(&mappings);
-        prop_assert!(decoded.is_ok(), "valid mappings failed: {mappings:?}");
-        if let Ok(lines) = decoded {
-            prop_assert_eq!(lines.len(), 1);
-            prop_assert_eq!(lines[0].len(), deltas.len());
-        }
+        let decoded = decode_mappings(&encode_mappings(&lines));
+        prop_assert_eq!(decoded.ok(), Some(lines));
     }
 }

@@ -40,10 +40,11 @@ proptest! {
     }
 
     #[test]
-    fn standalone_proxy_page_is_stripped(
-        prefix in "[a-zA-Z0-9 ]{0,24}",
+    fn a_standalone_proxy_page_goes_and_the_text_around_it_stays(
+        // Opening on a letter: a line that opens on three digits is a status, the page's own framing.
+        prefix in "([a-zA-Z][a-zA-Z0-9 ]{0,23})?",
         body in "[a-zA-Z0-9 ]{0,32}",
-        suffix in "[a-zA-Z0-9 ]{0,24}",
+        suffix in "([a-zA-Z][a-zA-Z0-9 ]{0,23})?",
         use_doctype in any::<bool>(),
     ) {
         let open = if use_doctype { "<!doctype html><html>" } else { "<html>" };
@@ -58,10 +59,13 @@ proptest! {
         } else {
             format!("{prefix}\n{page}\n{suffix}")
         };
-        let cleaned = reply(&full);
-        prop_assert!(cleaned.is_some(), "expected standalone proxy page to be stripped: {full:?}");
-        if let Some(out) = cleaned {
-            prop_assert!(!out.contains(marker), "proxy page leaked into output: {out:?}");
-        }
+        let kept = format!("{prefix} {suffix}");
+        let cleaned = reply(&full).unwrap_or_else(|| full.clone());
+        prop_assert_eq!(
+            cleaned.split_whitespace().collect::<Vec<_>>(),
+            kept.split_whitespace().collect::<Vec<_>>(),
+            "the page alone goes, the text around it stays: {:?}",
+            full
+        );
     }
 }

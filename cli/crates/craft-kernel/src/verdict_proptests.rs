@@ -1,6 +1,7 @@
 use proptest::prelude::*;
 
 use super::*;
+use crate::specs as spec;
 
 fn arb_severity() -> impl Strategy<Value = Severity> {
     prop_oneof![
@@ -65,89 +66,71 @@ fn arb_caps() -> impl Strategy<Value = VerdictCaps> {
 }
 
 fn arb_vote() -> impl Strategy<Value = Vote> {
-    (any::<bool>(), any::<bool>(), any::<bool>(), any::<bool>()).prop_map(
-        |(refuted, cited_line_matches, reachable, premise_supported)| Vote {
-            refuted,
-            cited_line_matches,
-            reachable,
-            premise_supported,
-        },
+    // A refutation is rare, so that a large panel still confirms.
+    (
+        prop::bool::weighted(0.15),
+        any::<bool>(),
+        any::<bool>(),
+        any::<bool>(),
     )
+        .prop_map(
+            |(refuted, cited_line_matches, reachable, premise_supported)| Vote {
+                refuted,
+                cited_line_matches,
+                reachable,
+                premise_supported,
+            },
+        )
 }
 
 proptest! {
-    #![proptest_config(ProptestConfig::with_cases(256))]
+    #![proptest_config(ProptestConfig::with_cases(512))]
 
     #[test]
-    fn verdict_product_guarantees_hold(
+    fn a_runs_verdict_is_the_one_its_table_names(
         findings in prop::collection::vec(arb_finding(), 0..=16),
         caps in arb_caps(),
     ) {
-        let v = compute_verdict(&findings, caps);
-
-        let has_confirmed_high_or_crit = findings.iter().any(|f| {
-            f.tier == Tier::Confirmed && matches!(f.severity, Severity::High | Severity::Critical)
-        });
-        if has_confirmed_high_or_crit {
-            prop_assert!(v.is_block());
-        }
-        if caps.incomplete {
-            prop_assert!(!v.is_approve());
-            prop_assert!(v.is_incomplete());
-        }
-        if caps.reduced || caps.gate_cap || caps.gap_cap {
-            prop_assert!(!v.is_approve());
-        }
+        let verdict = compute_verdict(&findings, caps);
+        prop_assert_eq!(verdict, spec::verdict::expected_verdict(&findings, caps));
+        prop_assert!(spec::verdict::guarantees_hold(&findings, caps, verdict));
+        prop_assert_eq!(
+            findings_base_verdict(&findings, caps.strict),
+            spec::verdict::expected_base(&findings, caps.strict)
+        );
     }
 
     #[test]
-    fn cap_severity_respects_harm_ceiling_and_test_strength_hold(
-        raw in arb_severity(),
+    fn a_harms_ceiling_and_the_hold_are_the_ones_their_tables_name(
+        severity in arb_severity(),
         harm in prop::option::of(arb_harm_level()),
+        gap in arb_test_gap(),
         test_strength_only in any::<bool>(),
-        test_gap in arb_test_gap(),
-        strict_maint in any::<bool>(),
+        kept_harm in any::<bool>(),
+        missing in any::<bool>(),
     ) {
-        let out = cap_severity(raw, harm, test_strength_only, test_gap, strict_maint);
-        prop_assert!(out <= raw);
-
-        if !strict_maint && let Some(top) = harm_ceiling(harm, test_gap) {
-            prop_assert!(out <= top);
-        }
-
-        let kept_harm = matches!(harm, Some(HarmLevel::Security | HarmLevel::DataLoss));
-        if test_strength_only && !kept_harm && !matches!(test_gap, TestGap::Missing) {
-            prop_assert!(out <= Severity::Low);
+        prop_assert_eq!(harm_ceiling(harm, gap), spec::harm::expected_ceiling(harm, gap));
+        let held = spec::harm::Held { test_strength_only, kept_harm, missing };
+        let to = hold_test_strength(severity, test_strength_only, kept_harm, missing);
+        prop_assert!(spec::harm::hold_is_exact(severity, held, to), "{severity:?} {held:?} -> {to:?}");
+        prop_assert_eq!(severity.demote(), spec::harm::expected_demotion(severity));
+        if let Some(level) = harm {
+            prop_assert_eq!(level.is_never_held(), spec::harm::expected_never_held(level));
         }
     }
 
     #[test]
-    fn quorum_never_confirms_without_required_votes(
+    fn a_panels_decision_is_the_one_its_counts_name(
         votes in prop::collection::vec(arb_vote(), 0..=12),
+        yes in any::<usize>(),
+        total in any::<usize>(),
     ) {
-        let d = tier_from_votes(&votes);
-        if votes.is_empty() {
-            prop_assert_eq!(d.tier, Tier::Unverified);
-            return Ok(());
-        }
-        let n = votes.len();
-        let need = n.div_ceil(2);
-        let refutes = votes.iter().filter(|v| v.refuted).count();
-        let cited = votes.iter().filter(|v| v.cited_line_matches).count();
-        let premises = votes.iter().filter(|v| v.premise_supported).count();
-        let reachable = votes.iter().filter(|v| v.reachable).count();
-
-        if d.tier == Tier::Confirmed {
-            prop_assert_eq!(refutes, 0);
-            prop_assert!(cited >= need);
-            prop_assert!(premises >= need);
-            prop_assert!(!d.premise_demoted);
-            if !d.reach_demoted {
-                prop_assert!(reachable >= need);
-            }
-        }
-        if cited < need || refutes * 2 > n {
-            prop_assert_eq!(d.tier, Tier::Refuted);
-        }
+        prop_assert_eq!(tier_from_votes(&votes), spec::quorum::expected_decision(&votes));
+        prop_assert_eq!(strict_majority(yes, total), spec::quorum::expected_majority(yes, total));
+        let refuted = votes.iter().filter(|v| v.refuted).count();
+        prop_assert_eq!(
+            strict_majority(refuted, votes.len()),
+            spec::quorum::expected_majority(refuted, votes.len())
+        );
     }
 }

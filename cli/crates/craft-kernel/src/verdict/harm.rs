@@ -154,32 +154,3 @@ pub const fn hold_test_strength(
         severity
     }
 }
-
-/// Full severity capping pipeline: harm cap (unless `strict_maint` exempts it), followed by the
-/// test-strength-at-correct-code hold at `Low`.
-#[must_use]
-pub const fn cap_severity(
-    raw: Severity,
-    harm: Option<HarmLevel>,
-    test_strength_only: bool,
-    test_gap: TestGap,
-    strict_maint: bool,
-) -> Severity {
-    let after_harm = if strict_maint {
-        raw
-    } else if let Some(top) = harm_ceiling(harm, test_gap) {
-        raw.min_of(top)
-    } else {
-        raw
-    };
-    let kept_harm = match harm {
-        Some(level) => level.is_never_held(),
-        None => false,
-    };
-    hold_test_strength(
-        after_harm,
-        test_strength_only,
-        kept_harm,
-        matches!(test_gap, TestGap::Missing),
-    )
-}

@@ -1,175 +1,152 @@
 use proptest::prelude::*;
 
 use super::*;
+use crate::specs::pace as spec;
 
-#[derive(Debug, Clone)]
+/// One step of a lane's life; every wait's jitter answers `jitter`, above its span too.
+#[derive(Debug, Clone, Copy)]
 enum PaceOp {
     Refuse {
-        stale: bool,
+        behind: u64,
         in_flight: usize,
         hint: Option<u64>,
-        dt_ms: u64,
-        jitter_pct: u64,
     },
     Held {
         hint: Option<u64>,
-        dt_ms: u64,
-        jitter_pct: u64,
     },
-    Accept {
-        dt_ms: u64,
-    },
+    Accept,
     BeginBatch,
+    OriginMoves {
+        back: u64,
+    },
 }
 
-fn pace_op_strategy() -> impl Strategy<Value = PaceOp> {
+fn arb_hint() -> impl Strategy<Value = Option<u64>> {
     prop_oneof![
-        (
-            any::<bool>(),
-            0usize..=32,
-            prop::option::of(0u64..=300_000),
-            0u64..=200_000,
-            0u64..=100,
-        )
-            .prop_map(|(stale, in_flight, hint, dt_ms, jitter_pct)| {
-                PaceOp::Refuse {
-                    stale,
-                    in_flight,
-                    hint,
-                    dt_ms,
-                    jitter_pct,
-                }
-            }),
-        (prop::option::of(0u64..=300_000), 0u64..=200_000, 0u64..=100).prop_map(
-            |(hint, dt_ms, jitter_pct)| PaceOp::Held {
-                hint,
-                dt_ms,
-                jitter_pct,
-            }
-        ),
-        (0u64..=200_000).prop_map(|dt_ms| PaceOp::Accept { dt_ms }),
-        Just(PaceOp::BeginBatch),
+        3 => prop::option::of(0u64..=300_000_000),
+        1 => any::<u64>().prop_map(Some),
     ]
 }
 
-fn jitter_by_pct(pct: u64) -> impl FnMut(u64) -> u64 {
-    move |span| span.saturating_mul(pct) / 100
+fn arb_op() -> impl Strategy<Value = PaceOp> {
+    prop_oneof![
+        4 => (0u64..=2, 0usize..=32, arb_hint()).prop_map(|(behind, in_flight, hint)| {
+            PaceOp::Refuse { behind, in_flight, hint }
+        }),
+        1 => arb_hint().prop_map(|hint| PaceOp::Held { hint }),
+        4 => Just(PaceOp::Accept),
+        1 => Just(PaceOp::BeginBatch),
+        1 => (0u64..=5_000_000).prop_map(|back| PaceOp::OriginMoves { back }),
+    ]
+}
+
+fn arb_config() -> impl Strategy<Value = LaneConfig> {
+    (0usize..=16, 0u64..=100_000_000).prop_map(|(ceiling, base_us)| LaneConfig {
+        ceiling,
+        ..LaneConfig::microseconds(1, base_us)
+    })
+}
+
+/// The lane after `op`, held to the operation's specification.
+fn step(
+    cfg: &LaneConfig,
+    before: LaneState,
+    op: PaceOp,
+    now: u64,
+    jitter: u64,
+) -> Result<LaneState, TestCaseError> {
+    let mut lane = before;
+    let holds = match op {
+        PaceOp::Refuse {
+            behind,
+            in_flight,
+            hint,
+        } => {
+            let refused = spec::Refused {
+                epoch: before.epoch.saturating_sub(behind),
+                in_flight,
+                hint,
+                now,
+            };
+            let outcome = lane.on_refusal(cfg, refused.epoch, in_flight, hint, now, |_| jitter);
+            spec::refusal_is_exact(&before, cfg, refused, &lane, outcome)
+        }
+        PaceOp::Held { hint } => {
+            let said = lane.on_held(cfg, hint, now, |_| jitter);
+            spec::held_is_exact(&before, cfg, hint, now, &lane, said)
+        }
+        PaceOp::Accept => {
+            let widened = lane.on_accept(cfg);
+            spec::accept_is_exact(&before, cfg, &lane, widened)
+        }
+        PaceOp::BeginBatch => {
+            lane.uncount();
+            spec::uncount_is_exact(&before, &lane)
+        }
+        PaceOp::OriginMoves { back } => {
+            lane.shift_origin(back);
+            spec::shift_is_exact(&before, back, &lane)
+        }
+    };
+    prop_assert!(holds, "{op:?} at {now}: {before:?} -> {lane:?}");
+    prop_assert!(spec::width_in_bounds(&lane, cfg), "{lane:?}");
+    Ok(lane)
 }
 
 proptest! {
     #![proptest_config(ProptestConfig::with_cases(256))]
 
     #[test]
-    fn random_pace_sequences_preserve_all_invariants(
-        ceiling in 1usize..=16,
-        initial_width in 0usize..=24,
-        ops in prop::collection::vec(pace_op_strategy(), 1..=64),
+    fn every_step_of_a_lane_is_the_one_its_specification_names(
+        cfg in arb_config(),
+        width in 0usize..=24,
+        ops in prop::collection::vec((arb_op(), 0u64..=200_000_000, any::<u64>()), 1..=64),
     ) {
-        let cfg = LaneConfig::milliseconds(ceiling);
-        let mut lane = LaneState::new(initial_width, ceiling);
-        let mut now: u64 = 0;
-
-        prop_assert!(1 <= lane.width && lane.width <= cfg.effective_ceiling());
-
-        for op in ops {
-            let before = lane;
-            match op {
-                PaceOp::Refuse { stale, in_flight, hint, dt_ms, jitter_pct } => {
-                    now = now.saturating_add(dt_ms);
-                    let epoch = if stale && before.epoch > 0 {
-                        before.epoch - 1
-                    } else {
-                        before.epoch
-                    };
-                    let outcome = lane.on_refusal(&cfg, epoch, in_flight, hint, now, jitter_by_pct(jitter_pct));
-
-                    prop_assert!(1 <= lane.width && lane.width <= cfg.effective_ceiling());
-                    if let Some(old_resume) = before.resume_at {
-                        prop_assert!(lane.resume_at >= Some(old_resume));
-                    }
-                    if epoch < before.epoch {
-                        prop_assert_eq!(outcome, PaceOutcome::Again);
-                        prop_assert_eq!(lane.at_one, before.at_one);
-                        prop_assert_eq!(lane.waited_at_one, before.waited_at_one);
-                        prop_assert_eq!(lane.width, before.width);
-                        prop_assert_eq!(lane.epoch, before.epoch);
-                    } else if before.width == 1
-                        && (before.at_one.saturating_add(1) >= cfg.give_up_refusals
-                            || before.waited_at_one >= cfg.give_up_wait)
-                    {
-                        prop_assert_eq!(outcome, PaceOutcome::GaveUp);
-                    }
-                    if let Some(old_c) = before.counted_until {
-                        prop_assert!(lane.counted_until >= Some(old_c));
-                    }
-                }
-                PaceOp::Held { hint, dt_ms, jitter_pct } => {
-                    now = now.saturating_add(dt_ms);
-                    let _ = lane.on_held(&cfg, hint, now, jitter_by_pct(jitter_pct));
-                    prop_assert!(1 <= lane.width && lane.width <= cfg.effective_ceiling());
-                    prop_assert_eq!(lane.width, before.width);
-                    prop_assert_eq!(lane.at_one, before.at_one);
-                    prop_assert_eq!(lane.waited_at_one, before.waited_at_one);
-                    if let Some(old_resume) = before.resume_at {
-                        prop_assert!(lane.resume_at >= Some(old_resume));
-                    }
-                }
-                PaceOp::Accept { dt_ms } => {
-                    now = now.saturating_add(dt_ms);
-                    let widened = lane.on_accept(&cfg);
-                    prop_assert!(1 <= lane.width && lane.width <= cfg.effective_ceiling());
-                    prop_assert_eq!(lane.at_one, 0);
-                    prop_assert_eq!(lane.waited_at_one, 0);
-                    prop_assert_eq!(lane.counted_until, None);
-                    if let Some((from, to)) = widened {
-                        prop_assert_eq!(to, from + 1);
-                        prop_assert!(to <= cfg.effective_ceiling());
-                    }
-                }
-                PaceOp::BeginBatch => {
-                    lane.uncount();
-                    prop_assert_eq!(lane.width, before.width);
-                    prop_assert_eq!(lane.resume_at, before.resume_at);
-                    prop_assert_eq!(lane.at_one, 0);
-                    prop_assert_eq!(lane.waited_at_one, 0);
-                    prop_assert_eq!(lane.counted_until, None);
-                }
-            }
+        let mut lane = LaneState::new(width, cfg.ceiling);
+        prop_assert!(spec::new_is_exact(width, &cfg, &lane));
+        let mut now = 0u64;
+        for (op, passed, jitter) in ops {
+            now = now.saturating_add(passed);
+            lane = step(&cfg, lane, op, now, jitter)?;
         }
     }
 
     #[test]
-    fn backoff_and_hint_respect_bounds(
+    fn a_wait_reaches_both_its_bounds_and_passes_neither(
+        cfg in arb_config(),
         refusals in 0u32..=64,
-        base_ms in 0u64..=100_000,
-        hint_ms in 0u64..=1_000_000,
-        jitter_pct in 0u64..=100,
+        hint in any::<u64>(),
+        jitter in any::<u64>(),
     ) {
-        let cap = base_ms.saturating_mul(u64::from(CAP_IN_BASES)).min(BACKOFF_CAP_MS);
-        let b = backoff_ms(refusals, base_ms, BACKOFF_CAP_MS, CAP_IN_BASES, jitter_by_pct(jitter_pct));
-        prop_assert!(b <= cap);
-        let h = clamp_hint_ms(hint_ms, HINT_CAP_MS, jitter_by_pct(jitter_pct));
-        prop_assert!(h <= HINT_CAP_MS + HINT_CAP_MS / 4);
+        let backoff = |draw: u64| {
+            backoff_ms(refusals, cfg.base_wait, cfg.backoff_cap, cfg.cap_in_bases, |_| draw)
+        };
+        let bounds = spec::backoff_bounds(&cfg, refusals);
+        prop_assert_eq!(backoff(0), bounds.least);
+        prop_assert_eq!(backoff(u64::MAX), bounds.most);
+        prop_assert!((bounds.least..=bounds.most).contains(&backoff(jitter)));
+
+        let hinted = |draw: u64| clamp_hint_ms(hint, cfg.hint_cap, |_| draw);
+        let bounds = spec::hint_bounds(&cfg, hint);
+        prop_assert_eq!(hinted(0), bounds.least);
+        prop_assert_eq!(hinted(u64::MAX), bounds.most);
+        prop_assert!((bounds.least..=bounds.most).contains(&hinted(jitter)));
     }
 
     #[test]
-    fn count_held_never_double_counts(
-        t0 in 0u64..=10_000,
-        span1 in 0u64..=10_000,
-        dt in 0u64..=10_000,
-        span2 in 0u64..=10_000,
+    fn a_hold_and_its_count_are_the_ones_their_specifications_name(
+        resume_at in prop::option::of(0u64..=20_000),
+        counted_until in prop::option::of(0u64..=20_000),
+        waited_at_one in 0u64..=20_000,
+        now in 0u64..=20_000,
+        until in 0u64..=20_000,
     ) {
-        let mut lane = LaneState::new(1, 4);
-        let u1 = t0.saturating_add(span1);
-        lane.count_held(t0, u1);
-        let after1 = lane.waited_at_one;
-        prop_assert_eq!(after1, span1);
-
-        let t1 = t0.saturating_add(dt);
-        let u2 = t1.saturating_add(span2);
-        lane.count_held(t1, u2);
-        let expected_added = u2.saturating_sub(u1.max(t1));
-        prop_assert_eq!(lane.waited_at_one, after1.saturating_add(expected_added));
-        prop_assert!(lane.counted_until >= Some(u1));
+        let before = LaneState { resume_at, counted_until, waited_at_one, ..LaneState::new(1, 4) };
+        let mut held = before;
+        let said = held.hold(until);
+        prop_assert!(spec::hold_is_exact(&before, until, &held, said));
+        let mut counted = before;
+        counted.count_held(now, until);
+        prop_assert!(spec::count_is_exact(&before, now, until, &counted));
     }
 }
