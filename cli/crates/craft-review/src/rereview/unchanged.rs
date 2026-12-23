@@ -134,7 +134,7 @@ fn short_of(chain: &Chain, prior: &PriorRun, covered: &Covered) -> Option<String
                 .into(),
         );
     }
-    other_records(chain, covered)
+    other_records(chain, covered.given.as_ref())
 }
 
 /// What came of the commit beside `prior`, or of the gate handed to a run of `branch`, that ends its
@@ -192,13 +192,13 @@ fn moved(prior: &PriorRun, branch: &Diff) -> Option<String> {
     }
 }
 
-/// How the records this run is given are not those every round that `covered` the branch was, a new
-/// one or a withdrawn one, or that either could not be read; `None` when they are the same.
-fn other_records(chain: &Chain, covered: &Covered) -> Option<String> {
+/// How the records this run is given are not those the rounds before it were (`then`), a new one or
+/// a withdrawn one, or that either could not be read; `None` when they are the same.
+pub(crate) fn other_records(chain: &Chain, then: Option<&Given>) -> Option<String> {
     let Some(now) = &chain.given else {
         return Some("the memory records given to this run could not be read".into());
     };
-    let Some(then) = &covered.given else {
+    let Some(then) = then else {
         return Some(
             "the branch's rounds were not given the same memory records, or one's could not be read"
                 .into(),
