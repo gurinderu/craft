@@ -529,10 +529,14 @@ fn file_round(
         record.ledger = Vec::new();
         record.read = None;
         record.restart = true;
+        // The marker keeps no rows for the next round to judge, so all its run named waits on it
+        // for the first round whose lenses read the branch (realm @nick/craft, node #1059).
+        record.not_carried.clone_from(&run.chain.not_carried);
     } else if incomplete {
         record.incomplete = true;
         record.from = rereview::interrupted::read_from(run);
         record.carry_from = rereview::interrupted::carry_from(run, &record.from);
+        record.not_carried = rereview::interrupted::named_only(&run.chain);
     }
     chain::file_record(dir, &record).map_err(|source| {
         let path = chain::record_path(dir);

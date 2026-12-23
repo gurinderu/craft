@@ -4,7 +4,7 @@ use std::collections::BTreeSet;
 use std::path::Path;
 
 use super::branch::{self, Lookup};
-use super::{Chain, Fate, PriorFinding};
+use super::{Chain, Fate, PriorFinding, dropped};
 use crate::chain;
 use crate::error::Error;
 use crate::git::{self, Diff, GitError};
@@ -112,7 +112,11 @@ pub struct Asked {
 /// the chain comes a note for the report when a given pull request's head went unchecked. A
 /// `fresh` delta whose base is a round's head continues the branch's chain from its newest round,
 /// and a `fresh` run that starts its own names the open findings of the newest round it leaves
-/// behind (realm @nick/craft, node #982).
+/// behind (realm @nick/craft, node #982); a run, `fresh` or not, whose branch has no round on
+/// `HEAD`'s history, or a restart marker whose run could not see one off it, names those of the
+/// newest round off it, and a run past a marker, a `fresh` delta that joins an older round included,
+/// or building on an INCOMPLETE link names again what that record kept named ([`unjudged`],
+/// [`dropped::beside`]; node #1059).
 ///
 /// # Errors
 /// When `cwd`'s git directory cannot be read, or a given pull request's head is not `HEAD`
@@ -158,24 +162,46 @@ pub fn begin(
         let from = delta.then(|| git::commit_of(cwd, base)).flatten();
         chain::locate(runs, cwd, key, fresh, from.as_deref())
     };
+    let named = key.1.map(|branch| chain::Key {
+        repo: key.0,
+        branch,
+        scope: key.2,
+    });
     match found {
         Err(why) => {
-            if let (chain::Unchained::Fresh, Some(branch)) = (why, key.1) {
-                let key = chain::Key {
-                    repo: key.0,
-                    branch,
-                    scope: key.2,
-                };
-                if let Some((named, rows)) = super::dropped::of(runs, cwd, key) {
-                    chain.not_carried = Some(named);
-                    chain.dropped = rows;
-                }
+            if let Some(key) = named {
+                (chain.not_carried, chain.dropped) = unjudged(runs, cwd, key, why);
             }
             chain.unchained = Some(branch::unchained(why, &resolved));
         }
-        Ok(prior) => join::join(cwd, &mut chain, prior, full_every),
+        Ok(prior) => {
+            chain.not_carried = named.and_then(|key| dropped::beside(runs, cwd, key, &prior));
+            join::join(cwd, &mut chain, prior, full_every);
+        }
     }
     Ok((chain, resolved.note.take()))
+}
+
+/// What an unchained run of `key` names without judging, and the rows it keeps of it
+/// ([`super::dropped::of`]): the open findings of the round on `HEAD`'s history a `fresh` run sets
+/// aside, with their rows for a link it leaves INCOMPLETE; or, `fresh` or not, those of a round off
+/// it, the names a restart marker kept, or both, with no rows — carrying them is not decided (realm
+/// @nick/craft, nodes #982, #1059).
+fn unjudged(
+    runs: &Path,
+    cwd: &Path,
+    key: chain::Key<'_>,
+    why: chain::Unchained,
+) -> (Option<super::NotCarried>, Vec<LedgerRow>) {
+    match why {
+        chain::Unchained::Fresh | chain::Unchained::OffHistory | chain::Unchained::Restarted => {
+            dropped::of(runs, cwd, key)
+                .map_or_else(|| (None, Vec::new()), |(named, rows)| (Some(named), rows))
+        }
+        chain::Unchained::NoBranch | chain::Unchained::NoPriorRound | chain::Unchained::Nested => {
+            (None, Vec::new())
+        }
+    }
 }
 
 /// Folds `other` into `acc` via `git::merge_base`, so a fallback base never advances past an
@@ -341,3 +367,6 @@ mod join;
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod unjudged_tests;
