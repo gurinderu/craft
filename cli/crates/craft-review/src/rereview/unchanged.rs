@@ -16,6 +16,7 @@ use crate::git::{self, Diff};
 use crate::ledger::LedgerRow;
 use crate::state::{self, Phase};
 
+mod beside;
 mod red;
 mod said;
 

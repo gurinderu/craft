@@ -2,20 +2,16 @@
 //! next repeat, whether it left a restart marker (`fresh`) or nothing at all: the repeat reads the
 //! whole diff once, and its own round is the one the repeats after it keep (realm @nick/craft, node
 //! #1054).
-#![expect(
-    clippy::unwrap_used,
-    clippy::indexing_slicing,
-    reason = "the helpers of these tests fail loudly, like the tests they serve"
-)]
 
 mod common;
 
-use std::path::{Path, PathBuf};
-use std::time::{Duration, SystemTime};
+use std::path::Path;
+use std::time::Duration;
 
+use common::approved::{Approved, dated, edited};
 use common::git;
 use common::restart::{package, red, red_fresh, red_plain};
-use common::rounds::{at, clean_round, commit, drive, ended_at_once, read_again};
+use common::rounds::{at, clean_round, commit, ended_at_once, read_again};
 use craft_review::step::{self, StartOptions};
 use serde_json::{Value, json};
 
@@ -23,74 +19,6 @@ use serde_json::{Value, json};
 const RED: &str = "was ended by a red gate";
 /// What it says of a run whose state cannot be read.
 const UNREADABLE: &str = "cannot be read";
-
-/// A branch whose round 1 approved its commit, and the directory of a red gate's tools.
-struct Approved {
-    repo: tempfile::TempDir,
-    runs: tempfile::TempDir,
-    gate: tempfile::TempDir,
-    head: String,
-}
-
-impl Approved {
-    fn new() -> Self {
-        let (repo, runs, gate) = (package(), tempfile::tempdir().unwrap(), red());
-        let done = clean_round(&at(repo.path(), runs.path(), "r1"));
-        assert_eq!(done["verdict"], json!("Approve"), "{done}");
-        let head = done["head"].as_str().unwrap().to_owned();
-        Self {
-            repo,
-            runs,
-            gate,
-            head,
-        }
-    }
-
-    fn at(&self, name: &str) -> StartOptions {
-        at(self.repo.path(), self.runs.path(), name)
-    }
-
-    /// The run directory `name`.
-    fn run(&self, name: &str) -> PathBuf {
-        self.runs.path().join(name)
-    }
-
-    /// The repeat `name` starts no agent and keeps `verdict`.
-    #[track_caller]
-    fn keeps(&self, name: &str, verdict: &str) {
-        let done = step::start(&self.at(name)).unwrap();
-        ended_at_once(&done);
-        assert_eq!(done["verdict"], json!(verdict), "{done}");
-    }
-
-    /// The run `asked` reads the whole diff again because of `why`, and once it has finished with
-    /// a High of its own, the next repeat keeps that verdict: the cost is paid once.
-    #[track_caller]
-    fn reads_once(&self, asked: &StartOptions, why: &str) {
-        let s = read_again(asked, why);
-        let high = [common::rounds::found("High", "RS-V", "V: f truncates")];
-        let done = drive(&asked.run_dir, s, &high);
-        assert_eq!(done["verdict"], json!("Block"), "{done}");
-        self.keeps("after", "Block");
-    }
-}
-
-/// Dates the file or directory `path` `secs` seconds from now.
-fn dated(path: &Path, secs: i64) {
-    let by = Duration::from_secs(secs.unsigned_abs());
-    let now = SystemTime::now();
-    let time = if secs < 0 { now - by } else { now + by };
-    let file = std::fs::File::open(path).unwrap();
-    file.set_modified(time).unwrap();
-}
-
-/// The saved state of the run `run`, changed by `edit`.
-fn edited(run: &Path, edit: impl FnOnce(&mut Value)) {
-    let path = run.join("state.json");
-    let mut s: Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
-    edit(&mut s);
-    std::fs::write(&path, s.to_string()).unwrap();
-}
 
 #[test]
 fn a_plain_red_run_on_the_same_commit_ends_the_verdict_before_it() {
@@ -142,22 +70,35 @@ fn a_red_run_on_another_commit_does_not_count() {
 }
 
 #[test]
-fn a_red_run_of_another_branch_or_path_or_out_of_the_chain_does_not_count() {
+fn a_red_run_of_another_branch_or_repository_does_not_count() {
     let b = Approved::new();
     git(b.repo.path(), &["checkout", "-q", "-b", "other"]);
     red_plain(b.at("branch"), b.gate.path());
     git(b.repo.path(), &["checkout", "-q", "main"]);
-    let path = StartOptions {
-        path: Some("src".into()),
-        ..b.at("path")
-    };
-    red_plain(path, b.gate.path());
-    let nested = StartOptions {
-        nested: true,
-        ..b.at("nested")
-    };
-    red_plain(nested, b.gate.path());
+    red_plain(b.at("elsewhere"), b.gate.path());
+    edited(&b.run("elsewhere").join("state.json"), |s| {
+        s["chain"]["repo"] = json!("/another/.git");
+    });
     b.keeps("r3", "Approve");
+}
+
+/// A build broken in one directory of the branch is broken in the branch, whoever asked for the
+/// run; and one on a commit checked out by no name may be of this branch.
+#[test]
+fn a_red_run_of_the_same_commit_counts_whatever_part_of_the_branch_it_was_of() {
+    let ask: [fn(&mut StartOptions); 2] = [|o| o.path = Some("src".into()), |o| o.nested = true];
+    for ask in ask {
+        let b = Approved::new();
+        let mut part = b.at("part");
+        ask(&mut part);
+        red_plain(part, b.gate.path());
+        b.reads_once(&b.at("r3"), RED);
+    }
+    let b = Approved::new();
+    git(b.repo.path(), &["checkout", "-q", "--detach"]);
+    red_plain(b.at("detached"), b.gate.path());
+    git(b.repo.path(), &["checkout", "-q", "main"]);
+    b.reads_once(&b.at("r3"), RED);
 }
 
 #[test]
@@ -177,7 +118,7 @@ fn a_run_of_another_format_counts_when_it_is_of_this_branch_on_this_commit() {
     for (version, branch, counts) in [(8, "main", true), (6, "main", true), (8, "other", false)] {
         let b = Approved::new();
         b.keeps("r2", "Approve");
-        edited(&b.run("r2"), |s| {
+        edited(&b.run("r2").join("state.json"), |s| {
             s["version"] = json!(version);
             s["chain"]["branch"] = json!(branch);
         });
