@@ -30,6 +30,7 @@ pub(super) fn request(dir: &Path) -> AgentRequest {
         cwd: dir.to_owned(),
         needs_skills: true,
         extra_read_files: Vec::new(),
+        extra_read_dirs: Vec::new(),
     }
 }
 

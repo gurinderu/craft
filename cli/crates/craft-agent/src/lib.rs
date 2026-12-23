@@ -54,6 +54,11 @@ pub struct AgentRequest {
     /// from trusted host layout — never from paths scraped out of untrusted prompt or repository
     /// text.
     pub extra_read_files: Vec<PathBuf>,
+    /// Trusted, host-owned read-only directories outside `cwd` prepared specifically for this run
+    /// (such as this run's `context.sources.prepared[].dir` entries). Callers must populate this
+    /// only from trusted host state — never the shared sources cache root, never `~/.craft/runs/`,
+    /// and never paths scraped out of untrusted prompt or repository text.
+    pub extra_read_dirs: Vec<PathBuf>,
 }
 
 /// Why a run gave no answer.

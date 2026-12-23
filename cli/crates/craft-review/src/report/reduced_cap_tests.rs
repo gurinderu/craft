@@ -131,3 +131,36 @@ fn a_rescan_is_not_capped_even_if_delta_flag_is_set_on_state() {
     assert_eq!(v, "Approve");
     assert_eq!(verdict_line(&s, &v), "Approve");
 }
+
+/// A periodic re-read run light though full depth was asked (realm @nick/craft, node #1057): the
+/// verdict and the light section name the period and `fullEvery=1`, never an asked `depth=light`.
+#[test]
+fn a_lowered_round_names_the_period_and_the_way_to_a_full_review() {
+    let mut s = run(&[], true, ReScope::Rescan);
+    s.chain.lightened = true;
+    let mut docs = s.diff.clone();
+    docs.files = vec!["README.md".into()];
+    s.exit = crate::coverage::exit(&docs, 0, "Rust", true);
+    let v = verdict(&s);
+    let line = verdict_line(&s, &v);
+    let section = super::light::section(&s);
+    for text in [&line, &section] {
+        assert!(
+            text.contains("periodic re-read") && text.contains("`fullEvery=1` at full depth"),
+            "{text}"
+        );
+        assert!(
+            !text.contains("depth=light") && !text.contains("depth=full"),
+            "{text}"
+        );
+    }
+    assert!(section.contains("ended before any lens ran"), "{section}");
+    assert!(
+        section.contains("Re-run once the cause above is fixed; for a full review of the whole diff that still judges the chain's open findings, run the next round with `fullEvery=1` at full depth.\n"),
+        "{section}"
+    );
+    // No plan with no exit either: no lens ran, whatever ended the run.
+    s.exit = None;
+    let section = super::light::section(&s);
+    assert!(section.contains("ended before any lens ran"), "{section}");
+}

@@ -796,3 +796,276 @@ async fn agy_extra_read_files_canonicalize_ancestors_and_skip_empty_or_probes() 
     probe_agy.run(&probe_req).await.unwrap();
     check_permissions(&read_settings(dir).0);
 }
+
+fn add_dirs(flags: &str) -> Vec<std::path::PathBuf> {
+    let mut dirs = Vec::new();
+    let mut lines = flags.lines();
+    while let Some(arg) = lines.next() {
+        if arg == "--add-dir"
+            && let Some(val) = lines.next()
+        {
+            dirs.push(std::path::PathBuf::from(val));
+        }
+    }
+    dirs
+}
+
+#[tokio::test]
+async fn agy_omits_untrusted_extra_read_dirs_and_probes() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    let outside_dir = dir.join("source");
+    let sub_dir = dir.join("sub");
+    std::fs::create_dir_all(&outside_dir).unwrap();
+    std::fs::create_dir_all(&sub_dir).unwrap();
+    let regular_file = dir.join("source.txt");
+    std::fs::write(&regular_file, "not a dir").unwrap();
+
+    let existing_rel = std::path::PathBuf::from("src");
+    assert!(
+        existing_rel.is_dir() && !existing_rel.is_absolute(),
+        "test requires an existing relative directory"
+    );
+
+    let mut rejected = vec![
+        outside_dir.clone(),
+        dir.join("missing"),
+        regular_file,
+        existing_rel,
+        std::path::PathBuf::from("."),
+        dir.join(".").join("source"),
+        sub_dir.join("..").join("source"),
+        outside_dir.join("."),
+        outside_dir.join(".."),
+    ];
+    #[cfg(not(windows))]
+    rejected.push(std::path::PathBuf::from("/"));
+    #[cfg(windows)]
+    {
+        rejected.push(std::path::PathBuf::from(r"C:\"));
+        rejected.push(std::path::PathBuf::from(r"\\server\share\"));
+    }
+    #[cfg(unix)]
+    {
+        use std::ffi::OsStr;
+        use std::os::unix::ffi::OsStrExt;
+
+        let link = dir.join("source-link");
+        std::os::unix::fs::symlink(&outside_dir, &link).unwrap();
+        let with_slash = std::path::PathBuf::from(format!("{}/", link.display()));
+        rejected.push(link);
+        rejected.push(with_slash);
+
+        let non_utf8 = dir.join(OsStr::from_bytes(b"bad-\xff-source"));
+        drop(std::fs::create_dir(&non_utf8));
+        rejected.push(non_utf8);
+    }
+
+    let agy = host(dir, &format!("printf '%s\\n' \"$@\" > argv\necho '{GOOD}'"));
+    let mut req = request(dir);
+    req.needs_skills = false;
+    req.extra_read_dirs = rejected;
+    agy.run(&req).await.unwrap();
+    let flags = std::fs::read_to_string(dir.join("argv")).unwrap();
+    assert_eq!(add_dirs(&flags), Vec::<std::path::PathBuf>::new());
+    check_permissions(&flags);
+
+    // Schema-free preflight probes never get `--add-dir`.
+    let ok = json!({"event":"result","result":{"status":"SUCCESS","response":"OK","error":""}});
+    let probe_agy = host(dir, &format!("printf '%s\\n' \"$@\" > argv\necho '{ok}'"));
+    let mut probe_req = request(dir);
+    probe_req.schema = None;
+    probe_req.needs_skills = true;
+    probe_req.extra_read_dirs = vec![outside_dir];
+    probe_agy.run(&probe_req).await.unwrap();
+    let flags = std::fs::read_to_string(dir.join("argv")).unwrap();
+    assert_eq!(add_dirs(&flags), Vec::<std::path::PathBuf>::new());
+    check_permissions(&flags);
+}
+
+#[expect(
+    clippy::unwrap_used,
+    reason = "test child asserts valid fixture paths and agy invocation"
+)]
+async fn run_home_default_child(base: &Path) {
+    let home = base.join("home");
+    let home_sources = home.join(".craft").join("sources");
+    let home_repo = home_sources.join("github.com/org/repo.0123456789ab@v1");
+    let custom_repo = base.join("srv/custom-sources/github.com/org/repo.0123456789ab@v1");
+    let run_dir = base.join("run-home-default");
+    std::fs::create_dir_all(&run_dir).unwrap();
+    let agy = host(
+        &run_dir,
+        &format!("printf '%s\\n' \"$@\" > argv\necho '{GOOD}'"),
+    );
+    let mut req = request(&run_dir);
+    req.needs_skills = false;
+    req.extra_read_dirs = vec![home, home_sources, custom_repo, home_repo.clone()];
+    agy.run(&req).await.unwrap();
+    let flags = std::fs::read_to_string(run_dir.join("argv")).unwrap();
+    let expected = strip_windows_verbatim_for_test(&std::fs::canonicalize(&home_repo).unwrap());
+    assert_eq!(add_dirs(&flags), vec![expected]);
+    check_permissions(&flags);
+}
+
+#[expect(
+    clippy::unwrap_used,
+    reason = "test child asserts valid fixture paths and agy invocation"
+)]
+async fn run_sources_dir_child(mode: &std::ffi::OsStr, base: &Path) {
+    if mode == "home-default" {
+        run_home_default_child(base).await;
+        return;
+    }
+
+    let srv = base.join("srv");
+    let custom_sources = srv.join("custom-sources");
+    let host_dir = custom_sources.join("github.com");
+    let org_dir = host_dir.join("org");
+    let repo_a = org_dir.join("repo.0123456789ab@v1");
+    let repo_a_src = repo_a.join("src");
+    let repo_b = host_dir.join("solo.fedcba987654@v2");
+    let repo_a_slash = std::path::PathBuf::from(format!("{}/", repo_a.display()));
+    let home_repo = base.join("home/.craft/sources/github.com/org/repo.0123456789ab@v1");
+
+    #[cfg(unix)]
+    let unix_candidates = vec![
+        host_dir.join("public-org").join("secret.0123456789ab@v1"),
+        org_dir.join("leaf-link.0123456789ab@v1"),
+    ];
+    #[cfg(not(unix))]
+    let unix_candidates: Vec<std::path::PathBuf> = Vec::new();
+
+    let candidates: Vec<std::path::PathBuf> = [
+        srv,
+        custom_sources,
+        host_dir,
+        org_dir,
+        home_repo,
+        repo_a_src,
+        repo_a_slash,
+        repo_a.clone(),
+        repo_b.clone(),
+        repo_b.clone(),
+    ]
+    .into_iter()
+    .chain(unix_candidates)
+    .collect();
+
+    let run_dir = base.join(if mode == "fail-closed" {
+        "run-fail-closed"
+    } else {
+        "run-valid"
+    });
+    std::fs::create_dir_all(&run_dir).unwrap();
+    let agy = host(
+        &run_dir,
+        &format!("printf '%s\\n' \"$@\" > argv\necho '{GOOD}'"),
+    );
+    let mut req = request(&run_dir);
+    req.needs_skills = false;
+    req.extra_read_dirs = candidates;
+    agy.run(&req).await.unwrap();
+    let flags = std::fs::read_to_string(run_dir.join("argv")).unwrap();
+    if mode == "fail-closed" {
+        assert_eq!(add_dirs(&flags), Vec::<std::path::PathBuf>::new());
+        check_permissions(&flags);
+        return;
+    }
+
+    let expected_a = strip_windows_verbatim_for_test(&std::fs::canonicalize(&repo_a).unwrap());
+    let expected_b = strip_windows_verbatim_for_test(&std::fs::canonicalize(&repo_b).unwrap());
+    assert_eq!(
+        add_dirs(&flags),
+        vec![expected_a.clone(), expected_b.clone()]
+    );
+    check_permissions(&flags);
+
+    // With `needs_skills = true`, skills comes first followed by deduplicated prepared dirs.
+    req.needs_skills = true;
+    agy.run(&req).await.unwrap();
+    let flags = std::fs::read_to_string(run_dir.join("argv")).unwrap();
+    assert_eq!(
+        add_dirs(&flags),
+        vec![agy.skills.clone(), expected_a, expected_b]
+    );
+    check_permissions(&flags);
+
+    // Schema-free preflight probes still get zero `--add-dir` flags even with valid dirs.
+    let ok = json!({"event":"result","result":{"status":"SUCCESS","response":"OK","error":""}});
+    let probe_agy = host(
+        &run_dir,
+        &format!("printf '%s\\n' \"$@\" > argv\necho '{ok}'"),
+    );
+    req.schema = None;
+    probe_agy.run(&req).await.unwrap();
+    let flags = std::fs::read_to_string(run_dir.join("argv")).unwrap();
+    assert_eq!(add_dirs(&flags), Vec::<std::path::PathBuf>::new());
+    check_permissions(&flags);
+}
+
+#[tokio::test]
+async fn agy_reads_craft_sources_dir_env_var() {
+    if let Some(mode) = std::env::var_os("CRAFT_TEST_SOURCES_DIR_CHILD") {
+        let base =
+            std::path::PathBuf::from(std::env::var_os("CRAFT_TEST_SOURCES_DIR_BASE").unwrap());
+        run_sources_dir_child(&mode, &base).await;
+        return;
+    }
+
+    let tmp = tempfile::tempdir().unwrap();
+    let base = tmp.path();
+    let home = base.join("home");
+    let home_repo = home.join(".craft/sources/github.com/org/repo.0123456789ab@v1");
+    let custom_sources = base.join("srv").join("custom-sources");
+    let repo_a = custom_sources.join("github.com/org/repo.0123456789ab@v1");
+    let repo_b = custom_sources.join("github.com/solo.fedcba987654@v2");
+    std::fs::create_dir_all(&home_repo).unwrap();
+    std::fs::create_dir_all(repo_a.join("src")).unwrap();
+    std::fs::create_dir_all(&repo_b).unwrap();
+    #[cfg(unix)]
+    {
+        let private_org = custom_sources.join("github.com/private-org");
+        let private_secret = private_org.join("secret.0123456789ab@v1");
+        std::fs::create_dir_all(&private_secret).unwrap();
+        std::os::unix::fs::symlink(&private_org, custom_sources.join("github.com/public-org"))
+            .unwrap();
+        std::os::unix::fs::symlink(
+            &repo_a,
+            custom_sources.join("github.com/org/leaf-link.0123456789ab@v1"),
+        )
+        .unwrap();
+    }
+
+    let exe = std::env::current_exe().unwrap();
+    for (mode, sources_env) in [
+        ("valid", Some(custom_sources.as_os_str())),
+        (
+            "fail-closed",
+            Some(std::ffi::OsStr::new("relative/sources")),
+        ),
+        ("home-default", None),
+    ] {
+        let mut cmd = std::process::Command::new(&exe);
+        cmd.args(["--exact", "agy_reads_craft_sources_dir_env_var"])
+            .env("CRAFT_TEST_SOURCES_DIR_CHILD", mode)
+            .env("CRAFT_TEST_SOURCES_DIR_BASE", base)
+            .env("HOME", &home)
+            .env("USERPROFILE", &home);
+        match sources_env {
+            Some(val) => {
+                cmd.env("CRAFT_SOURCES_DIR", val);
+            }
+            None => {
+                cmd.env_remove("CRAFT_SOURCES_DIR");
+            }
+        }
+        let output = cmd.output().unwrap();
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        assert!(
+            output.status.success() && stdout.contains("1 passed"),
+            "child mode={mode} failed:\nstdout:\n{stdout}\nstderr:\n{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+    }
+}

@@ -146,6 +146,10 @@ fn re_review(run: &RunState) -> Value {
         if c.prior.as_ref().is_some_and(|p| p.incomplete) {
             obj.insert("priorIncomplete".into(), json!(true));
         }
+        // The periodic re-read ran light, not at the full depth asked (realm @nick/craft, node #1057).
+        if c.lightened {
+            obj.insert("lightened".into(), json!(true));
+        }
     }
     out
 }

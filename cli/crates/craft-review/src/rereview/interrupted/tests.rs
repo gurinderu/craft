@@ -481,3 +481,33 @@ fn finished_ledger_preserves_skipped_reverify_on_thinned_refutation_and_drops_un
     assert_eq!(rows[0].tier, crate::memory::SKIPPED);
     assert_eq!(rows[0].disposition, "open");
 }
+
+/// An incomplete link keeps the summary of what its run named only — no rows of it stand in its
+/// ledger —, never of what a `fresh` run set aside with its rows, which the next round judges
+/// (realm @nick/craft, node #1059).
+#[test]
+fn a_link_keeps_the_summary_only_of_findings_it_carries_no_rows_of() {
+    let named = crate::rereview::NotCarried {
+        open: 1,
+        ..crate::rereview::NotCarried::default()
+    };
+    let mut c = Chain {
+        not_carried: Some(named.clone()),
+        ..Chain::default()
+    };
+    assert_eq!(super::named_only(&c), Some(named.clone()));
+    c.dropped = vec![prior("dropped", "open", Fate::Pending).row];
+    assert_eq!(super::named_only(&c), None);
+    assert_eq!(super::named_only(&Chain::default()), None);
+    // With the rows kept, only what that round itself still named travels as a name.
+    let earlier = crate::rereview::NotCarried {
+        round: 1,
+        open: 3,
+        ..crate::rereview::NotCarried::default()
+    };
+    c.not_carried = Some(crate::rereview::NotCarried {
+        earlier: Some(Box::new(earlier.clone())),
+        ..named
+    });
+    assert_eq!(super::named_only(&c), Some(earlier));
+}

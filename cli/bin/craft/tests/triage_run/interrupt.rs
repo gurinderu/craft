@@ -84,7 +84,7 @@ fn interrupt_stdin(flag: &str, signal: &str, number: i32) {
 fn a_signal_stops_the_host_group_filing_its_stop_not_a_review_then_resumes() {
     for (signal, code) in [("-TERM", 143), ("-INT", 130)] {
         let b = Bench::new();
-        let script = std::fs::read(b.path("host")).unwrap();
+        let script = std::fs::read_to_string(b.path("host")).unwrap();
         let mark = ours::fresh();
         crate::common::write_executable(&b.path("host"), &ours::marked(&mark, "cat > /dev/null\nsleep 300 &\necho $! > \"$FIXTURE/grandchild\"\necho $$ > \"$FIXTURE/pid.tmp\"\nmv \"$FIXTURE/pid.tmp\" \"$FIXTURE/pid\"\nwait\n")).unwrap();
         let mut child = b
@@ -139,7 +139,7 @@ fn a_signal_stops_the_host_group_filing_its_stop_not_a_review_then_resumes() {
         driven_kept(&b);
         stop_filed(&b, &stdout, code);
         assert_eq!(read(&b.path("run/state.json"))["tasks"][0]["retries"], 0);
-        std::fs::write(b.path("host"), script).unwrap();
+        crate::common::write_executable(&b.path("host"), &script).unwrap();
         b.expect(&b.resume("codex", "ok"), 0);
         assert_eq!(b.index().len(), 2);
     }

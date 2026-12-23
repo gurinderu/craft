@@ -447,6 +447,10 @@ fn rescan_without_trunk_preserves_prior_since_over_unfinished_commits() {
         craft_review::prompts::ReScope::Fixes
     );
     assert!(state3.delta, "no-trunk fallback must remain a delta run");
+    // Round 3 falls on the period, but reads the fix commits after an unfinished round: it keeps
+    // the full depth asked (realm @nick/craft, node #1057).
+    assert!(!state3.light, "the depth asked stands");
+    assert!(!state3.chain.lightened);
     assert_eq!(state3.diff.merge_base, h1);
     assert_eq!(state3.chain.base, h1);
     assert_eq!(state3.diff.files, ["src/lib.rs", "src/other.rs"]);

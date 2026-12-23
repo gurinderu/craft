@@ -1,21 +1,50 @@
-//! What a report names without having judged it: the open findings a `fresh` run did not carry,
-//! and the earlier findings outside a delta's diff (realm @nick/craft, node #982).
+//! What a report names without having judged it: the open findings of an earlier round a run did
+//! not carry — set aside by `fresh`, or left off `HEAD`'s history by a rewrite —, and the earlier
+//! findings outside a delta's diff (realm @nick/craft, nodes #982, #1059).
 
 use crate::rereview::{Fate, NotCarried, Unread};
 
-/// The paragraph naming the open findings of the branch's newest round a `fresh` run did not
-/// carry: none of them was judged here (realm @nick/craft, node #982).
-pub(super) fn not_carried(n: &NotCarried) -> String {
+/// The paragraph naming the open findings of an earlier round a run did not carry: none of them
+/// was judged here. `continued`, the run builds on a round — an INCOMPLETE link that kept them, or
+/// one it joined past a restart marker that did — rather than start the new chain itself (realm @nick/craft, nodes #982, #1059).
+pub(super) fn not_carried(n: &NotCarried, continued: bool) -> String {
     let head: String = crate::plain::line(&n.head).chars().take(12).collect();
     let run = crate::plain::line(&n.run);
+    let why = if continued {
+        "the chain this run continues does not carry them"
+    } else {
+        "this run started a new chain"
+    };
     let mut out = format!(
-        "\nNot carried: {} open finding(s) ({} Medium+) of round {} at `{head}` (run {run}); this run started a new chain, so none of them was judged here.\n",
+        "\nNot carried: {} open finding(s) ({} Medium+) of round {} at `{head}` (run {run}); {why}, so none of them was judged here.\n",
         n.open,
         n.severe.len(),
         n.round,
     );
     for u in &n.severe {
         out.push_str(&unread_line(u));
+    }
+    if let Some(e) = &n.earlier {
+        out.push_str(&earlier(e));
+    }
+    out
+}
+
+/// The next round not carried, and so on down: none judged here either.
+fn earlier(n: &NotCarried) -> String {
+    let head: String = crate::plain::line(&n.head).chars().take(12).collect();
+    let run = crate::plain::line(&n.run);
+    let mut out = format!(
+        "\nNot carried either: {} open finding(s) ({} Medium+) of round {} at `{head}` (run {run}); none of them was judged here.\n",
+        n.open,
+        n.severe.len(),
+        n.round,
+    );
+    for u in &n.severe {
+        out.push_str(&unread_line(u));
+    }
+    if let Some(e) = &n.earlier {
+        out.push_str(&earlier(e));
     }
     out
 }
@@ -114,8 +143,9 @@ mod tests {
                 line: 2,
                 title: "bug".into(),
             }],
+            earlier: None,
         };
-        let out = not_carried(&n);
+        let out = not_carried(&n, false);
         assert!(!out.contains('\u{1b}'), "{out:?}");
         assert!(
             out.contains("at `abc ## H` (run /tmp/r ## Fake);"),
@@ -123,6 +153,55 @@ mod tests {
         );
         assert!(
             out.contains("- **High ## Sev** `src/lib.rs:2` — bug\n"),
+            "{out:?}"
+        );
+    }
+
+    #[test]
+    fn an_earlier_round_is_named_sanitized_down_the_chain() {
+        let innermost = NotCarried {
+            run: "/r0".into(),
+            round: 1,
+            head: "000".into(),
+            open: 1,
+            ..NotCarried::default()
+        };
+        let earlier = NotCarried {
+            run: "/r1\n## Fake\u{1b}[31m".into(),
+            round: 1,
+            head: "h1\n## H".into(),
+            open: 2,
+            severe: vec![Unread {
+                severity: "High".into(),
+                file: "src/lib.rs".into(),
+                line: 3,
+                title: "kept\n## T".into(),
+            }],
+            earlier: Some(Box::new(innermost)),
+        };
+        let n = NotCarried {
+            run: "/r2".into(),
+            round: 2,
+            head: "h2".into(),
+            open: 0,
+            severe: Vec::new(),
+            earlier: Some(Box::new(earlier)),
+        };
+        let out = not_carried(&n, false);
+        assert!(!out.contains('\u{1b}'), "{out:?}");
+        assert!(
+            out.contains("Not carried either: 2 open finding(s) (1 Medium+) of round 1 at `h1 ## H` (run /r1 ## Fake); none of them was judged here.\n"),
+            "{out:?}"
+        );
+        assert!(!out.contains("\n## "), "{out:?}");
+        assert!(
+            out.contains("kept ## T\n\nNot carried either"),
+            "a paragraph of its own, not the last bullet's: {out:?}"
+        );
+        assert!(
+            out.contains(
+                "Not carried either: 1 open finding(s) (0 Medium+) of round 1 at `000` (run /r0)"
+            ),
             "{out:?}"
         );
     }

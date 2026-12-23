@@ -14,11 +14,14 @@ pub mod consumers;
 pub mod exe;
 pub mod flag;
 pub mod markdown;
+pub mod periodic;
 pub mod post;
 pub mod pr_gh;
 #[path = "../../../../test-support/private_tmp.rs"]
 pub mod private_tmp;
+pub mod rebased;
 pub mod remembered;
+pub mod restart;
 pub mod rounds;
 pub mod topic;
 pub mod workspace;

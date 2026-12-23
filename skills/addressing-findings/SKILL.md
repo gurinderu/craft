@@ -64,59 +64,59 @@ not one of them: it is the main session's (→ "Who triages").
                first, RED→GREEN                                                (→ rust.md)
 6. Verify    — per fix: every facet · your own check · sibling sweep ·
                falsify per element · bounds reached                           (→ below, rust.md)
-7. Re-review — a gate, in the main session, once every fix has landed (each fixer subagent returned,
-               its fix committed — pushed where there is a PR). Light by default: it reviews only the
-               fix commits, from the commit the addressed review was made on (its base) to HEAD. That
-               base is, for a GitHub PR review, the review's `commit_id`
-               (`gh api repos/<owner>/<repo>/pulls/<N>/reviews` → `.commit_id`; for inline comments
-               `.../pulls/<N>/comments` → `original_commit_id`, else `commit_id`; several reviews →
-               the oldest), and for a previous engine run, the HEAD it reviewed. Check
-               `git merge-base --is-ancestor <that commit> HEAD`; if it fails (a rebase, a
-               force-push, the commit missing), say so and ask the human — the full PR review only on
-               their word. Then check `git rev-list --merges <that commit>..HEAD`; if it lists a
-               merge (trunk or another branch merged in since the review), the diff from that commit carries the
-               merged code too, not the fix commits only: say so and ask the human: the whole PR
-               (`base: <trunk>`, `fullEvery: 1`: still chained, lenses read the whole diff without `delta`),
-               or the fix commits named, or a post-merge base (with any non-restart review round on the branch,
-               a chained delta still reads from its head; starting a new chain with `fresh` at a post-merge base
-               drops its open findings and names them unjudged). Both checks come first on every host. In Claude
-               Code run the `craft:review` workflow, on a diff in any language (each file under its profile), with `{ base: <that commit>, delta: true, fullEvery: 0, depth: 'light', extraLenses: [] }`
+7. Re-review — a gate, in the main session, once every fix has landed (each fixer's fix committed —
+               pushed where there is a PR). Light by default: it reviews only the fix commits, from
+               the commit the addressed review was made on to HEAD: an earlier engine run's HEAD, or
+               a GitHub PR review's `commit_id` (`gh api repos/<owner>/<repo>/pulls/<N>/reviews` →
+               `.commit_id`; inline comments `.../pulls/<N>/comments` → `original_commit_id`, else
+               `commit_id`; several → oldest). If `git merge-base --is-ancestor <that commit> HEAD`
+               fails (a rebase, a force-push, the commit missing), say so and ask the human — the
+               whole PR only on their word. `git rev-list --merges --parents <that commit>..HEAD`
+               lists merges; with one, run the binary's test (origin's default branch read locally):
+               `sh "<this skill's base directory>/../../integrations/shared/craft-cli.sh" review delta-base --base <that commit>`.
+               Only if its answer names a non-empty `trunk`, a `parent`, no `fallback`, and
+               `git merge-base --is-ancestor <it> <that parent>` passes for every non-first parent
+               of each listed merge, is it a merge of trunk: no question to the human, run the
+               chained light delta below (read from its synthetic base, the report naming the seam
+               files). Anything else — a parent failing that check, no `parent`, an empty `trunk`
+               (none resolved: the binary took any parent the reviewed commit is not an ancestor
+               of), a `fallback` (git older than 2.38, or another `merge-tree` or `commit-tree`
+               failure: the delta then holds every commit the merge brought), the command failing —
+               is a merge of any other branch, left in the diff: say so and ask the human: the fix
+               commits named, or a post-merge base (a chained delta still reads from the head of any
+               non-restart round; a new chain with `fresh` there drops its open findings, naming
+               them unjudged). The whole PR (`base: <trunk>`, `fullEvery: 1`: still chained, lenses
+               read the whole diff without `delta`) only on the human's word, or as the final pass
+               the repo's rules ask for. Both checks come first on every host. In Claude Code run
+               the `craft:review` workflow — any language, each file under its profile — with
+               `{ base: <that commit>, delta: true, fullEvery: 0, depth: 'light', extraLenses: [] }`
                — no `fresh`: when the branch has an earlier `craft:review` round on its history the
-               run chains to the newest one, reads the commits since that round's head and judges
-               again every finding that round left open (a `fresh` run would drop them, and its
-               report names what it dropped); with none it reads from `<that commit>`.
-               `depth: 'light'` runs the diff-scoped lenses once and verifies Medium and above (a
-               chained run still adjudicates every finding its previous round left open, and its
-               report names the earlier findings in files the delta did not touch),
-               `extraLenses: []` keeps the light pass from running the repository's own reviewers
-               over the fix commits, and `delta` tells it the run covers only the fix commits, so a
-               clean one reads Warning, never Approve (Approve comes only from a full review; the
-               whole-PR base above drops `delta`, and the binary refuses `delta` before anything runs
-               when its base reaches back to or past where the branch leaves trunk, as no base does
-               with no earlier round of the branch: `delta` needs a base after the merge-base);
-               `{ …, repo: <its absolute path> }` for another checkout. One run per PR. Full depth
-               only for a branch's first round; the whole diff only on the human's word, or as the
-               final pass the repo's rules ask for. Never handed to a subagent. On the other hosts
-               the same run takes `--base <that commit>` and
-               `--delta --full-every 0 --depth light --extra-lenses off`: in OpenCode the `review` tool, the flags
-               in its `args`; in Codex the `craft:codex-review` command; in pi the `craft_review` tool
-               (its `craft-review` skill). OpenCode's run recalls a pinned MCP store on its `memory-recall` agent; pi's
-               and Codex's agents cannot: with one there, recall for the fix commits' paths, write the records (`[]` if none,
-               `priorDecisions` shape) to a file and add `--no-recall --prior-decisions <file>`, and
-               `--recall-degraded=<why>` if that recall failed or was cut short; else no memory flags.
-               Only when that run cannot start or fails, say so and review `git diff <that commit>..HEAD`
-               in this session, with the `rust-review` or `nix-review` rubric where it applies. Once the
-               `craft:review` run has ended (completed, failed or stopped — not while you may still resume
-               it), fold its real cost into the records it filed:
+               run chains to the newest one, reads from its head and judges again every finding it
+               left open (`fresh` would drop them); with none it reads from `<that commit>`.
+               `depth: 'light'` runs the diff-scoped lenses once and verifies Medium and above,
+               `extraLenses: []` keeps the repository's own reviewers off, and `delta` marks a
+               fix-commits run, so a clean one reads Warning, never Approve. `delta` needs a base
+               past where the branch leaves trunk (or, with no base, an earlier round): the binary
+               refuses it before anything runs otherwise. `{ …, repo: <its absolute path> }` for
+               another checkout. One run per PR; full depth only for a branch's first round. Never
+               handed to a subagent. On the other hosts the same run takes `--base <that commit>`
+               and `--delta --full-every 0 --depth light --extra-lenses off`: in OpenCode the
+               `review` tool, the flags in its `args`; in Codex the `craft:codex-review` command; in
+               pi the `craft_review` tool (its `craft-review` skill). OpenCode's run recalls a
+               pinned MCP store on its `memory-recall` agent; pi's and Codex's agents cannot: with
+               one there, write your recall for the fix commits' paths to a file (`[]` if none,
+               `priorDecisions` shape), add `--no-recall --prior-decisions <file>`, and
+               `--recall-degraded=<why>` if it failed or was cut short; else no memory flags. Only
+               when that run cannot start or fails, say so and review `git diff <that commit>..HEAD`
+               in this session, with the `rust-review` or `nix-review` rubric where it applies. Once
+               the `craft:review` run has ended (completed, failed or stopped — not while you may
+               still resume it), fold its real cost into the records it filed:
                `sh "<this skill's base directory>/../../integrations/shared/craft-cli.sh" runs enrich-cost --run-id <wf_…>`,
-               with the run id the Workflow completion names. Best-effort: if it fails, say so in one
-               line and go on. PR-thread rejections recorded again; the review workflow recalls the
-               active decisions and questions itself on every launch — `priorDecisions` (an object
-               argument, each record with its `kind`, `title` and `scope`; the `id` may be left out, the
-               engine derives it by the memory skill's rule) only ADDS records the store may not hold
-               yet, never replaces that recall (→ `memory`, "Before a review"); new findings go back
-               through the triage workflow (steps 2–4), then steps 5–6; the ledger dedups; repeat until
-               no Medium-or-higher finding is open (→ rust.md)
+               with the run id the Workflow completion names. Best-effort: if it fails, say so in
+               one line and go on. PR-thread rejections recorded again; `priorDecisions` only ADDS
+               records to the workflow's own recall, never replaces it (→ `memory`, "Before a
+               review"); new findings go back through the triage workflow (steps 2–4), then 5–6; the
+               ledger dedups; repeat until no Medium-or-higher finding is open (→ rust.md)
 8. Close loop— (GitHub) draft replies (what was fixed / why rejected + commit); drafts may be
                written during step 7, but none is posted before the re-review is green (or
                the human waives it), and a reply may cite that run. Post & resolve ONLY after

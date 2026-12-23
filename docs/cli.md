@@ -34,17 +34,34 @@ in `structured_output`; a tool error (other than a recovered missing-path `TOOL_
 ## Rounds of one branch
 
 A review of a branch builds on the branch's newest earlier round whose head is on `HEAD`'s history: its lenses
-read the commits since that round's head, and every finding that round left open is judged again. A re-review of
-fix commits is `--base <the last reviewed commit> --delta --full-every 0 --depth light`, with no `--fresh`.
+read the commits since that round's head, and every finding that round left open is judged again. Every
+`--full-every`-th round (default 3) reads the whole diff again instead. With `--full-every` of 2 or more, after
+a round that finished and with commits since its head, that re-read runs at light depth whatever `--depth` asks,
+and when full depth was asked its report and record (`reReview.lightened`) say so; otherwise (`--full-every 1`,
+after an unfinished round, no new commit since its head — uncommitted edits are none —, or a `--delta` with its own
+`--base` when origin has no default branch to read the whole branch from, which then reads only the fix commits)
+the round keeps the depth asked. A re-review of fix commits is `--base <the last reviewed commit> --delta --full-every 0 --depth light`, with no `--fresh`.
 `--fresh` starts a new chain — unless it comes with `--delta` and the base is the head of a round of the branch:
 then the run continues the branch's chain from its newest round, reading from that base, and its report says so. A run that does start a new chain names, in
 its report's Re-review section and its record's `reReview.notCarried`, the open findings of the newest round it
-did not carry, those at Medium and above by title and file. A delta round lists the earlier findings still
+did not carry, those at Medium and above by title and file. So does a run, `--fresh` or not, whose branch has no earlier
+round on `HEAD`'s history but one off it — the branch was rebased, force-pushed or its name reused, or `HEAD` is checked out
+behind that round's head: it names that round's open findings, which it neither judged nor carries, and a run not started
+`--fresh` says in its reason that the round's head is not on `HEAD`'s history. Names no finished round has given yet are kept
+for the next run: a run that stops INCOMPLETE keeps them in its round link, and a `--fresh` run its red gate ended, which judged
+nothing, keeps every name it held in the restart marker it leaves. The next run names them again, judging none — also a
+`--fresh --delta` run that joins an older round past that marker. Past a marker a run names, before what the marker kept, the rounds left off `HEAD`'s
+history that finished after the red run had started. A report names each round once, with what that round's own record holds
+open then, or what was kept of it when that record is gone or of another commit; it does not leave a round out because an earlier run named or
+judged it, only when this run judges it. A run that builds on an older round still on `HEAD`'s history, or a `--fresh` run that
+sets such a round aside, does not mention a newer round left off it; a restart marker is no such round.
+A delta round lists the earlier findings still
 standing in files it did not read. A run that stops INCOMPLETE leaves its round link with what it has, in a format a craft that predates it skips (it
 builds on an older round instead): the next
 round builds on it, judges again every finding it carried and every finding its own lenses had found, and reads
-again from where its lenses started. A `--fresh` run that stops so carries the open findings of the round it did
-not carry, so the next round judges them rather than lose them.
+again from where its lenses started. A `--fresh` run that stops so past a round still on `HEAD`'s history carries
+that round's open findings, so the next round judges them rather than lose them; on a rewritten branch, where that round
+is off the history, it keeps them only by name, and the next round names them again without judging them.
 
 ## A delta after merging the trunk
 
