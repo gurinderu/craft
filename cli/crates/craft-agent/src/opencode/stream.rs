@@ -86,18 +86,23 @@ pub fn opens_with(text: &str, tag: &str) -> bool {
         .is_some_and(|head| head.eq_ignore_ascii_case(tag))
 }
 
-/// Whether `body`, a provider's answer, is a page: after whitespace and a byte-order mark, its
-/// first character is `<` — any markup, an XML prolog or a comment first among them; a JSON body
-/// never opens so — and its root ([`document_root`]) is no `<error>`, which is the provider's own
-/// answer. The opencode plugin's `isPage` reads it the same way.
+/// Whether the root of `body` ([`document_root`]) is `<error>`: the provider's own answer.
 #[must_use]
-pub fn is_page(body: &str) -> bool {
+pub fn is_error_document(body: &str) -> bool {
     let root = document_root(body);
-    let error = opens_with(root, "<error")
+    opens_with(root, "<error")
         && !root.get(6..).is_some_and(|after| {
             after.starts_with(|c: char| c.is_ascii_alphanumeric() || "-_.:".contains(c))
-        });
-    !error && unspaced(body).starts_with('<')
+        })
+}
+
+/// Whether `body`, a provider's answer, is a page: after whitespace and a byte-order mark, its
+/// first character is `<` — any markup, an XML prolog or a comment first among them; a JSON body
+/// never opens so — and it is no [`is_error_document`]. The opencode plugin's `isPage` reads it the
+/// same way.
+#[must_use]
+pub fn is_page(body: &str) -> bool {
+    unspaced(body).starts_with('<') && !is_error_document(body)
 }
 
 /// A step's text parts by id: a part printed again replaces its earlier text.

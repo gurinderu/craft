@@ -10,7 +10,9 @@ mod hint;
 use std::borrow::Cow;
 use std::sync::LazyLock;
 
-use craft_agent::opencode::stream::{Marks, STATUS_429, document_root, is_page, opens_with};
+use craft_agent::opencode::stream::{
+    Marks, STATUS_429, document_root, is_error_document, is_page, opens_with,
+};
 use craft_agent::pace::Refusal;
 use craft_agent::{AgentError, AgentReply};
 use craft_review::plain;
@@ -130,6 +132,14 @@ fn codex_markup(line: &str, tail: &[String]) -> bool {
     })
 }
 
+/// Where the provider's `<error>` document has its root in `chunk`, one of Codex's status lines and
+/// the lines after it; `None` when the body, on that line or the next, is anything else.
+fn codex_error_root(header: &str, chunk: &str) -> Option<usize> {
+    let (_, body) = codex_parts(header)?;
+    let body = chunk.get(header.len() - body.len()..)?;
+    is_error_document(body).then(|| chunk.len() - document_root(body).len())
+}
+
 fn finish_codex_chunk(chunk: &[String], own: &mut Vec<(String, bool)>, kept: &mut Vec<String>) {
     let Some((header, tail)) = chunk.split_first() else {
         return;
@@ -141,6 +151,15 @@ fn finish_codex_chunk(chunk: &[String], own: &mut Vec<(String, bool)>, kept: &mu
     };
     if !codex_own(header) {
         keep(chunk);
+        return;
+    }
+    let text = chunk.join("\n");
+    if let Some((preamble, root)) =
+        codex_error_root(header, &text).and_then(|at| text.split_at_checked(at))
+    {
+        // A comment before the root may name `<html>` and opens no page.
+        kept.push(format!("{preamble}{}", strip_html(root)));
+        own.push((header.clone(), false));
         return;
     }
     let is_page = if page(header) {

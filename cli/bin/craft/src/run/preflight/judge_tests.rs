@@ -1507,3 +1507,17 @@ fn a_paged_429_yields_to_a_real_402_and_paces_beside_a_500() {
         Judged::Refused(_)
     ));
 }
+
+/// Codex's `<error>` document keeps its own words though a comment before its root names `<html>`.
+#[test]
+fn a_codex_error_document_is_read_past_a_comment_that_names_html() {
+    for body in [
+        "<!-- <html> --><error>You've hit your usage limit</error>",
+        "\n<!-- <html> --><error>You've hit your usage limit</error>",
+        "\n<!--\n<html>\n-->\n<error>\nYou've hit your usage limit\n</error>",
+    ] {
+        let line = format!("ERROR: unexpected status 400 Bad Request: {body}, url: u");
+        let got = judged(&host(Codex), &quit(&line, &[]), &[]);
+        assert!(matches!(got, Judged::Limit(_)), "{body}: {got:?}");
+    }
+}

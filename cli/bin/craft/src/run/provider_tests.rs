@@ -833,6 +833,9 @@ fn codex_s_status_with_an_xml_error_is_the_provider_s() {
         "<!-- gw --> <error/>",
         "<!--\ngw\n-->\n<?xml version=\"1.0\"?>\n<error\n>x</error>",
         "\n<?xml version=\"1.0\"?>\n<error>x</error>",
+        "<!-- <html> --><error>x</error>",
+        "<!-- a --> <?xml version=\"1.0\"?><!--\n<html>\n--><ERROR>x</ERROR>",
+        "\n<!-- <html> --><error>x</error>",
     ] {
         assert!(stop(Codex, &codex("402", body)).is_some(), "{body}");
         let paced = crate::run::rate::refusal_of(&host(Codex), &Err(codex("429", body)));
