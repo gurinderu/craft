@@ -45,7 +45,7 @@ pub enum Refused {
     #[error("the commits round {0} read do not start where its branch left its base")]
     OffBase(u32),
     #[error(
-        "a delta is told from where the branch leaves origin's default branch, and round {round} read it from `{base}`, which is not on origin's default branch",
+        "a delta is told from where the branch leaves origin's default branch, and round {round} read it from `{base}`, which is not on origin's default branch; to carry it, run without `--delta`, with `--base <that branch>`",
         base = short(.base)
     )]
     Stacked { round: u32, base: String },

@@ -184,9 +184,11 @@ pub fn begin(
             }
             let mut reason = branch::unchained(why, &resolved);
             if let Some(Err(refused)) = carried {
+                let refused = refused.to_string();
                 reason.push_str(&format!(
                     "; the chain was not carried over the rewrite: {refused}"
                 ));
+                chain.uncarried = Some(refused);
             }
             chain.unchained = Some(reason);
         }

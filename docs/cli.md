@@ -167,7 +167,7 @@ changes; when a reviewed commit is empty, or its patch holds a NUL byte git read
 cannot replay a reviewed commit cleanly, or at all (a git before 2.40 cannot); when a `--fresh` run its red
 gate ended had set the chain aside; or when git fails. With `--delta --base <the last reviewed commit>` such a run
 reads from the last commit that one and the branch still share, and is refused when that is where the branch leaves the
-trunk, or before it: none of the reviewed commits stands on the branch then.
+trunk, or before it: none of the reviewed commits stands on the branch then. The refusal names what was not met too.
 
 A delta round lists the earlier findings still
 standing in files it did not read. A run that stops INCOMPLETE leaves its round link with what it has, in a format a craft that predates it skips (it

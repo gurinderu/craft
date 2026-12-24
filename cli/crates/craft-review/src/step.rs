@@ -81,18 +81,30 @@ pub enum StepError {
     PrHead(String),
     /// `--delta` over a base at or before where the branch leaves origin's default branch:
     /// the round would review the whole branch with no earlier review behind it, yet never approve
-    /// (realm @nick/craft, node #523).
+    /// (realm @nick/craft, node #523). `uncarried` says why the branch's chain was not carried over
+    /// a rewrite, when it was not: the base given may be the reviewed commit already (node #1059).
     #[error(
         "--delta reviews only the fix commits since an earlier review, but the base {base} reaches \
          back to {point}, where this branch leaves {trunk}: the round would review the whole branch \
          with no earlier review behind it, and its verdict could never be Approve. Give --base the \
-         commit an earlier review reviewed, or drop --delta for a full review"
+         commit an earlier review reviewed, or drop --delta for a full review{}",
+        not_carried(.uncarried.as_deref())
     )]
     DeltaOverBranch {
         base: String,
         point: String,
         trunk: String,
+        uncarried: Option<String>,
     },
+}
+
+/// What a refused delta adds of the `why` its branch's chain was not carried over a rewrite.
+fn not_carried(why: Option<&str>) -> String {
+    why.map_or_default(|why| {
+        format!(
+            "; the chain of the branch's earlier rounds was not carried over its rewrite: {why}"
+        )
+    })
 }
 
 /// Opens a run in `opts.run_dir` and hands out its first tasks.
@@ -124,7 +136,7 @@ pub fn start(opts: &StartOptions) -> Result<Value, Error> {
     let resolved = resolve_scope(&cwd, &mut chain, branch_diff, opts)?;
     let (diff, re_review) = (resolved.diff, resolved.re_review);
     let shadow = crate::read::shadow::of_chain(&mut chain, &diff, re_review);
-    refuse_delta_over_branch(&cwd, opts.delta, re_review, &diff)?;
+    refuse_delta_over_branch(&cwd, opts.delta, re_review, &diff, &chain)?;
     let diff = open::across(&cwd, (opts.delta, re_review), diff, scope.as_deref())?;
     let (spec, recall_paths, recall_base) = resolved.recall.finalize(&diff);
     let (tracks, uncovered, runbooks) = tracks_of(&cwd, &diff, &profiles);
