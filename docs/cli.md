@@ -149,14 +149,17 @@ commits, so a round that reads only what came after them gives at most Warning; 
 `--full-every` re-read, which with 2 or more waits for something new after the rebase) closes that. The report says the
 chain was carried over a rebase and from which commit, and the record's `reReview.rebased` holds that commit (`from`), the one that took its
 place (`to`) and where the branch now leaves its base (`onto`). `--delta --base <the last reviewed commit>` is carried
-the same way, reading from the commit that took its place. The run starts a new chain, as above, and its reason names
+the same way, reading from the commit that took its place, but only for a branch that leaves origin's default branch: such
+a run is given no other base, so over another branch it takes that branch's commits for the first of its own and starts a
+new chain (run it without `--delta`, with `--base <that branch>`, to carry it). The run starts a new chain, as above, and its reason names
 what was not met, when a commit was inserted before the reviewed ones or among them, or one of them was dropped,
 squashed, reordered or edited, a changed space or a line moved to another place in its file included; when a merge stands in the old commits or the branch's new ones;
 when the old head is gone from the repository; when that round ended INCOMPLETE, or a round of its chain read uncommitted
 changes; when a reviewed commit is empty, or its patch holds a NUL byte git reads as text; when git
 cannot replay a reviewed commit cleanly, or at all (a git before 2.40 cannot); when a `--fresh` run its red
-gate ended had set the chain aside; or when git fails. With `--delta --base <the last reviewed commit>` such a run is
-refused, as that base now reaches back to where the branch leaves the trunk.
+gate ended had set the chain aside; or when git fails. With `--delta --base <the last reviewed commit>` such a run
+reads from the last commit that one and the branch still share, and is refused when that is where the branch leaves the
+trunk, or before it: none of the reviewed commits stands on the branch then.
 
 A delta round lists the earlier findings still
 standing in files it did not read. A run that stops INCOMPLETE leaves its round link with what it has, in a format a craft that predates it skips (it

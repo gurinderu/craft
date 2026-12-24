@@ -44,6 +44,11 @@ pub enum Refused {
     NoPoint,
     #[error("the commits round {0} read do not start where its branch left its base")]
     OffBase(u32),
+    #[error(
+        "a delta is told from where the branch leaves origin's default branch, and round {round} read it from `{base}`, which is not on origin's default branch",
+        base = short(.base)
+    )]
+    Stacked { round: u32, base: String },
     #[error("there is a merge among {0}")]
     Merge(&'static str),
     #[error("round {0} read no commit of the branch")]
@@ -96,14 +101,27 @@ pub(crate) fn carry(
     if newest_of(runs, key, |r| r.restart && r.order() >= order).is_some() {
         return Err(Refused::SetAside);
     }
-    let onto = if delta {
-        git::trunk_point(cwd).ok_or(Refused::NoPoint)?.1
-    } else {
-        git::merge_base(cwd, base, "HEAD")?
+    let trunk = delta.then(|| git::trunk_point(cwd).ok_or(Refused::NoPoint));
+    let (trunk, onto) = match trunk.transpose()? {
+        Some((trunk, point)) => (Some(trunk), point),
+        None => (None, git::merge_base(cwd, base, "HEAD")?),
     };
-    let to = image(cwd, &prior, &onto)?;
+    let to = image(cwd, &prior, &onto).map_err(|why| match (why, &trunk) {
+        (why @ Refused::Differs { .. }, Some(trunk)) => stacked(cwd, &prior, trunk).unwrap_or(why),
+        (why, _) => why,
+    })?;
     let from = prior.record.head.clone();
     Ok((prior, Rebased { from, to, onto }))
+}
+
+/// That the branch `prior` read stands on another than `trunk`, whose commits a delta then takes
+/// for the branch's own: no commit need have been edited for the first pair to differ.
+fn stacked(cwd: &Path, prior: &Prior, trunk: &str) -> Option<Refused> {
+    let base = &prior.record.covered.as_ref()?.merge_base;
+    (!git::holds(cwd, trunk, base)).then(|| Refused::Stacked {
+        round: prior.record.round,
+        base: base.clone(),
+    })
 }
 
 /// The image of the head of `prior` among the commits after `onto`.

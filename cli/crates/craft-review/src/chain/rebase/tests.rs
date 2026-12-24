@@ -323,6 +323,29 @@ fn a_patch_git_cannot_tell_from_another_is_refused_and_a_binary_one_is_told_by_i
     }
 }
 
+/// A branch over another branch, both moved onto the trunk that went on: a delta is told from the
+/// trunk, so the other branch's commits come first and nothing says any reviewed one was edited.
+#[test]
+fn a_delta_over_a_branch_that_is_not_the_trunks_is_refused_for_its_base() {
+    let mut b = Branch::new();
+    b.to(&b.left);
+    let parent = b.commit("parent.rs", b"fn p() {}\n");
+    b.pick(&[0, 1, 2]);
+    let head = b.git(&["rev-parse", "HEAD"]);
+    b.left.clone_from(&parent);
+    let round = RoundRecord { head, ..b.round() };
+    b.file("r1", &round);
+    b.to("origin/main");
+    b.git(&["cherry-pick", &parent]);
+    let moved = b.git(&["rev-parse", "HEAD"]);
+    b.pick(&[0, 1, 2]);
+    let why = b.carry(&b.old[2], true).unwrap_err();
+    assert!(why.contains("not on origin's default branch"), "{why}");
+    assert!(!why.contains("patch"), "{why}");
+    // Named, the branch it stands on is where both sides are told from.
+    b.carry(&moved, false).unwrap();
+}
+
 #[test]
 fn a_base_git_cannot_find_is_refused() {
     let b = Branch::new();
