@@ -210,7 +210,9 @@ pub(crate) fn stops(host: &Host, e: &AgentError) -> bool {
         return true;
     }
     match e {
-        AgentError::Quit { .. } | AgentError::Failed { .. } => failed_stop(host, e).is_some(),
+        AgentError::Quit { .. } | AgentError::Failed { .. } | AgentError::NoAnswer { .. } => {
+            failed_stop(host, e).is_some()
+        }
         AgentError::HostGone(_) | AgentError::RateRefused(_) => true,
         AgentError::Spawn { .. }
         | AgentError::Io(_)
@@ -220,7 +222,6 @@ pub(crate) fn stops(host: &Host, e: &AgentError) -> bool {
         | AgentError::NotAnObject
         | AgentError::NoStructuredOutput
         | AgentError::NotYet { .. }
-        | AgentError::NoAnswer { .. }
         | AgentError::Denied { .. }
         | AgentError::NotStarted => false,
     }
@@ -326,7 +327,9 @@ pub(crate) fn plan_outcome(
                 ..
             },
         ) => Planned::plain(quit(host, e, code, (stderr, stdout), errors)),
-        Err(ref e @ AgentError::Failed { .. }) if let Some(stop) = failed_stop(host, e) => {
+        Err(ref e @ (AgentError::Failed { .. } | AgentError::NoAnswer { .. }))
+            if let Some(stop) = failed_stop(host, e) =>
+        {
             Planned::plain(stop)
         }
         Err(AgentError::Denied {

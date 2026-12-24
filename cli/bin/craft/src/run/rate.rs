@@ -408,7 +408,7 @@ pub(super) fn whole_with_marks(host: &Host, e: &AgentError, extra_marks: &[Marks
             )
         }
         // pi's stdout copies its error or holds the model's words (realm @nick/craft, node #1027).
-        (HostKind::Pi, AgentError::Quit { .. }) => {
+        (HostKind::Pi, AgentError::Quit { .. } | AgentError::NoAnswer { .. }) => {
             host_words_with_marks(host, e, extra_marks).unwrap_or_default()
         }
         (_, AgentError::Failed { subtype }) => {

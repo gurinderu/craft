@@ -124,6 +124,31 @@ async fn the_host_s_own_words_on_a_failed_exit_still_stop() {
 }
 
 #[tokio::test]
+async fn a_refusal_on_stderr_is_read_before_a_reply_with_no_answer_passes() {
+    let page = "<html>denied</html>";
+    for out in ["OK", "connection lost"] {
+        let got = read(out, &format!("{page}\n{NO_FUNDS}"), 0).await;
+        assert!(balance(&got), "{out}: {got:?}");
+        // The usage limit is read before the balance, a login too.
+        let got = read(out, &format!("{NO_FUNDS}\n{USAGE}"), 0).await;
+        assert!(limit(&got), "{out}: {got:?}");
+        let got = read(out, LOGIN, 0).await;
+        assert!(login(&got), "{out}: {got:?}");
+        let got = read(out, "403 Forbidden", 0).await.0;
+        assert_eq!(got, Judged::Refused("403 Forbidden".into()), "{out}");
+        let got = read(out, "429 Too Many Requests", 0).await.0;
+        assert!(matches!(got, Judged::Said(_)), "{out}: {got:?}");
+    }
+    for stderr in ["", page, "<html>402: Insufficient Balance</html>", "a log"] {
+        for out in ["OK".to_owned(), prose("OK"), prose(NO_FUNDS)] {
+            let (judged, outcome) = read(&out, stderr, 0).await;
+            assert_eq!(judged, Judged::Fine, "{out} | {stderr}");
+            assert!(matches!(outcome, Outcome::Unanswered { .. }), "{outcome:?}");
+        }
+    }
+}
+
+#[tokio::test]
 async fn a_balance_refusal_after_a_page_with_a_json_line_stops() {
     let page = "<html><script>\n{\"challenge\":true}\n</script></html>";
     let got = read(&format!("{page}\n{NO_FUNDS}"), "", 1).await;
