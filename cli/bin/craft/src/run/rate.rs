@@ -316,7 +316,13 @@ fn paged_rate(host: &Host, e: &AgentError, extra_marks: &[Marks]) -> Option<Stri
             return codex_own_lines(stderr)
                 .into_iter()
                 .find(|(line, is_page)| *is_page && codex_status(line) == Some(429))
-                .map(|(line, _)| line.split(": <").next().unwrap_or_default().to_owned());
+                .map(|(line, _)| {
+                    codex_parts(&line)
+                        .map_or("", |(head, _)| head)
+                        .chars()
+                        .take(200)
+                        .collect()
+                });
         }
         _ => None,
     };

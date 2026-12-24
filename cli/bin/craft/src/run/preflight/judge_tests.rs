@@ -1408,6 +1408,51 @@ fn a_429_the_host_states_paces_the_run_though_its_body_is_a_page() {
     }
 }
 
+/// The refusal said for Codex's paged 429 is its own line up to the body, cut as the others are:
+/// no word of the page reaches it or its wait.
+#[test]
+fn codex_s_paged_429_says_no_word_of_the_page() {
+    let codex = host(Codex);
+    let long = "r".repeat(400);
+    for (reason, body, said) in [
+        (
+            "Too Many Requests",
+            "blocked, try again in 99s <html>x</html>",
+            "Too Many Requests",
+        ),
+        (
+            "Too Many Requests",
+            "\n<html>Retry: <b>try again in 99s</b></html>",
+            "Too Many Requests",
+        ),
+        (
+            "<unknown status code>",
+            "<!-- try again in 99s -->",
+            "<unknown status code>",
+        ),
+        (long.as_str(), "<html>x</html>", "r"),
+    ] {
+        let line = format!("ERROR: unexpected status 429 {reason}: {body}, url: u");
+        let refusal = refusal_of(&codex, &quit(&line, &[])).unwrap();
+        let full = format!("ERROR: unexpected status 429 {reason}");
+        assert_eq!(
+            refusal.said.trim_end_matches(':'),
+            full.chars().take(200).collect::<String>()
+        );
+        assert!(refusal.said.contains(said));
+        assert_eq!(refusal.hint, None, "{line}");
+    }
+    let bare = quit(
+        "ERROR: unexpected status 429 <html>try again in 99s</html>",
+        &[],
+    );
+    let refusal = refusal_of(&codex, &bare).unwrap();
+    assert_eq!(
+        (refusal.said.as_str(), refusal.hint),
+        ("ERROR: unexpected status 429", None)
+    );
+}
+
 /// A paged 429 yields to a genuine 402 beside it, in either order, and paces beside a server's
 /// fault; a Codex 4xx whose body is an `<error>` document refuses the model.
 #[test]
