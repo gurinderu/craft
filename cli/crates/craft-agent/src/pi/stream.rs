@@ -50,7 +50,7 @@ pub(super) fn without_events(stdout: &str) -> String {
 /// Whether a line is one of pi's events, by the names pi 1.10.0 gives them: an object with another
 /// `type` may be a line of a bare answer.
 fn event(line: &str) -> bool {
-    const FAMILIES: [&str; 10] = [
+    const FAMILIES: [&str; 11] = [
         "agent_",
         "auto_retry_",
         "compaction_",
@@ -59,6 +59,7 @@ fn event(line: &str) -> bool {
         "queue_",
         "session",
         "summarization_",
+        "thinking_level_",
         "tool_execution_",
         "turn_",
     ];
@@ -354,5 +355,38 @@ mod tests {
         );
         let real = REAL.lines().filter(|l| !event(l)).count();
         assert_eq!(real, 0, "every line a real pi prints is an event");
+    }
+
+    /// The top-level names in pi 1.10.0's `docs/json.md`, its RPC-only ones left out.
+    #[test]
+    fn every_event_pi_documents_is_dropped() {
+        for name in [
+            "session",
+            "agent_start",
+            "agent_end",
+            "agent_settled",
+            "turn_start",
+            "turn_end",
+            "message_start",
+            "message_update",
+            "message_end",
+            "tool_execution_start",
+            "tool_execution_update",
+            "tool_execution_end",
+            "queue_update",
+            "entry_appended",
+            "session_info_changed",
+            "thinking_level_changed",
+            "compaction_start",
+            "compaction_end",
+            "auto_retry_start",
+            "auto_retry_end",
+            "summarization_retry_scheduled",
+            "summarization_retry_attempt_start",
+            "summarization_retry_finished",
+        ] {
+            let line = serde_json::json!({"type": name}).to_string();
+            assert_eq!(without_events(&line), "", "{name}");
+        }
     }
 }
