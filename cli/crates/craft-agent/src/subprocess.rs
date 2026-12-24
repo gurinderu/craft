@@ -109,6 +109,7 @@ pub(crate) async fn bounded_output(
                 stderr: reason.to_owned(),
                 stdout: String::new(),
                 errors: Vec::new(),
+                marks: Vec::new(),
                 spent: Box::default(),
             })
         }
@@ -188,6 +189,7 @@ pub(crate) fn quit(output: &Output) -> AgentError {
         stderr: String::from_utf8_lossy(&output.stderr).trim().to_owned(),
         stdout: String::from_utf8_lossy(&output.stdout).trim().to_owned(),
         errors: Vec::new(),
+        marks: Vec::new(),
         spent: Box::default(),
     }
 }

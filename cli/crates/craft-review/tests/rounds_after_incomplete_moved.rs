@@ -12,8 +12,8 @@ use std::path::Path;
 use common::after_incomplete::{
     LENSES, branch, drive, incomplete, lenses, names, only, past_scout, prompt, round, whole,
 };
-use common::git;
 use common::rounds::{at, commit, link_of, report};
+use common::{git, git_in};
 use craft_review::step::StartOptions;
 use serde_json::{Value, json};
 
@@ -208,8 +208,7 @@ fn trunk_then(repo: &Path, then: Then, resolve: Then) {
         "trunk",
     ];
     // A rename against a deletion is left for `resolve`.
-    let mut git_merge = std::process::Command::new("git");
-    git_merge.arg("-C").arg(repo).args(merge).output().unwrap();
+    git_in(repo).args(merge).output().unwrap();
     resolve(repo);
     git(repo, &["add", "-A", "src"]);
     git(repo, &["commit", "-qm", "merge"]);

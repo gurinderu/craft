@@ -34,17 +34,20 @@ use std::process::Command;
 use craft_review::step::{self, StartOptions};
 use serde_json::{Map, Value, json};
 
-pub fn git(dir: &Path, args: &[&str]) {
-    let ok = Command::new("git")
-        .arg("-C")
+/// Git in `dir` under an identity of its own: a host may have none, and a merge needs one too.
+pub fn git_in(dir: &Path) -> Command {
+    let mut git = Command::new("git");
+    git.arg("-C")
         .arg(dir)
-        .args(args)
         .env("GIT_AUTHOR_NAME", "t")
         .env("GIT_AUTHOR_EMAIL", "t@example.com")
         .env("GIT_COMMITTER_NAME", "t")
-        .env("GIT_COMMITTER_EMAIL", "t@example.com")
-        .output()
-        .unwrap();
+        .env("GIT_COMMITTER_EMAIL", "t@example.com");
+    git
+}
+
+pub fn git(dir: &Path, args: &[&str]) {
+    let ok = git_in(dir).args(args).output().unwrap();
     assert!(
         ok.status.success(),
         "git {args:?}: {}",

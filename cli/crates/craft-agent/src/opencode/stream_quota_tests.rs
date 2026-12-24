@@ -187,4 +187,52 @@ fn a_page_the_provider_s_body_holds_is_marked() {
     for body in ["", "  ", "\u{feff}{\"a\":1}", "text <html>"] {
         assert!(!is_page(body), "{body:?}");
     }
+    // A 402 HTML proxy page marks `page: true` and keeps its message words without appending
+    // `status 402` or `provider.quota`, so normal runs do not stop as a balance refusal (#1001).
+    let page_402 = r#"{"type":"error","error":{"type":"provider.quota","message":"Provider request failed with HTTP 402 (POST https://api.example/v1/messages)","status":402,"response":{"body":"<!DOCTYPE html><html><head><title>402</title></head><body>proxy</body></html>"}}}"#;
+    let s = read(page_402);
+    assert_eq!(
+        s.marks,
+        [Marks {
+            status: Some(402),
+            kind: "provider.quota".into(),
+            page: true,
+        }]
+    );
+    assert_eq!(
+        s.errors,
+        ["Provider request failed with HTTP 402 (POST https://api.example/v1/messages)"]
+    );
+}
+
+/// A document whose root is `<error>` is the provider's own answer, not a page, whatever precedes
+/// the root: its status is said as any other's.
+#[test]
+fn an_error_document_is_the_provider_s_answer_and_no_page() {
+    for body in [
+        "<error>x</error>",
+        " \u{feff}<Error code=\"1\"/>",
+        "<?xml version=\"1.0\"?>\n<Error><Code>X</Code></Error>",
+        "<!-- a --> <?xml version=\"1.0\"?><!--\n<html>\n--><ERROR>x</ERROR>",
+        "<error",
+    ] {
+        assert!(!is_page(body), "{body:?}");
+    }
+    for body in [
+        "<errors>x</errors>",
+        "<error-page>x</error-page>",
+        "<?xml version=\"1.0\"?><html><error>x</error></html>",
+        "<!-- a --><html><!-- b --><error>x</error></html>",
+        "<!-- <error>x</error>",
+        "<?xml version=\"1.0\"",
+        "<?xml version=\"1.0\"?>",
+        "<p><error>x</error></p>",
+    ] {
+        assert!(is_page(body), "{body:?}");
+    }
+    let s = read(
+        r#"{"type":"error","error":{"type":"provider.quota","message":"HTTP 402","status":402,"response":{"body":"<?xml version=\"1.0\"?><Error>x</Error>"}}}"#,
+    );
+    assert_eq!(s.errors, ["HTTP 402 (status 402; provider.quota)"]);
+    assert!(!s.marks[0].page);
 }

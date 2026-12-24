@@ -56,13 +56,53 @@ pub struct Marks {
     pub page: bool,
 }
 
+/// `text` past its leading whitespace and byte-order marks.
+fn unspaced(text: &str) -> &str {
+    text.trim_start_matches(|c: char| c.is_whitespace() || c == '\u{feff}')
+}
+
+/// What `body` opens with once whitespace, byte-order marks, XML prologs and comments are passed
+/// over: its root element, when it is a document; empty when one of them is never closed.
+#[must_use]
+pub fn document_root(body: &str) -> &str {
+    let mut rest = unspaced(body);
+    loop {
+        let close = if rest.starts_with("<!--") {
+            "-->"
+        } else if opens_with(rest, "<?xml") {
+            "?>"
+        } else {
+            return rest;
+        };
+        let after = rest.get(4..).and_then(|r| r.split_once(close));
+        rest = after.map_or("", |(_, r)| unspaced(r));
+    }
+}
+
+/// Whether `text` opens with `tag`, whatever its case.
+#[must_use]
+pub fn opens_with(text: &str, tag: &str) -> bool {
+    text.get(..tag.len())
+        .is_some_and(|head| head.eq_ignore_ascii_case(tag))
+}
+
+/// Whether the root of `body` ([`document_root`]) is `<error>`: the provider's own answer.
+#[must_use]
+pub fn is_error_document(body: &str) -> bool {
+    let root = document_root(body);
+    opens_with(root, "<error")
+        && !root.get(6..).is_some_and(|after| {
+            after.starts_with(|c: char| c.is_ascii_alphanumeric() || "-_.:".contains(c))
+        })
+}
+
 /// Whether `body`, a provider's answer, is a page: after whitespace and a byte-order mark, its
 /// first character is `<` — any markup, an XML prolog or a comment first among them; a JSON body
-/// never opens so. The opencode plugin's `isPage` reads it the same way.
+/// never opens so — and it is no [`is_error_document`]. The opencode plugin's `isPage` reads it the
+/// same way.
 #[must_use]
 pub fn is_page(body: &str) -> bool {
-    body.trim_start_matches(|c: char| c.is_whitespace() || c == '\u{feff}')
-        .starts_with('<')
+    unspaced(body).starts_with('<') && !is_error_document(body)
 }
 
 /// A step's text parts by id: a part printed again replaces its earlier text.
@@ -130,9 +170,10 @@ fn spent(s: &mut Stream, tally: &mut Tally, part: &Value) {
 /// How an error event's words say the provider's own status was a 429 ([`error_of`]): the mark a
 /// refusal for the request rate is read by, whatever the words say.
 pub const STATUS_429: &str = "status 429";
-/// How an error event's words say the provider's own status was a 402, payment required
-/// ([`error_of`]): a mark a refusal for the account's balance is read by (realm @nick/craft, node
-/// #639).
+/// How an error event's words and a delegated child's kind mark say the provider's own status was
+/// a 402, payment required ([`error_of`]): delegated children are matched by this mark in their
+/// structured kind, while direct opencode error events drive structured 402 detection from
+/// [`Marks::status`] (realm @nick/craft, nodes #639, #1004).
 pub const STATUS_402: &str = "status 402";
 /// How an error event's words say opencode typed it a refusal for a quota (`error.type`, as 2.2.7
 /// and 2.4.3 print it). 2.4.3 types so a 402, a balance or quota code in the body, and any 429
@@ -179,15 +220,19 @@ pub const BALANCE_CODES: [&str; 5] = [
 
 /// An error event's words: its `message`, else the `message` under its `data` (how opencode 1.19.6
 /// prints a provider's refusal — realm @nick/craft, node #732), else its `type`, else the event as
-/// printed. After them, in brackets, what the event carries apart from its words and a refusal for
-/// the request rate is read by (realm @nick/craft, node #889): [`STATUS_429`] whenever the
-/// provider's status was a 429 — `error.status`, as opencode 2.4.3 prints it, or
-/// `data.statusCode`, as 1.x does — whatever the words say of it, so the reader judges the mark
-/// and never the words' own number; [`STATUS_402`] for a 402; `status <n>` for any other 4xx or
-/// 5xx, by which a model's preflight tells a refusal from an error that may pass (node #923);
-/// [`QUOTA`], a [`LIMIT_TYPES`] or a [`REFUSAL_TYPES`] for
-/// opencode's own quota or usage-limit type and the balance code its body names ([`balance_code_of`]), which a refusal of the account's
-/// balance or quota is read by (node #639); and the wait the provider asked for ([`wait_of`]).
+/// printed. When the provider's response body is a proxy's HTML page ([`is_page`]), those plain
+/// words are returned alone with no bracketed marks appended — save a 429's, which asks for a wait
+/// whoever sent it (node #889) —, while [`marks_of`] still records the raw status, type, and
+/// `page: true` for structured readers (nodes #923, #1001). Otherwise, after them in brackets,
+/// what the event carries apart from its words and a refusal for the request rate is read by
+/// (realm @nick/craft, node #889): [`STATUS_429`] whenever the provider's status
+/// was a 429 — `error.status`, as opencode 2.4.3 prints it, or `data.statusCode`, as 1.x does —
+/// whatever the words say of it, so the reader judges the mark and never the words' own number;
+/// [`STATUS_402`] for a 402; `status <n>` for any other 4xx or 5xx, by which a model's preflight
+/// tells a refusal from an error that may pass (node #923); [`QUOTA`], a [`LIMIT_TYPES`] or a
+/// [`REFUSAL_TYPES`] for opencode's own quota or usage-limit type and the balance code its body
+/// names ([`balance_code_of`]), which a refusal of the account's balance or quota is read by (node
+/// #639); and the wait the provider asked for ([`wait_of`]).
 fn error_of(event: &Value) -> String {
     let error = event.get("error").unwrap_or(&Value::Null);
     let data = error.get("data").unwrap_or(&Value::Null);
@@ -199,7 +244,13 @@ fn error_of(event: &Value) -> String {
     .into_iter()
     .find(|s| !s.is_empty())
     .map_or_else(|| event.to_string(), str::to_owned);
+    // A proxy's HTML page carries no provider status, quota or balance mark of its own: keep
+    // only the message words so neither preflight nor a normal run stops on a proxy's 402/4xx
+    // (realm @nick/craft, nodes #923, #1001). A 429 stops nothing and keeps its mark and wait.
     let status = status_of(error, data);
+    if status != Some(429) && is_page(body_of(error, data)) {
+        return words;
+    }
     let mut more = Vec::new();
     // `status 429` and `status 402` are [`STATUS_429`] and [`STATUS_402`].
     if let Some(s @ 400..=599) = status {
