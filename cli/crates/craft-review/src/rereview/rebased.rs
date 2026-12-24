@@ -32,6 +32,12 @@ pub(crate) fn exit(run: &RunState) -> Option<Exit> {
     })
 }
 
+/// Whether `run` was to know the project's records: not one with nothing but a rebase since the
+/// round it builds on, which recalls none, unless it was given its own.
+pub(crate) fn recalled(run: &RunState) -> bool {
+    run.memory.passed.is_some() || exit(run).is_none()
+}
+
 /// What the report's round line adds for a chain carried over `rebased` from round `round`.
 pub(crate) fn said(rebased: &Rebased, round: u32, scope: ReScope) -> String {
     let unread = if scope == ReScope::Fixes {

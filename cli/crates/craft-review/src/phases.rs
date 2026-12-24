@@ -81,6 +81,15 @@ fn waits(run: &mut RunState, profiles: &[Profile]) -> Result<bool, Error> {
     Ok(waits)
 }
 
+/// Settles the priors a rule covered by the records the run has; with none to know, each cover
+/// stands as the prior round left it (realm @nick/craft, node #1059).
+fn hold_covers(run: &mut RunState) {
+    if rereview::recalled(run) {
+        let covered = run.memory.hold_covered(&mut run.chain);
+        run.notes.extend(covered);
+    }
+}
+
 /// Moves the run on once no task is pending.
 ///
 /// # Errors
@@ -100,8 +109,7 @@ pub(crate) fn advance(dir: &Path, run: &mut RunState) -> Result<(), Error> {
             let memory = &run.memory;
             let released = rereview::hold_deferrals(&mut run.chain, &|row| memory.holds(row));
             run.notes.extend(released);
-            let covered = run.memory.hold_covered(&mut run.chain);
-            run.notes.extend(covered);
+            hold_covers(run);
             // A run that ended before its scouts (a red gate) plans no lens; its priors are
             // still adjudicated.
             if run.exit.is_none() {
