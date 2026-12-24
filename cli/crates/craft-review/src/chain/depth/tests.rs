@@ -292,3 +292,38 @@ fn a_choice_of_lenses_is_the_same_whatever_its_order() {
         of(&[lens("a", State::Off), lens("b", State::Off)], None)
     );
 }
+
+/// What a round with nothing but a rebase cannot have, or an earlier one could not get, is no
+/// closer reading asked (realm @nick/craft, node #1059).
+#[test]
+fn a_reading_is_asked_by_its_closeness_and_its_lenses_alone() {
+    let asked = deepest().of_reading();
+    let lenses_alone = Depth {
+        gate: false,
+        mutants: 0,
+        sources: false,
+        graph: false,
+        resumed: true,
+        same: same(&[(LENSES, "c"), ("on another host", "other")]),
+        ..deepest()
+    };
+    let missed = |d: &Depth| d.short_of(&asked).or(d.unlike(&asked).map(str::to_owned));
+    assert_eq!(missed(&lenses_alone), None);
+    for short in [
+        Depth {
+            light: true,
+            ..lenses_alone.clone()
+        },
+        Depth {
+            extra: Vec::new(),
+            ..lenses_alone.clone()
+        },
+        Depth {
+            all_lenses: false,
+            same: same(&[(LENSES, "d")]),
+            ..lenses_alone
+        },
+    ] {
+        assert!(missed(&short).is_some(), "{short:?}");
+    }
+}

@@ -12,8 +12,8 @@ use std::path::Path;
 use serde::{Deserialize, Serialize};
 
 use super::{Chain, PriorRun};
-use crate::chain::Covered;
 use crate::chain::cover::Given;
+use crate::chain::{Covered, Depth};
 use crate::gate::{Gate, alone};
 use crate::git::{self, Diff};
 use crate::ledger::LedgerRow;
@@ -103,13 +103,8 @@ fn unread(cwd: &Path, covered: &Covered, branch: &Diff, delta: bool) -> Option<S
 fn short_of(chain: &Chain, prior: &PriorRun, covered: &Covered) -> Option<String> {
     let n = prior.round;
     let asked = chain.depth.clone().unwrap_or_default();
-    if let Some(how) = covered.depth.short_of(&asked) {
-        return Some(format!(
-            "a round of the branch ran {how}, short of what this run asks"
-        ));
-    }
-    if let Some(how) = covered.depth.unlike(&asked) {
-        return Some(format!("a round of the branch ran {how} than this run"));
+    if let Some(why) = read_less(&covered.depth, &asked) {
+        return Some(why);
     }
     if covered.depth.resumed {
         return Some(
@@ -135,6 +130,27 @@ fn short_of(chain: &Chain, prior: &PriorRun, covered: &Covered) -> Option<String
         );
     }
     other_records(chain, covered.given.as_ref())
+}
+
+/// How a round that read at `depth` read less closely, or otherwise, than `asked`.
+fn read_less(depth: &Depth, asked: &Depth) -> Option<String> {
+    let short = depth.short_of(asked);
+    let short =
+        short.map(|how| format!("a round of the branch ran {how}, short of what this run asks"));
+    let unlike = || depth.unlike(asked);
+    short.or_else(|| unlike().map(|how| format!("a round of the branch ran {how} than this run")))
+}
+
+/// Why a run with nothing but a rebase since `prior` reads the whole diff again: it asks for a
+/// closer reading, or for other lenses, than the branch's rounds gave their commits; `None` when it
+/// does not. Only the reading asked counts, since no verdict is taken over (realm @nick/craft, node
+/// #1059).
+pub(super) fn asks_more(chain: &Chain, prior: &PriorRun) -> Option<String> {
+    let asked = chain.depth.clone()?.of_reading();
+    let why = read_less(&prior.covered.as_ref()?.depth, &asked)?;
+    Some(format!(
+        "nothing this run reviews came after the rebase its chain was carried over, but {why}, so the whole diff is read again"
+    ))
 }
 
 /// What came of the commit beside `prior`, or of the gate handed to a run of `branch`, that ends its

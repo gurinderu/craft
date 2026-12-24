@@ -144,7 +144,9 @@ differ) and the very tree git makes by replaying the old commit there, since a p
 hunk stands. Its lenses then read only the commits after the last of them, every open finding is judged again, and a finding
 its author dismissed is checked against the commit the old round really read, so what the new base changed counts as
 changed. With nothing after the rebase no lens runs and no gate either, and the verdict is at most Warning (nothing to
-review): the old round's verdict is never inherited. No lens reads what the new base changed around the branch's
+review): the old round's verdict is never inherited. Such a run reads the whole diff instead, and says why, when it asks
+for a closer reading than the branch's rounds gave: full depth after a light round, `--strict`, `--all-lenses`, unit
+mode, an extra or optional lens they did not run, or another choice of lenses in the reviewer's profile. No lens reads what the new base changed around the branch's
 commits, so a round that reads only what came after them gives at most Warning; a whole reading (`--fresh`, or a
 `--full-every` re-read) closes that. A re-read of a `--full-every` of 2 or more that falls on a round with nothing after
 the rebase is owed to the branch's next round with something new, whatever that round's number, and stays owed until a

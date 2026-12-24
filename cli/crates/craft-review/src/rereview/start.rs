@@ -327,8 +327,9 @@ fn rescan_diff(
 /// covered what the run asks, which the chain then names ([`super::unchanged`]): the run hands out
 /// no task and that round's verdict stands. Nothing changed but not all of it covered is a re-scan;
 /// under a red gate handed to the run, one of the change it judged, which ends there. Nothing after
-/// a rebase the chain was carried over is an empty delta: no lens reads and no verdict is inherited
-/// (realm @nick/craft, node #1059).
+/// a rebase the chain was carried over is an empty delta — no lens reads and no verdict is inherited
+/// —, or a re-scan when the run asks for a closer reading than the branch's rounds gave
+/// ([`super::unchanged::asks_more`]; realm @nick/craft, node #1059).
 /// `fullEvery` of 1 reads the whole diff whatever changed; of 2 or more, its period waits for a
 /// round with something new, owed from round to round when this one files its number
 /// ([`Chain::still_owes`]).
@@ -362,6 +363,10 @@ pub fn scope(
             return Ok((branch, ReScope::Rescan, None));
         }
         if prior.rebased.is_some() {
+            if let Some(why) = super::unchanged::asks_more(chain, prior) {
+                chain.rescan = Some(why);
+                return rescan_diff(cwd, chain, branch, delta_base, cancel);
+            }
             // The round files its number, so the period's re-read is owed to a later one.
             chain.owed |= chain.period > 0;
             return Ok((delta, ReScope::Fixes, None));

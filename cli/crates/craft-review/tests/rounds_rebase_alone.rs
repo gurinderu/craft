@@ -10,9 +10,10 @@ mod common;
 
 use std::path::Path;
 
+use common::ids;
 use common::moved::rebased_over;
 use common::rebased::{Stop, incomplete_of, stopped};
-use common::rounds::{at, commit, drive, link_of, repo, round_one};
+use common::rounds::{at, clean_round, commit, drive, ended_at_once, link_of, repo, round_one};
 use craft_review::step::{self, StartOptions};
 use serde_json::{Value, json};
 
@@ -113,5 +114,52 @@ fn a_whole_re_read_that_ends_incomplete_is_still_owed() {
             (&json!(true), &json!(true)),
             "{name}"
         );
+    }
+}
+
+/// Nothing after the rebase, but the run asks for a closer reading than the branch's rounds gave:
+/// the whole branch is read, as with nothing new at all.
+#[test]
+fn a_run_that_asks_more_than_the_branchs_rounds_covered_reads_the_whole_branch() {
+    type Ask = fn(StartOptions) -> StartOptions;
+    let light: Ask = |o| StartOptions { light: true, ..o };
+    let full: Ask = |o| o;
+    let every: Ask = |o| StartOptions {
+        all_lenses: true,
+        ..o
+    };
+    let strict: Ask = |o| StartOptions { strict: true, ..o };
+    let chosen: Ask = |o| StartOptions {
+        allowed: Some(vec!["rust:errors".into(), "rust:security".into()]),
+        ..o
+    };
+    let newer: Ask = |o| StartOptions {
+        craft_version: Some("9.9.10".into()),
+        models: Some("other".into()),
+        ..o
+    };
+    for (n, (first, then, why)) in [
+        (light, full, "at light depth"),
+        (full, every, "without every lens"),
+        (full, strict, "without strict mode"),
+        (full, chosen, "with another choice of lenses"),
+        (full, light, ""),
+        (light, light, ""),
+        (full, newer, ""),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let (repo, runs) = (repo(), tempfile::tempdir().unwrap());
+        let (d, r) = (repo.path(), runs.path());
+        clean_round(&first(at(d, r, "r1")));
+        rebase(d, 1);
+        let asked = then(at(d, r, "r2"));
+        if why.is_empty() {
+            ended_at_once(&step::start(&asked).unwrap());
+            continue;
+        }
+        let s = common::rounds::read_again(&asked, why);
+        assert!(ids(&s).contains(&"scout-rust".to_owned()), "{n}: {s}");
     }
 }
