@@ -313,6 +313,7 @@ fn assert_release_target_keeps_scope(
         state_rescan.context.re_review,
         craft_review::prompts::ReScope::Rescan
     );
+    assert!(state_rescan.light, "a delta's periodic re-read runs light");
     assert_eq!(state_rescan.diff.base, target_ref);
     assert_eq!(state_rescan.chain.base, target_ref);
     assert!(

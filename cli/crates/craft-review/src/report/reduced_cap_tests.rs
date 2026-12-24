@@ -159,6 +159,17 @@ fn a_lowered_round_names_the_period_and_the_way_to_a_full_review() {
         section.contains("Re-run once the cause above is fixed; for a full review of the whole diff that still judges the chain's open findings, run the next round with `fullEvery=1` at full depth.\n"),
         "{section}"
     );
+    // A Warning a finding earned is no cap of the period's, though the line is still marked.
+    let mut held = run(&[confirmed("Medium")], true, ReScope::Rescan);
+    held.chain.lightened = true;
+    let v = verdict(&held);
+    assert_eq!(v, "Warning");
+    let line = verdict_line(&held, &v);
+    assert!(
+        line.contains("light pass (the branch's periodic re-read, run light)")
+            && !line.contains("never approves"),
+        "{line}"
+    );
     // No plan with no exit either: no lens ran, whatever ended the run.
     s.exit = None;
     let section = super::light::section(&s);
