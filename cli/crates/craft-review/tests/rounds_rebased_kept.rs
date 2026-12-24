@@ -116,3 +116,25 @@ fn a_run_past_a_second_rewrite_names_both_a_stopped_rounds_findings_and_the_kept
     own_and_earlier(Stop::Killed, true, false);
     own_and_earlier(Stop::Limit, true, true);
 }
+
+/// A second rewrite and a second stopped run, with nothing of its own: its link passes on both the
+/// first one's findings and what that one kept.
+#[test]
+fn a_second_stopped_run_passes_on_the_names_of_two_rounds() {
+    for fresh in [false, true] {
+        let (repo, runs) = (repo(), tempfile::tempdir().unwrap());
+        let (d, r) = (repo.path(), runs.path());
+        let r1 = rewritten(d, r);
+        stopped(d, r, "r2", false, true, Stop::Killed);
+        let r2 = link_of(&r.join("r2"))["head"].clone();
+        rewrite(d, "feat: add f, reworded again");
+        stopped(d, r, "r3", false, false, Stop::Killed);
+        let (done, text) = finished(d, r, "r4", fresh);
+        let both = [
+            (json!(1), r2.clone(), json!(1)),
+            (json!(1), json!(r1), json!(3)),
+        ];
+        assert_eq!(chain_named(&done), both, "{}", done["reReview"]);
+        names_once(&text, &[(1, r2.as_str().unwrap()), (1, &r1)]);
+    }
+}

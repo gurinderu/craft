@@ -389,7 +389,8 @@ fn a_fresh_delta_past_the_marker_that_stops_leaves_what_it_kept_to_the_next_run(
     join(repo, runs, "r5", &base);
     assert_eq!(file_saved(&runs.join("r5")), None);
     let (done, text) = finished(repo, runs, "r6", false, &[]);
-    assert_eq!(done["reReview"]["chained"], json!(true));
+    let r5 = runs.join("r5").display().to_string();
+    assert_eq!(done["reReview"]["priorRun"], json!(r5));
     names(&done, &text, &[(1, &r3, 1)]);
 }
 
