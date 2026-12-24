@@ -28,10 +28,7 @@ async fn the_same_words_without_a_confirmed_body_are_kept() {
         "HTTP/1.1 502 Bad Gateway\nContent-Type: text/html\n",
     ] {
         let text = format!("{head}{words}");
-        // The event carries the words escaped, as a JSON string.
-        let escaped = json!(words).to_string();
-        let escaped = escaped.trim_matches('"');
-        for (out, words) in [(text.clone(), words), (pi_message(&text), escaped)] {
+        for out in [text.clone(), pi_message(&text)] {
             assert!(kept(&pi_printing(&out).await, words), "{out}");
         }
     }

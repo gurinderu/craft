@@ -13,7 +13,7 @@ use std::time::Duration;
 
 use serde_json::Value;
 
-use crate::{AgentBackend, AgentError, AgentReply, AgentRequest, Spent, proxy, subprocess};
+use crate::{AgentBackend, AgentError, AgentReply, AgentRequest, Spent, agy, proxy, subprocess};
 
 /// The tools a task needs: reading the change and its files, git through bash. No write or edit
 /// tool. Bash is not contained: pi has no sandbox.
@@ -24,6 +24,17 @@ const TOOLS: &str = "read,bash,grep,find,ls";
 /// Larger prompts travel on piped stdin, staying well clear of Linux's 128 KiB `MAX_ARG_STRLEN`
 /// (`E2BIG`) ceiling when rubrics are inlined (realm `@nick/craft`, node #1046).
 pub const ARGV_PROMPT_LIMIT: usize = 32 * 1024;
+
+/// The reason when a proxy's page is all there is, as [`agy::pi_diagnostics`] words it.
+const PAGE: &str = "a proxy returned a page";
+
+/// `text` with any proxy's page cut, the comments that open it too, before it is copied into an
+/// error (realm @nick/craft, node #1012).
+fn cut(text: &str) -> String {
+    agy::pi_diagnostics(&proxy::uncommented(text))
+        .trim()
+        .to_owned()
+}
 
 /// Runs agents through `pi -p`.
 #[derive(Debug, Clone)]
@@ -107,21 +118,22 @@ impl AgentBackend for Pi {
             .await
             .map_err(|_elapsed| AgentError::TimedOut(self.timeout))??;
         let stdout = String::from_utf8_lossy(&output.stdout);
-        let stderr = || String::from_utf8_lossy(&output.stderr).trim().to_owned();
-        let quit = |said, own: Option<String>, spent| AgentError::Quit {
+        let stderr = cut(&String::from_utf8_lossy(&output.stderr));
+        let quit = |said: &str, own: Option<String>, spent| AgentError::Quit {
             code: output.status.code(),
-            stderr: stderr(),
-            stdout: said,
-            errors: own.into_iter().collect(),
+            stderr: stderr.clone(),
+            stdout: cut(said),
+            // An error that says nothing hides no diagnostic on stderr (node #1019).
+            errors: own
+                .map(|own| cut(&own))
+                .filter(|own| stderr.is_empty() || (own != stream::UNEXPLAINED && own != PAGE))
+                .into_iter()
+                .collect(),
             marks: Vec::new(),
             spent: Box::new(spent),
         };
-        // A script can itself contain lines shaped like assistant events.
-        let outside = if output.status.success() {
-            proxy::reply(&stdout)
-        } else {
-            None
-        };
+        // A script can itself contain lines shaped like pi's events.
+        let outside = proxy::reply(&stdout);
         let stdout = outside.as_deref().unwrap_or(&stdout);
         // pi's own words only: the limit check reads them, and the stream quotes files. Its
         // error is its failed final message, or on a failed exit what it printed with no event;
@@ -132,27 +144,32 @@ impl AgentBackend for Pi {
         let spent = Spent { usage, cost_usd };
         if !output.status.success() {
             let own = failure.or_else(|| stream::bare(stdout));
-            return Err(quit(stream::words(stdout), own, spent));
+            let said = stream::words(stdout);
+            let page_alone = outside.is_some() && said.is_empty();
+            return Err(quit(if page_alone { PAGE } else { &said }, own, spent));
         }
         // In JSON mode pi exits 0 on a failed response; it stops the run as a failed exit would.
         if let Some(said) = failure {
-            return Err(quit(said.clone(), Some(said), spent));
+            return Err(quit(&said, Some(said.clone()), spent));
         }
-        let (text, identity) = stream::read(stdout, outside.is_some());
+        let (reply, identity) = stream::read(stdout);
+        let replied = reply.is_some();
+        let text = reply.unwrap_or_else(|| stream::without_events(stdout));
         // A page in the decoded message is not visible on the wire.
         let decoded = proxy::reply_text(&text);
         let had_page = outside.is_some() || decoded.is_some();
         let text = decoded.unwrap_or(text);
         let Some(answer) = answer::answer_of(&text) else {
-            if !had_page {
-                return Err(subprocess::no_answer(&output, spent));
-            }
             let words = text.trim_matches(proxy::space);
-            if words.is_empty() {
-                return Err(quit("a proxy returned a page".into(), None, spent));
+            if words.is_empty() && had_page {
+                return Err(quit(PAGE, None, spent));
+            }
+            // pi's events with no reply among them prove no model (node #1034).
+            if words.is_empty() && !replied {
+                return Err(quit("pi ended with no reply", None, spent));
             }
             return Err(AgentError::NoAnswer {
-                stderr: stderr(),
+                stderr,
                 stdout: words.to_owned(),
                 spent,
             });

@@ -127,11 +127,13 @@ pub(super) fn after(text: &str) -> Option<&str> {
             .and_then(|tail| tail.trim_start().strip_prefix('>'))
         {
             rest = end;
+        } else if super::is_document(marker) {
+            rest = document_end(marker)?;
         } else if let Some(tag) = marker.strip_prefix('<') {
-            rest = match name(tag) {
-                "html" | "!doctype" => document_end(marker)?,
-                _ if starts_tag(tag) => element_end(marker)?,
-                _ => tag,
+            rest = if starts_tag(tag) {
+                element_end(marker)?
+            } else {
+                tag
             };
         } else {
             return Some(super::next_line(marker).1);

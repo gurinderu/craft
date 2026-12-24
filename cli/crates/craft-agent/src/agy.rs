@@ -6,6 +6,7 @@ mod paths;
 mod reply;
 mod watch;
 
+pub(crate) use page::page_end;
 pub use page::pi_diagnostics;
 pub use paths::{
     has_traversal_segment, resolve_sources_root, strip_windows_verbatim, valid_prepared_source_dir,

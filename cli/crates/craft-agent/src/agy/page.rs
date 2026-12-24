@@ -5,6 +5,8 @@ mod markup;
 #[cfg(test)]
 mod tests;
 
+pub(crate) use markup::after as page_end;
+
 const PAGE: &str = "a proxy returned a page\n";
 
 fn space(c: char) -> bool {
@@ -134,18 +136,17 @@ fn next_line(input: &str) -> (&str, &str) {
 /// document signatures: a bracketed error like `403: <gateway/>` is a refusal.
 #[must_use]
 pub fn pi_diagnostics(message: &str) -> String {
-    filtered(message, |line, _| {
-        line.match_indices('<').find_map(|(at, _)| {
-            let tail = line.split_at(at).1;
-            (tail.starts_with("<html") || tail.starts_with("<!doctype")).then_some(at)
-        })
-    })
+    filtered(message, |line, _| crate::proxy::document(line))
 }
 
 #[test]
 fn pi_only_filters_documents_and_preserves_a_separate_bracketed_error() {
     let error = "403: <gateway/>";
-    for page in ["<HtML>x</HTML>", "<!DOCTYPE html>\n<body>x</body>"] {
+    for page in [
+        "<HtML>x</HTML>",
+        "<!DOCTYPE html>\n<body>x</body>",
+        "<!doctypehtml><title>M</title><body>x</body>",
+    ] {
         assert_eq!(
             pi_diagnostics(&format!("{error}\n{page}\n{error}")),
             format!("{error}\na proxy returned a page\n{error}"),

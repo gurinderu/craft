@@ -93,45 +93,61 @@ pub(crate) fn judged(
         Err(AgentError::NoAnswer { stderr, .. }) if host.kind == HostKind::Agy => {
             return Judged::Noted(one_line(stderr).unwrap_or_else(|| "no reply".into()));
         }
+        // pi's stderr holds only pi's own words, so a refusal there outweighs bare output and an
+        // assistant message alike (node #1031).
+        Err(e @ AgentError::NoAnswer { .. }) if host.kind == HostKind::Pi => {
+            return refusal(host, outcome, e, marks).unwrap_or(Judged::Fine);
+        }
         // A reply with no answer block, or refused tool uses, still came from the model.
         Ok(_) | Err(AgentError::NoAnswer { .. } | AgentError::Denied { .. }) => {
             return Judged::Fine;
         }
         Err(e) => e,
     };
+    refusal(host, outcome, e, marks).unwrap_or_else(|| noted(host, e))
+}
+
+/// The limit, the refusal or the lost process the failure `e` of `outcome` says; `None` when it
+/// says none.
+fn refusal(
+    host: &Host,
+    outcome: &Result<AgentReply, AgentError>,
+    e: &AgentError,
+    marks: &[Marks],
+) -> Option<Judged> {
     let mark = marked(host, e, marks);
     let all = whole_with_marks(host, e, marks);
     if let Some(limit) = usage_cap_of_with_marks(host, e, marks).or_else(|| usage_limit_text(&all))
     {
-        return Judged::Limit(limit);
+        return Some(Judged::Limit(limit));
     }
     if let Some(login) = host.not_logged_in(&all) {
-        return Judged::Refused(login);
+        return Some(Judged::Refused(login));
     }
     if let Some(balance) = balance_of_with_marks(host, e, marks) {
-        return Judged::Limit(balance);
+        return Some(Judged::Limit(balance));
     }
     if let AgentError::HostGone(_) = e {
-        return Judged::Gone(e.to_string());
+        return Some(Judged::Gone(e.to_string()));
     }
     if let Some(refusal) = refusal_of_with_marks(host, outcome, marks) {
-        return Judged::Said(format!(
+        return Some(Judged::Said(format!(
             "refused for the request rate ({}); the run's pace takes that from here",
             refusal.said
-        ));
+        )));
     }
     if let Some(line) = own_refusal(host.kind, e) {
-        return Judged::Refused(line);
+        return Some(Judged::Refused(line));
     }
     if let Some(line) = status_line(host, e, lasting) {
-        return Judged::Refused(line);
+        return Some(Judged::Refused(line));
     }
     if mark.is_some_and(|m| m.refuses())
         && let Some(w) = reported(host, e)
     {
-        return Judged::Refused(w);
+        return Some(Judged::Refused(w));
     }
-    noted(host, e)
+    None
 }
 
 /// What a host marked of the provider's answer, apart from its words.
@@ -253,3 +269,7 @@ mod tests;
 #[cfg(test)]
 #[path = "judge_rows_tests.rs"]
 mod rows;
+
+#[cfg(test)]
+#[path = "judge_pi_tests.rs"]
+mod pi_runs;

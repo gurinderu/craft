@@ -1136,6 +1136,27 @@ fn pi_html_proxy_page_with_limit_or_login_words_leaves_model_unchecked() {
 }
 
 #[test]
+fn a_minified_page_s_usage_words_stop_neither_pi_nor_codex() {
+    let page = "<!doctypehtml><title>M</title><p>You've hit your usage limit</p>";
+    let from_pi = format!("503 {page}");
+    let status = "ERROR: unexpected status 503 Service Unavailable:";
+    for (kind, answer) in [
+        (Pi, quit("", std::slice::from_ref(&from_pi))),
+        (Pi, quit(&from_pi, &[])),
+        (Codex, quit(&format!("{status} {page}"), &[])),
+        (Codex, quit(&format!("{status}\n{page}"), &[])),
+    ] {
+        let host = host(kind);
+        let got = judged(&host, &answer, &[]);
+        assert!(matches!(got, Judged::Noted(_)), "{answer:?}: {got:?}");
+        assert!(
+            !crate::run::outcome::stops(&host, answer.as_ref().unwrap_err()),
+            "{answer:?}"
+        );
+    }
+}
+
+#[test]
 fn genuine_stop_followed_by_trailing_proxy_page_is_not_swallowed() {
     let oc = host(OpenCode);
     let oc_402 = r#"{"type":"error","error":{"type":"provider.quota","message":"Insufficient Balance","status":402,"response":{"body":"{\"error\":{\"message\":\"Insufficient Balance\",\"type\":\"insufficient_balance_error\"}}"}}}"#;

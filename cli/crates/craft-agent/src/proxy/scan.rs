@@ -7,7 +7,6 @@ use super::{markup::comment_end, space};
 pub(super) use prefix::Prefix;
 
 /// The length of the complete comments that open `text`.
-#[cfg(test)]
 pub(super) fn comments(text: &str) -> usize {
     let mut rest = text;
     while let Some(comment) = rest.trim_start_matches(space).strip_prefix("<!--")

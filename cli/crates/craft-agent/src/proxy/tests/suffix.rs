@@ -5,6 +5,7 @@ fn multiline_suffix_elements_end_before_the_next_line() {
     for suffix in [
         "<script>\nprivate-marker\n</script>",
         "<!doctype html>\n<body>private-marker</body>",
+        "<!doctypehtml>\n<body>private-marker</body>",
         " (503) <STYLE media='>'>\n</style-x>\nprivate-marker\n</STYLE>",
         "<section>\n<section/><!-- </section> -->\nprivate-marker\n</section>",
         "<div><b title='</div>'>inner</b>\nprivate-marker\n</div>",
