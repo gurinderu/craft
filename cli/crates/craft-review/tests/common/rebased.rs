@@ -78,12 +78,16 @@ pub fn stopped(repo: &Path, runs: &Path, name: &str, fresh: bool, own: bool, sto
 /// The run `name`, `fresh` or not, driven to its end with its errors lens dead: an INCOMPLETE
 /// verdict.
 pub fn incomplete(repo: &Path, runs: &Path, name: &str, fresh: bool) -> Value {
-    let run = runs.join(name);
-    let mut s = step::start(&StartOptions {
+    incomplete_of(&StartOptions {
         fresh,
         ..at(repo, runs, name)
     })
-    .unwrap();
+}
+
+/// [`incomplete`] of the run `asked`.
+pub fn incomplete_of(asked: &StartOptions) -> Value {
+    let run = asked.run_dir.clone();
+    let mut s = step::start(asked).unwrap();
     while s["done"] == json!(false) {
         let mut answers = Map::new();
         for id in ids(&s) {

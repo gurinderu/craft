@@ -234,6 +234,10 @@ pub struct Chain {
     /// [`begin`] to [`scope`], never kept in the state.
     #[serde(skip)]
     pub period: u32,
+    /// A whole re-read is owed: an earlier round the period fell on, or this one, had nothing but a
+    /// rebase to read ([`Self::still_owes`]). Absent in a state written before it.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub owed: bool,
     /// The period is why the whole diff is read again, no other reason first, and `HEAD` has moved
     /// from the prior round's head; uncommitted edits do not move it. Whether that lowers the depth
     /// asked is decided once the scope is known ([`Chain::lowers_depth`], realm @nick/craft, node
@@ -324,6 +328,13 @@ impl Chain {
             && self.period >= 2
             && re_review == ReScope::Rescan
             && self.prior.as_ref().is_some_and(|p| !p.incomplete)
+    }
+
+    /// Whether the run leaves the whole re-read it was owed to its branch's next round: until a
+    /// round that read the whole diff again (`re_review`) has `finished` (realm @nick/craft, node
+    /// #1059).
+    pub(crate) fn still_owes(&self, re_review: ReScope, finished: bool) -> bool {
+        self.owed && !(finished && re_review == ReScope::Rescan)
     }
 
     /// The priors still holding the verdict, as findings.

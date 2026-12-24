@@ -557,6 +557,7 @@ fn file_round(
     record.scope.clone_from(&c.scope);
     record.started_at_ms = c.started_at_ms;
     record.read = read;
+    record.owed = c.still_owes(run.context.re_review, !incomplete);
     if run.gate.exit().is_some() {
         let fresh = c.unchained.as_deref() == Some(chain::Unchained::Fresh.reason());
         if !fresh {

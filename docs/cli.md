@@ -146,7 +146,9 @@ its author dismissed is checked against the commit the old round really read, so
 changed. With nothing after the rebase no lens runs and no gate either, and the verdict is at most Warning (nothing to
 review): the old round's verdict is never inherited. No lens reads what the new base changed around the branch's
 commits, so a round that reads only what came after them gives at most Warning; a whole reading (`--fresh`, or a
-`--full-every` re-read, which with 2 or more waits for something new after the rebase) closes that. The report says the
+`--full-every` re-read) closes that. A re-read of a `--full-every` of 2 or more that falls on a round with nothing after
+the rebase is owed to the branch's next round with something new, whatever that round's number, and stays owed until a
+round has read the whole diff to its end; a run asked with `--full-every 0` does not do it and leaves it owed. The report says the
 chain was carried over a rebase and from which commit, and the record's `reReview.rebased` holds that commit (`from`), the one that took its
 place (`to`) and where the branch now leaves its base (`onto`). `--delta --base <the last reviewed commit>` is carried
 the same way, reading from the commit that took its place, but only for a branch that leaves origin's default branch: such

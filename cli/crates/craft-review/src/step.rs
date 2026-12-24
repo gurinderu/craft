@@ -123,7 +123,7 @@ pub fn start(opts: &StartOptions) -> Result<Value, Error> {
     let pr_note = chain.worktree.clone().into_iter().chain(pr_note);
     let resolved = resolve_scope(&cwd, &mut chain, branch_diff, opts)?;
     let (diff, re_review) = (resolved.diff, resolved.re_review);
-    let shadow = crate::read::shadow::of_chain(&mut chain, opts.full_every, &diff, re_review);
+    let shadow = crate::read::shadow::of_chain(&mut chain, &diff, re_review);
     refuse_delta_over_branch(&cwd, opts.delta, re_review, &diff)?;
     let diff = open::across(&cwd, (opts.delta, re_review), diff, scope.as_deref())?;
     let (spec, recall_paths, recall_base) = resolved.recall.finalize(&diff);

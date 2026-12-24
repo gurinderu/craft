@@ -94,8 +94,9 @@ pub(super) fn join(cwd: &Path, chain: &mut Chain, prior: Prior, full_every: u32)
     } = prior;
     chain.round = record.round.saturating_add(1);
     // Whether the period reads the whole diff again, and at what depth, is settled with the scope
-    // (`super::scope`, realm @nick/craft, node #1057).
-    if chain::periodic_rescan(chain.round, full_every) {
+    // (`super::scope`, realm @nick/craft, node #1057); one an earlier round left owed falls now.
+    chain.owed = record.owed;
+    if chain::periodic_rescan(chain.round, full_every) || (chain.owed && full_every > 0) {
         chain.period = full_every;
     }
     let since = since(cwd, &record, asked_from.as_deref()).unwrap_or_else(|why| {

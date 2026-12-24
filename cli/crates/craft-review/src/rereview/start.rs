@@ -330,7 +330,8 @@ fn rescan_diff(
 /// a rebase the chain was carried over is an empty delta: no lens reads and no verdict is inherited
 /// (realm @nick/craft, node #1059).
 /// `fullEvery` of 1 reads the whole diff whatever changed; of 2 or more, its period waits for a
-/// round with something new.
+/// round with something new, owed from round to round when this one files its number
+/// ([`Chain::still_owes`]).
 /// When `delta_base` is true (`--delta` with an explicit `--base`), a re-scan reads the true whole
 /// branch against origin's default branch rather than the delta range.
 ///
@@ -361,6 +362,8 @@ pub fn scope(
             return Ok((branch, ReScope::Rescan, None));
         }
         if prior.rebased.is_some() {
+            // The round files its number, so the period's re-read is owed to a later one.
+            chain.owed |= chain.period > 0;
             return Ok((delta, ReScope::Fixes, None));
         }
         match super::unchanged::of(cwd, chain, prior, (&branch, delta_base)) {
@@ -374,7 +377,13 @@ pub fn scope(
         // The heads, not the delta: uncommitted edits, or a start before the prior's head, fill the
         // delta on an unchanged head.
         chain.periodic = delta.head != prior.head;
-        chain.rescan = Some(period_why(chain.period, prior, chain.periodic));
+        let mut why = period_why(chain.period, prior, chain.periodic);
+        if chain.owed {
+            why.push_str(
+                "; it was due on an earlier round, which had nothing but a rebase to read",
+            );
+        }
+        chain.rescan = Some(why);
         return rescan_diff(cwd, chain, branch, delta_base, cancel);
     }
     Ok((delta, ReScope::Fixes, None))

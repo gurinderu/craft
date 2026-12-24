@@ -247,6 +247,7 @@ pub fn file(dir: &Path, run: &RunState) -> std::io::Result<()> {
     record.from = read_from(run);
     record.carry_from = carry_from(run, &record.from);
     record.covered = chain::Covered::before(run);
+    record.owed = c.still_owes(run.context.re_review, false);
     record.not_carried = named_only(c);
     chain::file_record(dir, &record)
 }

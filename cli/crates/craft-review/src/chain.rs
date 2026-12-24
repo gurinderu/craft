@@ -88,6 +88,11 @@ pub struct RoundRecord {
     /// record written before it, whose verdict no run inherits (realm @nick/craft, node #1054).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub covered: Option<Covered>,
+    /// A whole re-read (`fullEvery`) is owed: the period fell on a round with nothing but a rebase
+    /// to read, and no round since has read the whole diff to its end. Absent, false, otherwise,
+    /// and in a record written before it (realm @nick/craft, node #1059).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub owed: bool,
     /// The open findings of an earlier round this run named and left no rows of, which the next
     /// run names again until a finished round has (realm @nick/craft, node #1059): in an
     /// incomplete round's record, those of a round left off `HEAD`'s history; in a restart
@@ -479,6 +484,7 @@ pub fn record(
         read: None,
         lens_reads: None,
         covered: None,
+        owed: false,
         not_carried: None,
     }
 }
