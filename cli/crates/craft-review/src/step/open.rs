@@ -47,8 +47,9 @@ pub(super) fn read_change(
 }
 
 /// A delta round whose change starts at or before where the branch leaves origin's default
-/// branch — the base given, the default, or a prior round's head the branch was rebased past —
-/// is refused before any task (realm @nick/craft, node #523): `diff` is what the round reviews,
+/// branch — the base given, the default, or a reviewed commit the branch was rewritten under with
+/// no chain carried over it ([`crate::chain::rebase`]) and nothing of what was reviewed left on
+/// it — is refused before any task (realm @nick/craft, node #523): `diff` is what the round reviews,
 /// the fix commits since a prior round's head when the chain has one. A re-scan has a prior round
 /// behind it and is let through, as is a run whose default branch cannot be found, as nothing can
 /// be said of it.

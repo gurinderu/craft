@@ -596,6 +596,7 @@ fn file_round(
     } else {
         let repo = Path::new(&run.context.repo);
         record.covered = chain::Covered::of(run, verdict).map(|c| c.as_left(run, repo));
+        record.carry_from = rereview::interrupted::unanswered_from(run);
     }
     chain::file_record(dir, &record).map_err(|source| {
         let path = chain::record_path(dir);

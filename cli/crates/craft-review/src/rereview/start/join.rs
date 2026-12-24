@@ -42,17 +42,15 @@ pub(super) fn since(
     }
 }
 
-/// Resolves the carry-check base for `record` and the resolved `since`: whenever an incomplete
+/// Resolves the carry-check base for `record` and the resolved `since`: a finished round's head, or
+/// the commit its unanswered carry-check was asked of; whenever an incomplete
 /// round lacks a single checkable commit covering the unreviewed range (empty `since` with no
 /// preserved `carry_from`, lost `carry_from`, lost/unmergeable `from`, or unmergeable
-/// `(since, carry_from)`), returns [`CarryFrom::Uncheckable`] so both covered and dismissed rows
+/// `(since, carry_from)`), or that commit is off `HEAD`'s history, returns [`CarryFrom::Uncheckable`] so both covered and dismissed rows
 /// fail closed identically.
 fn resolve_carry_from(cwd: &Path, record: &RoundRecord, since: &str) -> CarryFrom {
-    if !record.incomplete {
-        return CarryFrom::FollowRead;
-    }
     if record.carry_from.is_empty() {
-        return if since.is_empty() {
+        return if record.incomplete && since.is_empty() {
             CarryFrom::Uncheckable
         } else {
             CarryFrom::FollowRead
@@ -130,14 +128,18 @@ pub(super) fn join(cwd: &Path, chain: &mut Chain, prior: Prior, full_every: u32)
 
 /// Moves the round `chain` was just built on over the rebase it was carried over: its commits are
 /// read from `rebased.to` on, and stand on the new base, while carry-checks still compare with the
-/// head that round read, so what the new base changed counts as changed (realm @nick/craft, node
+/// head that round read, or an earlier commit it left them, so what the new base changed counts as changed (realm @nick/craft, node
 /// #1059).
 pub(super) fn over(chain: &mut Chain, rebased: Rebased) {
     let Some(prior) = chain.prior.as_mut() else {
         return;
     };
     prior.since.clone_from(&rebased.to);
-    prior.carry_from = CarryFrom::Commit(rebased.from.clone());
+    // An earlier commit, still on the history, that an unanswered check was asked of stands: what
+    // changed since it takes in what changed since that head.
+    if !matches!(prior.carry_from, CarryFrom::Commit(_)) {
+        prior.carry_from = CarryFrom::Commit(rebased.from.clone());
+    }
     if let Some(covered) = prior.covered.as_mut() {
         covered.merge_base.clone_from(&rebased.onto);
     }

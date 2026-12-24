@@ -143,7 +143,7 @@ order, as the first commits of the branch, making the very same patch (`git patc
 differ) and the very tree git makes by replaying the old commit there, since a patch id does not say where in its file a
 hunk stands. Its lenses then read only the commits after the last of them, every open finding is judged again, and a finding
 its author dismissed is checked against the commit the old round really read, so what the new base changed counts as
-changed. With nothing after the rebase no lens runs and no gate either, and the verdict is at most Warning (nothing to
+changed; when that check gets no answer, the next round judges the finding. With nothing after the rebase no lens runs and no gate either, and the verdict is at most Warning (nothing to
 review): the old round's verdict is never inherited. Such a run reads the whole diff instead, and says why, when it asks
 for a closer reading than the branch's rounds gave: full depth after a light round, `--strict`, `--all-lenses`, unit
 mode, an extra or optional lens they did not run, or another choice of lenses in the reviewer's profile. A

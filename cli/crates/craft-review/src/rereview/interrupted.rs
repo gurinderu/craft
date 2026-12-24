@@ -212,6 +212,18 @@ pub(crate) fn carry_from(run: &RunState, from: &str) -> String {
     }
 }
 
+/// The commit the finished `run`'s carry-checks compared with, when one of them gave no answer: the
+/// next round asks it again from there, not from the head this run read, past the change it was
+/// asked of (realm @nick/craft, node #1059). Empty when every one answered.
+pub(crate) fn unanswered_from(run: &RunState) -> String {
+    let left = run.chain.priors.iter().any(|p| p.fate == Fate::Carried);
+    if left {
+        carry_from(run, &run.diff.head)
+    } else {
+        String::new()
+    }
+}
+
 /// Files the incomplete round link of the run `run` in `dir`; nothing for a run on no branch, a
 /// nested one, a red-gated one (no lens read its head), or a finished one — whose own link, if it
 /// files one, stands. Every caller holds the run's lock, so a finish cannot land between.

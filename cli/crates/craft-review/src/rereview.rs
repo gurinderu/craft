@@ -110,10 +110,13 @@ pub enum CarryFrom {
     /// Use the prior round's normal start ([`PriorRun::read_from`]).
     #[default]
     FollowRead,
-    /// Use a specific commit preserved across an incomplete re-scan.
+    /// Use a specific commit: one preserved across an incomplete re-scan, the one an unanswered
+    /// carry-check was asked of, or, over a chain carried across a rebase, the head the prior round
+    /// really read, which is off `HEAD`'s history.
     Commit(String),
     /// An incomplete prior lacks a single checkable commit covering the unreviewed range (e.g.
     /// lost base, empty `from` and `carry_from`, `NO_MEETING`, or unmergeable `(since, carry_from)`),
+    /// or the commit an unanswered carry-check was asked of is off `HEAD`'s history,
     /// so dismissed and covered findings cannot be proven untouched (fail closed).
     Uncheckable,
 }
@@ -146,7 +149,8 @@ pub struct PriorRun {
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub incomplete: bool,
     /// Where this run's fix commits are read from when not that round's head: the commit an
-    /// incomplete round's lenses read from, so what it never finished is read again.
+    /// incomplete round's lenses read from, so what it never finished is read again; the earlier
+    /// head a delta asked for; or, after a rebase, the commit that took that head's place.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub since: String,
     /// The rebase this run carried the chain over: reading starts at the commit that took that
@@ -154,8 +158,8 @@ pub struct PriorRun {
     /// (realm @nick/craft, node #1059).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub rebased: Option<crate::chain::Rebased>,
-    /// Where carry-checks compare against: [`CarryFrom::FollowRead`] by default, a preserved commit
-    /// across an incomplete re-scan, or [`CarryFrom::Uncheckable`] when no checkable base covers
+    /// Where carry-checks compare against: [`CarryFrom::FollowRead`] by default, a commit of its own
+    /// ([`CarryFrom::Commit`]), or [`CarryFrom::Uncheckable`] when no checkable base covers
     /// the unreviewed range.
     #[serde(default, skip_serializing_if = "CarryFrom::is_default")]
     pub carry_from: CarryFrom,
@@ -179,8 +183,8 @@ impl PriorRun {
         }
     }
 
-    /// The commit carry-checks compare against: the preserved commit when one was carried across
-    /// an incomplete re-scan, [`Self::read_from`] otherwise, or `None` when no checkable base
+    /// The commit carry-checks compare against: its own when it has one
+    /// ([`CarryFrom::Commit`]), [`Self::read_from`] otherwise, or `None` when no checkable base
     /// covers the unreviewed range ([`CarryFrom::Uncheckable`]).
     #[must_use]
     pub fn carry_from(&self) -> Option<&str> {
