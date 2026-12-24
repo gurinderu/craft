@@ -12,6 +12,8 @@ pub struct Start<'a> {
     pub periodic: bool,
     /// Tracked files differed from `HEAD` at the start.
     pub dirty: bool,
+    /// The chain was carried over a rebase, whose new base changed files `delta` does not name.
+    pub rebased: bool,
     /// The files changed since the prior round's head: what a re-review of fixes reads, empty when
     /// nothing changed since it.
     pub delta: &'a [String],
@@ -43,6 +45,9 @@ pub fn begin(prior: Option<PriorRead>, at: &Start<'_>) -> Shadow {
     if at.dirty {
         held.push("the working tree holds uncommitted changes".into());
     }
+    if at.rebased {
+        held.push("the chain was carried over a rebase, so the files the prior round read may stand on others now".into());
+    }
     Shadow {
         prior: Some(prior),
         held,
@@ -53,14 +58,16 @@ pub fn begin(prior: Option<PriorRead>, at: &Start<'_>) -> Shadow {
 
 /// The shadow of narrowing a run chained onto a prior round keeps ([`crate::read::shadow`]): the
 /// prior round's read taken from `chain`, held full by a release, a scheduled rescan (every
-/// `full_every`-th round) or a dirty tree, and the files changed since the prior head — the fix commits' a re-review of
-/// them reads, none when nothing changed since it.
+/// `full_every`-th round), a dirty tree or a rebase the chain was carried over, and the files
+/// changed since the prior head — the fix commits' a re-review of them reads, none when nothing
+/// changed since it.
 pub fn of_chain(
     chain: &mut crate::rereview::Chain,
     full_every: u32,
     diff: &crate::git::Diff,
     re_review: ReScope,
 ) -> Shadow {
+    let rebased = chain.prior.as_ref().is_some_and(|p| p.rebased.is_some());
     let prior = chain.prior.as_ref().map(|p| PriorRead {
         round: p.round,
         head: p.head.clone(),
@@ -75,6 +82,7 @@ pub fn of_chain(
         release: chain.release,
         periodic: prior.is_some() && crate::chain::periodic_rescan(chain.round, full_every),
         dirty: diff.dirty,
+        rebased,
         delta,
     };
     begin(prior, &at)

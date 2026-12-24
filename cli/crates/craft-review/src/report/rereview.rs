@@ -43,6 +43,9 @@ fn round_line(state: &RunState) -> String {
                 "whole diff".into()
             }
         ),
+        _ if crate::rereview::rebased_exit(state).is_some() => {
+            "nothing this run reviews came after the rebase, so no lens ran".into()
+        }
         (ReScope::Fixes, _) => format!("its lenses reviewed only the fix commits since `{from}`"),
         (_, Some(why)) => format!(
             "its lenses reviewed the whole diff again: {}",
@@ -68,6 +71,13 @@ fn round_line(state: &RunState) -> String {
                 crate::plain::line(why)
             ));
         }
+    }
+    if let Some(r) = &prior.rebased {
+        line.push_str(&crate::rereview::rebased_said(
+            r,
+            prior.round,
+            state.context.re_review,
+        ));
     }
     if prior.joined {
         line.push_str(&format!(

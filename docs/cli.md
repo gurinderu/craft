@@ -127,7 +127,7 @@ then the run continues the branch's chain from its newest round, reading from th
 its report's Re-review section and its record's `reReview.notCarried`, the open findings of the newest round it
 did not carry, those at Medium and above by title and file. So does a run, `--fresh` or not, whose branch has no earlier
 round on `HEAD`'s history but one off it — the branch was rebased, force-pushed or its name reused, or `HEAD` is checked out
-behind that round's head: it names that round's open findings, which it neither judged nor carries, and a run not started
+behind that round's head — unless a rebase only moved the commits that round read (below): it names that round's open findings, which it neither judged nor carries, and a run not started
 `--fresh` says in its reason that the round's head is not on `HEAD`'s history. Names no finished round has given yet are kept
 for the next run: a run that stops INCOMPLETE keeps them in its round link, and a `--fresh` run its red gate ended, which judged
 nothing, keeps every name it held in the restart marker it leaves. The next run names them again, judging none — also a
@@ -136,6 +136,26 @@ history that finished after the red run had started. A report names each round o
 open then, or what was kept of it when that record is gone or of another commit; it does not leave a round out because an earlier run named or
 judged it, only when this run judges it. A run that builds on an older round still on `HEAD`'s history, or a `--fresh` run that
 sets such a round aside, does not mention a newer round left off it; a restart marker is no such round.
+
+A rebase alone does not lose the chain. A run not started `--fresh` whose branch has no round on `HEAD`'s history builds
+on the newest one off it when the rebase only moved the commits that round had read: each stands again, in the same
+order, as the first commits of the branch, making the very same patch (`git patch-id --verbatim`; its message may
+differ). Its lenses then read only the commits after the last of them, every open finding is judged again, and a finding
+its author dismissed is checked against the commit the old round really read, so what the new base changed counts as
+changed. With nothing after the rebase no lens runs and no gate either, and the verdict is at most Warning (nothing to
+review): the old round's verdict is never inherited. No lens reads what the new base changed around the branch's
+commits, so a round that reads only what came after them gives at most Warning; a whole reading (`--fresh`, or a
+`--full-every` re-read, which with 2 or more waits for something new after the rebase) closes that. The report says the
+chain was carried over a rebase and from which commit, and the record's `reReview.rebased` holds that commit (`from`), the one that took its
+place (`to`) and where the branch now leaves its base (`onto`). `--delta --base <the last reviewed commit>` is carried
+the same way, reading from the commit that took its place. The run starts a new chain, as above, and its reason names
+what was not met, when a commit was inserted before the reviewed ones or among them, or one of them was dropped,
+squashed, reordered or edited, whitespace included; when a merge stands in the old commits or the branch's new ones;
+when the old head is gone from the repository; when that round ended INCOMPLETE, or a round of its chain read uncommitted
+changes; when a reviewed commit is empty, or its patch holds a NUL byte git reads as text; when a `--fresh` run its red
+gate ended had set the chain aside; or when git fails. With `--delta --base <the last reviewed commit>` such a run is
+refused, as that base now reaches back to where the branch leaves the trunk.
+
 A delta round lists the earlier findings still
 standing in files it did not read. A run that stops INCOMPLETE leaves its round link with what it has, in a format a craft that predates it skips (it
 builds on an older round instead): the next
@@ -195,7 +215,8 @@ ends at Warning (nothing to review): no lens ran, and it is no approval.
 `parent` and `keep` or `fallback`), so another reviewer reads the same diff:
 `git diff "$(craft review delta-base --base <commit> | jq -r .base)" HEAD`. Its `base` is where the lenses start:
 the synthetic commit, or else where `<commit>` and `HEAD` meet (`git merge-base`), which after a rebase is not
-`<commit>` itself; `reviewed` is `<commit>` as given. It reads the checkout it runs in, so run it in the checkout
+`<commit>` itself; `reviewed` is `<commit>` as given. It reads no round, so it does not know of a chain carried over a
+rebase: there the lenses start at the commit the report names (`reReview.rebased.to`). It reads the checkout it runs in, so run it in the checkout
 being judged, or name that checkout with `--cwd`. The synthetic commit is kept under
 `refs/craft/delta/<sha>`; a run keeps its own again at each step (making it again if it is gone), and a later write
 lets go of such a ref once it is a week old.

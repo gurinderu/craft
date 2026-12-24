@@ -149,6 +149,10 @@ fn re_review(run: &RunState) -> Value {
         if c.prior.as_ref().is_some_and(|p| p.incomplete) {
             obj.insert("priorIncomplete".into(), json!(true));
         }
+        // The chain was carried over a rebase (realm @nick/craft, node #1059).
+        if let Some(r) = c.prior.as_ref().and_then(|p| p.rebased.as_ref()) {
+            obj.insert("rebased".into(), json!(r));
+        }
         // Nothing changed since the prior round: no lens ran, its verdict stood (realm
         // @nick/craft, node #1054).
         if let Some(u) = &c.unchanged {

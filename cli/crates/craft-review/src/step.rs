@@ -330,8 +330,11 @@ fn resolve_scope(
 ) -> Result<ResolvedScope, Error> {
     let delta_base = opts.delta && opts.base.is_some();
     let on_trunk = at_or_before_trunk(cwd, &branch_diff.merge_base);
+    // The commit a rebase set off the branch meets it where the old branch began, but the chain was
+    // carried over to the commit that took its place (realm @nick/craft, node #1059).
+    let carried = chain.prior.as_ref().is_some_and(|p| p.rebased.is_some());
     let narrow_delta = delta_base
-        && !on_trunk
+        && (carried || !on_trunk)
         && !is_other_branch_ref(cwd, &branch_diff.base, chain.branch.as_deref());
     let branch_base = branch_diff.merge_base.clone();
     let kept = RecallInputs::Kept {
@@ -409,9 +412,12 @@ fn prepare_or_end(
 /// re-reviews; a runbook the signal could not read holds a run that would end with nothing to
 /// review at Warning: what went unread is no approval. A run with nothing changed since the round
 /// it builds on ends at that round's verdict instead, at most Warning (realm @nick/craft, node
-/// #1054).
+/// #1054); one with nothing but a rebase since judges the open findings alone (node #1059).
 fn coverage_exit(run: &RunState, profiles: &[Profile], based: bool) -> Option<coverage::Exit> {
     if let Some(exit) = rereview::unchanged::exit(&run.chain) {
+        return Some(exit);
+    }
+    if let Some(exit) = rereview::rebased_exit(run) {
         return Some(exit);
     }
     let exit = coverage::exit(

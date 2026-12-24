@@ -20,9 +20,13 @@ pub fn rewritten(repo: &Path, runs: &Path) -> String {
     r1
 }
 
-/// Rewrites `HEAD` under the chain again, with `message`.
+/// Rewrites `HEAD` under the chain again, with `message` for its own and as a comment in the code:
+/// a commit of another patch, over which no chain is carried.
 pub fn rewrite(repo: &Path, message: &str) {
-    git(repo, &["commit", "--amend", "-qm", message]);
+    let lib = repo.join("src/lib.rs");
+    let text = std::fs::read_to_string(&lib).unwrap();
+    std::fs::write(&lib, format!("{text}// {message}\n")).unwrap();
+    git(repo, &["commit", "--amend", "-qam", message]);
 }
 
 /// How a run stops before its verdict.

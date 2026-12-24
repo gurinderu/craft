@@ -479,7 +479,7 @@ store and every row was compared.
 A round chained onto a prior round that filed its read carries `narrowedShadow`: what a round reading
 only what the prior round did not read completely would have skipped — `pairs` (lens tasks), `files`,
 `reasons` by count, `kept` (file reads it would still run, by why), `held` (why nothing narrows at
-all: a release, a scheduled full rescan, a dirty tree, a prior round with no read), and `savingUsd`,
+all: a release, a scheduled full rescan, a dirty tree, a chain carried over a rebase, a prior round with no read), and `savingUsd`,
 each task's price from its task ledger shared out over its files — `null` with `savingUnknown` when
 any task carries no price, never zero. The report says the same in "Would narrow (shadow)". The shadow
 skips nothing: every lens still runs, but for those a round after an INCOMPLETE one does not send

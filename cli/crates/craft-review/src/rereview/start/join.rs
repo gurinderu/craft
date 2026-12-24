@@ -4,7 +4,7 @@
 use std::path::Path;
 
 use super::{quiet_deferrals, take_ledger};
-use crate::chain::{self, Prior, RoundRecord};
+use crate::chain::{self, Prior, Rebased, RoundRecord};
 use crate::git;
 use crate::rereview::{CarryFrom, Chain, PriorRun};
 
@@ -119,9 +119,26 @@ pub(super) fn join(cwd: &Path, chain: &mut Chain, prior: Prior, full_every: u32)
         joined,
         incomplete: record.incomplete,
         since,
+        rebased: None,
         carry_from,
         covered: record.covered,
         edited,
     });
     take_ledger(chain, record.ledger, &quiet);
+}
+
+/// Moves the round `chain` was just built on over the rebase it was carried over: its commits are
+/// read from `rebased.to` on, and stand on the new base, while carry-checks still compare with the
+/// head that round read, so what the new base changed counts as changed (realm @nick/craft, node
+/// #1059).
+pub(super) fn over(chain: &mut Chain, rebased: Rebased) {
+    let Some(prior) = chain.prior.as_mut() else {
+        return;
+    };
+    prior.since.clone_from(&rebased.to);
+    prior.carry_from = CarryFrom::Commit(rebased.from.clone());
+    if let Some(covered) = prior.covered.as_mut() {
+        covered.merge_base.clone_from(&rebased.onto);
+    }
+    prior.rebased = Some(rebased);
 }

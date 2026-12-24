@@ -14,9 +14,11 @@ use crate::ledger::LedgerRow;
 
 pub mod cover;
 pub mod depth;
+pub(crate) mod rebase;
 
 pub use cover::Covered;
 pub use depth::Depth;
+pub use rebase::Rebased;
 
 /// The round record's format; a record of another format is not read as a round.
 const ROUND_VERSION: u32 = 1;

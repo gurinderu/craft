@@ -155,10 +155,11 @@ fn untouched(ask: &Task) -> BTreeSet<usize> {
 /// The findings to ask about, each by its place and as the question shows it, and the change to
 /// ask of; `None` when every open finding is judged at once: the round reads the whole diff or what
 /// an INCOMPLETE round left, whose findings may be an earlier round's than its start; it does not
-/// read from where the prior round read or before; the prior round did not read its commit alone
-/// ([`read_its_commit`]); the delta leaves out what a merged trunk brought; the run is below the
-/// repository's top, where a row's path may name another file than the one it means; the change
-/// cannot be shown whole; or fewer than [`ASKED_MIN`] stand in a file that did not change.
+/// read from where the prior round read or before, as after a rebase its chain was carried over;
+/// the prior round did not read its commit alone ([`read_its_commit`]); the delta leaves out
+/// what a merged trunk brought; the run is below the repository's top, where a row's path may name
+/// another file than the one it means; the change cannot be shown whole; or fewer than
+/// [`ASKED_MIN`] stand in a file that did not change.
 fn ask(ctx: &PromptContext, chain: &Chain, diff: &Diff) -> Option<(Vec<(usize, Value)>, String)> {
     let prior = chain.prior.as_ref().filter(|p| !p.incomplete)?;
     if ctx.re_review != ReScope::Fixes || chain.period > 0 || chain.unchanged.is_some() {

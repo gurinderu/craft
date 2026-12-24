@@ -109,6 +109,7 @@ fn nothing_to_compare_with_is_no_shadow_and_each_hold_is_said() {
             release: true,
             periodic: true,
             dirty: true,
+            rebased: true,
             delta: &[],
         },
     );
@@ -118,6 +119,7 @@ fn nothing_to_compare_with_is_no_shadow_and_each_hold_is_said() {
         "release",
         "fullEvery",
         "uncommitted",
+        "carried over a rebase",
     ] {
         assert!(held.contains(want), "{want}: {held}");
     }

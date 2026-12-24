@@ -24,6 +24,7 @@ mod covered;
 mod dropped;
 pub mod interrupted;
 mod judge;
+mod rebased;
 mod red_team;
 mod reverify;
 mod start;
@@ -35,6 +36,7 @@ pub use carry::{ledger, resolved_note};
 pub(crate) use covered::live_repeat;
 pub use dropped::{NotCarried, Unread};
 pub use judge::{hold_deferrals, judge, tasks};
+pub(crate) use rebased::{exit as rebased_exit, said as rebased_said};
 pub use red_team::{take as take_attacks, tasks as attack_tasks};
 pub(crate) use reverify::{take as reverify, take_unjudged};
 pub use start::{Asked, begin, scope};
@@ -147,6 +149,11 @@ pub struct PriorRun {
     /// incomplete round's lenses read from, so what it never finished is read again.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub since: String,
+    /// The rebase this run carried the chain over: reading starts at the commit that took that
+    /// round's head's place, while what stood around a finding is still told by the head itself
+    /// (realm @nick/craft, node #1059).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rebased: Option<crate::chain::Rebased>,
     /// Where carry-checks compare against: [`CarryFrom::FollowRead`] by default, a preserved commit
     /// across an incomplete re-scan, or [`CarryFrom::Uncheckable`] when no checkable base covers
     /// the unreviewed range.

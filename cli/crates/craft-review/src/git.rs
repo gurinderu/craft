@@ -711,6 +711,7 @@ pub(crate) fn changed(
 }
 
 pub mod across;
+pub(crate) mod patch;
 pub mod warm;
 
 #[cfg(test)]

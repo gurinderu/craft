@@ -1,0 +1,94 @@
+//! Over a carried chain, whether the code around an earlier finding changed is asked of the commit
+//! the old round really read, so an edit that came with the new base counts as one (realm
+//! @nick/craft, node #1059).
+#![expect(
+    clippy::unwrap_used,
+    clippy::indexing_slicing,
+    reason = "the helpers of these tests fail loudly, like the tests they serve"
+)]
+
+mod common;
+
+use std::path::Path;
+
+use common::moved::rebased_over;
+use common::rebased::{Stop, stopped};
+use common::rounds::{adjudicators, at, commit, ended_at_once, link_of, repo, round_one};
+use common::{assert_contains_all, ids, prompt_of};
+use craft_review::step;
+use serde_json::{Value, json};
+
+/// A branch over a file the trunk can edit without a conflict, reviewed, then round 1's findings
+/// rewritten by `edit`; its head.
+fn reviewed(repo: &Path, runs: &Path, edit: &dyn Fn(&mut Value)) -> String {
+    let head = round_one(repo, runs);
+    let mut link = link_of(&runs.join("r1"));
+    for row in link["ledger"].as_array_mut().unwrap() {
+        edit(row);
+    }
+    std::fs::write(runs.join("r1/round.json"), link.to_string()).unwrap();
+    head
+}
+
+fn rejected(row: &mut Value) {
+    row["disposition"] = json!("rejected");
+}
+
+fn covered(row: &mut Value) {
+    row["disposition"] = json!("covered");
+    row["file"] = json!("src/other.rs");
+    row["coveredBy"] = json!("rule-1");
+    row["ruleBasis"] = json!("digest");
+}
+
+#[test]
+fn a_dismissed_finding_is_checked_against_the_commit_the_old_round_read() {
+    let (repo, runs) = (repo(), tempfile::tempdir().unwrap());
+    let d = repo.path();
+    let r1 = reviewed(d, runs.path(), &rejected);
+    let image = rebased_over(d, "src/other.rs", "pub fn g() -> bool { true }\n");
+    let s = step::start(&at(d, runs.path(), "r2")).unwrap();
+    assert_eq!(ids(&s), ["carry-0", "carry-1"]);
+    let prompt = prompt_of(&s["tasks"][0]);
+    // Two dots: the old head's own tree, not where it and HEAD meet, whose diff would show the
+    // branch's old commits too and hide a change taken back since.
+    assert_contains_all(
+        &prompt,
+        &[&format!("git diff '{r1}'..HEAD -- 'src/lib.rs'")],
+    );
+    assert!(!prompt.contains(&image), "{prompt}");
+}
+
+/// A rule's cover holds with no judge only while its file is as the old round read it: an edit the
+/// new base brought ends that, though no commit of the branch touched the file.
+#[test]
+fn a_cover_whose_file_the_new_base_changed_is_judged() {
+    for (file, judged) in [("src/other.rs", 2), ("notes.txt", 0)] {
+        let (repo, runs) = (repo(), tempfile::tempdir().unwrap());
+        let d = repo.path();
+        reviewed(d, runs.path(), &covered);
+        rebased_over(d, file, "pub fn g() -> bool { true }\n");
+        let s = step::start(&at(d, runs.path(), "r2")).unwrap();
+        if judged == 0 {
+            ended_at_once(&s);
+        } else {
+            assert_eq!(adjudicators(&s), judged, "{file}: {s}");
+        }
+    }
+}
+
+/// A carried round that stops leaves a link the next round builds on; what stands between the old
+/// head and the new history no commit of it covers, so a dismissed finding is judged, not retired.
+#[test]
+fn a_carried_round_that_stops_leaves_its_findings_to_judges() {
+    let (repo, runs) = (repo(), tempfile::tempdir().unwrap());
+    let d = repo.path();
+    reviewed(d, runs.path(), &rejected);
+    let image = rebased_over(d, "src/other.rs", "pub fn g() -> bool { true }\n");
+    commit(d, "src/lib.rs", "pub fn f() -> u8 { 0 }\n");
+    stopped(d, runs.path(), "r2", false, false, Stop::Killed);
+    let link = link_of(&runs.path().join("r2"));
+    assert_eq!((&link["round"], &link["from"]), (&json!(2), &json!(image)));
+    let s = step::start(&at(d, runs.path(), "r3")).unwrap();
+    assert_eq!(ids(&s), ["scout-rust", "adjudicate-0", "adjudicate-1"]);
+}

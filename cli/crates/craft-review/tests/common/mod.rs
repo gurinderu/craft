@@ -16,6 +16,7 @@ pub mod consumers;
 pub mod exe;
 pub mod flag;
 pub mod markdown;
+pub mod moved;
 pub mod periodic;
 pub mod post;
 pub mod pr_gh;
