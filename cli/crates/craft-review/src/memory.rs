@@ -80,7 +80,8 @@ pub struct Memory {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub passed: Option<Value>,
     /// The launcher asked for no recall of the run's own (`--no-recall`): the list it passed, if
-    /// any, is the whole recall. Absent in a state written before it.
+    /// any, is the whole recall, unless it says that one was degraded. Absent in a state written
+    /// before it.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub no_recall: bool,
     pub decisions: Vec<PriorDecision>,

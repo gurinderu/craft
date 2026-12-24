@@ -81,13 +81,23 @@ pub(super) fn repeats_covered(f: &Value, rules: &[&PriorDecision], chain: &Chain
 }
 
 impl Memory {
-    /// Whether the run has the records a cover is settled by: its own recall was due — among
-    /// `tasks`, whatever came of it —, or the list it was passed is the launcher's whole recall. A
-    /// run that ended before its scouts asked for no recall, and a list passed to add to one is not
-    /// all there is to know (realm @nick/craft, node #1059).
-    pub(crate) fn settles_covers(&self, tasks: &[Task]) -> bool {
+    /// Whether a run that `ended` before its lenses settles covers: its own recall was due — among
+    /// `tasks`, whatever came of it —, or the list it was passed is the launcher's whole recall. One
+    /// that ended before its scouts asked for no recall, and a list passed to add to one, or that its
+    /// launcher says is not whole, is not all there is to know. A run that goes on to its lenses
+    /// always does, by the records it has: a cover none of them holds is no reason to approve (realm
+    /// @nick/craft, node #1059).
+    pub(crate) fn settles_covers(&self, ended: bool, tasks: &[Task]) -> bool {
         let due = |t: &Task| matches!(t.kind, TaskKind::Recall { .. });
-        tasks.iter().any(due) || (self.no_recall && self.passed.is_some())
+        !ended || tasks.iter().any(due) || self.given_whole()
+    }
+
+    /// Whether the launcher gave its whole recall: a list that could be read, with no recall of the
+    /// run's own asked and nothing said of the launcher's having missed some of the store.
+    fn given_whole(&self) -> bool {
+        self.no_recall
+            && self.passed.as_ref().is_some_and(Value::is_array)
+            && self.source.recall_degraded.is_none()
     }
 
     /// Settles each prior carried as covered once the recall is in: held under its rule, set

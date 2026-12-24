@@ -82,10 +82,11 @@ fn waits(run: &mut RunState, profiles: &[Profile]) -> Result<bool, Error> {
 }
 
 /// Settles the priors a rule covered by the records the run has, while its scouts' tasks are still
-/// in hand; without the records to settle them by ([`Memory::settles_covers`]), each cover stands as
-/// the prior round left it (realm @nick/craft, node #1059).
+/// in hand; in a run that ended before them with no records to settle covers by
+/// ([`Memory::settles_covers`]), each stands as the prior round left it (realm @nick/craft, node
+/// #1059).
 pub(crate) fn hold_covers(run: &mut RunState) {
-    if run.memory.settles_covers(&run.tasks) {
+    if run.memory.settles_covers(run.exit.is_some(), &run.tasks) {
         let covered = run.memory.hold_covered(&mut run.chain);
         run.notes.extend(covered);
     }
