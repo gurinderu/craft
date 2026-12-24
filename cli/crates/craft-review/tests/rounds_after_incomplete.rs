@@ -206,15 +206,20 @@ fn a_lost_verifier_is_asked_again_and_no_lens_is() {
 
 #[test]
 fn a_narrowed_round_never_approves() {
-    let (repo, runs) = (branch(), tempfile::tempdir().unwrap());
-    incomplete(repo.path(), runs.path(), |_| ());
-    let done = round(&at(repo.path(), runs.path(), "r2"), &[], &[]);
-    assert_eq!(done["verdict"], json!("Warning"), "{done}");
-    let line = done["line"].as_str().unwrap();
-    assert!(
-        line.contains("some of whose lenses were not sent over what that round had read"),
-        "{line}"
-    );
+    for light in [false, true] {
+        let (repo, runs) = (branch(), tempfile::tempdir().unwrap());
+        incomplete(repo.path(), runs.path(), |o| o.light = light);
+        let mut asked = at(repo.path(), runs.path(), "r2");
+        asked.light = light;
+        let done = round(&asked, &[], &[]);
+        assert_eq!(done["verdict"], json!("Warning"), "{done}");
+        let line = done["line"].as_str().unwrap();
+        assert!(
+            line.contains("some of whose lenses were not sent over what that round had read"),
+            "{line}"
+        );
+        assert_eq!(line.contains("(`fresh`, `depth=full`)"), light, "{line}");
+    }
 }
 
 #[test]

@@ -52,8 +52,10 @@ pub(super) fn reason(state: &RunState, uncapped: &str) -> Option<String> {
         ));
     }
     let how = if state.rounds.narrow.narrowed() {
-        "Approve comes only from a round every lens of which read the whole diff (`fresh`)"
-            .to_owned()
+        format!(
+            "Approve comes only from a round every lens of which read the whole diff (`fresh`{})",
+            if state.light { ", `depth=full`" } else { "" }
+        )
     } else if state.chain.lightened {
         format!("for a {}", super::light::PERIODIC_FULL)
     } else {
