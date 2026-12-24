@@ -253,3 +253,7 @@ mod tests;
 #[cfg(test)]
 #[path = "judge_rows_tests.rs"]
 mod rows;
+
+#[cfg(test)]
+#[path = "judge_pi_tests.rs"]
+mod pi_runs;

@@ -230,7 +230,7 @@ fn the_usage_limit_and_a_missing_login_are_read_before_it() {
     assert_eq!(
         stop(
             Pi,
-            &quit("", "You've hit your usage limit", &[PI_402.into()])
+            &quit("You've hit your usage limit", "", &[PI_402.into()])
         ),
         None
     );

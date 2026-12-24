@@ -443,7 +443,8 @@ a header field from a diagnostic line, and `src/proxy/markup.rs` finds where the
 through a stand-in pi process, its `pi_excerpts.rs` an answer after an HTML excerpt and a
 response opening as a page or status, `tests/host_cli_spawn/pi_lifecycle.rs` pi's own
 lifecycle events alone or beside a page, and `tests/host_cli_spawn/pi_failures.rs` what a failed
-run hands on. `cli/bin/craft/tests/run_pi_pages.rs` checks that no page reaches an event, the
+run hands on. `cli/bin/craft/src/run/preflight/judge_pi_tests.rs` reads such runs as the probe and
+a task do, and `cli/bin/craft/tests/run_pi_pages.rs` checks that no page reaches an event, the
 state or a saved attempt.
 
 `cli/` is a Cargo workspace for `craft review`, designed so the binary decides a review's work and
