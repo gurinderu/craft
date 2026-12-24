@@ -31,6 +31,8 @@ fn said(verdicts: &[(usize, &str)]) -> Value {
 fn after_fix(repo: &Path, runs: &Path, file: &str) -> Value {
     round_one(repo, runs);
     commit(repo, file, ELSEWHERE);
+    // An empty directory is no file git leaves out of the change.
+    std::fs::create_dir(repo.join("empty")).unwrap();
     step::start(&at(repo, runs, "r2")).unwrap()
 }
 

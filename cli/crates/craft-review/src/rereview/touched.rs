@@ -195,7 +195,7 @@ fn ask(ctx: &PromptContext, chain: &Chain, diff: &Diff) -> Option<(Vec<(usize, V
 /// stand on what no commit holds, and the delta does not show it gone.
 fn read_its_commit(prior: &PriorRun, chain: &Chain) -> bool {
     let covered = prior.covered.as_ref().filter(|c| !c.dirty);
-    covered.is_some_and(|c| !c.untracked.is_empty() && c.untracked == chain.untracked)
+    covered.is_some_and(|c| c.untracked == chain.untracked)
 }
 
 /// Those of `quiet` a question shows whole, each with what it shows: the first [`ASKED_MAX`]
@@ -244,7 +244,7 @@ fn askable(p: &PriorFinding) -> bool {
 fn in_unchanged_files(cwd: &Path, from: &str, open: &[(usize, &str)]) -> Option<Vec<usize>> {
     let top = git::toplevel(cwd).ok()?;
     let root = top.to_string_lossy();
-    let others = ["ls-files", "--others", "--exclude-standard", "--directory"];
+    let others = ["ls-files", "--others", "--exclude-standard"];
     if !git::git_bytes(&top, &others).ok()?.is_empty() {
         return None;
     }
