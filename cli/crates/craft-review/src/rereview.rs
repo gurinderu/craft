@@ -4,10 +4,11 @@
 //! `integrations/shared/review-adjudicate-priors.mjs`, `integrations/shared/review-reconcile-priors.mjs`, `integrations/shared/review-ledger.mjs`):
 //! a run of a branch builds on its newest earlier round ([`crate::chain`]); its lenses review the
 //! fix commits since that round's head, or the whole diff again every `fullEvery`-th round; each
-//! finding that round left open is adjudicated again; a lens finding repeating a still-live prior
-//! is absorbed into it rather than reported twice; a Critical or High prior adjudicated resolved
-//! is attacked by a red team before the lenses run; and its ledger carries every live finding, the
-//! author's settled ones and the tombstones of resolved ones to the next round.
+//! finding that round left open is adjudicated again, or carried open as it stands when those
+//! commits plainly could not have touched it ([`touched`]); a lens finding repeating a still-live
+//! prior is absorbed into it rather than reported twice; a Critical or High prior adjudicated
+//! resolved is attacked by a red team before the lenses run; and its ledger carries every live
+//! finding, the author's settled ones and the tombstones of resolved ones to the next round.
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -80,8 +81,8 @@ pub enum Fate {
 pub struct PriorFinding {
     pub row: LedgerRow,
     pub fate: Fate,
-    /// Its adjudicator answered this round, or its file did not change since the last one read it,
-    /// so its line is where the defect sits now.
+    /// Its adjudicator placed it this round, so its line is where the defect sits now; false for
+    /// one carried without an adjudicator.
     #[serde(default)]
     pub located: bool,
     /// The record a memory judge says its code goes against (`memoryContradicts`), when one does.

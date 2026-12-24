@@ -110,10 +110,14 @@ fn a_carried_finding_is_judged_once_a_later_fix_touches_it() {
     assert_eq!(adjudicators(&s), 0, "{s}");
     let done = drive(&r2, s, &[]);
     assert_eq!(done["reReview"]["stillOpen"], json!(2), "{done}");
-    commit(repo.path(), "src/lib.rs", "pub fn f() -> u8 { 0 }\n");
+    commit(repo.path(), "src/other.rs", "pub fn g() -> u8 { 8 }\n");
     let s = step::start(&at(repo.path(), runs.path(), "r3")).unwrap();
+    assert_eq!(ids(&s), ["scout-rust", ASK], "asked again of the next fix");
+    drive(&runs.path().join("r3"), s, &[]);
+    commit(repo.path(), "src/lib.rs", "pub fn f() -> u8 { 0 }\n");
+    let s = step::start(&at(repo.path(), runs.path(), "r4")).unwrap();
     assert_eq!(ids(&s), ["scout-rust", "adjudicate-0", "adjudicate-1"]);
-    let done = drive(&runs.path().join("r3"), s, &[]);
+    let done = drive(&runs.path().join("r4"), s, &[]);
     assert_eq!(done["reReview"].get("untouched"), None, "{done}");
 }
 
@@ -170,6 +174,92 @@ fn a_file_the_merged_trunk_changed_is_judged() {
     assert_eq!(adjudicators(&s), 2, "{:?}", ids(&s));
 }
 
+/// Asserts round `name` asks nothing and gives both open findings their adjudicators.
+#[expect(clippy::unwrap_used, reason = "test helper fails loudly")]
+#[track_caller]
+fn judges_both(repo: &Path, runs: &Path, name: &str) {
+    let s = step::start(&at(repo, runs, name)).unwrap();
+    assert_eq!(adjudicators(&s), 2, "{name}: {:?}", ids(&s));
+    assert!(!ids(&s).contains(&ASK.to_owned()), "{name}");
+}
+
+/// The delta leaves out what the merged trunk brought, so over it nothing can be ruled untouched:
+/// here the trunk changed what the findings' code uses, in another file.
+#[test]
+fn a_round_across_a_merged_trunk_judges_every_finding() {
+    let (repo, runs) = (repo(), tempfile::tempdir().unwrap());
+    let d = repo.path();
+    round_one(d, runs.path());
+    git(d, &["checkout", "-q", "--detach", "origin/main"]);
+    commit(d, "src/other.rs", "pub fn g() -> bool { true }\n");
+    git(d, &["update-ref", "refs/remotes/origin/main", "HEAD"]);
+    git(d, &["checkout", "-q", "main"]);
+    git(d, &["merge", "-q", "--no-ff", "-m", "merge", "origin/main"]);
+    std::fs::write(d.join("src/third.rs"), ELSEWHERE).unwrap();
+    git(d, &["add", "."]);
+    git(d, &["commit", "-qm", "fix"]);
+    judges_both(d, runs.path(), "r2");
+}
+
+/// What the prior round read is not its commit, so the file standing as the commit has it says
+/// nothing of the code the finding was found in.
+#[test]
+fn a_round_after_one_over_uncommitted_edits_judges_every_finding() {
+    let (repo, runs) = (repo(), tempfile::tempdir().unwrap());
+    let d = repo.path();
+    std::fs::write(d.join("src/lib.rs"), "pub fn f() -> u8 { 9 }\n").unwrap();
+    round_one(d, runs.path());
+    git(d, &["checkout", "-q", "--", "src/lib.rs"]);
+    commit(d, "src/other.rs", ELSEWHERE);
+    judges_both(d, runs.path(), "r2");
+}
+
+#[test]
+fn a_round_after_one_that_does_not_say_what_it_covered_judges_every_finding() {
+    let (repo, runs) = (repo(), tempfile::tempdir().unwrap());
+    round_one(repo.path(), runs.path());
+    let mut link = link_of(&runs.path().join("r1"));
+    assert!(link.as_object_mut().unwrap().remove("covered").is_some());
+    std::fs::write(runs.path().join("r1/round.json"), link.to_string()).unwrap();
+    commit(repo.path(), "src/other.rs", ELSEWHERE);
+    judges_both(repo.path(), runs.path(), "r2");
+}
+
+/// The delta names no file git does not track: neither one there now, nor one the prior round read
+/// beside its commit.
+#[test]
+fn an_untracked_file_at_either_round_judges_every_finding() {
+    for (what, before, now) in [
+        ("new", false, true),
+        ("gone", true, false),
+        ("both", true, true),
+    ] {
+        let (repo, runs) = (repo(), tempfile::tempdir().unwrap());
+        let (d, new) = (repo.path(), repo.path().join("src/new.rs"));
+        if before {
+            std::fs::write(&new, ELSEWHERE).unwrap();
+        }
+        round_one(d, runs.path());
+        if now && !before {
+            std::fs::write(&new, ELSEWHERE).unwrap();
+        } else if !now {
+            std::fs::remove_file(&new).unwrap();
+        }
+        commit(d, "src/other.rs", ELSEWHERE);
+        judges_both(d, runs.path(), what);
+    }
+}
+
+/// A run started below the repository's top tells its agents to name files from there, so a row's
+/// path may be another file's than the one it names from the top.
+#[test]
+fn a_run_below_the_top_judges_every_finding() {
+    let (repo, runs) = (repo(), tempfile::tempdir().unwrap());
+    round_one(repo.path(), runs.path());
+    commit(repo.path(), "src/other.rs", ELSEWHERE);
+    judges_both(&repo.path().join("src"), runs.path(), "r2");
+}
+
 #[test]
 fn a_whole_diff_round_judges_every_finding() {
     let (repo, runs) = (repo(), tempfile::tempdir().unwrap());
@@ -217,7 +307,10 @@ fn a_selection_that_gives_no_answer_leaves_every_finding_to_its_judge() {
         let done = drive(&r2, s, &[]);
         assert_contains_all(
             &report(&done),
-            &["which open findings the fixes could have touched gave no valid answer"],
+            &[
+                "which open findings the fixes could have touched gave no valid answer",
+                "each of the 2 was sent to its own adjudicator",
+            ],
         );
         assert_eq!(done["reReview"].get("untouched"), None);
     }

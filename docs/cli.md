@@ -40,9 +40,11 @@ uncommitted edit included. When two or more others were checked and stand in fil
 agent reads the change and names the ones it could have touched; only a finding it plainly calls untouched goes
 without a judge. That one stays open as it was, counts in the verdict, and is named in the report and the record
 (`reReview.untouched`); a later round that touches it, or reads the whole diff, judges it again. Any doubt — no clear
-answer, a change too long to show whole, a finding its last judge could not settle, a prior round that ended
-INCOMPLETE — sends the findings to their judges. Every `--full-every`-th round (default 3) reads the whole diff again
-instead, and judges every open finding. With `--full-every` of 2 or more, after a
+answer, a change or a finding too long to show whole, a finding its last judge could not settle — sends the findings
+to their judges. So does every round the change shown may not tell the whole of: one across a merge of the trunk, one
+beside a file git does not track, one started below the repository's top, and one after a round that ended
+INCOMPLETE, read uncommitted edits, had other untracked files beside it, or does not say what it covered. Every
+`--full-every`-th round (default 3) reads the whole diff again instead, and judges every open finding. With `--full-every` of 2 or more, after a
 round that finished and with commits since its head, that re-read runs at light depth whatever `--depth` asks, and
 when full depth was asked its report and record (`reReview.lightened`) say so. Otherwise the round keeps the depth
 asked: with `--full-every 1`, after an unfinished round, over uncommitted edits alone, or with a `--delta` that has
