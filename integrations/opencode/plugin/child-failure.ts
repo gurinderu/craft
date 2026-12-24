@@ -37,13 +37,26 @@ function codesOf(body: string | undefined, type: string): string[] {
   return [...new Set(codes)]
 }
 
+/** What `body` opens with past whitespace, byte-order marks, XML prologs and comments; empty when one is never closed. */
+function documentRoot(body: string): string {
+  let rest = body.trimStart()
+  for (;;) {
+    const close = rest.startsWith('<!--') ? '-->' : /^<\?xml/i.test(rest) ? '?>' : undefined
+    if (close === undefined) return rest
+    const at = rest.indexOf(close, 4)
+    if (at < 0) return ''
+    rest = rest.slice(at + close.length).trimStart()
+  }
+}
+
 /**
  * Whether `body` is a page — a proxy's (Cloudflare's challenge, a gateway's 404) answering in the provider's place: after
- * whitespace and a byte-order mark its first character is `<`; JSON never opens so. The binary's `stream::is_page`
- * reads it the same way.
+ * whitespace and a byte-order mark its first character is `<`; JSON never opens so. A document whose root is `<error>` is
+ * the provider's own answer. The binary's `stream::is_page` reads it the same way.
  */
 export function isPage(body: string | undefined): boolean {
-  return /^[\s\uFEFF]*</.test(body ?? '')
+  const text = body ?? ''
+  return /^[\s\uFEFF]*</.test(text) && !/^<error(?![\w.:-])/i.test(documentRoot(text))
 }
 
 /**

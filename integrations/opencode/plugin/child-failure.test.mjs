@@ -35,7 +35,7 @@ test('each case of child-failure-cases.json is the message a child failed so thr
   const { ChildSessionFailed } = await import('./host.ts')
   /** @type {{ type: string, detail: string, side: { status: number, body: string }, message: string }[]} */
   const cases = JSON.parse(await readFile(new URL('./child-failure-cases.json', import.meta.url), 'utf8'))
-  assert.equal(cases.length, 12)
+  assert.equal(cases.length, 14)
   for (const c of cases) assert.equal(new ChildSessionFailed(c.type, c.detail, c.side).message, c.message)
 })
 
@@ -57,4 +57,29 @@ test('a body that is an HTML page is marked page in the kind', () => {
     assert.equal(isPage(body), true, JSON.stringify(body))
   for (const body of ['', '  ', '\uFEFF{"a":1}', 'text <html>']) assert.equal(isPage(body), false, JSON.stringify(body))
   assert.equal(isPage(undefined), false)
+})
+
+// A document whose root is <error> is the provider's own answer, as the binary's `stream::is_page` reads it; many
+// comments before a page are read in linear time.
+test('an error document is no page, whatever precedes its root', () => {
+  for (const body of [
+    '<error>x</error>',
+    ' \uFEFF<Error code="1"/>',
+    '<?xml version="1.0"?>\n<Error><Code>X</Code></Error>',
+    '<!-- a --> <?xml version="1.0"?><!--\n<html>\n--><ERROR>x</ERROR>',
+    '<error',
+  ])
+    assert.equal(isPage(body), false, JSON.stringify(body))
+  for (const body of [
+    '<errors>x</errors>',
+    '<error-page>x</error-page>',
+    '<?xml version="1.0"?><html><error>x</error></html>',
+    '<!-- a --><html><!-- b --><error>x</error></html>',
+    '<!-- <error>x</error>',
+    '<?xml version="1.0"',
+    '<?xml version="1.0"?>',
+    '<p><error>x</error></p>',
+    '<!-- a -->'.repeat(5000) + '<html>',
+  ])
+    assert.equal(isPage(body), true, JSON.stringify(body.slice(0, 80)))
 })

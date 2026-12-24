@@ -807,9 +807,37 @@ fn a_status_and_a_colon_is_read_but_for_a_lasting_one_that_counts() {
     assert_eq!(leading_status("402: 5 failed requests"), None);
 }
 
-/// An error document is the provider's own answer, not a proxy's page.
+/// An `<error>` document is the provider's own answer, not a proxy's page, whatever precedes its
+/// root; the same preamble before an HTML document is the page's.
 #[test]
-fn codex_s_402_with_an_xml_error_is_the_provider_s() {
-    let line = "ERROR: unexpected status 402 Payment Required: <error>Insufficient Balance</error>, url: u";
-    assert_eq!(stop(Codex, &quit(line, "", &[])), Some(said(line)));
+fn codex_s_status_with_an_xml_error_is_the_provider_s() {
+    let codex = |status: &str, body: &str| {
+        quit(
+            &format!("ERROR: unexpected status {status} Reason: {body}, url: u"),
+            "",
+            &[],
+        )
+    };
+    for body in [
+        "<error>x</error>",
+        "\u{feff}<Error>x</Error>",
+        "<?xml version=\"1.0\"?><error>x</error>",
+        "<?xml version=\"1.0\"?>\n<ERROR code=\"1\">x</ERROR>",
+        "<!-- gw --> <error/>",
+        "<!--\ngw\n-->\n<?xml version=\"1.0\"?>\n<error\n>x</error>",
+        "\n<?xml version=\"1.0\"?>\n<error>x</error>",
+    ] {
+        assert!(stop(Codex, &codex("402", body)).is_some(), "{body}");
+        let paced = crate::run::rate::refusal_of(&host(Codex), &Err(codex("429", body)));
+        assert!(paced.is_some(), "{body}");
+    }
+    for body in [
+        "<?xml version=\"1.0\"?><html><error>x</error></html>",
+        "<?xml version=\"1.0\"?>\n<!DOCTYPE html>\n<error>x</error>",
+        "<!--\n<error>x</error>\n-->\n<html>x</html>",
+        "<!-- <error>x</error>",
+        "<errors-page>x</errors-page>",
+    ] {
+        assert_eq!(stop(Codex, &codex("402", body)), None, "{body}");
+    }
 }

@@ -10,7 +10,7 @@ mod hint;
 use std::borrow::Cow;
 use std::sync::LazyLock;
 
-use craft_agent::opencode::stream::{Marks, STATUS_429, is_page};
+use craft_agent::opencode::stream::{Marks, STATUS_429, document_root, is_page, opens_with};
 use craft_agent::pace::Refusal;
 use craft_agent::{AgentError, AgentReply};
 use craft_review::plain;
@@ -99,82 +99,35 @@ pub(super) fn codex_own(line: &str) -> bool {
     CODEX_ERROR.as_ref().is_some_and(|re| re.is_match(line))
 }
 
-enum PreambleStep {
-    /// Line holds only whitespace, XML prologs, and/or HTML comments.
-    Continue,
-    /// Line opens an HTML proxy document (`<html` or `<!doctype`) after optional preamble tokens.
-    Page,
-    /// Line carries non-preamble, non-page diagnostic text.
-    Text,
+/// The proxy page (`<html` or `<!doctype`) that opens in `tail`, the lines after a `codex_own` one,
+/// past its preamble ([`document_root`]); `None` when they open with anything else.
+fn codex_page_tail(tail: &[String]) -> Option<String> {
+    let text = tail.join("\n");
+    let root = document_root(&text);
+    (opens_with(root, "<html") || opens_with(root, "<!doctype")).then(|| root.to_owned())
 }
 
-/// Inspect one line of a potential HTML preamble after a `codex_own` line,
-/// tracking multi-line `<!-- ... -->` comments across lines.
-fn preamble_step(line: &str, in_comment: &mut bool) -> PreambleStep {
-    let mut rest = line;
-    loop {
-        if *in_comment {
-            let Some((_, after)) = rest.split_once("-->") else {
-                return PreambleStep::Continue;
-            };
-            *in_comment = false;
-            rest = after;
-        }
-        rest = rest.trim_start_matches(|c: char| c.is_whitespace() || c == '\u{feff}');
-        if rest.is_empty() {
-            return PreambleStep::Continue;
-        }
-        if let Some(after) = rest.strip_prefix("<!--") {
-            *in_comment = true;
-            rest = after;
-            continue;
-        }
-        if rest
-            .get(..5)
-            .is_some_and(|head| head.eq_ignore_ascii_case("<?xml"))
-        {
-            let Some((_, after)) = rest.split_once("?>") else {
-                return PreambleStep::Text;
-            };
-            rest = after;
-            continue;
-        }
-        let lower = rest.to_ascii_lowercase();
-        return if lower.starts_with("<html") || lower.starts_with("<!doctype") {
-            PreambleStep::Page
-        } else {
-            PreambleStep::Text
-        };
-    }
+/// One of Codex's status lines ([`CODEX_STATUS`]) cut at the provider's body: `unexpected status
+/// <n> <reason>` and what follows its `: `, nothing when the body goes on the next line; the status
+/// alone when no body is set off so.
+fn codex_parts(line: &str) -> Option<(&str, &str)> {
+    let at = CODEX_STATUS.as_ref()?.find(line)?.end();
+    let (status, rest) = line.split_at_checked(at)?;
+    Some(match rest.split_once(": ") {
+        Some((reason, body)) => (line.get(..at + reason.len())?, body),
+        None => line
+            .strip_suffix(':')
+            .map_or((status, rest), |head| (head, "")),
+    })
 }
 
-fn codex_page_tail(tail: &[String]) -> Option<&[String]> {
-    let mut in_comment = false;
-    for (idx, line) in tail.iter().enumerate() {
-        match preamble_step(line, &mut in_comment) {
-            PreambleStep::Continue => {}
-            PreambleStep::Page => return tail.get(idx..),
-            PreambleStep::Text => return None,
-        }
-    }
-    None
-}
-
-/// Whether the provider's body on one of Codex's status lines ([`CODEX_STATUS`]) is markup
-/// ([`is_page`]). Codex trims the body and cuts it at 1000 bytes, so a page that opens with a
-/// comment shows only that on this line (codex-cli 0.179.0, observed). An `<error>` document is
-/// the provider's own answer.
-fn codex_markup(line: &str) -> bool {
-    CODEX_STATUS
-        .as_ref()
-        .and_then(|re| re.find(line))
-        .and_then(|m| line.get(m.end()..)?.split_once(": "))
-        .is_some_and(|(_, body)| {
-            let error = body
-                .get(..6)
-                .is_some_and(|b| b.eq_ignore_ascii_case("<error"));
-            is_page(body) && !error
-        })
+/// Whether the provider's body, opening on one of Codex's status lines and going on in `tail`, is
+/// a page's markup ([`is_page`]). Codex trims the body and cuts it at 1000 bytes, so a page that
+/// opens with a comment shows only that on this line (codex-cli 0.179.0, observed).
+fn codex_markup(line: &str, tail: &[String]) -> bool {
+    codex_parts(line).is_some_and(|(_, body)| {
+        !body.is_empty() && is_page(&format!("{body}\n{}", tail.join("\n")))
+    })
 }
 
 fn finish_codex_chunk(chunk: &[String], own: &mut Vec<(String, bool)>, kept: &mut Vec<String>) {
@@ -193,7 +146,7 @@ fn finish_codex_chunk(chunk: &[String], own: &mut Vec<(String, bool)>, kept: &mu
     let is_page = if page(header) {
         keep(chunk);
         true
-    } else if codex_markup(header) {
+    } else if codex_markup(header, tail) {
         // What the page says before its document opens is the page's too.
         keep(
             tail.iter()
@@ -203,7 +156,7 @@ fn finish_codex_chunk(chunk: &[String], own: &mut Vec<(String, bool)>, kept: &mu
         );
         true
     } else if let Some(page_tail) = codex_page_tail(tail) {
-        keep(page_tail);
+        keep(&[page_tail]);
         true
     } else {
         keep(std::slice::from_ref(header));

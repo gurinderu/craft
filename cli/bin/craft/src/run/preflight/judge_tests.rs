@@ -1407,3 +1407,58 @@ fn a_429_the_host_states_paces_the_run_though_its_body_is_a_page() {
         }
     }
 }
+
+/// A paged 429 yields to a genuine 402 beside it, in either order, and paces beside a server's
+/// fault; a Codex 4xx whose body is an `<error>` document refuses the model.
+#[test]
+fn a_paged_429_yields_to_a_real_402_and_paces_beside_a_500() {
+    let paged = r#"{"type":"error","error":{"message":"m","status":429,"response":{"body":"<html>x</html>"}}}"#;
+    let event = |status: u16| {
+        format!(
+            r#"{{"type":"error","error":{{"message":"no","status":{status},"response":{{"body":"{{}}"}}}}}}"#
+        )
+    };
+    let codex_paged = "ERROR: unexpected status 429 Reason: <html>x</html>";
+    let codex_line = |status: u16| format!("ERROR: unexpected status {status} Reason: no");
+    for (status, stops) in [(402, true), (500, false)] {
+        let (real, line) = (event(status), codex_line(status));
+        for (kind, (outcome, marks)) in [
+            (OpenCode, opencode_said(&format!("{paged}\n{real}"))),
+            (OpenCode, opencode_said(&format!("{real}\n{paged}"))),
+            (
+                Codex,
+                (quit(&format!("{codex_paged}\n{line}"), &[]), Vec::new()),
+            ),
+            (
+                Codex,
+                (quit(&format!("{line}\n{codex_paged}"), &[]), Vec::new()),
+            ),
+        ] {
+            let h = host(kind);
+            assert_eq!(
+                crate::run::outcome::stops(&h, outcome.as_ref().unwrap_err()),
+                stops
+            );
+            assert_eq!(refusal_of(&h, &outcome).is_none(), stops, "{outcome:?}");
+            let got = judged(&h, &outcome, &marks);
+            assert_eq!(
+                matches!(got, Judged::Limit(_)),
+                stops,
+                "{outcome:?}: {got:?}"
+            );
+            assert_eq!(
+                matches!(got, Judged::Said(_)),
+                !stops,
+                "{outcome:?}: {got:?}"
+            );
+        }
+    }
+    let refused = quit(
+        "ERROR: unexpected status 403 Forbidden: <error>x</error>",
+        &[],
+    );
+    assert!(matches!(
+        judged(&host(Codex), &refused, &[]),
+        Judged::Refused(_)
+    ));
+}

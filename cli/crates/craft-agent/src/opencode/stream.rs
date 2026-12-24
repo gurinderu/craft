@@ -56,13 +56,48 @@ pub struct Marks {
     pub page: bool,
 }
 
+/// `text` past its leading whitespace and byte-order marks.
+fn unspaced(text: &str) -> &str {
+    text.trim_start_matches(|c: char| c.is_whitespace() || c == '\u{feff}')
+}
+
+/// What `body` opens with once whitespace, byte-order marks, XML prologs and comments are passed
+/// over: its root element, when it is a document; empty when one of them is never closed.
+#[must_use]
+pub fn document_root(body: &str) -> &str {
+    let mut rest = unspaced(body);
+    loop {
+        let close = if rest.starts_with("<!--") {
+            "-->"
+        } else if opens_with(rest, "<?xml") {
+            "?>"
+        } else {
+            return rest;
+        };
+        let after = rest.get(4..).and_then(|r| r.split_once(close));
+        rest = after.map_or("", |(_, r)| unspaced(r));
+    }
+}
+
+/// Whether `text` opens with `tag`, whatever its case.
+#[must_use]
+pub fn opens_with(text: &str, tag: &str) -> bool {
+    text.get(..tag.len())
+        .is_some_and(|head| head.eq_ignore_ascii_case(tag))
+}
+
 /// Whether `body`, a provider's answer, is a page: after whitespace and a byte-order mark, its
 /// first character is `<` — any markup, an XML prolog or a comment first among them; a JSON body
-/// never opens so. The opencode plugin's `isPage` reads it the same way.
+/// never opens so — and its root ([`document_root`]) is no `<error>`, which is the provider's own
+/// answer. The opencode plugin's `isPage` reads it the same way.
 #[must_use]
 pub fn is_page(body: &str) -> bool {
-    body.trim_start_matches(|c: char| c.is_whitespace() || c == '\u{feff}')
-        .starts_with('<')
+    let root = document_root(body);
+    let error = opens_with(root, "<error")
+        && !root.get(6..).is_some_and(|after| {
+            after.starts_with(|c: char| c.is_ascii_alphanumeric() || "-_.:".contains(c))
+        });
+    !error && unspaced(body).starts_with('<')
 }
 
 /// A step's text parts by id: a part printed again replaces its earlier text.
