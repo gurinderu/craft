@@ -13,7 +13,7 @@ use crate::finished;
 use crate::gate;
 use crate::handoff;
 use crate::memory::Memory;
-use crate::phases::settle_memory;
+use crate::phases::{hold_covers, settle_memory};
 use crate::profile::Profile;
 use crate::prompts::{PromptContext, ReScope, SPEC_MAX};
 use crate::publish::{self, PostSetup, Publish};
@@ -81,18 +81,29 @@ pub enum StepError {
     PrHead(String),
     /// `--delta` over a base at or before where the branch leaves origin's default branch:
     /// the round would review the whole branch with no earlier review behind it, yet never approve
-    /// (realm @nick/craft, node #523).
+    /// (realm @nick/craft, node #523). `uncarried` says why the branch's chain was not carried over
+    /// a rewrite or past a restart marker, when it was not: the base given may be the reviewed commit
+    /// already (node #1059).
     #[error(
         "--delta reviews only the fix commits since an earlier review, but the base {base} reaches \
          back to {point}, where this branch leaves {trunk}: the round would review the whole branch \
          with no earlier review behind it, and its verdict could never be Approve. Give --base the \
-         commit an earlier review reviewed, or drop --delta for a full review"
+         commit an earlier review reviewed, or drop --delta for a full review{}",
+        not_carried(.uncarried.as_deref())
     )]
     DeltaOverBranch {
         base: String,
         point: String,
         trunk: String,
+        uncarried: Option<String>,
     },
+}
+
+/// What a refused delta adds of the `why` its branch's chain was not carried over.
+fn not_carried(why: Option<&str>) -> String {
+    why.map_or_default(|why| {
+        format!("; the chain of the branch's earlier rounds was not carried over: {why}")
+    })
 }
 
 /// Opens a run in `opts.run_dir` and hands out its first tasks.
@@ -123,8 +134,8 @@ pub fn start(opts: &StartOptions) -> Result<Value, Error> {
     let pr_note = chain.worktree.clone().into_iter().chain(pr_note);
     let resolved = resolve_scope(&cwd, &mut chain, branch_diff, opts)?;
     let (diff, re_review) = (resolved.diff, resolved.re_review);
-    let shadow = crate::read::shadow::of_chain(&mut chain, opts.full_every, &diff, re_review);
-    refuse_delta_over_branch(&cwd, opts.delta, re_review, &diff)?;
+    let shadow = crate::read::shadow::of_chain(&mut chain, &diff, re_review);
+    refuse_delta_over_branch(&cwd, opts.delta, re_review, &diff, &chain)?;
     let diff = open::across(&cwd, (opts.delta, re_review), diff, scope.as_deref())?;
     let (spec, recall_paths, recall_base) = resolved.recall.finalize(&diff);
     let (tracks, uncovered, runbooks) = tracks_of(&cwd, &diff, &profiles);
@@ -330,8 +341,11 @@ fn resolve_scope(
 ) -> Result<ResolvedScope, Error> {
     let delta_base = opts.delta && opts.base.is_some();
     let on_trunk = at_or_before_trunk(cwd, &branch_diff.merge_base);
+    // The commit a rebase set off the branch meets it where the old branch began, but the chain was
+    // carried over to the commit that took its place (realm @nick/craft, node #1059).
+    let carried = chain.prior.as_ref().is_some_and(|p| p.rebased.is_some());
     let narrow_delta = delta_base
-        && !on_trunk
+        && (carried || !on_trunk)
         && !is_other_branch_ref(cwd, &branch_diff.base, chain.branch.as_deref());
     let branch_base = branch_diff.merge_base.clone();
     let kept = RecallInputs::Kept {
@@ -409,9 +423,12 @@ fn prepare_or_end(
 /// re-reviews; a runbook the signal could not read holds a run that would end with nothing to
 /// review at Warning: what went unread is no approval. A run with nothing changed since the round
 /// it builds on ends at that round's verdict instead, at most Warning (realm @nick/craft, node
-/// #1054).
+/// #1054); one with nothing but a rebase since judges the open findings alone (node #1059).
 fn coverage_exit(run: &RunState, profiles: &[Profile], based: bool) -> Option<coverage::Exit> {
     if let Some(exit) = rereview::unchanged::exit(&run.chain) {
+        return Some(exit);
+    }
+    if let Some(exit) = rereview::rebased_exit(run) {
         return Some(exit);
     }
     let exit = coverage::exit(
@@ -505,6 +522,7 @@ fn first_step(dir: &Path, run: &mut RunState) -> Result<Value, Error> {
             // as it left them (realm @nick/craft, node #1054).
             crate::phases::finish(dir, run)?;
         } else if run.exit.is_some() {
+            hold_covers(run);
             settle_memory(dir, run)?;
         } else {
             // No scout to wait on: the reviewer's allowed list names no lens of any part (realm

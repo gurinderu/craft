@@ -58,9 +58,11 @@ pub(crate) fn step(dir: &Path, run: &RunState, verdict: &str) -> Value {
 /// and a stopped run's record name too: a run stopped and resumed files a record per part, each
 /// saying the round it stood in, not a first review's.
 pub(crate) fn name_chain(step: &mut Value, run: &RunState) {
-    // A round nothing changed before read no fixes: its verdict is the whole chain's.
     let less = run.context.re_review.is_delta(run.delta) || run.rounds.narrow.narrowed();
-    let delta = less && run.chain.unchanged.is_none();
+    // A round nothing changed before read no fixes: its verdict is the whole chain's, but where the
+    // round it takes it from gave it over fixes with nothing in them for a lens.
+    let unchanged = run.chain.unchanged.as_ref();
+    let delta = unchanged.map_or(less, |u| u.of_fixes);
     let chain = json!({
         "round": run.chain.round.max(1), "lensScope": if delta { "delta" } else { "full" },
         "head": run.diff.head, "base": base(run), "path": run.context.scope,
@@ -148,6 +150,10 @@ fn re_review(run: &RunState) -> Value {
         }
         if c.prior.as_ref().is_some_and(|p| p.incomplete) {
             obj.insert("priorIncomplete".into(), json!(true));
+        }
+        // The chain was carried over a rebase (realm @nick/craft, node #1059).
+        if let Some(r) = c.prior.as_ref().and_then(|p| p.rebased.as_ref()) {
+            obj.insert("rebased".into(), json!(r));
         }
         // Nothing changed since the prior round: no lens ran, its verdict stood (realm
         // @nick/craft, node #1054).

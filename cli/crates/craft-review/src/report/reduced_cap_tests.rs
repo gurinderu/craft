@@ -182,6 +182,7 @@ fn a_round_that_read_nothing_softens_no_verdict_and_gives_no_approve() {
                 round: 1,
                 head: "def".into(),
                 verdict: prior.into(),
+                of_fixes: false,
                 gaps: Vec::new(),
             });
             s.exit = crate::rereview::unchanged::exit(&s.chain);

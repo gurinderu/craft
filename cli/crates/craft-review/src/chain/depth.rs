@@ -127,6 +127,19 @@ impl Depth {
         self
     }
 
+    /// This depth asked of the lenses' reading alone, by what the caller names: how closely, and
+    /// by which lenses. Left out is what a round with nothing but a rebase never has (the gate, its
+    /// mutants), what an earlier round could not get, and by what else it read (realm @nick/craft,
+    /// node #1059).
+    pub(crate) fn of_reading(mut self) -> Self {
+        self.gate = false;
+        self.mutants = 0;
+        self.sources = false;
+        self.graph = false;
+        self.same.retain(|how, _| how == LENSES);
+        self
+    }
+
     /// The depth of a round that read at this one and leaned on lens reads made at `before`: the
     /// weaker of the two, but for what [`Self::of_lenses`] leaves to the round itself.
     pub(crate) fn leaning_on(self, before: &Self) -> Self {

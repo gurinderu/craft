@@ -14,9 +14,11 @@ use crate::ledger::LedgerRow;
 
 pub mod cover;
 pub mod depth;
+pub(crate) mod rebase;
 
 pub use cover::Covered;
 pub use depth::Depth;
+pub use rebase::Rebased;
 
 /// The round record's format; a record of another format is not read as a round.
 const ROUND_VERSION: u32 = 1;
@@ -66,8 +68,10 @@ pub struct RoundRecord {
     /// again from here. Empty when it read the whole branch, or in a complete run's record.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub from: String,
-    /// In an incomplete re-scan's record, the prior commit carry-checks compare against when
-    /// [`Self::from`] is empty or narrower than the prior round's base. Empty otherwise.
+    /// The commit the next round's carry-checks compare against, when not where it reads from: in
+    /// an incomplete re-scan's record, the prior commit when [`Self::from`] is empty or narrower
+    /// than the prior round's base; in a finished run's, the one a carry-check that gave no answer
+    /// was asked of. Empty otherwise.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub carry_from: String,
     /// What the round's lenses read ([`crate::read`]), which a later round's shadow compares its
@@ -86,6 +90,11 @@ pub struct RoundRecord {
     /// record written before it, whose verdict no run inherits (realm @nick/craft, node #1054).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub covered: Option<Covered>,
+    /// A whole re-read (`fullEvery`) is owed: the period fell on a round with nothing but a rebase
+    /// to read, and no round since has read the whole diff to its end. Absent, false, otherwise,
+    /// and in a record written before it (realm @nick/craft, node #1059).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub owed: bool,
     /// The open findings of an earlier round this run named and left no rows of, which the next
     /// run names again until a finished round has (realm @nick/craft, node #1059): in an
     /// incomplete round's record, those of a round left off `HEAD`'s history; in a restart
@@ -241,7 +250,8 @@ fn off_history(cwd: &Path, r: &RoundRecord) -> bool {
 pub(crate) enum Last {
     /// On `HEAD`'s history: a round to build on, or a restart marker.
     On(Box<Prior>),
-    /// Off it: named, never built on. Newest first, never empty: with nothing on the history, the
+    /// Off it: named, and built on only when it stands alone and the rewrite merely moved the
+    /// commits it read ([`rebase`]). Newest first, never empty: with nothing on the history, the
     /// newest alone; past a restart marker there, every round its run could not see, then that
     /// marker, whose kept names are still to be named.
     Off(Vec<Prior>),
@@ -477,6 +487,7 @@ pub fn record(
         read: None,
         lens_reads: None,
         covered: None,
+        owed: false,
         not_carried: None,
     }
 }

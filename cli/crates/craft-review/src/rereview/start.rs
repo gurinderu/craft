@@ -114,7 +114,8 @@ pub struct Asked {
 /// and a `fresh` run that starts its own names the open findings of the newest round it leaves
 /// behind (realm @nick/craft, node #982); a run, `fresh` or not, whose branch has no round on
 /// `HEAD`'s history, or a restart marker whose run could not see one off it, names those of the
-/// newest round off it, and a run past a marker, a `fresh` delta that joins an older round included,
+/// newest round off it, unless the rewrite only moved that round's commits, when the run builds on it
+/// ([`chain::rebase`]), and a run past a marker, a `fresh` delta that joins an older round included,
 /// or building on an INCOMPLETE link names again what that record kept named ([`unjudged`],
 /// [`dropped::beside`]; node #1059).
 ///
@@ -167,16 +168,39 @@ pub fn begin(
         branch,
         scope: key.2,
     });
+    let (found, carried) = match (found, named) {
+        (Err(why @ chain::Unchained::OffHistory), Some(key)) => {
+            match chain::rebase::carry(runs, cwd, key, (base, delta)) {
+                Ok((prior, rebased)) => (Ok(prior), Some(Ok(rebased))),
+                Err(refused) => (Err(why), Some(Err(refused))),
+            }
+        }
+        (found, _) => (found, None),
+    };
     match found {
         Err(why) => {
             if let Some(key) = named {
                 (chain.not_carried, chain.dropped) = unjudged(runs, cwd, key, why);
+                if why == chain::Unchained::Restarted {
+                    chain.uncarried = chain::rebase::set_aside(runs, key).map(|r| r.to_string());
+                }
             }
-            chain.unchained = Some(branch::unchained(why, &resolved));
+            let mut reason = branch::unchained(why, &resolved);
+            if let Some(Err(refused)) = carried {
+                let refused = refused.to_string();
+                reason.push_str(&format!(
+                    "; the chain was not carried over the rewrite: {refused}"
+                ));
+                chain.uncarried = Some(refused);
+            }
+            chain.unchained = Some(reason);
         }
         Ok(prior) => {
             chain.not_carried = named.and_then(|key| dropped::beside(runs, cwd, key, &prior));
             join::join(cwd, &mut chain, prior, full_every);
+            if let Some(Ok(rebased)) = carried {
+                join::over(&mut chain, rebased);
+            }
         }
     }
     Ok((chain, resolved.note.take()))
@@ -307,9 +331,13 @@ fn rescan_diff(
 /// commits since the prior round's head — none when nothing changed since it and the branch's rounds
 /// covered what the run asks, which the chain then names ([`super::unchanged`]): the run hands out
 /// no task and that round's verdict stands. Nothing changed but not all of it covered is a re-scan;
-/// under a red gate handed to the run, one of the change it judged, which ends there.
+/// under a red gate handed to the run, one of the change it judged, which ends there. Nothing after
+/// a rebase the chain was carried over is an empty delta — no lens reads and no verdict is inherited
+/// —, or a re-scan when the run asks for a closer reading than the branch's rounds gave
+/// ([`super::unchanged::asks_more`]; realm @nick/craft, node #1059).
 /// `fullEvery` of 1 reads the whole diff whatever changed; of 2 or more, its period waits for a
-/// round with something new.
+/// round with something new, owed from round to round when this one files its number
+/// ([`Chain::still_owes`]).
 /// When `delta_base` is true (`--delta` with an explicit `--base`), a re-scan reads the true whole
 /// branch against origin's default branch rather than the delta range.
 ///
@@ -339,6 +367,15 @@ pub fn scope(
             chain.rescan = Some(red);
             return Ok((branch, ReScope::Rescan, None));
         }
+        if prior.rebased.is_some() {
+            if let Some(why) = super::unchanged::asks_more(chain, prior) {
+                chain.rescan = Some(why);
+                return rescan_diff(cwd, chain, branch, delta_base, cancel);
+            }
+            // The round files its number, so the period's re-read is owed to a later one.
+            chain.owed |= chain.period > 0;
+            return Ok((delta, ReScope::Fixes, None));
+        }
         match super::unchanged::of(cwd, chain, prior, (&branch, delta_base)) {
             Ok(unchanged) => chain.unchanged = Some(unchanged),
             Err(why) => {
@@ -350,7 +387,13 @@ pub fn scope(
         // The heads, not the delta: uncommitted edits, or a start before the prior's head, fill the
         // delta on an unchanged head.
         chain.periodic = delta.head != prior.head;
-        chain.rescan = Some(period_why(chain.period, prior, chain.periodic));
+        let mut why = period_why(chain.period, prior, chain.periodic);
+        if chain.owed {
+            why.push_str(
+                "; it was due on an earlier round, which had nothing but a rebase to read",
+            );
+        }
+        chain.rescan = Some(why);
         return rescan_diff(cwd, chain, branch, delta_base, cancel);
     }
     Ok((delta, ReScope::Fixes, None))

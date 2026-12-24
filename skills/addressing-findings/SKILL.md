@@ -69,10 +69,10 @@ not one of them: it is the main session's (→ "Who triages").
                the commit the addressed review was made on to HEAD: an earlier engine run's HEAD, or
                a GitHub PR review's `commit_id` (`gh api repos/<owner>/<repo>/pulls/<N>/reviews` →
                `.commit_id`; inline comments `.../pulls/<N>/comments` → `original_commit_id`, else
-               `commit_id`; several → oldest). If `git merge-base --is-ancestor <that commit> HEAD`
-               fails (a rebase, a force-push, the commit missing), say so and ask the human — the
-               whole PR only on their word. `git rev-list --merges --parents <that commit>..HEAD`
-               lists merges; with one, run the binary's test (origin's default branch read locally):
+               `commit_id`; several → oldest). If `git merge-base --is-ancestor <that commit> HEAD` fails: when `git range-diff origin/<trunk> <that commit> HEAD`
+               marks each commit an earlier engine run read `=`, first and in order, a rebase only moved them: skip the merge check and run the chained light delta below, which
+               carries its chain over it. Any other rewrite, a run refused or one whose report says it was not carried, the commit missing: say so and ask the human — the whole
+               PR only on their word. `git rev-list --merges --parents <that commit>..HEAD` lists merges; with one, run the binary's test (origin's default branch read locally):
                `sh "<this skill's base directory>/../../integrations/shared/craft-cli.sh" review delta-base --base <that commit>`.
                Only if its answer names a non-empty `trunk`, a `parent`, no `fallback`, and
                `git merge-base --is-ancestor <it> <that parent>` passes for every non-first parent
@@ -96,7 +96,7 @@ not one of them: it is the main session's (→ "Who triages").
                with none, it reads from `<that commit>`. `depth: 'light'` runs the diff-scoped lenses once and verifies Medium and above,
                `extraLenses: []` keeps the repository's own reviewers off, and `delta` marks a
                fix-commits run, so a clean one reads Warning, never Approve. `delta` needs a base
-               past where the branch leaves trunk (or, with no base, an earlier round): the binary
+               past where the branch leaves trunk (or, with no base, an earlier round), or a carried rebase: the binary
                refuses it before anything runs otherwise. `{ …, repo: <its absolute path> }` for
                another checkout. One run per PR; full depth only for a branch's first round. Never
                handed to a subagent. On the other hosts the same run takes `--base <that commit>`

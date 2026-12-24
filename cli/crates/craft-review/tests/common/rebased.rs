@@ -20,9 +20,13 @@ pub fn rewritten(repo: &Path, runs: &Path) -> String {
     r1
 }
 
-/// Rewrites `HEAD` under the chain again, with `message`.
+/// Rewrites `HEAD` under the chain again, with `message` for its own and as a comment in the code:
+/// a commit of another patch, over which no chain is carried.
 pub fn rewrite(repo: &Path, message: &str) {
-    git(repo, &["commit", "--amend", "-qm", message]);
+    let lib = repo.join("src/lib.rs");
+    let text = std::fs::read_to_string(&lib).unwrap();
+    std::fs::write(&lib, format!("{text}// {message}\n")).unwrap();
+    git(repo, &["commit", "--amend", "-qam", message]);
 }
 
 /// How a run stops before its verdict.
@@ -74,12 +78,16 @@ pub fn stopped(repo: &Path, runs: &Path, name: &str, fresh: bool, own: bool, sto
 /// The run `name`, `fresh` or not, driven to its end with its errors lens dead: an INCOMPLETE
 /// verdict.
 pub fn incomplete(repo: &Path, runs: &Path, name: &str, fresh: bool) -> Value {
-    let run = runs.join(name);
-    let mut s = step::start(&StartOptions {
+    incomplete_of(&StartOptions {
         fresh,
         ..at(repo, runs, name)
     })
-    .unwrap();
+}
+
+/// [`incomplete`] of the run `asked`.
+pub fn incomplete_of(asked: &StartOptions) -> Value {
+    let run = asked.run_dir.clone();
+    let mut s = step::start(asked).unwrap();
     while s["done"] == json!(false) {
         let mut answers = Map::new();
         for id in ids(&s) {

@@ -173,6 +173,9 @@ fn an_unsupported_merge_tree_is_named_as_needing_a_newer_git() {
     let one = commit(d, "one");
     let why = super::merge_tree(d, "--bogus", &one).unwrap_err();
     assert!(why.contains("needs git 2.38 or later"), "{why}");
+    // Its parent is none: git refuses the words as one that does not know `--merge-base` does.
+    let why = super::replayed(d, &one, &one).unwrap_err();
+    assert!(why.contains("needs git 2.40 or later"), "{why}");
 }
 
 #[test]

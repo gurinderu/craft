@@ -213,7 +213,8 @@ pub fn sanitize(text: &str) -> String {
 }
 
 /// The prompt of the agent that decides whether the code around `row`, which its author set aside,
-/// changed since the prior round's head `head`, as `carryPrompt` renders it.
+/// changed since the prior round's head `head`, as `carryPrompt` renders it: from `head` itself, which
+/// a rebase leaves off `HEAD`'s history (realm @nick/craft, node #1059).
 ///
 /// # Errors
 /// When the template is missing or a placeholder has no value.
@@ -227,7 +228,7 @@ pub fn carry_prompt(
     let range = if head.is_empty() {
         "HEAD".to_owned()
     } else {
-        format!("{}...HEAD", shq(head))
+        format!("{}..HEAD", shq(head))
     };
     let body = content::prompt(
         "carry-check",

@@ -39,6 +39,10 @@ pub struct Covered {
     /// when they were not given the same, or one's could not be read.
     pub given: Option<Given>,
     pub verdict: String,
+    /// The last of them had nothing for a lens in the commits it read since the one before, so its
+    /// verdict is of those alone. Absent, false, in a link written before it.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub of_fixes: bool,
     /// The digest of the round's ledger as it filed it, which an edit of a row no longer matches.
     pub ledger: String,
 }
@@ -59,6 +63,7 @@ impl Covered {
             brought: brought(run),
             given: applied(run),
             verdict: verdict.to_owned(),
+            of_fixes: run.exit.is_some() && run.context.re_review.is_delta(run.delta),
             ledger: digest(&run.chain.ledger),
         };
         let Some(prior) = continued(run) else {

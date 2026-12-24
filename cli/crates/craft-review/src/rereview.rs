@@ -24,6 +24,7 @@ mod covered;
 mod dropped;
 pub mod interrupted;
 mod judge;
+mod rebased;
 mod red_team;
 mod reverify;
 mod start;
@@ -35,6 +36,7 @@ pub use carry::{ledger, resolved_note};
 pub(crate) use covered::live_repeat;
 pub use dropped::{NotCarried, Unread};
 pub use judge::{hold_deferrals, judge, tasks};
+pub(crate) use rebased::{exit as rebased_exit, said as rebased_said};
 pub use red_team::{take as take_attacks, tasks as attack_tasks};
 pub(crate) use reverify::{take as reverify, take_unjudged};
 pub use start::{Asked, begin, scope};
@@ -108,10 +110,13 @@ pub enum CarryFrom {
     /// Use the prior round's normal start ([`PriorRun::read_from`]).
     #[default]
     FollowRead,
-    /// Use a specific commit preserved across an incomplete re-scan.
+    /// Use a specific commit: one preserved across an incomplete re-scan, the one an unanswered
+    /// carry-check was asked of, or, over a chain carried across a rebase, the head the prior round
+    /// really read, which is off `HEAD`'s history.
     Commit(String),
     /// An incomplete prior lacks a single checkable commit covering the unreviewed range (e.g.
     /// lost base, empty `from` and `carry_from`, `NO_MEETING`, or unmergeable `(since, carry_from)`),
+    /// or the commit an unanswered carry-check was asked of is off `HEAD`'s history,
     /// so dismissed and covered findings cannot be proven untouched (fail closed).
     Uncheckable,
 }
@@ -144,11 +149,17 @@ pub struct PriorRun {
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub incomplete: bool,
     /// Where this run's fix commits are read from when not that round's head: the commit an
-    /// incomplete round's lenses read from, so what it never finished is read again.
+    /// incomplete round's lenses read from, so what it never finished is read again; the earlier
+    /// head a delta asked for; or, after a rebase, the commit that took that head's place.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub since: String,
-    /// Where carry-checks compare against: [`CarryFrom::FollowRead`] by default, a preserved commit
-    /// across an incomplete re-scan, or [`CarryFrom::Uncheckable`] when no checkable base covers
+    /// The rebase this run carried the chain over: reading starts at the commit that took that
+    /// round's head's place, while what stood around a finding is still told by the head itself
+    /// (realm @nick/craft, node #1059).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rebased: Option<crate::chain::Rebased>,
+    /// Where carry-checks compare against: [`CarryFrom::FollowRead`] by default, a commit of its own
+    /// ([`CarryFrom::Commit`]), or [`CarryFrom::Uncheckable`] when no checkable base covers
     /// the unreviewed range.
     #[serde(default, skip_serializing_if = "CarryFrom::is_default")]
     pub carry_from: CarryFrom,
@@ -172,8 +183,8 @@ impl PriorRun {
         }
     }
 
-    /// The commit carry-checks compare against: the preserved commit when one was carried across
-    /// an incomplete re-scan, [`Self::read_from`] otherwise, or `None` when no checkable base
+    /// The commit carry-checks compare against: its own when it has one
+    /// ([`CarryFrom::Commit`]), [`Self::read_from`] otherwise, or `None` when no checkable base
     /// covers the unreviewed range ([`CarryFrom::Uncheckable`]).
     #[must_use]
     pub fn carry_from(&self) -> Option<&str> {
@@ -221,12 +232,21 @@ pub struct Chain {
     pub prior: Option<PriorRun>,
     /// Why the run builds on no prior round.
     pub unchained: Option<String>,
+    /// Why the chain was not carried over a rewrite of the branch ([`crate::chain::rebase`]), or past
+    /// a restart marker, which a delta refused for its base says too. Handed on from [`begin`], never
+    /// kept in the state.
+    #[serde(skip)]
+    pub uncarried: Option<String>,
     /// Why a re-review's lenses review the whole diff again rather than the fix commits.
     pub rescan: Option<String>,
     /// The `fullEvery` the period falls on this round with, 0 when it does not. Handed from
     /// [`begin`] to [`scope`], never kept in the state.
     #[serde(skip)]
     pub period: u32,
+    /// A whole re-read is owed: an earlier round the period fell on, or this one, had nothing but a
+    /// rebase to read ([`Self::still_owes`]). Absent in a state written before it.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub owed: bool,
     /// The period is why the whole diff is read again, no other reason first, and `HEAD` has moved
     /// from the prior round's head; uncommitted edits do not move it. Whether that lowers the depth
     /// asked is decided once the scope is known ([`Chain::lowers_depth`], realm @nick/craft, node
@@ -317,6 +337,13 @@ impl Chain {
             && self.period >= 2
             && re_review == ReScope::Rescan
             && self.prior.as_ref().is_some_and(|p| !p.incomplete)
+    }
+
+    /// Whether the run leaves the whole re-read it was owed to its branch's next round: until a
+    /// round that read the whole diff again (`re_review`) has `finished` (realm @nick/craft, node
+    /// #1059).
+    pub(crate) fn still_owes(&self, re_review: ReScope, finished: bool) -> bool {
+        self.owed && !(finished && re_review == ReScope::Rescan)
     }
 
     /// The priors still holding the verdict, as findings.

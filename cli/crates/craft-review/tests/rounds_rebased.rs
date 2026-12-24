@@ -157,10 +157,7 @@ fn a_round_off_the_history_with_nothing_open_is_not_said_to_have_open_findings()
     let runs = tempfile::tempdir().unwrap();
     let s = step::start(&at(repo.path(), runs.path(), "r1")).unwrap();
     drive(&runs.path().join("r1"), s, &[]);
-    git(
-        repo.path(),
-        &["commit", "--amend", "-qm", "feat: add f, reworded"],
-    );
+    common::rebased::rewrite(repo.path(), "feat: add f, reworded");
     let s = step::start(&at(repo.path(), runs.path(), "r2")).unwrap();
     let done = drive(&runs.path().join("r2"), s, &[]);
     let rr = &done["reReview"];

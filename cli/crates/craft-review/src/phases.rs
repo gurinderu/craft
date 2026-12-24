@@ -81,6 +81,17 @@ fn waits(run: &mut RunState, profiles: &[Profile]) -> Result<bool, Error> {
     Ok(waits)
 }
 
+/// Settles the priors a rule covered by the records the run has, while its scouts' tasks are still
+/// in hand; in a run that ended before them with no records to settle covers by
+/// ([`Memory::settles_covers`]), each stands as the prior round left it (realm @nick/craft, node
+/// #1059).
+pub(crate) fn hold_covers(run: &mut RunState) {
+    if run.memory.settles_covers(run.exit.is_some(), &run.tasks) {
+        let covered = run.memory.hold_covered(&mut run.chain);
+        run.notes.extend(covered);
+    }
+}
+
 /// Moves the run on once no task is pending.
 ///
 /// # Errors
@@ -100,8 +111,7 @@ pub(crate) fn advance(dir: &Path, run: &mut RunState) -> Result<(), Error> {
             let memory = &run.memory;
             let released = rereview::hold_deferrals(&mut run.chain, &|row| memory.holds(row));
             run.notes.extend(released);
-            let covered = run.memory.hold_covered(&mut run.chain);
-            run.notes.extend(covered);
+            hold_covers(run);
             // A run that ended before its scouts (a red gate) plans no lens; its priors are
             // still adjudicated.
             if run.exit.is_none() {
@@ -557,6 +567,7 @@ fn file_round(
     record.scope.clone_from(&c.scope);
     record.started_at_ms = c.started_at_ms;
     record.read = read;
+    record.owed = c.still_owes(run.context.re_review, !incomplete);
     if run.gate.exit().is_some() {
         let fresh = c.unchained.as_deref() == Some(chain::Unchained::Fresh.reason());
         if !fresh {
@@ -587,6 +598,7 @@ fn file_round(
     } else {
         let repo = Path::new(&run.context.repo);
         record.covered = chain::Covered::of(run, verdict).map(|c| c.as_left(run, repo));
+        record.carry_from = rereview::interrupted::unanswered_from(run);
     }
     chain::file_record(dir, &record).map_err(|source| {
         let path = chain::record_path(dir);
