@@ -703,6 +703,23 @@ fn a_refusal_with_any_words_after_it_is_read_and_a_count_is_not() {
         "400 Bad Request messages must alternate",
         "400 Invalid request messages must alternate",
         "400 Invalid request tokens must be positive",
+        // A tail that opens with punctuation is the refusal's reason, whatever it names.
+        "403 Forbidden - Requests from this region are blocked",
+        "403 Forbidden - API calls are disabled for this key",
+        "401 Unauthorized - invalid tokens",
+        "403 Forbidden -- requests",
+        "403 Forbidden/Access denied",
+        "403 Forbidden/not authorized",
+        // A sentence that names a unit on its way.
+        "404 Not Found This endpoint does not support tool calls",
+        "403 Forbidden Cross-origin requests are not allowed",
+        "401 Unauthorized Access tokens expired",
+        "400 Bad Request input tokens exceed the model limit",
+        "401 Unauthorized Too many failed attempts",
+        "403 Forbidden Requests need a paid plan",
+        "404 Not Found No matching records",
+        "403 Forbidden access to files",
+        "403 You cannot make requests",
     ] {
         let status = line.get(..3).and_then(|n| n.parse().ok());
         assert_eq!(leading_status(line), status, "{line}");
@@ -716,37 +733,78 @@ fn a_refusal_with_any_words_after_it_is_read_and_a_count_is_not() {
         "403 forbidden upstream tokens",
         "403 forbidden events in the last hour",
         "404 not found pages in the last 5 minutes",
+        "403 forbidden 12 requests in the last hour",
+        "403 forbidden 12 skipped files",
+        "404 not found 3 items",
+        "404 model not found API errors",
+        "404 unknown model errors since noon",
+        "400 invalid model requests were dropped",
+        "403 forbidden errors seen since noon",
+        "403 forbidden errors were logged today",
+        "403 forbidden requests during the last month: 500 of 500",
+        "404 The model x is not available errors",
+        "404 The model x is not available requests in the last minute",
+        "403 forbidden/denied requests",
     ] {
         assert_eq!(leading_status(line), None, "{line}");
     }
 }
 
-/// After `<status>:` only a 402 is told from a count, and only by a counting phrase: its first
-/// word alone is a refusal's subject as often as a count's.
+/// After `<status>:` a status that stops the run, or its preflight, is told from a count, and only
+/// by a counting phrase: its first words alone are a refusal's subject as often as a count's. A
+/// passing status is read whatever follows.
 #[test]
-fn a_status_and_a_colon_is_read_but_for_a_402_that_counts() {
+fn a_status_and_a_colon_is_read_but_for_a_lasting_one_that_counts() {
     for (line, status) in [
         ("429: Requests per minute exceeded", 429),
         ("429: requests over the cap", 429),
         ("429: requests in the last minute; slow down", 429),
+        ("408: requests processed before the timeout", 408),
         ("403: Requests to this API are blocked", 403),
+        ("403: Too many requests", 403),
+        ("401: invalid tokens", 401),
         ("400: messages: at least one message is required", 400),
         ("402: Requests need credits", 402),
+        ("402: insufficient tokens", 402),
+        ("402: Requests served by this key require payment", 402),
         (
             "402: Tokens used in the last month exceed your balance",
             402,
         ),
         ("402 Payment Required tokens exhausted", 402),
         ("402 Payment Required requests need credits", 402),
+        ("402 Payment Required insufficient tokens", 402),
     ] {
         assert_eq!(leading_status(line), Some(status), "{line}");
     }
-    for unit in ["requests", "tokens", "bytes", "ms", "seconds", "jobs"] {
-        for tail in ["", " processed before throttling", " in the last minute"] {
-            let line = format!("402: {unit}{tail}");
-            assert_eq!(leading_status(&line), None, "{line}");
+    for unit in [
+        "requests", "tokens", "bytes", "ms", "seconds", "jobs", "events", "messages", "files",
+        "failures",
+    ] {
+        for tail in [
+            "",
+            ": 5",
+            " processed before throttling",
+            " handled",
+            " served",
+            " completed",
+            " counted",
+            " logged",
+            " in the last minute",
+            " in the last minute: 5",
+            " in the last minute (limit 400)",
+            " in the last 24h",
+            " seen over the past 2 days",
+            " within the last hour",
+            " during the past week",
+        ] {
+            for status in ["402", "403", "404"] {
+                let line = format!("{status}: {unit}{tail}");
+                assert_eq!(leading_status(&line), None, "{line}");
+            }
         }
     }
+    assert_eq!(leading_status("402: 5 failed requests"), None);
 }
 
 /// An error document is the provider's own answer, not a proxy's page.

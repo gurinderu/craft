@@ -21,7 +21,7 @@ use super::super::host::Host;
 use super::super::limit::usage_limit_text;
 use super::super::outcome::{child_failure, one_line};
 use super::super::provider::{
-    PAGE_MARK, balance_of_with_marks, page, reported, status_line, usage_cap_of_with_marks,
+    PAGE_MARK, balance_of_with_marks, lasting, page, reported, status_line, usage_cap_of_with_marks,
 };
 use super::super::rate::{
     AGY_SELECTION, codex_non_page_stderr, codex_own, codex_own_lines, codex_status,
@@ -71,14 +71,6 @@ static MARKED_STATUS: LazyLock<Option<Regex>> =
 /// opencode's refusal types ([`REFUSAL_TYPES`]), as a delegated child's kind says them.
 static REFUSAL_TYPE: LazyLock<Option<Regex>> =
     LazyLock::new(|| Regex::new(r"\bprovider\.(?:invalid-request|no-route)\b").ok());
-
-/// The 4xx statuses that refuse nothing for good: a timeout, a conflict, too early, the rate, a
-/// client's closed request.
-const PASSING_4XX: [u16; 5] = [408, 409, 425, 429, 499];
-
-fn lasting(status: u16) -> bool {
-    (400..500).contains(&status) && !PASSING_4XX.contains(&status)
-}
 
 fn noted(host: &Host, e: &AgentError) -> Judged {
     match reported(host, e) {
@@ -153,7 +145,7 @@ struct Marked {
 }
 
 impl Marked {
-    /// A clear refusal, never on a proxy's page: a 4xx other than [`PASSING_4XX`], typed or not;
+    /// A clear refusal, never on a proxy's page: a 4xx other than a passing one ([`lasting`]), typed or not;
     /// with no status, an opencode refusal type (`provider.no-route`, a model with no route).
     fn refuses(&self) -> bool {
         if self.page {

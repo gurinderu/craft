@@ -70,61 +70,82 @@ pub(super) fn child_is_page(subtype: &str) -> bool {
         .is_some_and(|(kind, words)| kind.split("; ").any(|m| m == PAGE_MARK) || page(words))
 }
 
-/// The nouns a count is made of. The first ones count wherever a refusal's noun phrase reaches
-/// them ([`quantity`]); the rest are as often a refusal's own words ("messages must alternate")
-/// and count only as [`counted`] reads them.
+/// The 4xx statuses that refuse nothing for good: a timeout, a conflict, too early, the rate, a
+/// client's closed request.
+const PASSING_4XX: [u16; 5] = [408, 409, 425, 429, 499];
+
+/// A 4xx that refuses for good, on which a preflight stops the run (`preflight/judge.rs`).
+pub(super) fn lasting(status: u16) -> bool {
+    (400..500).contains(&status) && !PASSING_4XX.contains(&status)
+}
+
+/// The nouns a count is made of: words may lead to the first ones ("forbidden API requests"); the
+/// rest are as often what a refusal is about ("no matching records").
 const UNITS: &str = "requests|responses|tokens|calls|attempts|bytes|ms|seconds|errors|items|jobs";
 const LOOSE_UNITS: &str = "events|failures|entries|lines|files|pages|retries|checks|hits|counts|\
     messages|records|results|cases|warnings|alerts|occurrences|instances|incidents|exceptions|\
     faults|rejections|refusals|blocks|denials|users|widgets|payloads";
 
-/// Whether `after` is a count: a unit that ends the line ("402 Payment Required errors") or opens
-/// a counting phrase ("requests processed before throttling", "errors in the last minute"). A
-/// unit alone is a refusal's subject too ("requests need credits"; realm @nick/craft, nodes
-/// #1006, #1010).
-fn counted(after: &str) -> bool {
-    static COUNTED: LazyLock<Option<Regex>> = LazyLock::new(|| {
-        Regex::new(&format!(
-            r"(?ix) ^ \s* (?:and\s+\w+\s+)? (?:{UNITS}|{LOOSE_UNITS}) (?:
-                \W* $ |
-                \s+ (?:processed|handled|served|completed|counted|logged) \b |
-                (?:\s+\w+)? \s+ (?:in|over|within|during) \s+ the \s+ (?:last|past) \s+
-                    (?:\d+\s+)? (?:second|minute|hour|day|week|month)s? \s* (?:$|[;,.])
-            )"
-        ))
-        .ok()
-    });
-    COUNTED.as_ref().is_some_and(|re| re.is_match(after))
-}
-
-/// Whether the noun phrase after a refusal is a count of [`UNITS`] ("forbidden API requests"),
-/// not a clause that names one ("forbidden for this request", "after 3 attempts").
-fn quantity(after: &str) -> bool {
+/// Whether `word` makes what it stands in a clause, never a count's noun phrase ("on all
+/// requests", "after 3 attempts").
+fn clause_word(word: &str) -> bool {
     const CLAUSE_WORDS: &[&str] = &[
         "for", "on", "in", "at", "to", "from", "by", "with", "without", "after", "before",
         "beyond", "during", "under", "via", "due", "until", "since", "as", "while", "when",
         "because", "if", "unless", "you", "your", "please", "cannot", "the",
     ];
-    static COUNT: LazyLock<Option<Regex>> =
-        LazyLock::new(|| Regex::new(&format!(r"(?i)^\s*(?:[\w/-]+\s+)*?(?:{UNITS})\b")).ok());
-    COUNT
-        .as_ref()
-        .and_then(|re| re.find(after))
-        .is_some_and(|m| {
-            !m.as_str().split_whitespace().any(|word| {
-                word.bytes().all(|b| b.is_ascii_digit())
-                    || CLAUSE_WORDS.iter().any(|w| word.eq_ignore_ascii_case(w))
-            })
-        })
+    CLAUSE_WORDS.iter().any(|w| word.eq_ignore_ascii_case(w))
+}
+
+/// Whether the words after a status are a count, not a refusal: an optional number and at most two
+/// plain words lead to a unit that ends the line ("forbidden API requests", "errors: 5") or opens a
+/// counting phrase ("requests processed before throttling", "errors in the last minute"). Anything
+/// else is a refusal, a tail that opens with punctuation or whose unit is a sentence's among them
+/// (" - invalid tokens", "requests need credits"; realm @nick/craft, nodes #1006, #1010).
+///
+/// `phrase` says the words follow a refusal phrase they can belong to ("forbidden API requests").
+/// Else — after a colon or `Payment Required` — they are a message of their own, where words lead
+/// to a unit only behind a number: "insufficient tokens" refuses, "5 failed requests" counts.
+fn counted(after: &str, phrase: bool) -> bool {
+    static COUNT: LazyLock<Option<Regex>> = LazyLock::new(|| {
+        Regex::new(&format!(
+            r"(?ix) ^ \s* (?<number>\d+\s+)? (?<words>(?:[[:alnum:]][\w/-]*\s+){{0,2}}?)
+            (?:(?<unit>{UNITS})|{LOOSE_UNITS}) (?:
+                \W* (?:\d+\W*)? $ |
+                \s+ (?:were\s+)? (?:processed|handled|served|completed|counted|logged|dropped) \b (?<by>\s+by\b)? |
+                \s+ (?:because|(?:seen\s+)?since) \b |
+                \s+ (?:for|after) \s+ \d+ \s+ \w+ \W* $ |
+                (?:\s+\w+)? \s+ (?:in|over|within|during) \s+ the \s+ (?:last|past) \s+
+                    (?: (?:\d+\s+)? (?:second|minute|hour|day|week|month)s? | \d+\s*[smhd] )
+                    \s* (?: $ | [;,.] | [:(] \s* (?:\w+\s+)? \d+ (?:\s+of\s+\d+)? \W* $ )
+            )"
+        ))
+        .ok()
+    });
+    let Some(count) = COUNT.as_ref().and_then(|re| re.captures(after)) else {
+        return false;
+    };
+    // "Requests served by this key …" is a message's subject, not its count.
+    if !phrase && count.name("by").is_some() {
+        return false;
+    }
+    let words = count.name("words").map_or("", |m| m.as_str());
+    let first = words.split_whitespace().next();
+    first.is_none_or(|first| {
+        !words.split_whitespace().any(clause_word)
+            && (count.name("number").is_some()
+                || (phrase && (count.name("unit").is_some() || first.eq_ignore_ascii_case("and"))))
+    })
 }
 
 /// Whether what follows a refusal phrase ("Forbidden", "Not Found") leaves it a refusal: anything
-/// but a count or a longer word ("forbidden-widgets"; realm @nick/craft, nodes #1006, #1010).
+/// but a count or a longer word ("forbidden-widgets"; realm @nick/craft, nodes #1006, #1010). A
+/// slash joins another refusal ("Forbidden/Access denied") or a word of the same count.
 fn continues_refusal(after: &str) -> bool {
-    let joined = after
-        .strip_prefix(['-', '/'])
+    let longer = after
+        .strip_prefix('-')
         .is_some_and(|rest| rest.starts_with(char::is_alphanumeric));
-    !joined && !counted(after) && !quantity(after)
+    !longer && !counted(after.strip_prefix('/').unwrap_or(after), true)
 }
 
 /// Strip an optional `HTTP` or `HTTP/<version>` prefix before a status line.
@@ -143,8 +164,9 @@ fn without_http_prefix(line: &str) -> &str {
 }
 
 /// A bare status, one introducing a body, or a recognizable refusal.
-/// A number alone before arbitrary prose or counted units is not a status, even at the
-/// start of a failed message (realm @nick/craft, nodes #1006, #1010).
+/// A number alone before arbitrary prose or a count ([`counted`]) is not a status, even at the
+/// start of a failed message; after `<status>:` only a [`lasting`] one is told from a count
+/// (realm @nick/craft, nodes #1006, #1010).
 fn leading_status(line: &str) -> Option<u16> {
     static CLAUSE_REFUSAL: LazyLock<Option<Regex>> = LazyLock::new(|| {
         Regex::new(
@@ -180,8 +202,9 @@ fn leading_status(line: &str) -> Option<u16> {
     }
     if let Some(after_colon) = rest.strip_prefix(':') {
         let after_colon = after_colon.trim_start_matches(trim);
-        // A false 402 stops the run, so only it is told from a count here.
-        return (status != 402 || !counted(after_colon)).then_some(status);
+        // A lasting status stops the run, a 402 at any task and the others at its preflight, so
+        // each is told from a count; a passing one only paces or notes.
+        return (!lasting(status) || !counted(after_colon, false)).then_some(status);
     }
     if tail == rest {
         return None;
@@ -191,9 +214,11 @@ fn leading_status(line: &str) -> Option<u16> {
         429 => "too many requests",
         _ => {
             if let Some(matched) = CLAUSE_REFUSAL.as_ref()?.find(rest) {
+                // "You cannot …" opens a sentence, which counts nothing.
+                let sentence = matched.as_str().eq_ignore_ascii_case("you cannot");
                 return rest
                     .get(matched.end()..)
-                    .is_some_and(|after| !counted(after))
+                    .is_some_and(|after| sentence || !counted(after, true))
                     .then_some(status);
             }
             let matched = REFUSAL.as_ref()?.find(rest)?;
@@ -206,7 +231,7 @@ fn leading_status(line: &str) -> Option<u16> {
     let (prefix, suffix) = rest.split_at_checked(reason.len())?;
     (prefix.eq_ignore_ascii_case(reason)
         && !suffix.starts_with(char::is_alphanumeric)
-        && !counted(suffix))
+        && !counted(suffix, false))
     .then_some(status)
 }
 
