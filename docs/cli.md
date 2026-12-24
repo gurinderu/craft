@@ -161,7 +161,7 @@ chain was carried over a rebase and from which commit, and the record's `reRevie
 place (`to`) and where the branch now leaves its base (`onto`). `--delta --base <the last reviewed commit>` is carried
 the same way, reading from the commit that took its place, but only for a branch that leaves origin's default branch: such
 a run is given no other base, so over another branch it takes that branch's commits for the first of its own and starts a
-new chain (run it without `--delta`, with `--base <that branch>`, to carry it). The run starts a new chain, as above, and its reason names
+new chain (run without `--delta`, with `--base <that branch>`, it can carry the chain if the reviewed commits were only moved). The run starts a new chain, as above, and its reason names
 what was not met, when a commit was inserted before the reviewed ones or among them, or one of them was dropped,
 squashed, reordered or edited, a changed space or a line moved to another place in its file included; when a merge stands in the old commits or the branch's new ones;
 when the old head is gone from the repository; when that round ended INCOMPLETE, or a round of its chain read uncommitted

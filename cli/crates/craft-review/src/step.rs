@@ -82,7 +82,8 @@ pub enum StepError {
     /// `--delta` over a base at or before where the branch leaves origin's default branch:
     /// the round would review the whole branch with no earlier review behind it, yet never approve
     /// (realm @nick/craft, node #523). `uncarried` says why the branch's chain was not carried over
-    /// a rewrite, when it was not: the base given may be the reviewed commit already (node #1059).
+    /// a rewrite or past a restart marker, when it was not: the base given may be the reviewed commit
+    /// already (node #1059).
     #[error(
         "--delta reviews only the fix commits since an earlier review, but the base {base} reaches \
          back to {point}, where this branch leaves {trunk}: the round would review the whole branch \
@@ -98,12 +99,10 @@ pub enum StepError {
     },
 }
 
-/// What a refused delta adds of the `why` its branch's chain was not carried over a rewrite.
+/// What a refused delta adds of the `why` its branch's chain was not carried over.
 fn not_carried(why: Option<&str>) -> String {
     why.map_or_default(|why| {
-        format!(
-            "; the chain of the branch's earlier rounds was not carried over its rewrite: {why}"
-        )
+        format!("; the chain of the branch's earlier rounds was not carried over: {why}")
     })
 }
 

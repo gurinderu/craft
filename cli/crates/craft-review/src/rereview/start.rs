@@ -181,6 +181,9 @@ pub fn begin(
         Err(why) => {
             if let Some(key) = named {
                 (chain.not_carried, chain.dropped) = unjudged(runs, cwd, key, why);
+                if why == chain::Unchained::Restarted {
+                    chain.uncarried = chain::rebase::set_aside(runs, key).map(|r| r.to_string());
+                }
             }
             let mut reason = branch::unchained(why, &resolved);
             if let Some(Err(refused)) = carried {

@@ -51,9 +51,9 @@ pub(super) fn read_change(
 /// no chain carried over it ([`crate::chain::rebase`]) and nothing of what was reviewed left on
 /// it — is refused before any task (realm @nick/craft, node #523): `diff` is what the round reviews,
 /// the fix commits since a prior round's head when `chain` has one, and a refusal says why `chain`
-/// was not carried over a rewrite, when it was not (node #1059). A re-scan has a prior round
-/// behind it and is let through, as is a run whose default branch cannot be found, as nothing can
-/// be said of it.
+/// was not carried over a rewrite or past a restart marker, when it was not (node #1059). A re-scan
+/// has a prior round behind it and is let through, as is a run whose default branch cannot be found,
+/// as nothing can be said of it.
 pub(super) fn refuse_delta_over_branch(
     cwd: &Path,
     delta: bool,

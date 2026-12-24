@@ -25,6 +25,24 @@ pub struct Rebased {
     pub onto: String,
 }
 
+/// Which line of commits one stands on.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Side {
+    /// The commits the chain's last round read.
+    Read,
+    /// Those of the rewritten branch.
+    Rewritten,
+}
+
+impl std::fmt::Display for Side {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(match self {
+            Self::Read => "the commits that round read",
+            Self::Rewritten => "the commits of the rewritten branch",
+        })
+    }
+}
+
 /// Why a chain is not carried over the rewrite of its branch.
 #[derive(Debug, thiserror::Error)]
 pub enum Refused {
@@ -45,18 +63,18 @@ pub enum Refused {
     #[error("the commits round {0} read do not start where its branch left its base")]
     OffBase(u32),
     #[error(
-        "a delta is told from where the branch leaves origin's default branch, and round {round} read it from `{base}`, which is not on origin's default branch; to carry it, run without `--delta`, with `--base <that branch>`",
+        "a delta is told from where the branch leaves origin's default branch, and round {round} read it from `{base}`, which is not on origin's default branch; a run without `--delta`, with `--base <that branch>`, can carry it if the reviewed commits were only moved",
         base = short(.base)
     )]
     Stacked { round: u32, base: String },
     #[error("there is a merge among {0}")]
-    Merge(&'static str),
+    Merge(Side),
     #[error("round {0} read no commit of the branch")]
     Nothing(u32),
     #[error("the rewritten branch has fewer commits than round {0} read")]
     Fewer(u32),
-    #[error("`{}` has no patch to compare (an empty commit)", short(.0))]
-    Empty(String),
+    #[error("`{}` has no patch to compare (an empty commit)", short(.1))]
+    Empty(Side, String),
     #[error("`{}` does not make the patch of `{}`", short(.new), short(.old))]
     Differs { old: String, new: String },
     #[error(
@@ -107,15 +125,27 @@ pub(crate) fn carry(
         None => (None, git::merge_base(cwd, base, "HEAD")?),
     };
     let to = image(cwd, &prior, &onto).map_err(|why| match (why, &trunk) {
-        (why @ Refused::Differs { .. }, Some(trunk)) => stacked(cwd, &prior, trunk).unwrap_or(why),
+        (
+            why @ (Refused::Differs { .. }
+            | Refused::Empty(Side::Rewritten, _)
+            | Refused::Merge(Side::Rewritten)),
+            Some(trunk),
+        ) => stacked(cwd, &prior, trunk).unwrap_or(why),
         (why, _) => why,
     })?;
     let from = prior.record.head.clone();
     Ok((prior, Rebased { from, to, onto }))
 }
 
+/// That the chain `key` left rounds under `runs` for a restart marker to set aside: why the run that
+/// starts from the marker ([`super::Unchained::Restarted`]) builds on none of them.
+pub(crate) fn set_aside(runs: &Path, key: Key<'_>) -> Option<Refused> {
+    newest_of(runs, key, |r| !r.restart).map(|_| Refused::SetAside)
+}
+
 /// That the branch `prior` read stands on another than `trunk`, whose commits a delta then takes
-/// for the branch's own: no commit need have been edited for the first pair to differ.
+/// for the branch's own: no commit need have been edited for the first pair to differ, and one with
+/// no patch, or a merge, may be the other branch's.
 fn stacked(cwd: &Path, prior: &Prior, trunk: &str) -> Option<Refused> {
     let base = &prior.record.covered.as_ref()?.merge_base;
     (!git::holds(cwd, trunk, base)).then(|| Refused::Stacked {
@@ -146,8 +176,8 @@ fn image(cwd: &Path, prior: &Prior, onto: &str) -> Result<String, Refused> {
     }
     let line =
         |from: &str, to: &str, whose| patch::commits(cwd, from, to)?.ok_or(Refused::Merge(whose));
-    let old = line(&covered.merge_base, head, "the commits that round read")?;
-    let new = line(onto, "HEAD", "the commits of the rewritten branch")?;
+    let old = line(&covered.merge_base, head, Side::Read)?;
+    let new = line(onto, "HEAD", Side::Rewritten)?;
     if new.len() < old.len() {
         return Err(Refused::Fewer(n));
     }
@@ -156,11 +186,11 @@ fn image(cwd: &Path, prior: &Prior, onto: &str) -> Result<String, Refused> {
     let was = patch::ids(cwd, &covered.merge_base, head)?;
     let now = patch::ids(cwd, onto, last)?;
     for (old, new) in &pairs {
-        let of = |ids: &patch::Ids, commit: &String| {
+        let of = |ids: &patch::Ids, side, commit: &String| {
             let id = ids.get(commit).cloned();
-            id.ok_or_else(|| Refused::Empty(commit.clone()))
+            id.ok_or_else(|| Refused::Empty(side, commit.clone()))
         };
-        if of(&was, old)? != of(&now, new)? {
+        if of(&was, Side::Read, old)? != of(&now, Side::Rewritten, new)? {
             return Err(Refused::Differs {
                 old: (*old).clone(),
                 new: (*new).clone(),

@@ -232,8 +232,9 @@ pub struct Chain {
     pub prior: Option<PriorRun>,
     /// Why the run builds on no prior round.
     pub unchained: Option<String>,
-    /// Why the chain was not carried over a rewrite of the branch ([`crate::chain::rebase`]), which
-    /// a delta refused for its base says too. Handed on from [`begin`], never kept in the state.
+    /// Why the chain was not carried over a rewrite of the branch ([`crate::chain::rebase`]), or past
+    /// a restart marker, which a delta refused for its base says too. Handed on from [`begin`], never
+    /// kept in the state.
     #[serde(skip)]
     pub uncarried: Option<String>,
     /// Why a re-review's lenses review the whole diff again rather than the fix commits.
