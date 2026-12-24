@@ -11,8 +11,10 @@ mod common;
 use std::path::Path;
 
 use common::moved::{at as rev, rebased_over, trunk_goes_on};
+use common::restart::{package, red};
 use common::rounds::{adjudicators, at, commit, drive, judged, link_of, repo, report, round_one};
 use common::{assert_contains_all, git, ids};
+use craft_review::gate::GateSetup;
 use craft_review::step::{self, StartOptions};
 use serde_json::{Value, json};
 
@@ -240,4 +242,45 @@ fn an_edited_commit_starts_a_new_chain_and_says_why() {
         &["the chain was not carried over the rewrite", &differs],
     );
     assert_contains_all(&report(&done), &[&differs]);
+}
+
+/// With nothing but the rebase to read no gate runs either: the run's own, red, does not end it.
+#[test]
+fn a_rebase_alone_runs_no_gate() {
+    let (repo, runs, gate) = (package(), tempfile::tempdir().unwrap(), red());
+    let d = repo.path();
+    round_one(d, runs.path());
+    rebased_over(d, "src/other.rs", TRUNK);
+    let s = step::start(&StartOptions {
+        gate: Some(GateSetup {
+            path: Some(gate.path().into()),
+            ..GateSetup::default()
+        }),
+        ..at(d, runs.path(), "r2")
+    })
+    .unwrap();
+    assert_eq!(ids(&s), ["adjudicate-0", "adjudicate-1"]);
+    let done = judged(&runs.path().join("r2"), s, &[], true);
+    assert_eq!(done["verdict"], json!("Warning (nothing to review)"));
+}
+
+/// The chain of a run of one directory is carried by the branch's commits and read by its own.
+#[test]
+fn a_run_of_one_directory_is_carried_too() {
+    let (repo, runs) = (repo(), tempfile::tempdir().unwrap());
+    let d = repo.path();
+    let asked = |name: &str| StartOptions {
+        path: Some("src".into()),
+        ..at(d, runs.path(), name)
+    };
+    let r1 = common::rounds::clean_round(&asked("r1"));
+    let image = rebased_over(d, "src/other.rs", TRUNK);
+    std::fs::write(d.join("notes.rs"), "// n\n").unwrap();
+    git(d, &["add", "."]);
+    commit(d, "src/lib.rs", "pub fn f() -> u8 { 0 }\n");
+    step::start(&asked("r2")).unwrap();
+    let state = state_of(&runs.path().join("r2"));
+    assert_eq!(state["chain"]["prior"]["rebased"]["from"], r1["head"]);
+    assert_eq!(state["diff"]["base"], json!(image));
+    assert_eq!(state["diff"]["files"], json!(["src/lib.rs"]));
 }

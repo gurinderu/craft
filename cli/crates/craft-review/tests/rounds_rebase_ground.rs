@@ -152,3 +152,17 @@ fn a_dismissed_finding_left_unanswered_is_asked_of_the_same_commit_again() {
         assert_eq!(link_of(&runs.path().join("r3")).get("carryFrom"), None);
     }
 }
+
+/// Nor past a second rebase, though the round before it says where its own commits stand: only the
+/// commit the question started at tells what the first one changed.
+#[test]
+fn a_dismissed_finding_left_unanswered_after_a_rebase_is_judged_past_another() {
+    let (repo, runs) = (repo(), tempfile::tempdir().unwrap());
+    let d = repo.path();
+    reviewed(d, runs.path(), &rejected);
+    rebased_over(d, "src/other.rs", "pub fn g() -> bool { true }\n");
+    unanswered(d, runs.path(), "r2");
+    rebased_over(d, "src/other.rs", "pub fn g() -> bool { false }\n");
+    let s = step::start(&at(d, runs.path(), "r3")).unwrap();
+    assert_eq!(ids(&s), ["adjudicate-0", "adjudicate-1"]);
+}
