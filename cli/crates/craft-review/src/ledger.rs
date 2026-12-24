@@ -227,6 +227,16 @@ impl LedgerRow {
         }
     }
 
+    /// Whether its author set it aside: rejected, justified or deferred it. A project rule's
+    /// `covered` is no word of theirs: each round applies the rules afresh.
+    #[must_use]
+    pub fn author_set_aside(&self) -> bool {
+        matches!(
+            self.disposition.as_str(),
+            "rejected" | "justified" | "deferred"
+        )
+    }
+
     /// The row as a finding a report or a matcher reads.
     #[must_use]
     pub fn finding(&self) -> Value {

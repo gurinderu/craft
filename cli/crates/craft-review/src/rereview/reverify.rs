@@ -62,7 +62,7 @@ fn handed(p: &mut PriorFinding) -> Value {
 pub(crate) fn take_unjudged(chain: &mut Chain, light: bool) -> (Vec<Value>, Option<String>) {
     let owed = |p: &&mut PriorFinding| {
         p.fate == Fate::Unverified
-            && p.row.disposition == "open"
+            && !p.row.author_set_aside()
             && route_in(&p.row.finding(), light) != Route::Skip
     };
     let out: Vec<Value> = chain.priors.iter_mut().filter(owed).map(handed).collect();
