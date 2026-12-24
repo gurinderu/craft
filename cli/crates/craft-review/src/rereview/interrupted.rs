@@ -145,7 +145,7 @@ fn ledger(chain: &Chain, settled: &[Value], aside: &[Value], verifying: bool) ->
         .collect();
     for (i, p) in chain.priors.iter().enumerate() {
         match p.fate {
-            Fate::Carried | Fate::Retired | Fate::Deferred | Fate::Covered => {
+            Fate::Carried | Fate::Retired | Fate::Deferred | Fate::Covered | Fate::Unverified => {
                 rows.push(p.row.clone());
             }
             Fate::Reverify if preserved.contains(&i) => rows.push(LedgerRow {
@@ -154,15 +154,13 @@ fn ledger(chain: &Chain, settled: &[Value], aside: &[Value], verifying: bool) ->
                 ..p.row.clone()
             }),
             Fate::SetAside | Fate::Reverify => {}
-            Fate::Pending
-            | Fate::Resolved
-            | Fate::StillOpen
-            | Fate::Regressed
-            | Fate::Unverified => rows.push(LedgerRow {
-                disposition: "open".into(),
-                why: without_resolved(&p.row.why).to_owned(),
-                ..p.row.clone()
-            }),
+            Fate::Pending | Fate::Resolved | Fate::StillOpen | Fate::Regressed => {
+                rows.push(LedgerRow {
+                    disposition: "open".into(),
+                    why: without_resolved(&p.row.why).to_owned(),
+                    ..p.row.clone()
+                });
+            }
         }
     }
     // A dropped finding this round verified again, or its memory set aside, is this round's.

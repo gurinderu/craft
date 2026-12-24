@@ -42,7 +42,7 @@ pub fn ledger(chain: &Chain, settled: &[Value]) -> Vec<LedgerRow> {
                 },
                 ..p.row.clone()
             }),
-            Fate::Pending | Fate::StillOpen | Fate::Regressed | Fate::Unverified => {
+            Fate::Pending | Fate::StillOpen | Fate::Regressed => {
                 rows.push(LedgerRow {
                     disposition: "open".into(),
                     ..p.row.clone()
@@ -53,7 +53,10 @@ pub fn ledger(chain: &Chain, settled: &[Value]) -> Vec<LedgerRow> {
                 why: format!("dismissed in round {}", chain.round),
                 ..p.row.clone()
             }),
-            Fate::Carried | Fate::Deferred | Fate::Covered => rows.push(p.row.clone()),
+            // An unverified one keeps what its author said of it: no round judged it since.
+            Fate::Carried | Fate::Deferred | Fate::Covered | Fate::Unverified => {
+                rows.push(p.row.clone());
+            }
             // A set-aside one leaves its row to the memory's; a reverified one to its settled finding.
             Fate::SetAside | Fate::Reverify => {}
         }

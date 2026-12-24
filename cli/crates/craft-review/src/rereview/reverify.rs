@@ -57,10 +57,13 @@ fn handed(p: &mut PriorFinding) -> Value {
 }
 
 /// Takes each prior carried unverified that a verifier is owed at this round's depth (`light`) out
-/// of `chain`'s priors, as [`take`] does the reopened ones.
+/// of `chain`'s priors, as [`take`] does the reopened ones; one its author rejected, justified or
+/// deferred since stays carried as they left it.
 pub(crate) fn take_unjudged(chain: &mut Chain, light: bool) -> (Vec<Value>, Option<String>) {
     let owed = |p: &&mut PriorFinding| {
-        p.fate == Fate::Unverified && route_in(&p.row.finding(), light) != Route::Skip
+        p.fate == Fate::Unverified
+            && p.row.disposition == "open"
+            && route_in(&p.row.finding(), light) != Route::Skip
     };
     let out: Vec<Value> = chain.priors.iter_mut().filter(owed).map(handed).collect();
     let note = (!out.is_empty()).then(|| {

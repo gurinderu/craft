@@ -133,3 +133,30 @@ fn a_carry_check_reopening_it_tells_its_verifier_why_without_the_records_text() 
         )
     );
 }
+
+/// Its author's word on it stands: it is carried with it, not judged, and so is it a round later.
+#[test]
+fn an_unjudged_finding_its_author_set_aside_goes_to_no_verifier() {
+    for word in ["rejected", "justified", "deferred"] {
+        let f = json!({"severity": "High", "title": "t", "file": "a.rs", "line": 1, "why": "w",
+                       "source": "errors", "tier": "unverified"});
+        let mut row = crate::ledger::LedgerRow::open(&f);
+        row.disposition = word.into();
+        let mut chain = Chain {
+            priors: vec![PriorFinding {
+                row,
+                fate: Fate::Unverified,
+                located: false,
+                contradicts: None,
+            }],
+            ..Chain::default()
+        };
+        assert_eq!(super::take_unjudged(&mut chain, false), (Vec::new(), None));
+        assert_eq!(chain.priors[0].fate, Fate::Unverified, "{word}");
+        let finished = super::super::ledger(&chain, &[]);
+        let incomplete = super::super::interrupted::finished_ledger(&chain, &[], &[]);
+        for rows in [finished, incomplete] {
+            assert_eq!(rows[0].disposition, word);
+        }
+    }
+}
