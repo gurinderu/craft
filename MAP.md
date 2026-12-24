@@ -423,8 +423,9 @@ provider's status and its body's codes, which the binary reads a refusal by.
 beside its state model. Ordinary tables share comfy-table through
 `cli/bin/craft/src/runs/render.rs`, with focused tests in `runs/render/tests.rs`.
 
-In the agent crate, `src/pi.rs` filters proxy pages from zero-exit stdout before reading
-events and from the final assistant text before extracting an answer. `src/proxy.rs`
+In the agent crate, `src/pi.rs` filters proxy pages from stdout before reading events, from
+the final assistant text before extracting an answer, and from a failure's own words and stderr
+before they enter its error. `src/proxy.rs`
 locates standalone pages (`reply`) and applies a single page-or-answer rule to decoded
 assistant text (`reply_text`: text opening as a page or a status line is read as raw output;
 otherwise a valid `craft-answer` block leaves the model's words unfiltered),
@@ -440,8 +441,10 @@ a header field from a diagnostic line, and `src/proxy/markup.rs` finds where the
 `assistant.rs` for `reply_text`'s page-or-answer rule — check those boundaries;
 `tests/host_cli_spawn/pi_documents.rs` and its `pi_bodies.rs` check replies, errors and spend
 through a stand-in pi process, its `pi_excerpts.rs` an answer after an HTML excerpt and a
-response opening as a page or status, and `tests/host_cli_spawn/pi_lifecycle.rs` pi's own
-lifecycle events beside a page.
+response opening as a page or status, `tests/host_cli_spawn/pi_lifecycle.rs` pi's own
+lifecycle events beside a page, and `tests/host_cli_spawn/pi_failures.rs` what a failed
+run hands on. `cli/bin/craft/tests/run_pi_pages.rs` checks that no page reaches an event, the
+state or a saved attempt.
 
 `cli/` is a Cargo workspace for `craft review`, designed so the binary decides a review's work and
 a host (the `review` engine above) runs its agents. The step protocol was observed end to end

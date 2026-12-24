@@ -1,0 +1,90 @@
+//! What a failed pi run hands on as the host's words (realm @nick/craft, node #1012): never a
+//! proxy's page, on any channel or exit, and always the diagnostic beside it.
+
+use super::{AgentBackend, AgentError, json, pi, pi_message, request, script};
+use craft_agent::AgentReply;
+
+const PAGE: &str = "a proxy returned a page";
+
+async fn exiting(stdout: &str, stderr: &str, code: i32) -> Result<AgentReply, AgentError> {
+    let dir = tempfile::tempdir()?;
+    std::fs::write(dir.path().join("out"), stdout)?;
+    std::fs::write(dir.path().join("err"), stderr)?;
+    pi(script(
+        dir.path(),
+        "pi",
+        &format!("cat out; cat err >&2; exit {code}"),
+    )?)
+    .run(&request(dir.path()))
+    .await
+}
+
+fn failed(words: &str) -> String {
+    json!({"type":"message_end","message":{
+        "role":"assistant", "stopReason":"error", "content":[], "errorMessage":words
+    }})
+    .to_string()
+}
+
+/// The failure of each run pi can say `text` in: its failed message at either exit, and on a
+/// failed exit its bare output and its stderr.
+async fn said_in_each_channel(text: &str) -> Vec<AgentError> {
+    let message = failed(text);
+    let mut errors = Vec::new();
+    for (out, err, code) in [
+        (message.as_str(), "", 0),
+        (message.as_str(), "", 1),
+        (text, "", 1),
+        ("", text, 1),
+    ] {
+        errors.extend(exiting(out, err, code).await.err());
+    }
+    assert_eq!(errors.len(), 4, "{text}: a run answered: {errors:?}");
+    errors
+}
+
+#[tokio::test]
+async fn a_page_is_cut_from_every_field_of_a_failure() {
+    for nl in ["\n", "\r\n"] {
+        let page = format!("503 <html>{nl}private-marker{nl}</html>");
+        for e in said_in_each_channel(&page).await {
+            assert!(!format!("{e:?}").contains("private-marker"), "{e:?}");
+            assert!(e.to_string().ends_with(&format!(": {PAGE}")), "{e:?}");
+        }
+        let beside = format!("connection lost{nl}{page}{nl}upstream failure");
+        for e in said_in_each_channel(&beside).await {
+            let all = format!("{e:?}");
+            assert!(!all.contains("private-marker"), "{e:?}");
+            assert!(all.contains("connection lost"), "{e:?}");
+            assert!(all.contains("upstream failure"), "{e:?}");
+        }
+    }
+}
+
+#[tokio::test]
+async fn an_error_document_and_a_name_that_only_opens_like_a_page_are_kept() {
+    for text in [
+        "402: <error><message>no credits</message></error>",
+        "<html-parser> failed",
+    ] {
+        for e in said_in_each_channel(text).await {
+            assert!(e.to_string().ends_with(&format!(": {text}")), "{e:?}");
+        }
+    }
+}
+
+#[tokio::test]
+async fn a_clean_exit_with_no_answer_carries_no_page_either() {
+    let page = "<html>\nprivate-marker\n</html>";
+    // A retried message's page stays in the stream, which is not what pi said last.
+    let retried = format!("{}\n{}", failed(page), pi_message("all done"));
+    for (out, err) in [
+        ("OK", page),
+        (retried.as_str(), ""),
+        (retried.as_str(), page),
+    ] {
+        let e = exiting(out, err, 0).await.unwrap_err();
+        assert!(matches!(e, AgentError::NoAnswer { .. }), "{e:?}");
+        assert!(!format!("{e:?}").contains("private-marker"), "{e:?}");
+    }
+}

@@ -134,12 +134,7 @@ fn next_line(input: &str) -> (&str, &str) {
 /// document signatures: a bracketed error like `403: <gateway/>` is a refusal.
 #[must_use]
 pub fn pi_diagnostics(message: &str) -> String {
-    filtered(message, |line, _| {
-        line.match_indices('<').find_map(|(at, _)| {
-            let tail = line.split_at(at).1;
-            (tail.starts_with("<html") || tail.starts_with("<!doctype")).then_some(at)
-        })
-    })
+    filtered(message, |line, _| crate::proxy::document(line))
 }
 
 #[test]

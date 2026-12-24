@@ -48,7 +48,7 @@ fn is_document(tail: &str) -> bool {
         })
 }
 
-fn document(line: &str) -> Option<usize> {
+pub(crate) fn document(line: &str) -> Option<usize> {
     line.match_indices('<')
         .find_map(|(at, _)| is_document(line.split_at(at).1).then_some(at))
 }
