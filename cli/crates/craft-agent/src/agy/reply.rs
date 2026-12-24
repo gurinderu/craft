@@ -739,6 +739,7 @@ pub(super) fn read(output: &Output, shaped: bool) -> Result<AgentReply, AgentErr
         return Err(AgentError::Quit {
             code: output.status.code(),
             errors: error.iter().cloned().collect(),
+            marks: Vec::new(),
             stderr: redact_notices(&stderr),
             stdout: error.unwrap_or_default(),
             spent: Box::new(Spent {

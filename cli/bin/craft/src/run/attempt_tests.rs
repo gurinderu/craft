@@ -276,6 +276,7 @@ fn a_refused_process_is_its_own_attempt_and_a_denial_keeps_its_spend() {
         stderr: String::new(),
         stdout: "Rate limit exceeded".into(),
         errors: vec!["Rate limit exceeded".into()],
+        marks: Vec::new(),
         spent: Box::new(spent),
     });
     let limit = Outcome::Limit("x".into());

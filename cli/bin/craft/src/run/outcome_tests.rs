@@ -48,6 +48,7 @@ fn quit(stderr: &str, stdout: &str, errors: &[&str]) -> AgentError {
         stderr: stderr.into(),
         stdout: stdout.into(),
         errors: errors.iter().map(|&e| e.to_owned()).collect(),
+        marks: Vec::new(),
         spent: Box::default(),
     }
 }

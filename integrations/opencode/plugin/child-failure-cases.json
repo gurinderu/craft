@@ -105,6 +105,38 @@
     "preflight": "noted"
   },
   {
+    "type": "provider.rate-limit",
+    "detail": "Provider request failed with HTTP 429 (POST https://api.example/v1/messages)",
+    "side": {
+      "status": 429,
+      "body": "<html><head><title>429 Too Many Requests</title></head><body>nginx</body></html>"
+    },
+    "message": "the child session failed (provider.rate-limit; status 429; page): Provider request failed with HTTP 429 (POST https://api.example/v1/messages)",
+    "stop": "paced",
+    "preflight": "rate"
+  },
+  {
+    "type": "provider.quota",
+    "detail": "Provider request failed with HTTP 402",
+    "side": {
+      "status": 402,
+      "body": "<?xml version=\"1.0\"?>\n<!-- gw -->\n<Error><Code>InsufficientBalance</Code></Error>"
+    },
+    "message": "the child session failed (provider.quota; status 402): Provider request failed with HTTP 402",
+    "stop": "balance"
+  },
+  {
+    "type": "provider.auth",
+    "detail": "Provider request failed with HTTP 403",
+    "side": {
+      "status": 403,
+      "body": "<error>denied</error>"
+    },
+    "message": "the child session failed (provider.auth; status 403): Provider request failed with HTTP 403",
+    "stop": "none",
+    "preflight": "refused"
+  },
+  {
     "type": "provider.invalid-request",
     "detail": "No endpoints found for x/y.",
     "side": {

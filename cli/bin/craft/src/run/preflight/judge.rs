@@ -20,8 +20,13 @@ use super::super::HostKind;
 use super::super::host::Host;
 use super::super::limit::usage_limit_text;
 use super::super::outcome::{child_failure, one_line};
-use super::super::provider::{balance_of, page, reported, status_line, usage_cap_of};
-use super::super::rate::{AGY_SELECTION, codex_own, refusal_of, whole};
+use super::super::provider::{
+    PAGE_MARK, balance_of_with_marks, lasting, page, reported, status_line, usage_cap_of_with_marks,
+};
+use super::super::rate::{
+    AGY_SELECTION, codex_non_page_stderr, codex_own, codex_own_lines, codex_status,
+    effective_marks, refusal_of_with_marks, strip_html, whole_with_marks,
+};
 
 /// What a probe came to.
 #[derive(Debug, PartialEq, Eq)]
@@ -59,32 +64,21 @@ static OWN_REFUSAL: LazyLock<Option<Regex>> = LazyLock::new(|| {
     .ok()
 });
 
-/// Codex's own line for a provider's answer: `unexpected status <n>` or `last status: <n>`.
-static CODEX_STATUS: LazyLock<Option<Regex>> = LazyLock::new(|| {
-    Regex::new(
-        r"^(?:\[[^\]]*\]\s*)?ERROR: (?:unexpected status|exceeded retry limit, last status:) (\d{3})\b",
-    )
-    .ok()
-});
-
 /// The status in a delegated child's kind, as the plugin writes it: `status <n>`.
 static MARKED_STATUS: LazyLock<Option<Regex>> =
     LazyLock::new(|| Regex::new(r"\bstatus (\d{3})\b").ok());
-
-/// The mark the opencode plugin writes into a failed child's kind when the provider's body was a
-/// page (`integrations/opencode/plugin/child-failure.ts`).
-const PAGE_MARK: &str = "page";
 
 /// opencode's refusal types ([`REFUSAL_TYPES`]), as a delegated child's kind says them.
 static REFUSAL_TYPE: LazyLock<Option<Regex>> =
     LazyLock::new(|| Regex::new(r"\bprovider\.(?:invalid-request|no-route)\b").ok());
 
-/// The 4xx statuses that refuse nothing for good: a timeout, a conflict, too early, the rate, a
-/// client's closed request.
-const PASSING_4XX: [u16; 5] = [408, 409, 425, 429, 499];
-
-fn lasting(status: u16) -> bool {
-    (400..500).contains(&status) && !PASSING_4XX.contains(&status)
+fn noted(host: &Host, e: &AgentError) -> Judged {
+    match reported(host, e) {
+        Some(w) => Judged::Noted(format!(
+            "its provider's error names no refusal of the model: {w}"
+        )),
+        None => Judged::Noted(one_line(&e.to_string()).unwrap_or_else(|| "no reply".into())),
+    }
 }
 
 /// What the probe's `outcome` came to on `host`, `marks` what an opencode probe's error events
@@ -105,20 +99,22 @@ pub(crate) fn judged(
         }
         Err(e) => e,
     };
-    let all = whole(host, e);
-    if let Some(limit) = usage_cap_of(host, e).or_else(|| usage_limit_text(&all)) {
+    let mark = marked(host, e, marks);
+    let all = whole_with_marks(host, e, marks);
+    if let Some(limit) = usage_cap_of_with_marks(host, e, marks).or_else(|| usage_limit_text(&all))
+    {
         return Judged::Limit(limit);
     }
     if let Some(login) = host.not_logged_in(&all) {
         return Judged::Refused(login);
     }
-    if let Some(balance) = balance_of(host, e) {
+    if let Some(balance) = balance_of_with_marks(host, e, marks) {
         return Judged::Limit(balance);
     }
     if let AgentError::HostGone(_) = e {
         return Judged::Gone(e.to_string());
     }
-    if let Some(refusal) = refusal_of(host, outcome) {
+    if let Some(refusal) = refusal_of_with_marks(host, outcome, marks) {
         return Judged::Said(format!(
             "refused for the request rate ({}); the run's pace takes that from here",
             refusal.said
@@ -130,14 +126,12 @@ pub(crate) fn judged(
     if let Some(line) = status_line(host, e, lasting) {
         return Judged::Refused(line);
     }
-    let refuses = marked(host, e, marks).is_some_and(|m| m.refuses());
-    match reported(host, e) {
-        Some(w) if refuses => Judged::Refused(w),
-        Some(w) => Judged::Noted(format!(
-            "its provider's error names no refusal of the model: {w}"
-        )),
-        None => Judged::Noted(one_line(&e.to_string()).unwrap_or_else(|| "no reply".into())),
+    if mark.is_some_and(|m| m.refuses())
+        && let Some(w) = reported(host, e)
+    {
+        return Judged::Refused(w);
     }
+    noted(host, e)
 }
 
 /// What a host marked of the provider's answer, apart from its words.
@@ -151,7 +145,7 @@ struct Marked {
 }
 
 impl Marked {
-    /// A clear refusal, never on a proxy's page: a 4xx other than [`PASSING_4XX`], typed or not;
+    /// A clear refusal, never on a proxy's page: a 4xx other than a passing one ([`lasting`]), typed or not;
     /// with no status, an opencode refusal type (`provider.no-route`, a model with no route).
     fn refuses(&self) -> bool {
         if self.page {
@@ -184,23 +178,39 @@ fn marked(host: &Host, e: &AgentError, marks: &[Marks]) -> Option<Marked> {
                 page: kind.split("; ").any(|m| m == PAGE_MARK) || page(words),
             }
         }
-        (HostKind::OpenCode, AgentError::Quit { errors, .. }) => {
-            let mark = marks.last()?;
-            Marked {
-                status: mark.status.and_then(|s| u16::try_from(s).ok()),
-                typed: REFUSAL_TYPES.contains(&mark.kind.as_str()),
-                page: mark.page || page(errors.last().map_or("", String::as_str)),
+        (
+            HostKind::OpenCode,
+            AgentError::Quit {
+                errors,
+                marks: quit_marks,
+                ..
+            },
+        ) => {
+            let effective = effective_marks(quit_marks, marks);
+            let last_err = errors.last().map_or("", String::as_str);
+            match effective.last() {
+                Some(mark) => Marked {
+                    status: mark.status.and_then(|s| u16::try_from(s).ok()),
+                    typed: REFUSAL_TYPES.contains(&mark.kind.as_str()),
+                    page: mark.page || page(last_err),
+                },
+                None if page(last_err) => Marked {
+                    status: None,
+                    typed: false,
+                    page: true,
+                },
+                None => return None,
             }
         }
         (
             HostKind::Codex,
             AgentError::Quit { stderr, .. } | AgentError::NoAnswer { stderr, .. },
         ) => {
-            let line = plain::lines(stderr).rfind(|l| codex_own(l))?;
+            let (line, is_page) = codex_own_lines(stderr).pop()?;
             Marked {
-                status: first(&CODEX_STATUS, &line),
+                status: codex_status(&line),
                 typed: false,
-                page: page(&line),
+                page: is_page,
             }
         }
         (HostKind::Agy, AgentError::Quit { errors, .. }) => {
@@ -226,7 +236,12 @@ fn own_refusal(kind: HostKind, e: &AgentError) -> Option<String> {
         HostKind::Codex => CODEX_REFUSAL.as_ref()?,
         HostKind::Pi | HostKind::Agy | HostKind::OpenCode => OWN_REFUSAL.as_ref()?,
     };
-    plain::lines(stderr)
+    let stderr = match kind {
+        HostKind::Pi | HostKind::OpenCode => strip_html(stderr),
+        HostKind::Codex => std::borrow::Cow::Owned(codex_non_page_stderr(stderr)),
+        HostKind::Agy => std::borrow::Cow::Borrowed(stderr.as_str()),
+    };
+    plain::lines(&stderr)
         .rfind(|l| re.is_match(l) && !codex_own(l))
         .and_then(|l| one_line(&l))
 }

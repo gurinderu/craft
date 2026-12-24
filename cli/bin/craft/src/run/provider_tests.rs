@@ -26,14 +26,22 @@ fn quit(stderr: &str, stdout: &str, errors: &[String]) -> AgentError {
         stderr: stderr.into(),
         stdout: stdout.into(),
         errors: errors.to_vec(),
+        marks: Vec::new(),
         spent: Box::default(),
     }
 }
 
 /// opencode's failed run printing `event`, as its backend reads it.
 fn opencode_quit(event: &str) -> AgentError {
-    let errors = stream::read(event).errors;
-    quit("", &errors.join("\n"), &errors)
+    let read = stream::read(event);
+    AgentError::Quit {
+        code: Some(1),
+        stderr: String::new(),
+        stdout: read.errors.join("\n"),
+        errors: read.errors,
+        marks: read.marks,
+        spent: Box::default(),
+    }
 }
 
 fn failed(subtype: &str) -> AgentError {
@@ -445,6 +453,54 @@ fn http_prefixed_statuses_are_parsed_without_matching_prose() {
         ("HTTP/2 429 requests", None),
         ("step/1 403 Forbidden", None),
         ("ééé 403 Forbidden", None),
+        ("403 errors in the last minute", None),
+        ("404 items processed", None),
+        ("403 files skipped", None),
+        ("404 lines deleted", None),
+        ("403 forbidden widgets", None),
+        ("403 forbidden files", None),
+        ("404 not found pages", None),
+        ("403 unauthorized users", None),
+        ("403 failed checks", None),
+        ("403 forbidden-widgets", None),
+        ("403 forbidden and skipped files", None),
+        ("402 Payment Required errors", None),
+        ("402 Payment Required requests", None),
+        ("404 model not found errors", None),
+        ("400 invalid request items", None),
+        ("400 invalid requests", None),
+        ("402: requests processed before throttling", None),
+        ("402: errors in the last minute", None),
+        ("HTTP/1.1 402: requests processed", None),
+        ("402:", Some(402)),
+        ("402: Payment Required", Some(402)),
+        ("402: Insufficient Balance", Some(402)),
+        (r#"402: {"message":"no credits"}"#, Some(402)),
+        ("402: no credits", Some(402)),
+        ("429: slow down", Some(429)),
+        ("402 Payment Required credits exhausted", Some(402)),
+        ("402 Payment Required account suspended", Some(402)),
+        ("402 Payment Required: Insufficient Balance", Some(402)),
+        (
+            "404 The model `gpt-4` does not exist or you do not have access to it.",
+            Some(404),
+        ),
+        (
+            "403 The model `x` is disabled and cannot be used",
+            Some(403),
+        ),
+        ("401 Invalid API key provided", Some(401)),
+        ("400 Invalid model name", Some(400)),
+        ("400 Invalid request body", Some(400)),
+        ("400 Unknown model specified", Some(400)),
+        ("404 unknown model gpt-99", Some(404)),
+        ("400 invalid model foo", Some(400)),
+        ("403 Forbidden", Some(403)),
+        ("403 Forbidden after 3 attempts", Some(403)),
+        ("403 Forbidden: invalid API key", Some(403)),
+        ("403: Forbidden", Some(403)),
+        ("HTTP/1.1 403 Forbidden", Some(403)),
+        ("403 Access Denied", Some(403)),
     ] {
         assert_eq!(leading_status(line), expected, "{line}");
     }
@@ -463,4 +519,343 @@ fn http_prefixed_statuses_are_parsed_without_matching_prose() {
         status_line(&host(HostKind::Agy), &agy_html_model, |s| s == 403).as_deref(),
         Some("403 Forbidden for model <html>")
     );
+}
+
+#[test]
+fn a_402_proxy_page_never_stops_normal_runs_as_a_balance_refusal() {
+    let oc = host(OpenCode);
+    // OpenCode direct stream HTML proxy pages where HTML lives only in `response.body`.
+    for event in [
+        r#"{"type":"error","error":{"type":"provider.quota","message":"Provider request failed with HTTP 402 (POST https://api.example/v1/messages)","status":402,"response":{"body":"<!DOCTYPE html><html><head><title>Proxy</title></head><body>402</body></html>"}}}"#,
+        r#"{"type":"error","error":{"type":"provider.quota","message":"","status":402,"response":{"body":"<!DOCTYPE html><html><body>Proxy</body></html>"}}}"#,
+        r#"{"type":"error","error":{"type":"provider.quota","status":402,"response":{"body":"<html><body>Proxy</body></html>"}}}"#,
+        r#"{"type":"error","error":{"type":"provider.budget-limit","message":"","response":{"body":"<!DOCTYPE html><html><body>Proxy</body></html>"}}}"#,
+        r#"{"type":"error","error":{"type":"provider.budget-limit","response":{"body":"<html><body>Proxy</body></html>"}}}"#,
+        r#"{"type":"error","error":{"type":"provider.quota","message":"Insufficient Balance","status":402,"response":{"body":"<!DOCTYPE html><html><body>Proxy</body></html>"}}}"#,
+        r#"{"type":"error","error":{"message":"Proxy error (status 402)","status":402,"response":{"body":"<html><body>Proxy</body></html>"}}}"#,
+    ] {
+        let direct = opencode_quit(event);
+        assert_eq!(balance_of(&oc, &direct), None, "{event}");
+        assert_eq!(usage_cap_of(&oc, &direct), None, "{event}");
+        assert!(
+            crate::run::rate::refusal_of(&oc, &Err(direct)).is_none(),
+            "{event}"
+        );
+    }
+
+    // OpenCode direct Quit whose `errors` line itself contains HTML.
+    let inline_html = quit(
+        "",
+        "",
+        &["<html><body>402 Insufficient Balance</body></html> (status 402)".into()],
+    );
+    assert_eq!(balance_of(&oc, &inline_html), None);
+    assert!(crate::run::rate::refusal_of(&oc, &Err(inline_html)).is_none());
+
+    // Delegated child with `page` mark or HTML body still reports the error without stopping.
+    for subtype in [
+        "the child session failed (provider.quota; status 402; page): Provider request failed with HTTP 402 (POST https://api.example/v1/messages)",
+        "the child session failed (provider.quota; status 402): <!DOCTYPE html><html><body>402</body></html>",
+    ] {
+        let child = failed(subtype);
+        assert_eq!(balance_of(&oc, &child), None, "{subtype}");
+        assert_eq!(usage_cap_of(&oc, &child), None, "{subtype}");
+        assert!(reported(&oc, &child).is_some(), "{subtype}");
+        assert!(
+            crate::run::rate::refusal_of(&oc, &Err(child)).is_none(),
+            "{subtype}"
+        );
+    }
+}
+
+#[test]
+fn codex_single_and_multiline_402_proxy_pages_stop_nothing_while_bare_402_stops() {
+    for stderr in [
+        "ERROR: unexpected status 402 Payment Required: <html><body>Proxy</body></html>, url: https://x",
+        "ERROR: unexpected status 402 Payment Required:\n<!DOCTYPE html><html><body>Proxy</body></html>",
+        "ERROR: unexpected status 402 Payment Required: Insufficient Balance\n<!DOCTYPE html><html><body>Proxy</body></html>",
+    ] {
+        let codex_page = quit(stderr, "", &[]);
+        assert_eq!(stop(Codex, &codex_page), None, "{stderr}");
+        assert!(
+            crate::run::rate::refusal_of(&host(Codex), &Err(codex_page)).is_none(),
+            "{stderr}"
+        );
+        let no_answer_page = AgentError::NoAnswer {
+            stderr: stderr.into(),
+            stdout: String::new(),
+            spent: craft_agent::Spent::default(),
+        };
+        assert_eq!(stop(Codex, &no_answer_page), None, "{stderr}");
+        assert!(
+            crate::run::rate::refusal_of(&host(Codex), &Err(no_answer_page)).is_none(),
+            "{stderr}"
+        );
+    }
+
+    let codex_no_answer_402 = AgentError::NoAnswer {
+        stderr: codex_progress("ERROR: unexpected status 402 Payment Required"),
+        stdout: String::new(),
+        spent: craft_agent::Spent::default(),
+    };
+    assert_eq!(
+        stop(Codex, &codex_no_answer_402),
+        Some(said("ERROR: unexpected status 402 Payment Required"))
+    );
+}
+
+#[test]
+fn a_402_prefix_or_quoted_status_does_not_stop_a_429_as_a_balance_refusal() {
+    let oc = host(OpenCode);
+    for event in [
+        r#"{"type":"error","error":{"type":"provider.quota","message":"402: requests processed before throttling","status":429}}"#,
+        r#"{"type":"error","error":{"type":"provider.rate-limit","message":"throttled\n402: requests processed before throttling","status":429}}"#,
+        r#"{"type":"error","error":{"type":"provider.rate-limit","message":"upstream reported status: 402 before throttling","status":429}}"#,
+        r#"{"type":"error","error":{"type":"provider.rate-limit","message":"Upstream error (status 402)","status":429}}"#,
+        r#"{"type":"error","error":{"type":"provider.rate-limit","message":"Rate limit reached (status 402)"}}"#,
+    ] {
+        let e = opencode_quit(event);
+        assert_eq!(balance_of(&oc, &e), None, "{event}");
+        assert!(
+            crate::run::rate::refusal_of(&oc, &Err(e)).is_some(),
+            "{event}"
+        );
+    }
+    // Untrusted "(status 402)" in message text without numeric status 402 never triggers balance_of.
+    for event in [
+        r#"{"type":"error","error":{"message":"Upstream error (status 402)"}}"#,
+        r#"{"type":"error","error":{"message":"Upstream error (status 402)","status":"429"}}"#,
+        r#"{"type":"error","error":{"type":"provider.rate-limit","message":"Upstream error (status 402)"}}"#,
+    ] {
+        let e = opencode_quit(event);
+        assert_eq!(balance_of(&oc, &e), None, "{event}");
+    }
+    for subtype in [
+        "the child session failed (provider.quota; status 429): 402: requests processed before throttling",
+        "the child session failed (unknown; status 429): 402: requests processed before throttling",
+        "the child session failed (provider.rate-limit; status 429): throttled\n402: requests processed before throttling",
+        "the child session failed (provider.rate-limit; status 429): upstream reported status: 402",
+    ] {
+        let child = failed(subtype);
+        assert_eq!(balance_of(&oc, &child), None, "{subtype}");
+        assert!(
+            crate::run::rate::refusal_of(&oc, &Err(child)).is_some(),
+            "{subtype}"
+        );
+    }
+    let codex_429 = quit(
+        &codex_progress(
+            "ERROR: exceeded retry limit, last status: 429 Too Many Requests: upstream status: 402",
+        ),
+        "",
+        &[],
+    );
+    assert_eq!(stop(Codex, &codex_429), None);
+    assert!(crate::run::rate::refusal_of(&host(Codex), &Err(codex_429)).is_some());
+
+    // Genuine 402 refusals across all hosts still stop as balance refusals.
+    for (kind, e) in [
+        (OpenCode, opencode_quit(OPENCODE_402)),
+        (
+            OpenCode,
+            failed("the child session failed (provider.quota; status 402): Payment needed"),
+        ),
+        (Codex, quit(&codex_progress(CODEX_402), "", &[])),
+        (Pi, quit("", PI_402, &[PI_402.into()])),
+        (
+            Pi,
+            quit("", "402 Payment Required", &["402 Payment Required".into()]),
+        ),
+        (
+            HostKind::Agy,
+            quit(
+                "",
+                "402: payment required",
+                &["402: payment required".into()],
+            ),
+        ),
+        (
+            HostKind::Agy,
+            quit("", "402 Payment Required", &["402 Payment Required".into()]),
+        ),
+    ] {
+        assert!(stop(kind, &e).is_some(), "{kind:?} {e:?}");
+    }
+}
+
+/// What follows a refusal is read as its reason unless it is a count: pi 1.10.0 prints a plain
+/// body so, `401 Unauthorized access` and `403 Forbidden region` among them (observed against a
+/// stand-in server).
+#[test]
+fn a_refusal_with_any_words_after_it_is_read_and_a_count_is_not() {
+    for line in [
+        "401 Unauthorized access",
+        "401 Unauthorized access to this model",
+        "401 Unauthorized user",
+        "401 Unauthorized Invalid token",
+        "403 Forbidden region",
+        "403 Forbidden Request blocked",
+        "403 Forbidden This model is not available in your region",
+        "403 Forbidden and logged",
+        "403 permission denied this account has no access",
+        "404 Not Found No endpoints found for x/y",
+        "400 Bad Request Error",
+        "400 Bad Request messages must alternate",
+        "400 Invalid request messages must alternate",
+        "400 Invalid request tokens must be positive",
+        // A tail that opens with punctuation is the refusal's reason, whatever it names.
+        "403 Forbidden - Requests from this region are blocked",
+        "403 Forbidden - API calls are disabled for this key",
+        "401 Unauthorized - invalid tokens",
+        "403 Forbidden -- requests",
+        "403 Forbidden/Access denied",
+        "403 Forbidden/not authorized",
+        // A sentence that names a unit on its way.
+        "404 Not Found This endpoint does not support tool calls",
+        "403 Forbidden Cross-origin requests are not allowed",
+        "401 Unauthorized Access tokens expired",
+        "400 Bad Request input tokens exceed the model limit",
+        "401 Unauthorized Too many failed attempts",
+        "403 Forbidden Requests need a paid plan",
+        "404 Not Found No matching records",
+        "403 Forbidden access to files",
+        "403 You cannot make requests",
+    ] {
+        let status = line.get(..3).and_then(|n| n.parse().ok());
+        assert_eq!(leading_status(line), status, "{line}");
+    }
+    for line in [
+        "403 forbidden tokens",
+        "403 forbidden bytes",
+        "403 forbidden jobs",
+        "403 forbidden ms",
+        "403 forbidden seconds",
+        "403 forbidden upstream tokens",
+        "403 forbidden events in the last hour",
+        "404 not found pages in the last 5 minutes",
+        "403 forbidden 12 requests in the last hour",
+        "403 forbidden 12 skipped files",
+        "404 not found 3 items",
+        "404 model not found API errors",
+        "404 unknown model errors since noon",
+        "400 invalid model requests were dropped",
+        "403 forbidden errors seen since noon",
+        "403 forbidden errors were logged today",
+        "403 forbidden requests during the last month: 500 of 500",
+        "404 The model x is not available errors",
+        "404 The model x is not available requests in the last minute",
+        "403 forbidden/denied requests",
+    ] {
+        assert_eq!(leading_status(line), None, "{line}");
+    }
+}
+
+/// After `<status>:` a status that stops the run, or its preflight, is told from a count, and only
+/// by a counting phrase: its first words alone are a refusal's subject as often as a count's. A
+/// passing status is read whatever follows.
+#[test]
+fn a_status_and_a_colon_is_read_but_for_a_lasting_one_that_counts() {
+    for (line, status) in [
+        ("429: Requests per minute exceeded", 429),
+        ("429: requests over the cap", 429),
+        ("429: requests in the last minute; slow down", 429),
+        ("408: requests processed before the timeout", 408),
+        ("403: Requests to this API are blocked", 403),
+        ("403: Too many requests", 403),
+        ("401: invalid tokens", 401),
+        ("400: messages: at least one message is required", 400),
+        ("402: Requests need credits", 402),
+        ("402: insufficient tokens", 402),
+        ("402: Requests served by this key require payment", 402),
+        ("402: Requests dropped: insufficient credits", 402),
+        (
+            "402: Requests were dropped because the account has no credits",
+            402,
+        ),
+        ("403: Requests because of your region are blocked", 403),
+        ("402 Payment Required requests since your trial ended", 402),
+        (
+            "402: Tokens used in the last month exceed your balance",
+            402,
+        ),
+        ("402 Payment Required tokens exhausted", 402),
+        ("402 Payment Required requests need credits", 402),
+        ("402 Payment Required insufficient tokens", 402),
+    ] {
+        assert_eq!(leading_status(line), Some(status), "{line}");
+    }
+    for unit in [
+        "requests", "tokens", "bytes", "ms", "seconds", "jobs", "events", "messages", "files",
+        "failures",
+    ] {
+        for tail in [
+            "",
+            ": 5",
+            " processed before throttling",
+            " handled",
+            " served",
+            " completed",
+            " counted",
+            " logged",
+            " in the last minute",
+            " in the last minute: 5",
+            " in the last minute (limit 400)",
+            " in the last 24h",
+            " seen over the past 2 days",
+            " within the last hour",
+            " during the past week",
+        ] {
+            for status in ["402", "403", "404"] {
+                let line = format!("{status}: {unit}{tail}");
+                assert_eq!(leading_status(&line), None, "{line}");
+            }
+        }
+    }
+    // Behind a number, a cause is the count's own.
+    for line in [
+        "402: 5 failed requests",
+        "402: 5 requests dropped",
+        "402: 12 failed requests since midnight",
+        "403: 3 errors because of timeouts",
+    ] {
+        assert_eq!(leading_status(line), None, "{line}");
+    }
+}
+
+/// An `<error>` document is the provider's own answer, not a proxy's page, whatever precedes its
+/// root; the same preamble before an HTML document is the page's.
+#[test]
+fn codex_s_status_with_an_xml_error_is_the_provider_s() {
+    let codex = |status: &str, body: &str| {
+        quit(
+            &format!("ERROR: unexpected status {status} Reason: {body}, url: u"),
+            "",
+            &[],
+        )
+    };
+    for body in [
+        "<error>x</error>",
+        "\u{feff}<Error>x</Error>",
+        "<?xml version=\"1.0\"?><error>x</error>",
+        "<?xml version=\"1.0\"?>\n<ERROR code=\"1\">x</ERROR>",
+        "<!-- gw --> <error/>",
+        "<!--\ngw\n-->\n<?xml version=\"1.0\"?>\n<error\n>x</error>",
+        "\n<?xml version=\"1.0\"?>\n<error>x</error>",
+        "<!-- <html> --><error>x</error>",
+        "<!-- a --> <?xml version=\"1.0\"?><!--\n<html>\n--><ERROR>x</ERROR>",
+        "\n<!-- <html> --><error>x</error>",
+    ] {
+        assert!(stop(Codex, &codex("402", body)).is_some(), "{body}");
+        let paced = crate::run::rate::refusal_of(&host(Codex), &Err(codex("429", body)));
+        assert!(paced.is_some(), "{body}");
+    }
+    for body in [
+        "<?xml version=\"1.0\"?><html><error>x</error></html>",
+        "<?xml version=\"1.0\"?>\n<!DOCTYPE html>\n<error>x</error>",
+        "<!--\n<error>x</error>\n-->\n<html>x</html>",
+        "<!-- <error>x</error>",
+        "<errors-page>x</errors-page>",
+    ] {
+        assert_eq!(stop(Codex, &codex("402", body)), None, "{body}");
+    }
 }
