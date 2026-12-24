@@ -45,10 +45,13 @@ enum Landing {
 
 /// The unverified prior an unverified finding repeats, as `markTrackedUnverified` collapses one
 /// ("an unchecked site does not gain a row per round"): a judged host is never one, since it can
-/// resolve and leave the ledger with the site.
+/// resolve and leave the ledger with the site. Nor is one its author set aside, whose word would
+/// then hold a finding they never saw: the key is a file and a rule, which another defect shares.
 fn tracker(chain: &Chain, f: &Value) -> Landing {
     let host = chain.priors.iter().position(|p| {
-        p.fate == Fate::Unverified && ledger::repeats(f, &p.row.finding(), p.located)
+        p.fate == Fate::Unverified
+            && !p.row.author_set_aside()
+            && ledger::repeats(f, &p.row.finding(), p.located)
     });
     host.map_or(Landing::Own, Landing::Tracked)
 }
