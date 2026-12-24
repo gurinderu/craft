@@ -150,7 +150,9 @@ impl AgentBackend for Pi {
         if let Some(said) = failure {
             return Err(quit(&said, Some(said.clone()), spent));
         }
-        let (text, identity) = stream::read(stdout, outside.is_some());
+        let (reply, identity) = stream::read(stdout);
+        let replied = reply.is_some();
+        let text = reply.unwrap_or_else(|| stream::without_events(stdout));
         // A page in the decoded message is not visible on the wire.
         let decoded = proxy::reply_text(&text);
         let had_page = outside.is_some() || decoded.is_some();
@@ -159,6 +161,10 @@ impl AgentBackend for Pi {
             let words = text.trim_matches(proxy::space);
             if words.is_empty() && had_page {
                 return Err(quit(PAGE, None, spent));
+            }
+            // pi's events with no reply among them prove no model (node #1034).
+            if words.is_empty() && !replied {
+                return Err(quit("pi ended with no reply", None, spent));
             }
             return Err(AgentError::NoAnswer {
                 stderr,

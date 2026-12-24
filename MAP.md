@@ -442,7 +442,7 @@ a header field from a diagnostic line, and `src/proxy/markup.rs` finds where the
 `tests/host_cli_spawn/pi_documents.rs` and its `pi_bodies.rs` check replies, errors and spend
 through a stand-in pi process, its `pi_excerpts.rs` an answer after an HTML excerpt and a
 response opening as a page or status, `tests/host_cli_spawn/pi_lifecycle.rs` pi's own
-lifecycle events beside a page, and `tests/host_cli_spawn/pi_failures.rs` what a failed
+lifecycle events alone or beside a page, and `tests/host_cli_spawn/pi_failures.rs` what a failed
 run hands on. `cli/bin/craft/tests/run_pi_pages.rs` checks that no page reaches an event, the
 state or a saved attempt.
 
