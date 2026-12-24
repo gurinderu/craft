@@ -1,5 +1,50 @@
 # Changelog
 
+## [0.70.0](https://github.com/gurinderu/craft/compare/v0.69.0...v0.70.0) (2026-12-24)
+
+
+### Features
+
+* **review:** after an incomplete round, finished lenses read only what changed ([f0c18a6](https://github.com/gurinderu/craft/commit/f0c18a61ad9c355248183574fe65f7fab8cd5b74))
+
+
+### Bug Fixes
+
+* **review:** after an INCOMPLETE round, send a finished lens only what changed since ([d6a8de8](https://github.com/gurinderu/craft/commit/d6a8de88d0c7f46c865b8cbf99a896842c1d444d))
+* **review:** ask again for a graph answer the time cut and nothing kept ([f09fdd8](https://github.com/gurinderu/craft/commit/f09fdd8739aad067ab0c1f5eadae4645c701d6af))
+* **review:** ask again only for a graph answer a later run would get ([6429739](https://github.com/gurinderu/craft/commit/64297397c353a17c94eec792a4cad1f16d0d9979))
+* **review:** count a finished run that files no round against a kept verdict ([45a8961](https://github.com/gurinderu/craft/commit/45a89611b52fa9f56adaba87a0536ecb0743bfcb))
+* **review:** count a graph that left callers unasked as one a round went without ([3aa4c7e](https://github.com/gurinderu/craft/commit/3aa4c7e33617349d636c867025cf314c22a4e5aa))
+* **review:** count a red gate of any part of the branch against a kept verdict ([3e14795](https://github.com/gurinderu/craft/commit/3e14795fdc8794531d8e2fb7162e9fcb7da2f8a7))
+* **review:** count a round of any part of the branch against a kept verdict ([ac80e09](https://github.com/gurinderu/craft/commit/ac80e094091eaafe48d7bd377043786adda57ab2))
+* **review:** count a round without the code graph whatever says there is one ([93ded51](https://github.com/gurinderu/craft/commit/93ded51ce3bb1f0e9e5fff6eed329f5ee978e0da))
+* **review:** file a narrowed lens as read from its own round's start ([5c1d0b7](https://github.com/gurinderu/craft/commit/5c1d0b7aef76b3947342fc984ed3a674e2f6e3ac))
+* **review:** give at most a Warning in a run that read nothing ([7485a87](https://github.com/gurinderu/craft/commit/7485a87bc51af0c5cfb44e248ac2276804b7e3dc))
+* **review:** keep no verdict another round filed beside since it started ([a438ad9](https://github.com/gurinderu/craft/commit/a438ad92b1b774d4a31d073bf9e933d92c7e2d34))
+* **review:** keep no verdict of a round without the sources it asked for ([86650e9](https://github.com/gurinderu/craft/commit/86650e9ad7857d8a9a13d9c70a5c1fcc257b85ba))
+* **review:** name a file whose path no question can hold as unread by the graph ([2a07982](https://github.com/gurinderu/craft/commit/2a07982e7714d2e24ba93aab20f96457ef1eb35e))
+* **review:** read nothing again when nothing changed, and give at most Warning ([59f5050](https://github.com/gurinderu/craft/commit/59f5050aa5b43922ee0687b244e8be3377fd4141))
+* **review:** read the gate handed to a run before keeping a verdict ([fe6f640](https://github.com/gurinderu/craft/commit/fe6f64012ee6f1a459dc70139fd37d691011052f))
+* **review:** read whole what a rename, a moved tree or the security lens needs ([653dd57](https://github.com/gurinderu/craft/commit/653dd579e37e5a832f851e3ccfa76ed33d719d2b))
+* **review:** record a round whose lenses were narrowed as a delta ([ec77cb0](https://github.com/gurinderu/craft/commit/ec77cb0e0c0fc4869a7cd1c5b3613a3e3e2b6d8c))
+* **review:** say what the lenses of a narrowed round were sent ([c65ee00](https://github.com/gurinderu/craft/commit/c65ee00407475d553fbda9120f32b54f1752c08a))
+* **review:** send a verifier an unjudged finding only a project rule covered ([8989afa](https://github.com/gurinderu/craft/commit/8989afaf0abdfe6673b1ebd12f2b152827f960cb))
+* **review:** send no verifier a finding its author set aside ([3db7abc](https://github.com/gurinderu/craft/commit/3db7abcda3b2254d06f54caf24db40da83f69925))
+* **review:** show a finished lens the trunk's dropped side and the files that left the range ([59b0323](https://github.com/gurinderu/craft/commit/59b0323dff84ac1cd7ed0c908050db0fddabc054))
+* **review:** track no unverified finding on one its author set aside ([2ed72e1](https://github.com/gurinderu/craft/commit/2ed72e1244f142888adbe06816a881a272a52713))
+* **run:** keep a 402's cause from reading as a count ([6bd2ccf](https://github.com/gurinderu/craft/commit/6bd2ccfa9236dc6c62fed8ef2e9d4d772268ea63))
+* **run:** keep a page's words out of Codex's 429 refusal ([d3e6887](https://github.com/gurinderu/craft/commit/d3e6887127d1d552ea74b987492fa2c8912cb974))
+* **run:** pace a 429 whose body is a proxy's page ([87b59f5](https://github.com/gurinderu/craft/commit/87b59f5e60558965d677b0e87e9529752e275e34))
+* **run:** read a Codex page that opens with a comment and keep the stop after an unclosed one ([e80af9e](https://github.com/gurinderu/craft/commit/e80af9e18f6583c8e6d1de78da1f878538d0f0f1))
+* **run:** read a numbered count with its cause as a count ([845f5e1](https://github.com/gurinderu/craft/commit/845f5e15ead00ba5e7a1ddaa5e836c0bca6465b6))
+* **run:** read a Pi or Agy refusal by any words after it, save a count ([2d7c1d9](https://github.com/gurinderu/craft/commit/2d7c1d90561785a6b32ba55035ae4116054912bf))
+* **run:** read an &lt;error&gt; document as the provider's answer on every host ([28f1227](https://github.com/gurinderu/craft/commit/28f1227aa2269f76f7fdf89b96a47931e344aa10))
+* **run:** read Codex's &lt;error&gt; document past a comment that names &lt;html&gt; ([11ee47c](https://github.com/gurinderu/craft/commit/11ee47ca5adcc0f5de23bfd550217c9dab40328e))
+* **run:** read Pi's status before an &lt;error&gt; document ([d9f6096](https://github.com/gurinderu/craft/commit/d9f6096bbf13778219d5df39b9a7d4618a453380))
+* **run:** stop on a Codex 402 whose body is an XML error ([f704141](https://github.com/gurinderu/craft/commit/f70414174f679e44774f95aba80233c8048a8553))
+* **run:** tell a count from a refusal by one rule ([c25bd1a](https://github.com/gurinderu/craft/commit/c25bd1ac0964e5cd5bc787efe182059a2186c206))
+* tell a provider's refusal from a proxy page and from a count ([220e9c7](https://github.com/gurinderu/craft/commit/220e9c7d0acd72469f1c655e3a30ba6fd3476a12))
+
 ## [0.69.0](https://github.com/gurinderu/craft/compare/v0.68.0...v0.69.0) (2026-12-23)
 
 
