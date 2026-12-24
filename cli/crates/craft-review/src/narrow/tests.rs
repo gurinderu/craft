@@ -342,6 +342,41 @@ fn a_file_that_left_the_range_since_it_was_read_is_read_again() {
     }
 }
 
+/// A file renamed in the part of a slice no dispatch has now was read with its old path, which has
+/// changed since: whoever takes the slice over reads the whole range.
+#[test]
+fn a_change_under_a_file_a_gone_slice_read_as_renamed_is_read_whole() {
+    let (t, [.., range]) = repo();
+    let d = t.path();
+    let commit = |args: &[&str]| {
+        git(d, args);
+        git(d, &["commit", "-qam", "c"]);
+        git(d, &["rev-parse", "HEAD"])
+    };
+    let renamed = commit(&["mv", "b.rs", "sub.rs"]);
+    let mine = read(&["a.rs"], &range, &renamed);
+    let gone = LensRead {
+        slice: "gone".into(),
+        ..read(&["sub.rs"], &range, &renamed)
+    };
+    let start = || {
+        started(
+            d,
+            &range,
+            (&["a.rs"], &[]),
+            &[mine.clone(), gone.clone()],
+            "",
+        )
+    };
+    assert!(start().unwrap().files.is_empty(), "nothing changed since");
+    commit(&["mv", "sub.rs", "b.rs"]);
+    let why = start().unwrap_err();
+    assert!(
+        why.contains("`b.rs`, which a file of its part was renamed from"),
+        "{why}"
+    );
+}
+
 fn listed(file: &str) -> Listed {
     Listed {
         name: file.into(),
