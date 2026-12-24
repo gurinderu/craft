@@ -35,6 +35,10 @@ pub struct Unchanged {
     pub head: String,
     /// That round's verdict, as its link names it: this run's own is at most Warning.
     pub verdict: String,
+    /// That verdict is of the commits that round read since the one before it, which held nothing
+    /// for a lens: no round's reading of the whole change stands behind it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub of_fixes: bool,
     /// The coverage gaps it named, which may be what held its verdict.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub gaps: Vec<String>,
@@ -76,6 +80,7 @@ fn kept(chain: &Chain, prior: &PriorRun, covered: &Covered) -> Unchanged {
         round: prior.round,
         head: prior.head.clone(),
         verdict: covered.verdict.clone(),
+        of_fixes: covered.of_fixes,
         gaps: read.map_or_default(|r| r.capped.clone()),
     }
 }

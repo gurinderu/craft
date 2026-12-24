@@ -112,6 +112,7 @@ fn an_inherited_verdict_names_its_report_its_gaps_and_only_findings_it_has() {
             round: 1,
             head: "h".into(),
             verdict: "Approve".into(),
+            of_fixes: false,
             gaps: Vec::new(),
         }),
         ..Chain::default()

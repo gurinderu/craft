@@ -58,9 +58,11 @@ pub(crate) fn step(dir: &Path, run: &RunState, verdict: &str) -> Value {
 /// and a stopped run's record name too: a run stopped and resumed files a record per part, each
 /// saying the round it stood in, not a first review's.
 pub(crate) fn name_chain(step: &mut Value, run: &RunState) {
-    // A round nothing changed before read no fixes: its verdict is the whole chain's.
     let less = run.context.re_review.is_delta(run.delta) || run.rounds.narrow.narrowed();
-    let delta = less && run.chain.unchanged.is_none();
+    // A round nothing changed before read no fixes: its verdict is the whole chain's, but where the
+    // round it takes it from gave it over fixes with nothing in them for a lens.
+    let unchanged = run.chain.unchanged.as_ref();
+    let delta = unchanged.map_or(less, |u| u.of_fixes);
     let chain = json!({
         "round": run.chain.round.max(1), "lensScope": if delta { "delta" } else { "full" },
         "head": run.diff.head, "base": base(run), "path": run.context.scope,

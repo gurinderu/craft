@@ -163,3 +163,25 @@ fn a_run_that_asks_more_than_the_branchs_rounds_covered_reads_the_whole_branch()
         assert!(ids(&s).contains(&"scout-rust".to_owned()), "{n}: {s}");
     }
 }
+
+/// The repeat after a lone rebase takes over the outcome of a round no lens read: its record says
+/// so, as that round's does, or a hook would count it as a review of the whole change.
+#[test]
+fn the_repeat_after_a_lone_rebase_is_no_full_review() {
+    let (repo, runs) = (repo(), tempfile::tempdir().unwrap());
+    let (d, r) = (repo.path(), runs.path());
+    clean_round(&at(d, r, "r1"));
+    // The repeat of a round that read the whole change stands for it.
+    let same = step::start(&at(d, r, "r1-again")).unwrap();
+    assert_eq!(same["lensScope"], json!("full"));
+    rebase(d, 1);
+    for name in ["r2", "r3"] {
+        let s = step::start(&at(d, r, name)).unwrap();
+        ended_at_once(&s);
+        assert_eq!(s["verdict"], json!("Warning (nothing to review)"), "{name}");
+        assert_eq!(s["lensScope"], json!("delta"), "{name}");
+    }
+    let state = std::fs::read_to_string(r.join("r3/state.json")).unwrap();
+    let state: Value = serde_json::from_str(&state).unwrap();
+    assert_eq!(state["chain"]["unchanged"]["round"], json!(2), "the repeat");
+}

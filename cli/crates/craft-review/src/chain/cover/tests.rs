@@ -69,6 +69,7 @@ fn a_round_over_fixes_covers_its_chain_and_a_whole_read_only_itself() {
         brought: vec!["t1".into()],
         given: Some(one("a")),
         verdict: "Block".into(),
+        of_fixes: false,
         ledger: "old".into(),
     };
     let mut s = run();
