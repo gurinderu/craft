@@ -93,7 +93,8 @@ pub(crate) fn judged(
         Err(AgentError::NoAnswer { stderr, .. }) if host.kind == HostKind::Agy => {
             return Judged::Noted(one_line(stderr).unwrap_or_else(|| "no reply".into()));
         }
-        // Bare output beside a refusal on pi's stderr proves no model (node #1031).
+        // pi's stderr holds only pi's own words, so a refusal there outweighs bare output and an
+        // assistant message alike (node #1031).
         Err(e @ AgentError::NoAnswer { .. }) if host.kind == HostKind::Pi => {
             return refusal(host, outcome, e, marks).unwrap_or(Judged::Fine);
         }

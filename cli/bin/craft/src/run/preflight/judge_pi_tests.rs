@@ -148,6 +148,19 @@ async fn a_refusal_on_stderr_is_read_before_a_reply_with_no_answer_passes() {
     }
 }
 
+/// pi's stderr holds only pi's own words, so a refusal there outweighs the model's reply; the
+/// reply's own words are read for none.
+#[tokio::test]
+async fn beside_an_assistant_reply_only_stderr_refuses() {
+    let got = read(&prose("OK"), NO_FUNDS, 0).await;
+    assert!(balance(&got), "{got:?}");
+    for words in [LOGIN, USAGE] {
+        let (judged, outcome) = read(&prose(words), "", 0).await;
+        assert_eq!(judged, Judged::Fine, "{words}");
+        assert!(matches!(outcome, Outcome::Unanswered { .. }), "{outcome:?}");
+    }
+}
+
 #[tokio::test]
 async fn a_balance_refusal_after_a_page_with_a_json_line_stops() {
     let page = "<html><script>\n{\"challenge\":true}\n</script></html>";
