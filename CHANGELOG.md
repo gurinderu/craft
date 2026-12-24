@@ -1,5 +1,32 @@
 # Changelog
 
+## [0.71.0](https://github.com/gurinderu/craft/compare/v0.70.0...v0.71.0) (2026-12-24)
+
+
+### Features
+
+* **review:** carry a branch's chain of rounds over a rebase ([f3653f9](https://github.com/gurinderu/craft/commit/f3653f9e175f3920d9c142571df8ff4006a88955))
+* **review:** carry a branch's chain of rounds over a rebase ([d5b33ad](https://github.com/gurinderu/craft/commit/d5b33ad190ad160d76a2aef98a7958d9fd68332c))
+* **review:** judge again only the open findings the fixes could have touched ([94cb7ae](https://github.com/gurinderu/craft/commit/94cb7ae7cdffbf7a8dadb23580375028d7cc2691))
+
+
+### Bug Fixes
+
+* **pi:** cut a commented page as the same page without the comment ([bddf63c](https://github.com/gurinderu/craft/commit/bddf63ca0aa5a3f8ebe34562e0efff7436d7f291))
+* **pi:** end a page after a further &lt;!doctypehtml&gt; on its line ([9cce0e7](https://github.com/gurinderu/craft/commit/9cce0e7db34a1fcb09c12353a753ad5493e067f3))
+* **pi:** keep a proxy's page out of a failure and the diagnostic in it ([fb03ba8](https://github.com/gurinderu/craft/commit/fb03ba8122f8bbea6d7bec2aed555c87747ac5c4))
+* **review:** ask an unanswered carry-check of the same commit again ([7cd1dfe](https://github.com/gurinderu/craft/commit/7cd1dfeb793bb9a0ec6b674970f15db9adbab19b))
+* **review:** file the repeat of a round with nothing to read as a delta ([ca1c862](https://github.com/gurinderu/craft/commit/ca1c86294ab63d08562120bf8905433ed9bec0fb))
+* **review:** keep a rule's cover through a round that recalls nothing ([f4e3ea3](https://github.com/gurinderu/craft/commit/f4e3ea3695d4c85417bf78a26ce6232c7676f0e1))
+* **review:** keep the whole re-read a lone rebase put off owed ([7ea0d6c](https://github.com/gurinderu/craft/commit/7ea0d6cefd8bb9bdcf3403f7141580889ee6defe))
+* **review:** name the base when a delta over another branch is not carried ([e89d03a](https://github.com/gurinderu/craft/commit/e89d03a0ba2db82d72bd52f7964a229e552dce43))
+* **review:** name the reason a delta was refused past a red fresh run ([1feea60](https://github.com/gurinderu/craft/commit/1feea609dc53bc93bc270d40ad6ed551956192de))
+* **review:** read the whole diff after a lone rebase when more is asked ([60236db](https://github.com/gurinderu/craft/commit/60236db07a1e025f1a0f5d64a4a7b76637a52b77))
+* **review:** replay each commit before carrying a chain over a rebase ([1e849f9](https://github.com/gurinderu/craft/commit/1e849f9ba5844a6dee2ace411ac84c307e7e3e45))
+* **review:** say why the chain was not carried when a delta is refused ([2a2e7f9](https://github.com/gurinderu/craft/commit/2a2e7f923555bb8c328b25961f3ec3ae69f13e0d))
+* **review:** settle a rule's cover only by records the round was to know ([b2f5c19](https://github.com/gurinderu/craft/commit/b2f5c194f7602e70b41d39586df4262ae33dbf0b))
+* **review:** settle covers by the records in hand in every round with lenses ([2e176c1](https://github.com/gurinderu/craft/commit/2e176c16a8aa4e2baa275fc9588d5f771ce033b1))
+
 ## [0.70.0](https://github.com/gurinderu/craft/compare/v0.69.0...v0.70.0) (2026-12-24)
 
 
