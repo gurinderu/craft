@@ -18,7 +18,7 @@ use crate::chain::cover::Given;
 use crate::consumers::Consumers;
 use crate::plan::Plan;
 use crate::prompts::{PromptContext, ReScope};
-use crate::rounds::Dispatch;
+use crate::rounds::{Dispatch, lens_and_slice};
 
 mod filed;
 mod said;
@@ -165,14 +165,16 @@ impl Narrow {
     }
 
     /// The consumers list as this round's lenses were owed it: only what was touched since the
-    /// earliest start when every lens starts later than the range.
+    /// earliest start when every lens of the one profile shown it starts later than the range.
     pub(crate) fn owed<'c>(&self, all: &'c Consumers) -> Cow<'c, Consumers> {
-        if !self.narrowed() || !self.whole.is_empty() {
+        let shown = |key: &str| lens_and_slice(crate::consumers::PROFILE, key).is_some();
+        if !self.narrowed() || self.whole.keys().any(|k| shown(k)) {
             return Cow::Borrowed(all);
         }
-        let sent = self.starts.values().filter(|s| !s.files.is_empty());
+        let sent = self.starts.iter();
+        let sent = sent.filter(|(k, s)| shown(k) && !s.files.is_empty());
         let files: Vec<String> = sent
-            .flat_map(|s| self.since(&s.commit).iter().cloned())
+            .flat_map(|(_, s)| self.since(&s.commit).iter().cloned())
             .collect();
         Cow::Owned(all.of_files(&files))
     }

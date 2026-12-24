@@ -14,6 +14,7 @@ use common::after_incomplete::{
 };
 use common::git;
 use common::rounds::{at, commit, link_of, report};
+use craft_review::step::StartOptions;
 use serde_json::{Value, json};
 
 /// The lenses round 1 finished.
@@ -60,6 +61,8 @@ fn a_merge_that_drops_the_trunk_s_side_of_a_file_is_read_whole() {
         assert_eq!(done["lensScope"], json!("full"), "no lens was narrowed");
         let said = report(&done);
         assert!(!said.contains("Not sent"), "{said}");
+        let why = "Read the whole range, as `src/lib.rs` is not where this range starts what it was where it was read from: correctness, intent, tests.";
+        assert!(said.contains(why), "{said}");
     }
 }
 
@@ -149,7 +152,186 @@ fn a_narrowed_round_is_recorded_as_a_delta() {
         !said.contains("its lenses reviewed the whole diff again"),
         "{said}"
     );
+    assert!(
+        said.contains("its lenses were sent over the whole diff, or only over what changed since an earlier round read their part; the lines on this round's lenses say which"),
+        "{said}"
+    );
     assert!(!said.contains("so the whole diff is read again"), "{said}");
     assert!(said.contains("## Would narrow (shadow)"), "{said}");
     assert!(!said.contains("this round ran every lens"), "{said}");
+}
+
+/// Thirty functions, the eleventh of which does `ten`: a file git pairs with its like as a rename.
+fn big(ten: &str) -> String {
+    let line = |i: u8| match i {
+        10 => format!("pub fn f10() {{ {ten} }}\n"),
+        _ => format!("pub fn f{i}() {{ step({i}); }}\n"),
+    };
+    (0..30).map(line).collect()
+}
+
+/// What the trunk or a fix does after round 1 read the branch.
+type Then = fn(&Path);
+
+/// Commits `then` on the trunk, which the branch merges, keeping its own side; what `resolve` does of
+/// the merge goes into it.
+fn trunk_then(repo: &Path, then: Then, resolve: Then) {
+    git(repo, &["checkout", "-q", "-B", "trunk", "origin/main"]);
+    then(repo);
+    git(repo, &["update-ref", "refs/remotes/origin/main", "HEAD"]);
+    git(repo, &["checkout", "-q", "main"]);
+    let merge = [
+        "merge",
+        "-q",
+        "--no-commit",
+        "--no-ff",
+        "-X",
+        "ours",
+        "trunk",
+    ];
+    // A rename against a deletion is left for `resolve`.
+    let mut git_merge = std::process::Command::new("git");
+    git_merge.arg("-C").arg(repo).args(merge).output().unwrap();
+    resolve(repo);
+    git(repo, &["add", "-A", "src"]);
+    git(repo, &["commit", "-qm", "merge"]);
+}
+
+/// [`branch`] after a trunk that holds `src/big.rs`.
+fn with_big() -> tempfile::TempDir {
+    let repo = branch();
+    let there = |d: &Path| add(d, "src/big.rs", &big("old()"));
+    trunk_then(repo.path(), there, |_| ());
+    repo
+}
+
+/// Renames `src/big.rs` to `src/moved.rs` with an edit.
+fn rename(repo: &Path) {
+    git(repo, &["mv", "src/big.rs", "src/moved.rs"]);
+    add(repo, "src/moved.rs", &big("mine()"));
+}
+
+/// The trunk fixes a line of `src/big.rs`, and the branch merges it.
+fn trunk_fixes_big(repo: &Path) {
+    let fix = |d: &Path| add(d, "src/big.rs", &big("trunk_security_fix()"));
+    trunk_then(repo, fix, |_| ());
+}
+
+/// A renamed file is listed at its new path alone, but what its old path was and became is read with
+/// it.
+#[test]
+fn a_change_under_a_renamed_file_sends_the_finished_lenses_over_the_whole_range() {
+    let base = "`src/big.rs` is not where this range starts";
+    let pair = "`src/moved.rs` was read as a rename";
+    let since = "`src/big.rs`, which a file of its part was renamed from, changed";
+    let cases: [(&str, bool, Then, &str); 6] = [
+        (
+            "the merge drops the trunk's fix of the old path",
+            true,
+            trunk_fixes_big,
+            base,
+        ),
+        (
+            "the trunk deletes the old path",
+            true,
+            |d| {
+                let gone = |d: &Path| {
+                    git(d, &["rm", "-q", "src/big.rs"]);
+                    git(d, &["commit", "-qm", "fix: drop big"]);
+                };
+                trunk_then(d, gone, |_| ());
+            },
+            pair,
+        ),
+        (
+            "a fix brings the old path back",
+            true,
+            |d| {
+                git(d, &["checkout", "-q", "origin/main", "--", "src/big.rs"]);
+                git(d, &["commit", "-qm", "fix: keep big too"]);
+            },
+            pair,
+        ),
+        (
+            "a fix undoes the rename",
+            true,
+            |d| {
+                git(d, &["rm", "-q", "src/moved.rs"]);
+                git(d, &["checkout", "-q", "origin/main", "--", "src/big.rs"]);
+                git(d, &["commit", "-qm", "fix: no rename"]);
+            },
+            since,
+        ),
+        ("a fix renames a file", false, rename, since),
+        (
+            "a fix renames a file without the trunk's change",
+            false,
+            |d| {
+                trunk_fixes_big(d);
+                rename(d);
+            },
+            base,
+        ),
+    ];
+    for (what, before, then, why) in cases {
+        let (repo, runs) = (with_big(), tempfile::tempdir().unwrap());
+        if before {
+            rename(repo.path());
+        }
+        incomplete(repo.path(), runs.path(), |_| ());
+        then(repo.path());
+        reads_whole(&at(repo.path(), runs.path(), "r2"), what, why);
+    }
+}
+
+/// The range pairs the trunk's file the merge dropped with one of the branch's own.
+#[test]
+fn a_trunk_file_dropped_as_a_rename_of_the_branch_s_own_is_read_whole() {
+    let (repo, runs) = (branch(), tempfile::tempdir().unwrap());
+    let d = repo.path();
+    add(d, "src/mine.rs", &big("mine()"));
+    incomplete(d, runs.path(), |_| ());
+    trunk_then(
+        d,
+        |d| add(d, "src/theirs.rs", &big("theirs()")),
+        |d| git(d, &["rm", "-qf", "src/theirs.rs"]),
+    );
+    reads_whole(&at(d, runs.path(), "r2"), "dropped", "`src/mine.rs`");
+}
+
+/// Asserts the round `asked` sends every lens over the whole range, the finished ones for `why`.
+#[track_caller]
+fn reads_whole(asked: &StartOptions, what: &str, why: &str) {
+    let s = past_scout(asked);
+    // A lens round 1 did not plan may join them.
+    let sent = names(&s);
+    let every = LENSES.iter().all(|l| sent.iter().any(|n| n == l));
+    assert!(every, "{what}: {sent:?}");
+    for (_, p) in lenses(&s) {
+        whole(&p);
+    }
+    let said = report(&drive(&asked.run_dir, s, &[], &[]));
+    let line = said
+        .lines()
+        .find(|l| l.ends_with(": correctness, intent, tests."));
+    assert!(
+        line.is_some_and(|l| l.starts_with("Read the whole range, as") && l.contains(why)),
+        "{what}: {said}"
+    );
+}
+
+/// A rename nothing touched since is what the lenses read, and so is an edit of the renamed file.
+#[test]
+fn a_rename_nothing_changed_under_is_not_read_again() {
+    let (repo, runs) = (with_big(), tempfile::tempdir().unwrap());
+    let d = repo.path();
+    rename(d);
+    let r1 = head(&incomplete(d, runs.path(), |_| ()));
+    let s = past_scout(&at(d, runs.path(), "r2"));
+    assert_eq!(names(&s), ["errors"], "{s}");
+    commit(d, "src/moved.rs", &big("mine(2)"));
+    let s = past_scout(&at(d, runs.path(), "r3"));
+    for name in FINISHED {
+        only(&prompt(&s, name), &r1, "src/moved.rs");
+    }
 }

@@ -175,17 +175,19 @@ fn ground<'a>(cwd: &'a Path, range: &'a str, d: &Dispatch<'_>) -> Ground<'a> {
         planned: [d.key()].into(),
         touched: BTreeMap::new(),
         moved: BTreeMap::new(),
+        renamed: BTreeMap::new(),
     }
 }
 
 /// Where the errors lens over `own` starts after `read` was left of it; `blind`, when git could not
-/// say what the range's start changed since that reading's.
+/// say what the range's start changed since that reading's (`moved`) or which files that reading's
+/// range renamed (`renamed`).
 fn started(
     repo: &Path,
     range: &str,
     (own, rules): (&[&str], &[&str]),
     read: &[LensRead],
-    blind: bool,
+    blind: &str,
 ) -> Result<Start, String> {
     let (profile, plan) = (Profile::rust().map_err(|e| e.to_string())?, plan(rules));
     let d = Dispatch {
@@ -197,8 +199,13 @@ fn started(
         start: None,
     };
     let mut ground = ground(repo, range, &d);
-    if blind {
-        ground.moved.insert(read[0].from.clone(), None);
+    match blind {
+        "moved" => drop(ground.moved.insert(read[0].from.clone(), None)),
+        "renamed" => {
+            let ends = (read[0].from.clone(), Some(read[0].through.clone()));
+            ground.renamed.insert(ends, None);
+        }
+        _ => {}
     }
     ground.start(&d, read)
 }
@@ -221,13 +228,7 @@ fn read(files: &[&str], from: &str, through: &str) -> LensRead {
 fn a_dispatch_starts_where_it_was_read_through_only_when_nothing_goes_unread() {
     let (t, [first, second, third]) = repo();
     let start = |own: &[&str], rules: &[&str], r: &LensRead, range: &str| {
-        started(
-            t.path(),
-            range,
-            (own, rules),
-            std::slice::from_ref(r),
-            false,
-        )
+        started(t.path(), range, (own, rules), std::slice::from_ref(r), "")
     };
     // `b.rs` came after what was read, and no commit of the range before touched it.
     let s = start(
@@ -289,14 +290,29 @@ fn a_dispatch_starts_where_it_was_read_through_only_when_nothing_goes_unread() {
     let early = read(&["a.rs"], &first, &third);
     whole(start(&["a.rs"], &[], &early, &second), "`a.rs` is not");
     let near = read(&["a.rs"], &first, &second);
-    let blind = started(t.path(), &first, (&["a.rs"], &[]), &[near], true);
-    whole(blind, "git could not say what changed under it");
+    let blind = |to: &str| {
+        started(
+            t.path(),
+            &first,
+            (&["a.rs"], &[]),
+            std::slice::from_ref(&near),
+            to,
+        )
+    };
+    whole(blind("moved"), "git could not say what changed under it");
+    whole(
+        blind("renamed"),
+        "git could not say which files were renamed",
+    );
     // Changed in the range before what was read ended, and again since: its first change was not read.
     std::fs::write(t.path().join("a.rs"), "3\n").unwrap();
     whole(
         start(&["a.rs", "b.rs"], &[], &less, &first),
         "`a.rs` was in the range",
     );
+    // An edit no commit holds yet is a change since as any other.
+    let s = start(&["a.rs"], &[], &read(&["a.rs"], &first, &third), &first);
+    assert_eq!(s.unwrap().files, ["a.rs"]);
     // Read through a commit a rewrite left behind.
     git(t.path(), &["reset", "-q", "--hard", &second]);
     whole(start(&["a.rs"], &[], &all, &first), "not on HEAD's history");
@@ -307,7 +323,7 @@ fn a_file_that_left_the_range_since_it_was_read_is_read_again() {
     let (t, [first, second, _]) = repo();
     // It left the range since: restored to its base, or deleted.
     let had = read(&["a.rs", "b.rs"], &first, &second);
-    let s = started(t.path(), &first, (&["a.rs"], &[]), &[had], false).unwrap();
+    let s = started(t.path(), &first, (&["a.rs"], &[]), &[had], "").unwrap();
     assert_eq!(s.files, ["b.rs"]);
     // So did the whole slice that held it; one of another lens is that lens's own.
     let mine = read(&["a.rs"], &first, &second);
@@ -322,7 +338,7 @@ fn a_file_that_left_the_range_since_it_was_read_is_read_again() {
             &first,
             (&["a.rs"], &[]),
             &[mine.clone(), gone],
-            false,
+            "",
         )
         .unwrap();
         assert_eq!(s.files, files, "{lens}");
@@ -375,6 +391,19 @@ fn a_round_owes_its_lenses_the_consumers_of_what_they_read() {
     assert_eq!(owed(&narrow(&["rust:tests"], &["b.rs"])).len(), 2);
     assert_eq!(owed(&narrow(&[], &["b.rs"])), ["use/b.rs:1"]);
     assert!(owed(&narrow(&[], &[])).is_empty(), "no lens was sent");
+    // The list is of Rust symbols: another profile's lens is shown none of it.
+    assert_eq!(
+        owed(&narrow(&["general:intent"], &["b.rs"])),
+        ["use/b.rs:1"]
+    );
+    let mut n = narrow(&[], &[]);
+    let other = Start {
+        files: strings(&["b.rs"]),
+        commit: "c1".into(),
+        ..Start::default()
+    };
+    n.starts.insert("general:intent".into(), other);
+    assert!(owed(&n).is_empty());
 }
 
 /// A lens that starts later is told of the commits since, their consumers and its own files alone.
@@ -463,9 +492,10 @@ fn the_report_names_the_lenses_of_the_profile_alone() {
     n.starts.clear();
     assert_eq!(
         lines(&n, "rust", ""),
-        "",
-        "every lens read the whole range as ever"
+        "Read the whole range, as why: tests :: src.\n",
+        "each lens held for its own reason"
     );
+    assert_eq!(lines(&Narrow::default(), "rust", ""), "");
 }
 
 /// One change to what a run starts from.

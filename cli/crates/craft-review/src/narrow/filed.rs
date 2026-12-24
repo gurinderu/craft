@@ -82,6 +82,8 @@ pub(super) fn lost(run: &RunState, cwd: &Path) -> Option<String> {
     let across = run.diff.across.as_ref();
     let why = if run.diff.dirty || crate::resume::unmoved_in(&run.diff, cwd).is_err() {
         "read uncommitted changes, or its tree moved while it ran"
+    } else if !run.context.top.is_empty() {
+        "was run from below the repository's top, where its lenses' globs reach only what is below it"
     } else if across.is_some_and(|a| !a.synthetic.is_empty()) {
         "read across a merge of the trunk, whose side of it no lens read"
     } else if run.settled.iter().any(thinned_out) {

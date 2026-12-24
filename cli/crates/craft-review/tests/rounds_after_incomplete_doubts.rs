@@ -173,8 +173,8 @@ fn a_link_without_lens_reads_is_read_whole() {
     );
 }
 
-/// The first lost lens alone reads whole when what another read is not known to reach this range or
-/// this history; each names its own reason.
+/// Beside the lost lens, one whose read is not known to reach this range or this history, or to hold
+/// every file of its part, reads whole too; each names its own reason.
 #[test]
 fn a_read_that_does_not_fit_this_range_is_read_whole() {
     let cases: [(&str, Value, &str); 3] = [
@@ -234,6 +234,83 @@ fn changed_repository_rules_are_read_whole() {
         whole(&p);
     }
     assert_eq!(names(&s), LENSES);
+    let said = report(&drive(&asked.run_dir, s, &[], &[]));
+    let why = "Read the whole range (rust), as it was not judged by the repository's rules `AGENTS.md` as they stand: correctness, intent, tests.";
+    assert!(said.contains(why), "{said}");
+}
+
+/// The files changed since are looked up once the scout has answered, long after the head was taken.
+#[test]
+fn a_tree_that_moved_before_the_plans_were_in_is_read_whole() {
+    let (repo, runs) = (branch(), tempfile::tempdir().unwrap());
+    incomplete(repo.path(), runs.path(), plain);
+    let asked = at(repo.path(), runs.path(), "r2");
+    let s = step::start(&asked).unwrap();
+    commit(repo.path(), "src/other.rs", "pub fn g() -> u8 { 2 }\n");
+    let s = scouted(&asked, &s, &["errors"]);
+    assert_eq!(names(&s), LENSES, "{s}");
+    let said = report(&drive(&asked.run_dir, s, &[], &[]));
+    let why = "every lens read the whole range again: the tree moved after this run started";
+    assert!(said.contains(why), "{said}");
+}
+
+/// From below the top git reads a literal path from there, and finds nothing; the profile's globs
+/// find only what is below it.
+#[test]
+fn a_round_run_from_below_the_top_neither_leans_nor_is_leaned_on() {
+    for (first, second) in [("", "src"), ("src", "")] {
+        let (repo, runs) = (branch(), tempfile::tempdir().unwrap());
+        let below = |sub: &str| repo.path().join(sub);
+        let r1 = incomplete(&below(first), runs.path(), plain);
+        commit(repo.path(), "src/other.rs", "pub fn g() -> u8 { 2 }\n");
+        let shown = |from: &str| {
+            let mut diff = std::process::Command::new("git");
+            diff.arg("-C").arg(below(from));
+            let range = ["diff", "--merge-base", r1["head"].as_str().unwrap(), "--"];
+            let out = diff.args(range).arg(":(literal)src/other.rs").output();
+            !out.unwrap().stdout.is_empty()
+        };
+        assert_eq!((shown(""), shown("src")), (true, false));
+        reads_whole(
+            &at(&below(second), runs.path(), "r2"),
+            "below the repository's top",
+        );
+    }
+}
+
+/// The security lens and the profile's safety lens read the whole change in every round.
+#[test]
+fn the_security_floor_is_never_narrowed() {
+    let (repo, runs) = (branch(), tempfile::tempdir().unwrap());
+    let floor = ["errors", "security", "safety"];
+    let r1 = at(repo.path(), runs.path(), "r1");
+    let s = scouted(&r1, &step::start(&r1).unwrap(), &floor);
+    drive(&r1.run_dir, s, &["lens-rust-errors"], &[]);
+    let asked = at(repo.path(), runs.path(), "r2");
+    let s = scouted(&asked, &step::start(&asked).unwrap(), &floor);
+    let mut sent = names(&s);
+    sent.sort();
+    assert_eq!(sent, ["errors", "safety", "security"], "{s}");
+    for (_, p) in lenses(&s) {
+        whole(&p);
+    }
+    let said = report(&drive(&asked.run_dir, s, &[], &[]));
+    let line = said
+        .lines()
+        .find(|l| l.contains("as a security lens is never narrowed: "));
+    assert!(
+        line.is_some_and(|l| l.contains("security") && l.contains("safety")),
+        "{said}"
+    );
+}
+
+/// The step of `asked` after its first, `s`, whose scout names `lenses`.
+fn scouted(asked: &StartOptions, s: &Value, lenses: &[&str]) -> Value {
+    let answers = common::ids(s)
+        .into_iter()
+        .map(|id| (id, common::scout("small", lenses)))
+        .collect();
+    common::submit(&asked.run_dir, Value::Object(answers))
 }
 
 /// A finding refuted on a panel that lost a vote is in no ledger: only its lens finds it again.

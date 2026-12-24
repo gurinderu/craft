@@ -1,5 +1,6 @@
 //! What changed: the base a review measures against and the diff from it, read with `git`.
 
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -492,6 +493,29 @@ pub(crate) fn touched(cwd: &Path, from: &str, to: Option<&str>) -> Result<Vec<St
     let names = git(&toplevel(cwd)?, &[args.as_slice(), &revs].concat())?;
     let paths = names.split('\0').filter(|f| !f.is_empty());
     Ok(paths.map(str::to_owned).collect())
+}
+
+/// The files renamed between `from` and `to`, the working tree when `None`, each new path with its old
+/// one, repository-relative: paired as the change's own list pairs them ([`changed`]).
+///
+/// # Errors
+/// As [`touched`].
+pub(crate) fn renamed(
+    cwd: &Path,
+    from: &str,
+    to: Option<&str>,
+) -> Result<BTreeMap<String, String>, GitError> {
+    let revs: Vec<&str> = std::iter::once(from).chain(to).collect();
+    not_an_option(cwd, &revs)?;
+    let args = ["diff", "--name-status", "-z", "-M", "--diff-filter=R"];
+    let out = git(&toplevel(cwd)?, &[args.as_slice(), &revs].concat())?;
+    let fields: Vec<&str> = out.split('\0').collect();
+    Ok(fields
+        .as_chunks::<3>()
+        .0
+        .iter()
+        .map(|[_, old, new]| ((*new).to_owned(), (*old).to_owned()))
+        .collect())
 }
 
 /// Refuses a revision git would read as an option.

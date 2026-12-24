@@ -57,10 +57,13 @@ fn drive(asked: &StartOptions, mut s: Value, lost: &[&str], questions: &Value) -
     s
 }
 
-/// The planned lenses `s` sends; the contracts, one a unit, run in every round.
+/// The planned lenses `s` sends that may be narrowed: the contracts, one a unit, and the security
+/// lenses run whole in every round.
 fn planned(s: &Value) -> Vec<String> {
     let all = ids(s).into_iter();
-    all.filter(|id| !id.contains("-contract-")).collect()
+    let whole = ["-contract-", "-security-", "-safety-"];
+    all.filter(|id| !whole.iter().any(|w| id.contains(w)))
+        .collect()
 }
 
 #[test]

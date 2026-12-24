@@ -134,9 +134,11 @@ is off the history, it keeps them only by name, and the next round names them ag
 
 After a round that ended INCOMPLETE, a lens that round finished reads only its files changed since that round's
 head, one restored to its base or deleted since among them, and is not sent at all when none changed; under unit mode, the same holds for each slice of a lens. A lens that
-gave no answer, did not finish its read or was not planned then reads the whole range. Over several INCOMPLETE rounds
-each lens starts at the last commit it was read through. A finding that round's verifiers never judged goes to this
-round's verifiers. The report names the lenses not sent, those that read only what changed since, and those that read
+gave no answer, did not finish its read or was not planned then reads the whole range. So does the security lens and
+each profile's safety lens in every round: neither is ever narrowed. Over several INCOMPLETE rounds
+each lens starts at the last commit it was read through. When some lens is narrowed so, a finding that round's
+verifiers never judged goes to this round's verifiers, if one of its severity is verified at this run's depth and its
+author has not rejected, justified or deferred it since. The report names the lenses not sent, those that read only what changed since, and those that read
 the whole range, each with why. Such a round gives at most Warning, since not every lens read the whole change in it;
 Block and INCOMPLETE stand, and the next round builds on it as on any finished one, at the weakest depth of the rounds
 it leaned on. Its record says `lensScope: "delta"`, so it does not count as a full review of its head.
@@ -147,6 +149,8 @@ Every lens reads the whole range again, and the report says why, when:
   read;
 - that round, or one it leaned on, was stopped, resumed and then ended INCOMPLETE;
 - it read uncommitted changes or a delta across a merge of the trunk, or its tree moved while it ran;
+- this run reads a delta across a merge of the trunk (below), or its tree moved before its lenses were sent;
+- that round or this run was started from a directory below the repository's top;
 - it refuted a finding on a panel some of whose votes could not be read, or left a question between units unanswered;
 - this run asks more or otherwise than that round read: its depth, strict mode, choice of lenses, integration points,
   code graph, project properties, host, models, agent budget (`--lens-agents`), craft's version, whether it recalls
@@ -157,7 +161,9 @@ Every lens reads the whole range again, and the report says why, when:
 One lens reads the whole range when what it read does not reach back to this run's base, is not on `HEAD`'s history,
 or leaves out a file of its part, when the repository's rules changed since, or when a file of its part is not the
 same where this run's range starts as where that reading started: a merge of the trunk changed it, and the branch may
-have dropped the trunk's side.
+have dropped the trunk's side. The path a file of its part was renamed from counts as such a file too; the lens also
+reads the whole range when that path changed since, as a rename made or undone since does, or when the file is no
+longer the rename it was read as. A rename nothing changed under since does not send a lens again.
 
 ## A delta after merging the trunk
 
