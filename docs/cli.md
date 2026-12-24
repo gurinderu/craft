@@ -187,9 +187,9 @@ progress line says what came of each:
   supported. Never on a proxy's page: a body that opens with markup, `<` (Cloudflare's challenge, a gateway's 404) — OpenCode 2.4.3
   keeps it only under the error's body, and the OpenCode plugin marks it `page` on a delegated child — is no word of
   the provider on the model, whatever status or type it carries. A document whose root is `<error>` is read as the
-  provider's own answer on OpenCode, its delegated child, Codex and Pi, while agy's transport drops any markup answer
-  as a page. The run stops there, INCOMPLETE, with nothing
-  dispatched; its answer — and a review's record — names the model and the provider's reason
+  provider's own answer on OpenCode, its delegated child, Codex and Pi — on Pi not when a comment before the root names
+  `<html>` or `<!doctype>`. agy's transport drops a complete markup answer as a page. The run stops there, INCOMPLETE,
+  with nothing dispatched; its answer — and a review's record — names the model and the provider's reason
   (`preflight: <model> was refused before any task ran: <reason>`). Choose another model with `--models` and
   continue the run, or start again. OpenCode also says `provider.no-route` when it could not install the provider's
   package, which a rerun may cure; the preflight cannot tell that apart from a model with no route.
