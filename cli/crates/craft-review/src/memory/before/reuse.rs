@@ -12,6 +12,7 @@ use super::basis::{basis, named};
 use crate::absorbed::{RULE_LET_GO, base_why};
 use crate::ledger::{self, LedgerRow};
 use crate::rereview::{Chain, Fate};
+use crate::state::{Task, TaskKind};
 
 /// The rule among `rules` that still covers the prior `row`, as `f`, or why none does.
 fn holds<'a>(
@@ -80,6 +81,15 @@ pub(super) fn repeats_covered(f: &Value, rules: &[&PriorDecision], chain: &Chain
 }
 
 impl Memory {
+    /// Whether the run has the records a cover is settled by: its own recall was due — among
+    /// `tasks`, whatever came of it —, or the list it was passed is the launcher's whole recall. A
+    /// run that ended before its scouts asked for no recall, and a list passed to add to one is not
+    /// all there is to know (realm @nick/craft, node #1059).
+    pub(crate) fn settles_covers(&self, tasks: &[Task]) -> bool {
+        let due = |t: &Task| matches!(t.kind, TaskKind::Recall { .. });
+        tasks.iter().any(due) || (self.no_recall && self.passed.is_some())
+    }
+
     /// Settles each prior carried as covered once the recall is in: held under its rule, set
     /// aside again; else let go, still open. Returns the notes.
     pub(crate) fn hold_covered(&mut self, chain: &mut Chain) -> Vec<String> {

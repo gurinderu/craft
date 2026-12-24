@@ -13,7 +13,7 @@ use crate::finished;
 use crate::gate;
 use crate::handoff;
 use crate::memory::Memory;
-use crate::phases::settle_memory;
+use crate::phases::{hold_covers, settle_memory};
 use crate::profile::Profile;
 use crate::prompts::{PromptContext, ReScope, SPEC_MAX};
 use crate::publish::{self, PostSetup, Publish};
@@ -511,6 +511,7 @@ fn first_step(dir: &Path, run: &mut RunState) -> Result<Value, Error> {
             // as it left them (realm @nick/craft, node #1054).
             crate::phases::finish(dir, run)?;
         } else if run.exit.is_some() {
+            hold_covers(run);
             settle_memory(dir, run)?;
         } else {
             // No scout to wait on: the reviewer's allowed list names no lens of any part (realm

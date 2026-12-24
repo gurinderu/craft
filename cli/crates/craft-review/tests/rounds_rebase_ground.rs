@@ -13,32 +13,13 @@ use std::path::Path;
 
 use common::moved::rebased_over;
 use common::rebased::{Stop, stopped};
-use common::rounds::{adjudicators, at, commit, drive, ended_at_once, link_of, repo, round_one};
+use common::rounds::{adjudicators, at, commit, covered, ended_at_once, link_of, repo, reviewed};
 use common::{assert_contains_all, git, ids, lens, prompt_of, scout, submit};
-use craft_review::step::{self, StartOptions};
+use craft_review::step;
 use serde_json::{Map, Value, json};
-
-/// A branch over a file the trunk can edit without a conflict, reviewed, then round 1's findings
-/// rewritten by `edit`; its head.
-fn reviewed(repo: &Path, runs: &Path, edit: &dyn Fn(&mut Value)) -> String {
-    let head = round_one(repo, runs);
-    let mut link = link_of(&runs.join("r1"));
-    for row in link["ledger"].as_array_mut().unwrap() {
-        edit(row);
-    }
-    std::fs::write(runs.join("r1/round.json"), link.to_string()).unwrap();
-    head
-}
 
 fn rejected(row: &mut Value) {
     row["disposition"] = json!("rejected");
-}
-
-fn covered(row: &mut Value) {
-    row["disposition"] = json!("covered");
-    row["file"] = json!("src/other.rs");
-    row["coveredBy"] = json!("rule-1");
-    row["ruleBasis"] = json!("digest");
 }
 
 #[test]
@@ -91,46 +72,6 @@ fn a_carried_round_that_stops_leaves_its_findings_to_judges() {
     assert_eq!((&link["round"], &link["from"]), (&json!(2), &json!(image)));
     let s = step::start(&at(d, runs.path(), "r3")).unwrap();
     assert_eq!(ids(&s), ["scout-rust", "adjudicate-0", "adjudicate-1"]);
-}
-
-/// Round 1's two findings, the second covered by a project rule, the first left open.
-fn one_covered(repo: &Path, runs: &Path) {
-    reviewed(repo, runs, &|row| {
-        if row["title"].as_str().unwrap().starts_with('Y') {
-            covered(row);
-        }
-    });
-}
-
-/// The run `asked` driven to its end; what its link holds of the finding a rule covered.
-fn cover_left(asked: &StartOptions) -> Value {
-    let s = step::start(asked).unwrap();
-    assert_eq!(adjudicators(&s), 1, "the open one alone: {s}");
-    drive(&asked.run_dir, s, &[]);
-    let link = link_of(&asked.run_dir);
-    let rows = link["ledger"].as_array().unwrap();
-    let row = rows
-        .iter()
-        .find(|r| r["title"].as_str().unwrap().starts_with('Y'));
-    row.unwrap()["disposition"].clone()
-}
-
-/// A round with nothing but a rebase recalls no record, so none is missing: a rule's cover stands
-/// whether or not another finding is judged beside it. A run given its records settles it by them.
-#[test]
-fn a_cover_is_not_let_go_by_a_round_that_recalls_nothing() {
-    for (given, left) in [(None, "covered"), (Some(json!([])), "open")] {
-        let (repo, runs) = (repo(), tempfile::tempdir().unwrap());
-        let d = repo.path();
-        one_covered(d, runs.path());
-        rebased_over(d, "notes.txt", "n\n");
-        let asked = StartOptions {
-            recall: given.is_none(),
-            prior_decisions: given.clone().map(Ok),
-            ..at(d, runs.path(), "r2")
-        };
-        assert_eq!(cover_left(&asked), json!(left), "given: {given:?}");
-    }
 }
 
 /// The run `name` driven to its end with every carry-check dead: the finished step.

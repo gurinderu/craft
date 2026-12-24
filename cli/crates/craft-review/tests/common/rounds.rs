@@ -146,6 +146,25 @@ pub fn link_of(run: &Path) -> Value {
     serde_json::from_str(&std::fs::read_to_string(run.join("round.json")).unwrap()).unwrap()
 }
 
+/// [`round_one`], its findings then rewritten in its link by `edit`; its head.
+pub fn reviewed(repo: &Path, runs: &Path, edit: &dyn Fn(&mut Value)) -> String {
+    let head = round_one(repo, runs);
+    let mut link = link_of(&runs.join("r1"));
+    for row in link["ledger"].as_array_mut().unwrap() {
+        edit(row);
+    }
+    std::fs::write(runs.join("r1/round.json"), link.to_string()).unwrap();
+    head
+}
+
+/// Makes `row` a finding of `src/other.rs` a project rule covered.
+pub fn covered(row: &mut Value) {
+    row["disposition"] = json!("covered");
+    row["file"] = json!("src/other.rs");
+    row["coveredBy"] = json!("rule-1");
+    row["ruleBasis"] = json!("digest");
+}
+
 /// Runs `asked` as a finished round whose lenses found nothing.
 pub fn clean_round(asked: &StartOptions) -> Value {
     let done = drive(&asked.run_dir, step::start(asked).unwrap(), &[]);

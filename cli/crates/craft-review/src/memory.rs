@@ -79,6 +79,10 @@ pub struct Memory {
     /// The launcher's own list as it was passed, kept until the recall merges it.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub passed: Option<Value>,
+    /// The launcher asked for no recall of the run's own (`--no-recall`): the list it passed, if
+    /// any, is the whole recall. Absent in a state written before it.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub no_recall: bool,
     pub decisions: Vec<PriorDecision>,
     pub refused: Vec<String>,
     pub source: MemorySource,
@@ -126,6 +130,7 @@ impl Memory {
         let m = merge::launch(passed.as_ref());
         let mut out = Self {
             passed,
+            no_recall: false,
             decisions: m.decisions,
             refused: Vec::new(),
             source: m.source,
@@ -167,6 +172,7 @@ impl Memory {
         if recall {
             return self;
         }
+        self.no_recall = true;
         self.source.why =
             "not recalled — the launcher asked for none (--no-recall): only its own records apply"
                 .into();

@@ -147,8 +147,10 @@ changed; when that check gets no answer, the next round judges the finding. With
 review): the old round's verdict is never inherited. Such a run reads the whole diff instead, and says why, when it asks
 for a closer reading than the branch's rounds gave: full depth after a light round, `--strict`, `--all-lenses`, unit
 mode, an extra or optional lens they did not run, or another choice of lenses in the reviewer's profile. A
-round with nothing after the rebase recalls no memory record either, so a finding a project rule covered stays covered while its file is unchanged, unless
-the run was given its records (`--prior-decisions`). No lens reads what the new base changed around the branch's
+round that ends before its scouts, with nothing after the rebase or nothing a lens reads, recalls no memory record
+either, so a finding a project rule covered stays covered while its file is unchanged, also when `--prior-decisions`
+came to add to the recall, as it does under `--no-recall` alone; only a list passed as the whole recall
+(`--no-recall --prior-decisions`) that no longer holds the rule lets the cover go. No lens reads what the new base changed around the branch's
 commits, so a round that reads only what came after them gives at most Warning; a whole reading (`--fresh`, or a
 `--full-every` re-read) closes that. A re-read of a `--full-every` of 2 or more that falls on a round with nothing after
 the rebase is owed to the branch's next round with something new, whatever that round's number, and stays owed until a

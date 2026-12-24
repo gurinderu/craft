@@ -36,7 +36,7 @@ pub use carry::{ledger, resolved_note};
 pub(crate) use covered::live_repeat;
 pub use dropped::{NotCarried, Unread};
 pub use judge::{hold_deferrals, judge, tasks};
-pub(crate) use rebased::{exit as rebased_exit, recalled, said as rebased_said};
+pub(crate) use rebased::{exit as rebased_exit, said as rebased_said};
 pub use red_team::{take as take_attacks, tasks as attack_tasks};
 pub(crate) use reverify::{take as reverify, take_unjudged};
 pub use start::{Asked, begin, scope};
