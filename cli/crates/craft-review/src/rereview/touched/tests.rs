@@ -345,7 +345,7 @@ fn files_beside_the_rounds_known_at_neither_judge_all() {
 
 /// A submodule's change is only named, whichever way git is set to print it.
 #[test]
-fn a_moved_submodule_judges_all() {
+fn a_submodules_change_judges_all() {
     let mut r = Round::new(vec![]);
     let link = |commit: &str| {
         let entry = format!("160000,{commit},sub");
@@ -356,12 +356,27 @@ fn a_moved_submodule_judges_all() {
         git(r.dir.path(), &["commit", "-qm", "sub"]);
         git(r.dir.path(), &["rev-parse", "HEAD"])
     };
-    let head = link(&"1".repeat(40));
+    let before = git(r.dir.path(), &["rev-parse", "HEAD"]);
+    let added = link(&"1".repeat(40));
     link(&"2".repeat(40));
-    r.chain.prior.as_mut().unwrap().head = head;
-    for form in ["short", "log"] {
-        git(r.at(), &["config", "diff.submodule", form]);
-        assert_eq!(r.split(), (vec![], vec![0, 1]), "{form}");
+    let sub = r.at().join("sub");
+    for (what, head, there) in [
+        ("added", &before, true),
+        ("moved", &added, true),
+        ("deleted", &added, false),
+    ] {
+        // Git takes a submodule with no directory for a deleted one, an empty one for what the
+        // index says of it.
+        if there {
+            std::fs::create_dir_all(&sub).unwrap();
+        } else {
+            std::fs::remove_dir(&sub).unwrap();
+        }
+        r.chain.prior.as_mut().unwrap().head.clone_from(head);
+        for form in ["short", "log"] {
+            git(r.at(), &["config", "diff.submodule", form]);
+            assert_eq!(r.split(), (vec![], vec![0, 1]), "{what}: {form}");
+        }
     }
 }
 
