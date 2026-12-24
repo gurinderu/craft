@@ -307,7 +307,7 @@ const SHIPPED = {
  */
 export function withPlan(task) {
   const { kind = '', agentType, consumerAgent } = task
-  const deadlineMs = ['scout', 'recall', 'warmup'].includes(kind)
+  const deadlineMs = ['scout', 'recall', 'warmup', 'touched'].includes(kind)
     ? 900000
     : ['lens', 'criticLens', 'extra', 'seam', 'dimension'].includes(kind)
       ? 5400000

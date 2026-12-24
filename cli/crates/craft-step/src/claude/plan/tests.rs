@@ -19,6 +19,7 @@ fn each_kind_has_its_deadline_and_any_other_the_default() {
         ("scout", 900_000),
         ("recall", 900_000),
         ("warmup", 900_000),
+        ("touched", 900_000),
         ("lens", 5_400_000),
         ("criticLens", 5_400_000),
         ("extra", 5_400_000),
