@@ -74,11 +74,12 @@ fn mentioned_raw(text: &str) -> Vec<String> {
 }
 
 /// Lines that begin a terminal untrusted block (nothing with trusted skill names follows).
-const TERMINAL_UNTRUSTED: [&str; 5] = [
+const TERMINAL_UNTRUSTED: [&str; 6] = [
     "PROJECT MEMORY:",
     "FINDING: [",
     "BATCH (",
     "FINDINGS:",
+    "QUOTED DATA:",
     "SKILL FILES:",
 ];
 

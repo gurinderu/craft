@@ -158,6 +158,15 @@ fn re_review(run: &RunState) -> Value {
         if c.lightened {
             obj.insert("lightened".into(), json!(true));
         }
+        // Carried open with no adjudicator: no fix commit touched them (realm @nick/craft, node
+        // #1067).
+        let untouched: Vec<Value> = c
+            .untouched_open()
+            .map(|p| json!({"file": p.row.file, "line": p.row.line, "title": p.row.title}))
+            .collect();
+        if !untouched.is_empty() {
+            obj.insert("untouched".into(), json!(untouched));
+        }
     }
     out
 }

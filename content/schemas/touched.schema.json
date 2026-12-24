@@ -1,0 +1,41 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "findings"
+  ],
+  "properties": {
+    "findings": {
+      "type": "array",
+      "description": "one entry per finding",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "verdict",
+          "why"
+        ],
+        "properties": {
+          "id": {
+            "type": "integer",
+            "description": "the finding's id as given"
+          },
+          "verdict": {
+            "type": "string",
+            "enum": [
+              "touched",
+              "untouched",
+              "unsure"
+            ],
+            "description": "untouched only when nothing in the change bears on the finding"
+          },
+          "why": {
+            "type": "string",
+            "description": "one line: what the finding depends on, and what in the change touches it or that nothing does"
+          }
+        }
+      }
+    }
+  }
+}

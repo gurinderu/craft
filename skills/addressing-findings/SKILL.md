@@ -91,9 +91,9 @@ not one of them: it is the main session's (→ "Who triages").
                the `craft:review` workflow — any language, each file under its profile — with
                `{ base: <that commit>, delta: true, fullEvery: 0, depth: 'light', extraLenses: [] }`
                — no `fresh`: when the branch has an earlier `craft:review` round on its history the
-               run chains to the newest one, reads from its head and judges again every finding it
-               left open (`fresh` would drop them); with none it reads from `<that commit>`.
-               `depth: 'light'` runs the diff-scoped lenses once and verifies Medium and above,
+               run chains to the newest one, reads from its head and judges again its open
+               findings the fixes could have touched, keeping the rest open (`fresh` drops all);
+               with none, it reads from `<that commit>`. `depth: 'light'` runs the diff-scoped lenses once and verifies Medium and above,
                `extraLenses: []` keeps the repository's own reviewers off, and `delta` marks a
                fix-commits run, so a clean one reads Warning, never Approve. `delta` needs a base
                past where the branch leaves trunk (or, with no base, an earlier round): the binary

@@ -182,6 +182,7 @@ pub(crate) fn panel(run: &RunState, i: usize) -> Vec<(u32, Option<Value>)> {
             | TaskKind::Lens { .. }
             | TaskKind::Dedup
             | TaskKind::Adjudicate { .. }
+            | TaskKind::Touched { .. }
             | TaskKind::CarryCheck { .. }
             | TaskKind::Recall { .. }
             | TaskKind::RedTeam { .. }

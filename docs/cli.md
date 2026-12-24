@@ -34,8 +34,20 @@ in `structured_output`; a tool error (other than a recovered missing-path `TOOL_
 ## Rounds of one branch
 
 A review of a branch builds on the branch's newest earlier round whose head is on `HEAD`'s history: its lenses
-read the commits since that round's head, and every finding that round left open is judged again. Every
-`--full-every`-th round (default 3) reads the whole diff again instead. With `--full-every` of 2 or more, after a
+read the commits since that round's head, and the findings that round left open are judged again where those
+commits could have touched them. A finding whose file changed is judged at once, a merged trunk's change and an
+uncommitted edit included. When two or more others were checked and stand in files that did not change, one cheap
+agent reads the change and names the ones it could have touched; only a finding it plainly calls untouched goes
+without a judge. That one stays open as it was, counts in the verdict, and is named in the report and the record
+(`reReview.untouched`); a later round that touches it, or reads the whole diff, judges it again. Any doubt — no clear
+answer, a change or a finding too long to show whole, a finding its last judge could not settle — sends the findings
+to their judges. So does every round the change shown may not tell the whole of: one whose change leaves out what a
+merged trunk brought (below), one that moves a submodule, one beside a file git neither tracks nor ignores, one started
+below the repository's top, and one after a round that ended INCOMPLETE, read uncommitted edits, had other untracked
+files beside it, or does not say what it covered. Uncommitted edits, or a change of the untracked files between rounds,
+keep every later round judging all of its open findings, until a round with no uncommitted edits reads the whole diff;
+an INCOMPLETE round, or one that does not say what it covered, does so only for the round after it. Every
+`--full-every`-th round (default 3) reads the whole diff again instead, and judges every open finding. With `--full-every` of 2 or more, after a
 round that finished and with commits since its head, that re-read runs at light depth whatever `--depth` asks, and
 when full depth was asked its report and record (`reReview.lightened`) say so. Otherwise the round keeps the depth
 asked: with `--full-every 1`, after an unfinished round, over uncommitted edits alone, or with a `--delta` that has
@@ -162,8 +174,9 @@ One lens reads the whole range when what it read does not reach back to this run
 or leaves out a file of its part, when the repository's rules changed since, or when a file of its part is not the
 same where this run's range starts as where that reading started: a merge of the trunk changed it, and the branch may
 have dropped the trunk's side. The path a file of its part was renamed from counts as such a file too; the lens also
-reads the whole range when that path changed since, as a file's first rename or its undoing does, or when the file is no
-longer the rename it was read as. A rename nothing changed under since does not send a lens again.
+reads the whole range when that path changed since, as the first rename of a file present where the range starts, or its
+undoing, does, or when the file is no longer the rename it was read as. A rename nothing changed under since does not
+send a lens again; the first rename of a file the branch itself added is sent as what changed since.
 
 ## A delta after merging the trunk
 

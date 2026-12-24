@@ -3,7 +3,7 @@
 
 use serde_json::Value;
 
-use super::{Chain, Fate, carry_check};
+use super::{Chain, Fate, carry_check, touched};
 use crate::absorbed::{DEFERRAL_RELEASED, RESOLVED, base_why, without_resolved};
 use crate::agent::Model;
 use crate::content::{self, ContentError};
@@ -127,10 +127,11 @@ pub fn hold_deferrals(chain: &mut Chain, holds: &dyn Fn(&LedgerRow) -> bool) -> 
 }
 
 /// Takes the adjudicators' answers among `tasks` into the chain's priors: each one's fate, its
-/// re-located line and its rationale; a dead adjudicator keeps its prior still open. Returns the
-/// notes of what could not be judged.
+/// re-located line and its rationale; a dead adjudicator keeps its prior still open, and so does
+/// having none ([`touched::carry`]). Returns the notes of what could not be judged.
 pub fn judge(chain: &mut Chain, tasks: &[Task]) -> Vec<String> {
     let mut notes = carry_check::judge(chain, tasks);
+    notes.extend(touched::carry(chain, tasks));
     for t in tasks {
         let TaskKind::Adjudicate { prior } = t.kind else {
             continue;

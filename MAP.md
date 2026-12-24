@@ -164,7 +164,7 @@ launch. A task that ran weaker than asked — on the default agent type in a shi
 does not ship — is kept in the run the moment it arises, through `craft <kind> note --observed`
 (`integrations/shared/cli-step-noted.mjs`, the same for the triage and the audit), so a Workflow cut before the round's
 submit still reads as weaker once resumed. A later run of the same branch builds
-on the earlier one (reviewing the fix commits, re-judging the findings it left open) unless `fresh`.
+on the earlier one (reviewing the fix commits, re-judging the findings it left open that those commits could have touched) unless `fresh`.
 `craft init` (the `craft:review-init` skill) writes your own profile of the repository, whose
 integration points the review fetches and reads at their deployed version, and whose CI map — which
 check of the project's CI runs clippy, the tests, fmt or the build, on which command line — the
@@ -544,7 +544,9 @@ whether it read completely (`read/keep.rs`, `read/filed.rs`) —, and a later ro
 narrowing round would have skipped of it, never acting on it (`read/shadow.rs` and `shadow/`, memory judged by one
 rule in `shadow/memory.rs`: the report's "Would narrow (shadow)" and the record's `narrowedShadow`; end to end in
 `tests/read_shadow.rs`)
-(on a re-review a red team attacks each resolved Critical or High prior first;
+(on a re-review of fix commits each open prior whose file changed is adjudicated at once and one cheap agent says which
+of the others the commits could have touched, only one it plainly calls untouched carried open with no adjudicator,
+`cli/crates/craft-review/src/rereview/touched.rs`; a red team attacks each resolved Critical or High prior first;
 the reviewed repository's own reviewing agents run as extra lenses beside the first round — named, or discovered on a light
 pass among the session project's `.claude/agents`; on a large or security-sensitive plan a completeness critic names roster
 lenses that should have run, which then run and whose findings are verified as a pass of their own; with `--unit-scope`,

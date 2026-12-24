@@ -4,10 +4,11 @@
 //! `integrations/shared/review-adjudicate-priors.mjs`, `integrations/shared/review-reconcile-priors.mjs`, `integrations/shared/review-ledger.mjs`):
 //! a run of a branch builds on its newest earlier round ([`crate::chain`]); its lenses review the
 //! fix commits since that round's head, or the whole diff again every `fullEvery`-th round; each
-//! finding that round left open is adjudicated again; a lens finding repeating a still-live prior
-//! is absorbed into it rather than reported twice; a Critical or High prior adjudicated resolved
-//! is attacked by a red team before the lenses run; and its ledger carries every live finding, the
-//! author's settled ones and the tombstones of resolved ones to the next round.
+//! finding that round left open is adjudicated again, or carried open as it stands when those
+//! commits plainly could not have touched it ([`touched`]); a lens finding repeating a still-live
+//! prior is absorbed into it rather than reported twice; a Critical or High prior adjudicated
+//! resolved is attacked by a red team before the lenses run; and its ledger carries every live
+//! finding, the author's settled ones and the tombstones of resolved ones to the next round.
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -26,6 +27,7 @@ mod judge;
 mod red_team;
 mod reverify;
 mod start;
+mod touched;
 pub mod unchanged;
 
 pub use absorb::absorb;
@@ -36,6 +38,7 @@ pub use judge::{hold_deferrals, judge, tasks};
 pub use red_team::{take as take_attacks, tasks as attack_tasks};
 pub(crate) use reverify::{take as reverify, take_unjudged};
 pub use start::{Asked, begin, scope};
+pub use touched::{first_tasks, second_tasks};
 #[cfg(test)]
 use {carry::TOMBSTONES_MAX, start::take_ledger};
 
@@ -78,7 +81,8 @@ pub enum Fate {
 pub struct PriorFinding {
     pub row: LedgerRow,
     pub fate: Fate,
-    /// Its adjudicator answered this round, so its line is where the defect sits now.
+    /// Its adjudicator placed it this round, so its line is where the defect sits now; false for
+    /// one carried without an adjudicator.
     #[serde(default)]
     pub located: bool,
     /// The record a memory judge says its code goes against (`memoryContradicts`), when one does.
@@ -287,6 +291,11 @@ pub struct Chain {
     /// so a state written before it reads as a run that reopened none.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub reopened: Vec<usize>,
+    /// The priors, by their place in `priors`, carried still open without an adjudicator: no fix
+    /// commit touched them ([`touched`]; realm @nick/craft, node #1067). Optional, so a state
+    /// written before it reads as a run that judged them all.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub untouched: Vec<usize>,
     /// What the prior round read, as its record filed it, handed from [`begin`] to the run's
     /// shadow ([`crate::read::shadow`]) and never kept in the state.
     #[serde(skip)]
@@ -318,6 +327,15 @@ impl Chain {
             .filter(|p| p.gates())
             .map(|p| p.row.finding())
             .collect()
+    }
+
+    /// The priors carried still open without an adjudicator ([`Self::untouched`]), those a record
+    /// set aside since left out.
+    pub(crate) fn untouched_open(&self) -> impl Iterator<Item = &PriorFinding> {
+        self.untouched
+            .iter()
+            .filter_map(|&i| self.priors.get(i))
+            .filter(|p| p.fate == Fate::StillOpen)
     }
 
     /// The priors still open, regressed or carried unverified that a memory judge marked as going

@@ -58,6 +58,10 @@ async function onFakeTimers(run) {
   }
 }
 
+test("the scripted plan gives the agent that says what the fixes touched the scout's 15 minutes, as the binary does", () => {
+  assert.equal(task('touched', 'touched').plan.deadlineMs, 900_000)
+})
+
 test("a task agent that never answers is abandoned at its kind's deadline, never re-run, and the run goes on", async () => {
   const hang = () => new Promise(() => {})
   const run = await onFakeTimers(() =>

@@ -65,15 +65,31 @@ pub(crate) fn profiles_of(run: &RunState) -> Result<Vec<Profile>, Error> {
     Ok(profiles)
 }
 
+/// Whether the phase still waits for answers: a task is pending, or, the scouts' answers in, the
+/// open findings the fixes may have touched buy their adjudicators, before anything of the phase
+/// settles (realm @nick/craft, node #1067).
+fn waits(run: &mut RunState, profiles: &[Profile]) -> Result<bool, Error> {
+    if run.tasks.iter().any(|t| t.state == TaskState::Pending) {
+        return Ok(true);
+    }
+    if run.phase != Phase::Scout {
+        return Ok(false);
+    }
+    let more = rereview::second_tasks(&run.context, &run.chain, &run.tasks, profiles)?;
+    let waits = !more.is_empty();
+    run.tasks.extend(more);
+    Ok(waits)
+}
+
 /// Moves the run on once no task is pending.
 ///
 /// # Errors
 /// When a prompt cannot be rendered or the report written.
 pub(crate) fn advance(dir: &Path, run: &mut RunState) -> Result<(), Error> {
-    if run.tasks.iter().any(|t| t.state == TaskState::Pending) {
+    let profiles = profiles_of(run)?;
+    if waits(run, &profiles)? {
         return Ok(());
     }
-    let profiles = profiles_of(run)?;
     match run.phase {
         Phase::Scout => {
             let focus = Memory::focus(&run.diff.files, &run.chain);

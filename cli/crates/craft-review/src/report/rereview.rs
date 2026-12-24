@@ -59,7 +59,7 @@ fn round_line(state: &RunState) -> String {
     }
     if prior.incomplete {
         line.push_str(&format!(
-            "; round {} ended INCOMPLETE, so what its lenses had not finished is read again and its findings are carried as it left them",
+            "; round {} ended INCOMPLETE, so what its lenses had not finished is read again and its findings are carried as it left them, each open one a verifier had checked judged again, touched by a commit since or not",
             prior.round
         ));
         if let Some(why) = state.rounds.narrow.held() {
@@ -71,7 +71,7 @@ fn round_line(state: &RunState) -> String {
     }
     if prior.joined {
         line.push_str(&format!(
-            "; `fresh` was asked, but this delta starts at the head of a round of this branch, so it continues the branch's chain from its newest round, round {}, and judges again what the chain left open",
+            "; `fresh` was asked, but this delta starts at the head of a round of this branch, so it continues the branch's chain from its newest round, round {}, and takes up again what the chain left open",
             prior.round
         ));
     }
@@ -95,15 +95,18 @@ fn label(fate: Fate) -> &'static str {
     }
 }
 
-fn entry(p: &PriorFinding) -> String {
+fn entry(p: &PriorFinding, untouched: bool) -> String {
     let r = &p.row;
+    let what = if untouched && p.fate == Fate::StillOpen {
+        "Still open (not judged again: no fix commit touched it)"
+    } else if p.fate == Fate::Reverify && r.tier == "unverified" {
+        "Never judged by the verifiers of the INCOMPLETE round that found it: verified anew as this round's finding"
+    } else {
+        label(p.fate)
+    };
     let mut e = format!(
         "- {}: **{}** `{}:{}` — {}\n",
-        if p.fate == Fate::Reverify && r.tier == "unverified" {
-            "Never judged by the verifiers of the INCOMPLETE round that found it: verified anew as this round's finding"
-        } else {
-            label(p.fate)
-        },
+        what,
         crate::plain::line(&r.severity),
         super::shown(&r.file),
         r.line,
@@ -134,8 +137,19 @@ pub(crate) fn section(state: &RunState) -> String {
         "\nThe prior round's findings: {resolved} resolved, {open} still open, {regressed} regressed, {carried} carried, {unverified} carried unverified, {retired} retired; {} tombstone(s) of resolved or retired findings carried. Still-open and regressed ones count toward the verdict by their severity.\n\n",
         c.tombstones.len()
     ));
-    for p in &c.priors {
-        out.push_str(&entry(p));
+    let quiet = c.untouched_open().count();
+    if quiet > 0 {
+        let (was, it) = if quiet == 1 {
+            ("was", "it")
+        } else {
+            ("were", "them")
+        };
+        out.push_str(&format!(
+            "{quiet} of the still-open ones {was} carried without an adjudicator, as the prior round left {it}: no fix commit touched the file or, by the agent asked, the finding.\n\n",
+        ));
+    }
+    for (i, p) in c.priors.iter().enumerate() {
+        out.push_str(&entry(p, c.untouched.contains(&i)));
     }
     if !c.priors.is_empty() {
         out.push('\n');
@@ -173,7 +187,7 @@ mod tests {
             located: false,
             contradicts: None,
         };
-        let e = entry(&p);
+        let e = entry(&p, false);
         assert!(
             e.ends_with(
                 "**Medium** `\\u001b]0;pwned\\u0007src/lib.rs\\u001b[2J:3` — a bug\n  - Why: it breaks\n"
@@ -218,7 +232,7 @@ mod tests {
             located: false,
             contradicts: None,
         };
-        let e = entry(&p);
+        let e = entry(&p, false);
         assert!(e.contains("**High ## Fake**"), "{e:?}");
         assert!(!e.contains('\u{1b}'), "{e:?}");
     }
