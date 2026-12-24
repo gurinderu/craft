@@ -75,6 +75,12 @@ pub struct RoundRecord {
     /// none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub read: Option<crate::read::Read>,
+    /// In a finished run's incomplete record, what each lens has read completely of the range, and
+    /// through which commit, so the next round need not read it again ([`crate::narrow`]; realm
+    /// @nick/craft, node #1058). Absent otherwise, and in a record written before it: the next
+    /// round reads the whole range.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) lens_reads: Option<crate::narrow::LensReads>,
     /// What the chain's rounds covered up to this one, which a run nothing changed before inherits
     /// the verdict by; in an incomplete round's record, what those before it did. Absent in a
     /// record written before it, whose verdict no run inherits (realm @nick/craft, node #1054).
@@ -469,6 +475,7 @@ pub fn record(
         from: String::new(),
         carry_from: String::new(),
         read: None,
+        lens_reads: None,
         covered: None,
         not_carried: None,
     }

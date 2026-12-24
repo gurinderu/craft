@@ -203,3 +203,19 @@ fn under_unit_mode_the_seam_lines_stand_though_no_lens_was_shown_a_line() {
         "{notes:?}"
     );
 }
+
+/// After an incomplete round whose lenses are not sent over everything again, a line of a symbol no
+/// file changed since declares was owed to none of them (realm @nick/craft, node #1058).
+#[test]
+fn a_line_no_lens_of_a_narrowed_round_was_owed_is_not_named_as_cut() {
+    for (since, named) in [("src/a/lib.rs", true), ("src/a/other.rs", false)] {
+        let mut s = state(&[], &Value::Null);
+        s.rounds.narrow = serde_json::from_value(json!({
+            "starts": {"rust:errors": {"commit": "c", "from": "b", "round": 1, "files": [since]}},
+            "touched": {"c": [since]}
+        }))
+        .unwrap();
+        let report = markdown(&s, "Warning");
+        assert_eq!(report.contains("tools/z.rs:3"), named, "{since}: {report}");
+    }
+}

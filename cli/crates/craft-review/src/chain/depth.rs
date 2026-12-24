@@ -118,10 +118,31 @@ impl Depth {
         self
     }
 
+    /// This depth asked of the lenses the plans send alone: the gate, its mutants and the extra
+    /// lenses run whole in every round, so no earlier round answers for them.
+    pub(crate) fn of_lenses(mut self) -> Self {
+        self.gate = false;
+        self.mutants = 0;
+        self.extra.clear();
+        self
+    }
+
+    /// The depth of a round that read at this one and leaned on lens reads made at `before`: the
+    /// weaker of the two, but for what [`Self::of_lenses`] leaves to the round itself.
+    pub(crate) fn leaning_on(self, before: &Self) -> Self {
+        let (gate, mutants, extra) = (self.gate, self.mutants, self.extra.clone());
+        Self {
+            extra,
+            gate,
+            mutants,
+            ..self.weakest(before)
+        }
+    }
+
     /// How closely the finished `run` read, of what it was asked: nothing past its start for one
     /// that ended before its lenses, and no named lens that failed. `None` for a run started
     /// before its ask was kept.
-    pub(super) fn reached(run: &RunState) -> Option<Self> {
+    pub(crate) fn reached(run: &RunState) -> Option<Self> {
         let mut d = run.chain.depth.clone()?;
         // The period may have lowered the depth asked (realm @nick/craft, node #1057).
         d.light |= run.light;

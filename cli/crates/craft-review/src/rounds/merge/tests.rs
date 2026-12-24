@@ -64,6 +64,33 @@ fn first_round() -> Rounds {
     }
 }
 
+/// One check reads from one commit: a profile's lens that starts later is no part of another's that
+/// reads the whole range (realm @nick/craft, node #1058).
+#[test]
+fn dispatches_that_start_at_different_commits_are_two_checks() {
+    let (rust, general) = (Profile::rust().unwrap(), Profile::load("general").unwrap());
+    let plan = plan_of(&["errors"]);
+    let d = |profile, start: Option<&str>| super::super::Dispatch {
+        profile,
+        plan: &plan,
+        lens: "errors",
+        own: Vec::new(),
+        slice: None,
+        start: start.map(|c| crate::narrow::Start {
+            commit: c.into(),
+            ..crate::narrow::Start::default()
+        }),
+    };
+    for (a, b, n) in [
+        (None, Some("c"), 2),
+        (Some("c"), Some("d"), 2),
+        (Some("c"), Some("c"), 1),
+    ] {
+        let got = super::checks(vec![d(&rust, a), d(&general, b)]);
+        assert_eq!(got.len(), n, "{a:?} {b:?}");
+    }
+}
+
 /// The first line of the general profile's brief of `lens`, which every prompt of it holds.
 fn general_brief(lens: &str) -> String {
     let text = crate::content::text(&format!("lens-briefs/general-{lens}")).unwrap();
@@ -210,6 +237,7 @@ fn a_check_carries_each_profile_once() {
         lens: "errors",
         own: strings(&RUST),
         slice: None,
+        start: None,
     };
     let got = super::checks(vec![d(), d()]);
     assert_eq!(

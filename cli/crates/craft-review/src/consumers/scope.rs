@@ -27,8 +27,21 @@ pub(super) struct Part {
     pub emptied: Vec<String>,
 }
 
-/// `c` narrowed to `scope` and cut to [`PER_SYMBOL`] lines a symbol and `max` in all.
-pub(super) fn part(c: &Consumers, scope: &Scope<'_>, max: usize) -> Part {
+impl Consumers {
+    /// The list of the symbols and gaps of `files` alone, wherever the lines naming them are.
+    pub(crate) fn of_files(&self, files: &[String]) -> Self {
+        let mine = |f: &str| files.iter().any(|x| x == f);
+        let scope = Scope {
+            symbol: &|s| mine(&s.file),
+            site: &|_| true,
+            file: &mine,
+        };
+        within(self, &scope)
+    }
+}
+
+/// `c` narrowed to `scope`, uncut.
+fn within(c: &Consumers, scope: &Scope<'_>) -> Consumers {
     let mut out = c.clone();
     out.symbols = c
         .symbols
@@ -51,6 +64,12 @@ pub(super) fn part(c: &Consumers, scope: &Scope<'_>, max: usize) -> Part {
     out.unreadable.retain(|u| (scope.file)(before_why(u)));
     out.unsearched
         .retain(|u| searched_here(c, scope, before_why(u)));
+    out
+}
+
+/// `c` narrowed to `scope` and cut to [`PER_SYMBOL`] lines a symbol and `max` in all.
+pub(super) fn part(c: &Consumers, scope: &Scope<'_>, max: usize) -> Part {
+    let mut out = within(c, scope);
     let had: Vec<bool> = out.symbols.iter().map(|s| !s.sites.is_empty()).collect();
     let cut = budget(&mut out.symbols, PER_SYMBOL, max);
     // A symbol the budget left no line of leaves the part's symbols, so none is read as unused.

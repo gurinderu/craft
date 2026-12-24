@@ -104,6 +104,14 @@ impl Units {
         self.tracks.iter().find(|t| t.profile == profile)
     }
 
+    /// Whether a coordinator that gave no answer left a question of a lens open.
+    #[must_use]
+    pub fn unanswered(&self) -> bool {
+        let lost = |t: &&UnitTrack| !t.units.is_empty() && t.seam.is_none();
+        let mut lost = self.tracks.iter().filter(lost);
+        lost.any(|t| !coordinator::open_questions(t).is_empty())
+    }
+
     /// The slices `profile`'s sliceable lenses run over: its unit batches, else its directory
     /// slices; none, unsliced.
     #[must_use]

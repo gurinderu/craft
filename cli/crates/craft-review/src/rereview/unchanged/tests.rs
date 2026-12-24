@@ -79,7 +79,7 @@ fn the_records_given_must_be_the_ones_the_rounds_were_given() {
             given: then,
             ..Covered::default()
         };
-        other_records(&chain, &covered)
+        other_records(&chain, covered.given.as_ref())
     };
     let (none, one, three) = (of(&[]), of(&["a"]), of(&["a", "b", "c"]));
     assert_eq!(said(Some(three.clone()), Some(three.clone())), None);

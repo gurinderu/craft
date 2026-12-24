@@ -60,7 +60,8 @@ struct Unshown {
 /// ([`crate::consumers::PROFILE`]) — answered, else left unread by it, the rest cut; outside unit
 /// mode all cut, none when no lens task was shown any line (no lens of the list's track ran).
 fn seam_split(state: &RunState) -> Unshown {
-    let unshown = state.rounds.unshown(&state.context.consumers.sites());
+    let owed = state.rounds.narrow.owed(&state.context.consumers);
+    let unshown = state.rounds.unshown(&owed.sites());
     let Some(track) = state
         .units
         .tracks

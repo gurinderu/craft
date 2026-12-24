@@ -18,7 +18,7 @@ pub(super) fn verdict(g: &Ground<'_>, e: &ReadEntry, f: &ReadFile) -> Option<Res
         .collect();
     let (p, pf) = *held.iter().find(|(p, _)| p.complete).or(held.first())?;
     let range = if g.before.head == g.now.head {
-        (g.before.since != g.now.since)
+        (g.before.start_of(p) != g.now.start_of(e))
             .then_some("the prior round read another range of the change")
     } else {
         Some("the prior round read another head")

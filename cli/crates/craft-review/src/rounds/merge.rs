@@ -27,9 +27,15 @@ pub(super) fn checks(all: Vec<Dispatch<'_>>) -> Vec<Vec<Dispatch<'_>>> {
     out
 }
 
-/// Whether `a` and `b` are one check: one lens of one declaring profile over one shareable part.
+/// Whether `a` and `b` are one check: one lens of one declaring profile over one shareable part,
+/// read from one commit.
 fn joins(a: &Dispatch<'_>, b: &Dispatch<'_>) -> bool {
-    a.lens == b.lens && declared(a) == declared(b) && part(a).is_some() && part(a) == part(b)
+    let start = |d: &Dispatch<'_>| d.start.as_ref().map(|s| s.commit.clone());
+    a.lens == b.lens
+        && declared(a) == declared(b)
+        && part(a).is_some()
+        && part(a) == part(b)
+        && start(a) == start(b)
 }
 
 /// The profile that declared the dispatch's lens.

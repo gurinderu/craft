@@ -312,6 +312,11 @@ fn plan_lines(state: &RunState, t: &Track, out: &mut String) {
             ran.join(", ")
         },
     ));
+    out.push_str(&crate::narrow::lines(
+        &state.rounds.narrow,
+        &t.profile,
+        &whose,
+    ));
     if !plan.metrics_dropped.is_empty() {
         out.push_str(&format!(
             "Dropped for want of the code graph's numbers{whose} (the note or the coverage gap says why): {}.\n",
