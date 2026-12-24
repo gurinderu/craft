@@ -162,7 +162,7 @@ One lens reads the whole range when what it read does not reach back to this run
 or leaves out a file of its part, when the repository's rules changed since, or when a file of its part is not the
 same where this run's range starts as where that reading started: a merge of the trunk changed it, and the branch may
 have dropped the trunk's side. The path a file of its part was renamed from counts as such a file too; the lens also
-reads the whole range when that path changed since, as a rename made or undone since does, or when the file is no
+reads the whole range when that path changed since, as a file's first rename or its undoing does, or when the file is no
 longer the rename it was read as. A rename nothing changed under since does not send a lens again.
 
 ## A delta after merging the trunk
