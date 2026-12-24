@@ -10,7 +10,7 @@ use std::borrow::Cow;
 use std::sync::LazyLock;
 
 use craft_agent::AgentError;
-use craft_agent::opencode::stream::Marks;
+use craft_agent::opencode::stream::{Marks, is_error_document};
 use craft_review::plain;
 use regex::Regex;
 
@@ -164,7 +164,43 @@ fn without_http_prefix(line: &str) -> &str {
     if is_http { rest } else { line }
 }
 
-/// A bare status, one introducing a body, or a recognizable refusal.
+/// The status that opens `line` and what follows it.
+fn opening_status(line: &str) -> Option<(u16, &str)> {
+    let line = without_http_prefix(line.trim_start_matches(spacing));
+    let (digits, tail) = line.trim_start_matches(spacing).split_at_checked(3)?;
+    if !digits.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    Some((digits.parse().ok()?, tail))
+}
+
+fn spacing(c: char) -> bool {
+    c.is_whitespace() || c == '\u{feff}'
+}
+
+/// The status that opens `line` before markup, and that markup.
+fn markup_status(line: &str) -> Option<(u16, &str)> {
+    let (status, tail) = opening_status(line)?;
+    let body = tail.trim_start_matches(spacing);
+    body.starts_with('<').then_some((status, body))
+}
+
+/// The status that opens `line` before a document whose root is `<error>` ([`is_error_document`]),
+/// the provider's own answer, which may go on in `after`, the lines below it; any other markup is a
+/// proxy's page, read for none. A body ends at the next line that opens with a status and markup
+/// of its own, so no line is read for two bodies.
+fn error_document_status(line: &str, after: &[String]) -> Option<u16> {
+    let (status, body) = markup_status(line)?;
+    let mut document = body.to_owned();
+    for more in after.iter().take_while(|l| markup_status(l).is_none()) {
+        document.push('\n');
+        document.push_str(more);
+    }
+    is_error_document(&document).then_some(status)
+}
+
+/// A bare status, one introducing a JSON body, or a recognizable refusal; one before markup is
+/// [`error_document_status`]'s to read.
 /// A number alone before arbitrary prose or a count ([`counted`]) is not a status, even at the
 /// start of a failed message; after `<status>:` only a [`lasting`] one is told from a count
 /// (realm @nick/craft, nodes #1006, #1010).
@@ -190,19 +226,13 @@ fn leading_status(line: &str) -> Option<u16> {
         )
         .ok()
     });
-    let trim = |c: char| c.is_whitespace() || c == '\u{feff}';
-    let line = without_http_prefix(line.trim_start_matches(trim));
-    let (digits, tail) = line.trim_start_matches(trim).split_at_checked(3)?;
-    if !digits.bytes().all(|b| b.is_ascii_digit()) {
-        return None;
-    }
-    let status = digits.parse().ok()?;
-    let rest = tail.trim_start_matches(trim);
+    let (status, tail) = opening_status(line)?;
+    let rest = tail.trim_start_matches(spacing);
     if rest.is_empty() || rest.starts_with(['{', '[']) {
         return Some(status);
     }
     if let Some(after_colon) = rest.strip_prefix(':') {
-        let after_colon = after_colon.trim_start_matches(trim);
+        let after_colon = after_colon.trim_start_matches(spacing);
         // A lasting status stops the run, a 402 at any task and the others at its preflight, so
         // each is told from a count; a passing one only paces or notes.
         return (!lasting(status) || !counted(after_colon, false)).then_some(status);
@@ -271,8 +301,10 @@ pub(super) fn status_line(
     wanted: impl Fn(u16) -> bool,
 ) -> Option<String> {
     channels(host.kind, e)?.find_map(|text| {
-        plain::lines(&text).find_map(|line| {
-            leading_status(&line)
+        let lines: Vec<String> = plain::lines(&text).collect();
+        lines.iter().enumerate().find_map(|(at, line)| {
+            leading_status(line)
+                .or_else(|| error_document_status(line, lines.get(at + 1..)?))
                 .is_some_and(&wanted)
                 .then(|| line.chars().take(200).collect())
         })

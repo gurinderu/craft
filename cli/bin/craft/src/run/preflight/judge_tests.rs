@@ -1521,3 +1521,79 @@ fn a_codex_error_document_is_read_past_a_comment_that_names_html() {
         assert!(matches!(got, Judged::Limit(_)), "{body}: {got:?}");
     }
 }
+
+/// Pi's failed answer, the status and the raw body, in each of its channels.
+fn pi_said(status: u16, body: &str) -> [Result<AgentReply, AgentError>; 2] {
+    let text = format!("{status} {body}");
+    [quit("", std::slice::from_ref(&text)), quit(&text, &[])]
+}
+
+/// A document whose root is `<error>` is the provider's answer, on Pi's status line or after it.
+#[test]
+fn pi_reads_the_status_before_an_error_document() {
+    let pi = host(Pi);
+    for body in [
+        "<error>x</error>",
+        "<?xml version=\"1.0\"?><Error>x</Error>",
+        "<?xml version=\"1.0\"?>\n<Error>\n<Code>x</Code>\n</Error>",
+        "<?xml version=\"1.0\"?>\r\n<Error>x</Error>",
+        "<!-- gw --><error>x</error>",
+        "<!--\ngw\n-->\n<error>x</error>",
+    ] {
+        for refused in pi_said(402, body) {
+            assert!(
+                crate::run::outcome::stops(&pi, refused.as_ref().unwrap_err()),
+                "{body}"
+            );
+            let got = judged(&pi, &refused, &[]);
+            assert!(matches!(got, Judged::Limit(_)), "{body}: {got:?}");
+        }
+        for refused in pi_said(403, body) {
+            let got = judged(&pi, &refused, &[]);
+            assert!(matches!(got, Judged::Refused(_)), "{body}: {got:?}");
+        }
+        for refused in pi_said(429, body) {
+            assert!(refusal_of(&pi, &refused).is_some(), "{body}");
+        }
+    }
+}
+
+/// An HTML page and any other markup after Pi's status are no answer of the provider's.
+#[test]
+fn pi_reads_no_status_before_any_other_markup() {
+    let pi = host(Pi);
+    for body in [
+        "<html><error>x</error></html>",
+        "<?xml version=\"1.0\"?><html><error>x</error></html>",
+        "<?xml version=\"1.0\"?>\n<html>\n<error>x</error>\n</html>",
+        "<?xml version=\"1.0\"?>\n<html>x</html>\n<error>x</error>",
+        "<?xml version=\"1.0\"?>\n<!DOCTYPE html>\n<html>x</html>",
+        "<?xml version=\"1.0\"?>",
+        "<!-- gw --><html>x</html>",
+        "<!--\n<error>x</error>\n-->\n<html>x</html>",
+        "<center>x</center>",
+        "<center>\n<error>x</error>\n</center>",
+        "<errors>x</errors>",
+        // The next status that opens markup of its own ends the body before it.
+        "<!-- cut\n500 <center>x</center> -->\n<error>x</error>",
+    ] {
+        for status in [402, 403] {
+            for page in pi_said(status, body) {
+                assert!(
+                    !crate::run::outcome::stops(&pi, page.as_ref().unwrap_err()),
+                    "{status} {body}"
+                );
+                let got = judged(&pi, &page, &[]);
+                assert!(matches!(got, Judged::Noted(_)), "{status} {body}: {got:?}");
+            }
+        }
+    }
+}
+
+/// A comment cut short before its close hides no later answer of Pi's.
+#[test]
+fn pi_reads_an_error_document_after_a_comment_cut_short() {
+    let refused = quit("500 <!-- cut\n402 <!-- gw -->\n<error>x</error>", &[]);
+    let got = judged(&host(Pi), &refused, &[]);
+    assert!(matches!(got, Judged::Limit(_)), "{got:?}");
+}
