@@ -767,6 +767,13 @@ fn a_status_and_a_colon_is_read_but_for_a_lasting_one_that_counts() {
         ("402: Requests need credits", 402),
         ("402: insufficient tokens", 402),
         ("402: Requests served by this key require payment", 402),
+        ("402: Requests dropped: insufficient credits", 402),
+        (
+            "402: Requests were dropped because the account has no credits",
+            402,
+        ),
+        ("403: Requests because of your region are blocked", 403),
+        ("402 Payment Required requests since your trial ended", 402),
         (
             "402: Tokens used in the last month exceed your balance",
             402,

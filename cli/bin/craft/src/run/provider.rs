@@ -112,12 +112,12 @@ fn counted(after: &str, phrase: bool) -> bool {
             r"(?ix) ^ \s* (?<number>\d+\s+)? (?<words>(?:[[:alnum:]][\w/-]*\s+){{0,2}}?)
             (?:(?<unit>{UNITS})|{LOOSE_UNITS}) (?:
                 \W* (?:\d+\W*)? $ |
-                \s+ (?:were\s+)? (?:processed|handled|served|completed|counted|logged|dropped) \b (?<by>\s+by\b)? |
-                \s+ (?:because|(?:seen\s+)?since) \b |
+                \s+ (?:were\s+)? (?:processed|handled|served|completed|counted|logged) \b (?<by>\s+by\b)? |
                 \s+ (?:for|after) \s+ \d+ \s+ \w+ \W* $ |
                 (?:\s+\w+)? \s+ (?:in|over|within|during) \s+ the \s+ (?:last|past) \s+
                     (?: (?:\d+\s+)? (?:second|minute|hour|day|week|month)s? | \d+\s*[smhd] )
-                    \s* (?: $ | [;,.] | [:(] \s* (?:\w+\s+)? \d+ (?:\s+of\s+\d+)? \W* $ )
+                    \s* (?: $ | [;,.] | [:(] \s* (?:\w+\s+)? \d+ (?:\s+of\s+\d+)? \W* $ ) |
+                \s+ (?<cause>(?:were\s+)?dropped|because|(?:seen\s+)?since) \b
             )"
         ))
         .ok()
@@ -125,8 +125,9 @@ fn counted(after: &str, phrase: bool) -> bool {
     let Some(count) = COUNT.as_ref().and_then(|re| re.captures(after)) else {
         return false;
     };
-    // "Requests served by this key …" is a message's subject, not its count.
-    if !phrase && count.name("by").is_some() {
+    // "Requests served by this key …" and "Requests because of your region …" are a message's
+    // subject, not its count.
+    if !phrase && (count.name("by").is_some() || count.name("cause").is_some()) {
         return false;
     }
     let words = count.name("words").map_or("", |m| m.as_str());
