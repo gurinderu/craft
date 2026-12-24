@@ -20,10 +20,11 @@ use serde_json::{Map, Value};
 use crate::agent::Model;
 use crate::content::{self, ContentError};
 use crate::harm::raise::{claim_count, group_claims};
+use crate::narrow::{self, Narrow, Start};
 use crate::plan::Plan;
 use crate::profile::Profile;
 use crate::prompts::{self, LensIn, PromptContext};
-use crate::state::{Task, TaskKind, TaskState};
+use crate::state::{RunState, Task, TaskKind, TaskState};
 use crate::units::Slice;
 
 /// What one round dispatched and what it added, as `lensRounds` records it.
@@ -87,6 +88,10 @@ pub struct Rounds {
     /// The launcher's own agent budget for the lens rounds (`--lens-agents`); `None`, the default.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub budget: Option<u32>,
+    /// The dispatches that need not read the whole range, as an incomplete round before finished
+    /// them ([`crate::narrow`]; realm @nick/craft, node #1058); none in a state written before it.
+    #[serde(default, skip_serializing_if = "Narrow::is_empty")]
+    pub(crate) narrow: Narrow,
 }
 
 #[expect(
@@ -134,6 +139,30 @@ pub(crate) struct Dispatch<'a> {
     pub lens: &'a str,
     pub own: Vec<String>,
     pub slice: Option<(usize, Slice)>,
+    /// Where it starts when later than the round's range ([`Narrow::cut`]).
+    pub start: Option<Start>,
+}
+
+impl Dispatch<'_> {
+    /// What the rounds know it by.
+    pub fn key(&self) -> String {
+        let slice = self.slice.as_ref().map(|(_, s)| s.key.as_str());
+        key_of(&self.profile.id, self.lens, slice)
+    }
+
+    /// The files it judges: its slice's, else its part's.
+    pub fn files(&self) -> &[String] {
+        self.slice.as_ref().map_or(&self.own, |(_, s)| &s.files)
+    }
+
+    /// The pathspec of its part, its own files alone when it starts later.
+    fn pathspec(&self, ctx: &PromptContext) -> String {
+        if self.start.is_some() {
+            crate::profile::literal_pathspec(&self.own)
+        } else {
+            ctx.pathspec(self.profile, &self.own)
+        }
+    }
 }
 
 /// One part of a round: a profile with its plan, the files of its part and its slices.
@@ -170,20 +199,31 @@ pub fn round_tasks(
     let prior = prompts::prior_found_summary(&rounds.pool);
     let all: Vec<Dispatch<'_>> = parts
         .iter()
-        .flat_map(|(at, files, slices)| dispatches(*at, files, slices, rounds))
+        .flat_map(|(at, files, slices)| dispatches(*at, files, slices))
+        .filter(|d| rounds.sends(d.profile, d.lens, &d.key()))
+        .filter_map(|d| rounds.narrow.cut(d))
         .collect();
     merge::checks(all)
         .iter()
-        .map(|check| lens_task(ctx, check, rounds.round, &prior))
+        .map(|check| lens_task(ctx, check, rounds, &prior))
         .collect()
 }
 
-/// What [`tasks`] dispatches of one part, before it is rendered.
+/// Every dispatch the plans of `run` make of the whole change, whatever round sends it.
+pub(crate) fn planned<'a>(run: &'a RunState, profiles: &'a [Profile]) -> Vec<Dispatch<'a>> {
+    run.tracks
+        .iter()
+        .zip(profiles)
+        .filter_map(|(t, p)| Some((t, (p, t.plan.as_ref()?))))
+        .flat_map(|(t, at)| dispatches(at, &t.read_paths(), run.units.slices(&t.profile)))
+        .collect()
+}
+
+/// What the plan of one part dispatches, before a round takes its own of it.
 fn dispatches<'a>(
     (profile, plan): (&'a Profile, &'a Plan),
     files: &[String],
     slices: &[Slice],
-    rounds: &Rounds,
 ) -> Vec<Dispatch<'a>> {
     let mut out = Vec::new();
     for lens in &plan.lenses {
@@ -198,27 +238,20 @@ fn dispatches<'a>(
             continue;
         }
         let own = profile.reads(lens, files);
-        let again = |slice: Option<&Slice>| {
-            rounds.sends(profile, lens, &dispatch_key(&profile.id, lens, slice))
-        };
         let at = |slice| Dispatch {
             profile,
             plan,
             lens,
             own: own.clone(),
             slice,
+            start: None,
         };
         if slices.is_empty() || whole {
-            if again(None) {
-                out.push(at(None));
-            }
+            out.push(at(None));
             continue;
         }
-        for (i, slice) in with_data(profile, &own, slices) {
-            if again(Some(&slice)) {
-                out.push(at(Some((i, slice))));
-            }
-        }
+        let over = with_data(profile, &own, slices);
+        out.extend(over.into_iter().map(|s| at(Some(s))));
     }
     out
 }
@@ -244,12 +277,17 @@ fn with_data(profile: &Profile, own: &[String], slices: &[Slice]) -> Vec<(usize,
 }
 
 /// A dispatch's key: its lens's, and its slice's when sliced.
-fn dispatch_key(profile: &str, lens: &str, slice: Option<&Slice>) -> String {
+pub(crate) fn key_of(profile: &str, lens: &str, slice: Option<&str>) -> String {
     let k = lens_key(profile, lens);
     match slice {
-        Some(s) => format!("{k}{SLICE_SEP}{}", s.key),
+        Some(s) => format!("{k}{SLICE_SEP}{s}"),
         None => k,
     }
+}
+
+/// The lens of `profile` a dispatch's `key` names, with its slice; `None` for another profile's.
+pub(crate) fn lens_and_slice<'k>(profile: &str, key: &'k str) -> Option<&'k str> {
+    key.strip_prefix(&lens_key(profile, ""))
 }
 
 /// The answer schema of `profile`'s `lens`, for a round's dispatch and one the critic admits: a
@@ -281,24 +319,30 @@ pub(crate) fn answer_schema(
 fn lens_task(
     ctx: &PromptContext,
     check: &[Dispatch<'_>],
-    round: u32,
+    rounds: &Rounds,
     prior: &str,
 ) -> Result<Task, ContentError> {
+    let round = rounds.round;
     let first = check
         .first()
         .ok_or_else(|| ContentError::UnknownFile("a check of no lens".into()))?;
     let (profile, lens) = (first.profile, first.lens);
-    let pathspecs: Vec<String> = check
+    // The dispatches of one check start at one commit.
+    let ctx = &*rounds.narrow.context(ctx, first.start.as_ref());
+    let told: Vec<(String, std::borrow::Cow<'_, Plan>)> = check
         .iter()
-        .map(|d| ctx.pathspec(d.profile, &d.own))
+        .map(|d| {
+            let files = d.start.is_some().then(|| d.files());
+            (d.pathspec(ctx), narrow::plan_over(d.plan, files))
+        })
         .collect();
     let members: Vec<LensIn<'_>> = check
         .iter()
-        .zip(&pathspecs)
-        .map(|(d, pathspec)| LensIn {
+        .zip(&told)
+        .map(|(d, (pathspec, plan))| LensIn {
             profile: d.profile,
             lens,
-            plan: d.plan,
+            plan,
             pathspec,
             prior,
         })

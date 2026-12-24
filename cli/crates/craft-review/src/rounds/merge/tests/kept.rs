@@ -3,7 +3,7 @@
 //! profile's part sends alone, each once, and each check reads every member's files and holds
 //! every member's refinement of its lens.
 
-use super::super::super::{Part, Rounds, dispatch_key, round_tasks, tasks};
+use super::super::super::{Part, Rounds, key_of, round_tasks, tasks};
 use super::{first_round, plan_of};
 use crate::plan::Plan;
 use crate::profile::Profile;
@@ -220,7 +220,7 @@ fn holds(
                 .as_ref()
                 .and_then(|k| case.slices[i].iter().find(|s| &s.key == k).cloned())
                 .or_else(|| slice.as_ref().map(|k| Slice::loose(k.clone(), Vec::new())));
-            Some(dispatch_key(members[0], lens, s.as_ref()))
+            Some(key_of(members[0], lens, s.as_ref().map(|s| s.key.as_str())))
         })
         .collect()
 }

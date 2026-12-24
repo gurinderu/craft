@@ -111,6 +111,7 @@ pub(super) fn join(cwd: &Path, chain: &mut Chain, prior: Prior, full_every: u32)
         .as_ref()
         .is_some_and(|c| c.ledger != chain::cover::digest(&record.ledger));
     chain.prior_read = record.read;
+    chain.prior_lens_reads = record.lens_reads;
     chain.prior = Some(PriorRun {
         dir: dir.display().to_string(),
         round: record.round,

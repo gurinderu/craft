@@ -70,6 +70,17 @@ fn a_finished_full_review_of_the_whole_change_on_the_head_counts() {
     assert!(judge(&l, &d));
 }
 
+/// The round after an INCOMPLETE one, some of whose lenses were not sent again: its record is a full
+/// round's at Warning but for its lens scope (realm @nick/craft, node #1058).
+#[test]
+fn a_round_whose_lenses_were_narrowed_does_not_count() {
+    let (mut l, mut d) = review();
+    l["verdict"] = json!("Warning");
+    assert!(judge(&l, &d), "the scope alone tells them apart");
+    d["lensScope"] = json!("delta");
+    assert!(!judge(&l, &d));
+}
+
 #[test]
 fn every_narrowing_of_a_review_takes_it_out() {
     let (line, detail) = review();

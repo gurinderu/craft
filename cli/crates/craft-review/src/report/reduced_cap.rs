@@ -3,7 +3,8 @@
 //! has read enough to call the change clean. Approve comes only from a full round; findings still
 //! raise the verdict as ever. Nor does a round with nothing changed since its prior, which read
 //! nothing at all: it gives the prior's verdict, an Approve as a Warning (realm @nick/craft, node
-//! #1054).
+//! #1054); nor one after an INCOMPLETE round whose lenses read only what changed since that round
+//! finished them (node #1058).
 
 use crate::coverage::Exit;
 use crate::state::RunState;
@@ -12,6 +13,10 @@ use crate::state::RunState;
 fn reduced(state: &RunState) -> Option<&'static str> {
     if state.chain.unchanged.is_some() {
         Some("this run read nothing")
+    } else if state.rounds.narrow.narrowed() {
+        Some(
+            "a round after an INCOMPLETE one, some of whose lenses were not sent over what that round had read,",
+        )
     } else if state.context.re_review.is_delta(state.delta) {
         Some("a delta round that reviewed only the fix commits")
     } else if state.chain.lightened {
@@ -46,7 +51,12 @@ pub(super) fn reason(state: &RunState, uncapped: &str) -> Option<String> {
             "{what}, so it gives at most Warning, never Approve"
         ));
     }
-    let how = if state.chain.lightened {
+    let how = if state.rounds.narrow.narrowed() {
+        format!(
+            "Approve comes only from a round every lens of which read the whole diff (`fresh`{})",
+            if state.light { ", `depth=full`" } else { "" }
+        )
+    } else if state.chain.lightened {
         format!("for a {}", super::light::PERIODIC_FULL)
     } else {
         "Approve comes only from a full round (the whole diff, `depth=full`)".to_owned()

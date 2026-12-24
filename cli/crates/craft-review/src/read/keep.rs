@@ -39,12 +39,19 @@ fn entries_of(
         .into_iter()
         .map(|p| {
             let part = Some(slice.as_str()).filter(|s| !s.is_empty());
-            let files = crate::task_ledger::own_files(run, p, part);
+            let start = run
+                .rounds
+                .narrow
+                .start(&crate::rounds::key_of(p, lens, part));
+            let files = crate::task_ledger::own_files(run, (p, lens), part);
             let profile = profiles.iter().find(|x| x.id == p);
             let brief = profile
                 .zip(run.plan_of(p))
                 .map_or_else(String::new, |(pr, plan)| {
-                    let pathspec = run.context.pathspec(pr, &files);
+                    let pathspec = match start {
+                        Some(_) => crate::profile::literal_pathspec(&files),
+                        None => run.context.pathspec(pr, &files),
+                    };
                     let top = std::path::Path::new(run.context.top());
                     let rules = rule_sources(top, &run.diff.head, &plan.repo_rules);
                     brief_digest(&run.context, (pr, lens), plan, &pathspec, &rules)
@@ -64,6 +71,7 @@ fn entries_of(
                         blob: String::new(),
                     })
                     .collect(),
+                since: start.map_or_default(|s| s.commit.clone()),
                 brief,
                 model: model_of(task),
                 answered: by.cloned(),

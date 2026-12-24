@@ -527,6 +527,39 @@ fn a_prior_round_that_read_another_range_of_the_change_is_no_complete_read() {
     );
 }
 
+/// A read that started later than its round is one of its own range, whichever round made it (realm
+/// @nick/craft, node #1058).
+#[test]
+fn a_read_that_started_later_than_its_round_repeats_only_one_of_the_same_range() {
+    let since = |commit: &str| {
+        let mut e = entry("errors", vec![file("a.rs", "1")]);
+        e.since = commit.into();
+        read("h", vec![e])
+    };
+    for (before, now, again) in [
+        (since(""), since("h0"), false),
+        (since("h0"), since(""), false),
+        (since("h0"), since("h0"), true),
+        (since(""), since("mb"), true),
+    ] {
+        let f = found(before, &now, &[]);
+        assert_eq!(!f.pairs.is_empty(), again, "{f:?}");
+    }
+}
+
+#[test]
+fn a_narrowed_round_s_shadow_does_not_say_every_lens_ran() {
+    let mut s = said(Found::default());
+    assert!(section(&s).contains("this round ran every lens"));
+    s.found.as_mut().unwrap().narrowed = true;
+    let text = section(&s);
+    assert!(!text.contains("ran every lens"), "{text}");
+    assert!(
+        text.contains("would have skipped; of what this round read."),
+        "{text}"
+    );
+}
+
 #[test]
 fn a_held_shadow_finds_nothing_and_says_why() {
     let before = read("h", vec![entry("errors", vec![file("a.rs", "1")])]);

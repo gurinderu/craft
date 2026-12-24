@@ -14,6 +14,22 @@ fn one(id: &str) -> Given {
     Given::from([(id.to_owned(), id.to_owned())])
 }
 
+/// Lenses not sent over what an incomplete round had read read it at that round's depth (realm
+/// @nick/craft, node #1058).
+#[test]
+fn a_round_that_leaned_on_an_incomplete_one_covers_at_the_weaker_depth() {
+    let mut s = run();
+    let own = Covered::of(&s, "Warning").unwrap().depth;
+    assert!(!own.light);
+    let light = Depth { light: true, ..own };
+    s.rounds.narrow = serde_json::from_value(json!({
+        "prior": {"depth": light},
+        "starts": {"rust:errors": {"commit": "c", "from": "b", "round": 1, "files": []}}
+    }))
+    .unwrap();
+    assert!(Covered::of(&s, "Warning").unwrap().depth.light);
+}
+
 /// A round over fixes beside other files git says nothing of, or given other records, than the
 /// round before it does not vouch for what that one read.
 #[test]

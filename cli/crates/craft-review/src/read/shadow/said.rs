@@ -33,8 +33,13 @@ pub fn section(shadow: &Shadow) -> String {
     let (Some(prior), Some(found)) = (&shadow.prior, &shadow.found) else {
         return String::new();
     };
-    let mut out = String::from(
-        "\n## Would narrow (shadow)\n\nWhat a round reading only what the prior round did not read completely would have skipped; this round ran every lens.\n\n",
+    let ran = if found.narrowed {
+        "of what this round read"
+    } else {
+        "this round ran every lens"
+    };
+    let mut out = format!(
+        "\n## Would narrow (shadow)\n\nWhat a round reading only what the prior round did not read completely would have skipped; {ran}.\n\n"
     );
     if !shadow.held.is_empty() {
         out.push_str(&format!(

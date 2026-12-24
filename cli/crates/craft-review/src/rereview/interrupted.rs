@@ -148,6 +148,7 @@ fn ledger(chain: &Chain, settled: &[Value], aside: &[Value], verifying: bool) ->
             Fate::Carried | Fate::Retired | Fate::Deferred | Fate::Covered => {
                 rows.push(p.row.clone());
             }
+            Fate::Unverified if p.row.author_set_aside() => rows.push(p.row.clone()),
             Fate::Reverify if preserved.contains(&i) => rows.push(LedgerRow {
                 disposition: "open".into(),
                 why: without_resolved(&p.row.why).to_owned(),

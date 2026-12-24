@@ -10,6 +10,8 @@ use std::path::Path;
 use craft_step::ledger::{self, Extra, Line, Size, Verified};
 use serde_json::Value;
 
+use crate::narrow::Start;
+use crate::rounds::key_of;
 use crate::state::{Phase, RunState, Task, TaskKind};
 
 /// The ids of the tasks still waiting for their answers.
@@ -18,9 +20,25 @@ pub(crate) fn pending(run: &RunState) -> Vec<String> {
     ledger::pending_ids(&run.tasks)
 }
 
-/// The changed files of `profile`'s part a lens was given: its slice's (`slice`), else the
-/// profile's whole part.
-pub(crate) fn own_files(run: &RunState, profile: &str, slice: Option<&str>) -> Vec<String> {
+/// Where `profile`'s `lens` over `slice` started, when later than the round's range.
+fn start_of<'a>(
+    run: &'a RunState,
+    (profile, lens): (&str, &str),
+    slice: Option<&str>,
+) -> Option<&'a Start> {
+    run.rounds.narrow.start(&key_of(profile, lens, slice))
+}
+
+/// The changed files of `profile`'s part its `lens` was given: those changed since it started, when
+/// later than the range; else its slice's (`slice`), else the profile's whole part.
+pub(crate) fn own_files(
+    run: &RunState,
+    (profile, lens): (&str, &str),
+    slice: Option<&str>,
+) -> Vec<String> {
+    if let Some(start) = start_of(run, (profile, lens), slice) {
+        return start.files.clone();
+    }
     let own = match slice {
         Some(key) => run
             .units
@@ -40,25 +58,40 @@ pub(crate) fn own_files(run: &RunState, profile: &str, slice: Option<&str>) -> V
 /// The changed files a lens task was given as its own: its slice's, else its profiles' whole
 /// parts; `None` for a task of another kind.
 fn files_of(run: &RunState, task: &Task) -> Option<Vec<String>> {
-    let (_, members) = task.kind.lens_members()?;
-    let slice = if let TaskKind::Lens { slice, .. } = &task.kind {
-        slice.as_deref()
-    } else {
-        None
-    };
+    let (lens, members) = task.kind.lens_members()?;
+    let slice = slice_of(task);
     let mut files: Vec<String> = members
         .into_iter()
-        .flat_map(|p| own_files(run, p, slice))
+        .flat_map(|p| own_files(run, (p, lens), slice))
         .collect();
     files.sort();
     files.dedup();
     Some(files)
 }
 
-/// Each changed file's lines, counted by git once per submit; `None` when it could not count.
-fn numstat(run: &RunState) -> Option<BTreeMap<String, u64>> {
+/// The slice a lens `task` was sent over, `None` for its whole part.
+fn slice_of(task: &Task) -> Option<&str> {
+    if let TaskKind::Lens { slice, .. } = &task.kind {
+        slice.as_deref()
+    } else {
+        None
+    }
+}
+
+/// The commit a lens task started at when later than the round's range, the same for every profile
+/// it carries.
+fn since_of<'a>(run: &'a RunState, task: &Task) -> Option<&'a str> {
+    let (lens, members) = task.kind.lens_members()?;
+    let start = start_of(run, (members.first()?, lens), slice_of(task))?;
+    Some(&start.commit)
+}
+
+/// Each file's lines changed since `since`, the start of the range when `None`; `None` when git
+/// could not count.
+fn numstat(run: &RunState, since: Option<&str>) -> Option<BTreeMap<String, u64>> {
     let top = crate::git::toplevel(Path::new(run.context.top())).ok()?;
-    crate::size::lines_by_file(&top, run.diff.since()).ok()
+    let since = since.map_or_else(|| run.diff.since(), crate::git::Since::MergeBase);
+    crate::size::lines_by_file(&top, since).ok()
 }
 
 /// The size of what `files` are, their lines summed as git counted them.
@@ -72,18 +105,23 @@ fn size_of(files: &[String], lines: Option<&BTreeMap<String, u64>>) -> Size {
 /// Writes a `settled` line for each task the submit settled (`before`, the ids pending before it).
 pub(crate) fn settle(dir: &Path, run: &mut RunState, before: &[String]) {
     let settled = ledger::newly_settled(before, &run.tasks);
-    let given: Vec<Option<Vec<String>>> = settled.iter().map(|t| files_of(run, t)).collect();
-    let lines = given
+    let given: Vec<_> = settled
         .iter()
-        .any(Option::is_some)
-        .then(|| numstat(run))
-        .flatten();
+        .map(|t| Some((files_of(run, t)?, since_of(run, t))))
+        .collect();
+    // Counted once per submit for each start.
+    let mut lines = BTreeMap::new();
+    for (_, since) in given.iter().flatten() {
+        lines.entry(*since).or_insert_with(|| numstat(run, *since));
+    }
     let key = |f: &Value| crate::rounds::key(f);
     let out: Vec<Line> = settled
         .iter()
         .zip(&given)
-        .map(|(t, files)| {
-            let size = files.as_deref().map(|f| size_of(f, lines.as_ref()));
+        .map(|(t, given)| {
+            let size = given
+                .as_ref()
+                .map(|(files, since)| size_of(files, lines.get(since).and_then(Option::as_ref)));
             ledger::settled(t, &Extra { size, key: &key })
         })
         .collect();

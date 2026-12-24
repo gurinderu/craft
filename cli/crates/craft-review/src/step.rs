@@ -398,6 +398,7 @@ fn prepare_or_end(
         run.not_run.extend(exit.not_run.clone());
         return;
     }
+    run.rounds.narrow = crate::narrow::begin(&mut run.chain, &run.diff);
     prepare(cwd, (dir, profiles), opts, run);
     // A red gate blocks before any lens, as `gateFailedExit` does.
     run.exit = run.gate.exit();

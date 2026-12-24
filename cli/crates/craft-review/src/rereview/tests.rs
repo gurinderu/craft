@@ -439,6 +439,40 @@ fn a_finding_is_absorbed_only_into_a_prior_that_gates_this_run() {
     }
 }
 
+/// Another defect under the same rule must not take the word its author gave the first: it keeps a
+/// row of its own, and the next round owes it a verifier.
+#[test]
+fn an_unverified_finding_is_not_tracked_on_a_prior_its_author_set_aside() {
+    for (word, own) in [
+        ("rejected", true),
+        ("justified", true),
+        ("deferred", true),
+        ("covered", false),
+        ("open", false),
+    ] {
+        let mut c = chained(vec![row("X", "R1", word, "unverified")]);
+        let mut found = vec![settled("R1", 40, "High", "unverified")];
+        absorb(&mut c, &mut found);
+        let finished = ledger(&c, &found);
+        let incomplete = interrupted::finished_ledger(&c, &found, &[]);
+        for rows in [finished, incomplete] {
+            let said: Vec<&str> = rows.iter().map(|r| r.disposition.as_str()).collect();
+            if !own {
+                assert_eq!(said, ["open"], "{word}: one row for the site");
+                continue;
+            }
+            assert_eq!(said, ["open", word]);
+            assert_eq!(
+                rows[1].why, "w",
+                "{word}: nothing written on the set-aside one"
+            );
+            let (owed, _) = take_unjudged(&mut chained(rows), false);
+            let lines: Vec<&Value> = owed.iter().map(|f| &f["line"]).collect();
+            assert_eq!(lines, [40], "{word}");
+        }
+    }
+}
+
 #[test]
 fn an_absorbed_host_comes_back_next_round_to_be_adjudicated_with_its_absorbed_site() {
     let mut c = chained(vec![row("open one", "R1", "open", "confirmed")]);
