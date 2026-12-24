@@ -239,3 +239,20 @@ fn a_start_saves_the_host_bin_its_tasks_run() {
     assert!(named >= 2, "{said}");
     assert_eq!(said.matches("--host-bin '").count(), named, "{said}");
 }
+
+/// A run keeps which models it was told, so a later one of its commit told others reads it again
+/// (realm @nick/craft, node #1054).
+#[test]
+fn a_run_told_other_models_is_known_by_them() {
+    let told = |models: &str| {
+        let b = Bench::new();
+        let mut start = b.start_flags(&b.path("repo"));
+        start.extend(words(&["--models", models]));
+        let out = b.review(&start);
+        let said = String::from_utf8_lossy(&out.stdout);
+        assert_eq!(out.status.code(), Some(1), "{said}");
+        let models = &b.state()["chain"]["depth"]["same"]["on other models"];
+        models.as_str().unwrap().to_owned()
+    };
+    assert_ne!(told("gpt-5"), told("gpt-6"));
+}

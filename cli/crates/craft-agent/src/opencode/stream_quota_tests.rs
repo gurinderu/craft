@@ -171,8 +171,19 @@ fn a_page_the_provider_s_body_holds_is_marked() {
         "\n",
         r#"{"type":"error","error":{"message":"m","status":404,"response":{"body":"not found: <html>"}}}"#,
     );
-    let pages: Vec<bool> = read(out).marks.iter().map(|m| m.page).collect();
+    let s = read(out);
+    let pages: Vec<bool> = s.marks.iter().map(|m| m.page).collect();
     assert_eq!(pages, [true, true, false, false]);
+    // A page's status is not said after its words, in either shape.
+    assert_eq!(
+        s.errors,
+        [
+            "Provider request failed with HTTP 403 (POST u)",
+            "Forbidden",
+            "m (status 401)",
+            "m (status 404)",
+        ]
+    );
     // Any markup first is a page — an XML prolog, a comment, a bare `<head>`, a byte-order mark
     // before it —; a JSON body never opens with `<`.
     for body in [

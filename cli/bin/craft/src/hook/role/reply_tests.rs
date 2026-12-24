@@ -67,6 +67,7 @@ fn unreviewed_fixes_are_refused_with_the_step_and_the_waiver() {
     ] {
         assert!(why.contains(part), "{part} in {why}");
     }
+    assert_eq!(why.matches("fresh").count(), 1, "fresh advised in {why}");
     assert_eq!(
         line(&r),
         json!({"event": "PreToolUse", "reason": REASON, "spoke": true, "silent": null, "kind": "refused"})

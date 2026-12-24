@@ -1125,14 +1125,14 @@ fn pi_html_proxy_page_with_limit_or_login_words_leaves_model_unchecked() {
     }
 
     let oc = host(OpenCode);
-    let oc_stderr_page = quit(
-        "<!doctype html>\n<html><body>\nError: Model \"x\" not found.\n</body></html>",
-        &[],
-    );
-    assert!(matches!(
-        judged(&oc, &oc_stderr_page, &[]),
-        Judged::Noted(_)
-    ));
+    for words in [
+        "Error: Model \"x\" not found.",
+        "You've hit your usage limit",
+    ] {
+        let page = format!("<!doctype html>\n<html><body>\n{words}\n</body></html>");
+        let got = judged(&oc, &quit(&page, &[]), &[]);
+        assert!(matches!(got, Judged::Noted(_)), "{words}: {got:?}");
+    }
 }
 
 #[test]
@@ -1541,6 +1541,10 @@ fn a_codex_error_document_is_read_past_a_comment_that_names_html() {
         let got = judged(&host(Codex), &quit(&line, &[]), &[]);
         assert!(matches!(got, Judged::Limit(_)), "{body}: {got:?}");
     }
+    // A page after the document is still a page: its words stop nothing.
+    let paged = "ERROR: unexpected status 400 Bad Request: <error>x</error>, url: u\n<html>You've hit your usage limit</html>";
+    let got = judged(&host(Codex), &quit(paged, &[]), &[]);
+    assert!(matches!(got, Judged::Noted(_)), "{got:?}");
 }
 
 /// Pi's failed answer, the status and the raw body, in each of its channels.
