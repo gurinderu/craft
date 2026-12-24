@@ -44,7 +44,9 @@ answer, a change or a finding too long to show whole, a finding its last judge c
 to their judges. So does every round the change shown may not tell the whole of: one whose change leaves out what a
 merged trunk brought (below), one that moves a submodule, one beside a file git neither tracks nor ignores, one started
 below the repository's top, and one after a round that ended INCOMPLETE, read uncommitted edits, had other untracked
-files beside it, or does not say what it covered. Every
+files beside it, or does not say what it covered. Uncommitted edits, or a change of the untracked files between rounds,
+keep every later round judging all of its open findings, until a round with no uncommitted edits reads the whole diff;
+an INCOMPLETE round, or one that does not say what it covered, does so only for the round after it. Every
 `--full-every`-th round (default 3) reads the whole diff again instead, and judges every open finding. With `--full-every` of 2 or more, after a
 round that finished and with commits since its head, that re-read runs at light depth whatever `--depth` asks, and
 when full depth was asked its report and record (`reReview.lightened`) say so. Otherwise the round keeps the depth
