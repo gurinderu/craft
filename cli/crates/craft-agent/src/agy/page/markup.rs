@@ -6,7 +6,7 @@ use std::collections::{HashMap, HashSet};
 fn document(tag: &str) -> bool {
     matches!(
         tag,
-        "!doctype" | "head" | "title" | "meta" | "link" | "script" | "style"
+        "!doctype" | "!doctypehtml" | "head" | "title" | "meta" | "link" | "script" | "style"
     )
 }
 
@@ -318,7 +318,7 @@ fn leading_comments(mut text: &str) -> Option<Result<&str, &str>> {
 
 /// A title or head can start an HTML document with an omitted root.
 /// Only an actual document/body end is a boundary in that case.
-pub(super) fn after(text: &str) -> Option<&str> {
+pub(crate) fn after(text: &str) -> Option<&str> {
     let mut text = match leading_comments(text)? {
         Ok(rest) => rest,
         Err(after_comment) => return trailing(after_comment),

@@ -8,6 +8,7 @@ mod scan;
 #[cfg(test)]
 mod tests;
 
+use crate::agy::page_end;
 use crate::pi::answer;
 use scan::Scan;
 
@@ -42,15 +43,52 @@ fn next_line(input: &str) -> (&str, &str) {
 
 fn is_document(tail: &str) -> bool {
     tail.strip_prefix("<html")
+        // As minifiers write it.
+        .or_else(|| tail.strip_prefix("<!doctypehtml"))
         .or_else(|| tail.strip_prefix("<!doctype"))
         .is_some_and(|rest| {
             rest.is_empty() || rest.starts_with(['>', '/', ' ', '\t', '\x0c', '\r', '\n'])
         })
 }
 
-fn document(line: &str) -> Option<usize> {
+pub(crate) fn document(line: &str) -> Option<usize> {
     line.match_indices('<')
         .find_map(|(at, _)| is_document(line.split_at(at).1).then_some(at))
+}
+
+/// `text` without the comments that open a page. Words before one on its line are the page's own;
+/// a refusal on the line above stays apart from it (realm `@nick/craft`, node #1012).
+pub(crate) fn uncommented(text: &str) -> String {
+    let lower = text.to_ascii_lowercase();
+    let mut safe = String::new();
+    let (mut kept, mut rest) = (0, lower.as_str());
+    while let Some(open) = rest.find('<') {
+        let tail = rest.split_at(open).1;
+        if is_document(tail) {
+            rest = page_end(tail).unwrap_or_default();
+        } else if tail.starts_with("<!--") {
+            let after = tail.split_at(scan::comments(tail)).1;
+            if after.len() == tail.len() {
+                break;
+            }
+            rest = after.trim_start_matches(space);
+            if is_document(rest) {
+                let before = text.split_at(lower.len() - tail.len()).0.split_at(kept).1;
+                let (above, gap) = before.split_at(before.trim_end_matches(space).len());
+                let line = above.rsplit(['\r', '\n']).next().unwrap_or_default();
+                safe.push_str(before);
+                // A bare status above the page is the page's, as without the comment.
+                if gap.contains(['\r', '\n']) && line.contains(char::is_alphabetic) {
+                    safe.push('\n');
+                }
+                kept = lower.len() - rest.len();
+            }
+        } else {
+            rest = tail.split_at(1).1;
+        }
+    }
+    safe.push_str(text.split_at(kept).1);
+    safe
 }
 
 // Only a standalone page can interrupt a reply. Leave inline examples and

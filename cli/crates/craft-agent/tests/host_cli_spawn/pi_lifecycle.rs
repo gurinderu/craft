@@ -1,5 +1,5 @@
-//! pi's own lifecycle events beside a proxy page: what is left once the page is cut is never
-//! taken for the answer (realm @nick/craft, node #1012).
+//! pi's own lifecycle events, alone or beside a proxy page, are never taken for the answer
+//! (realm @nick/craft, nodes #1012, #1034).
 
 use super::{AgentError, json, pi_message, pi_printing};
 
@@ -42,10 +42,35 @@ async fn words_left_beside_a_page_and_pis_events_are_no_answer() {
 }
 
 #[tokio::test]
-async fn pis_events_with_no_page_still_read_as_before() {
-    // The fallback with no page is the deferred question (realm @nick/craft, node #1034).
-    let reply = pi_printing(OPENING).await.unwrap();
-    assert_eq!(reply.structured, Some(json!({"type": "turn_start"})));
+async fn pis_events_alone_are_no_reply() {
+    for out in [OPENING, r#"{"type":"agent_start"}"#] {
+        let result = pi_printing(out).await;
+        assert!(
+            matches!(&result, Err(AgentError::Quit { code: Some(0), stdout, errors, .. })
+                if stdout == "pi ended with no reply" && errors.is_empty()),
+            "{out}: {result:?}"
+        );
+    }
+}
+
+#[tokio::test]
+async fn an_event_beside_a_bare_object_is_not_the_answer() {
+    // A nested object with a `type` of its own is the answer's, never pi's event.
+    let answer = "{\"a\":[\n{\"type\":\"bug\"}\n]}";
+    let end = r#"{"type":"agent_end","messages":[]}"#;
+    let reply = pi_printing(&format!("{OPENING}\n{answer}\n{end}"))
+        .await
+        .unwrap();
+    assert_eq!(reply.structured, Some(json!({"a": [{"type": "bug"}]})));
+}
+
+#[tokio::test]
+async fn an_assistant_reply_with_no_text_is_still_a_reply() {
+    let result = pi_printing(&format!("{OPENING}\n{}", pi_message(""))).await;
+    assert!(
+        matches!(&result, Err(AgentError::NoAnswer { .. })),
+        "{result:?}"
+    );
 }
 
 #[tokio::test]
