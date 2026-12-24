@@ -126,15 +126,16 @@ fn counted(after: &str, phrase: bool) -> bool {
         return false;
     };
     // "Requests served by this key …" and "Requests because of your region …" are a message's
-    // subject, not its count.
-    if !phrase && (count.name("by").is_some() || count.name("cause").is_some()) {
+    // subject, not its count; a cause behind a number ("5 requests dropped") is a count's.
+    let numbered = count.name("number").is_some();
+    if !phrase && (count.name("by").is_some() || (count.name("cause").is_some() && !numbered)) {
         return false;
     }
     let words = count.name("words").map_or("", |m| m.as_str());
     let first = words.split_whitespace().next();
     first.is_none_or(|first| {
         !words.split_whitespace().any(clause_word)
-            && (count.name("number").is_some()
+            && (numbered
                 || (phrase && (count.name("unit").is_some() || first.eq_ignore_ascii_case("and"))))
     })
 }

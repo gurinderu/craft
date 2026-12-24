@@ -811,7 +811,15 @@ fn a_status_and_a_colon_is_read_but_for_a_lasting_one_that_counts() {
             }
         }
     }
-    assert_eq!(leading_status("402: 5 failed requests"), None);
+    // Behind a number, a cause is the count's own.
+    for line in [
+        "402: 5 failed requests",
+        "402: 5 requests dropped",
+        "402: 12 failed requests since midnight",
+        "403: 3 errors because of timeouts",
+    ] {
+        assert_eq!(leading_status(line), None, "{line}");
+    }
 }
 
 /// An `<error>` document is the provider's own answer, not a proxy's page, whatever precedes its
