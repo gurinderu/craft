@@ -299,6 +299,32 @@ fn no_mutant_is_an_answer(said: &str) {
         "{line}"
     );
     assert_eq!(m.degraded_note(), None);
+    assert_eq!(m.answer, Answer::Whole);
+}
+
+/// Outcomes, or lines of the change, that cannot be read keep no survivor, so say nothing of it.
+#[test]
+fn a_run_whose_outcomes_or_lines_cannot_be_read_answers_nothing() {
+    for (broken, base, why) in [
+        (true, "main", "their outcomes could not be read"),
+        (false, "gone", "the change's lines could not be read"),
+    ] {
+        let (top, run, bin) = (
+            repo(),
+            crate::gate::tests::private_tmp::tempdir().unwrap(),
+            crate::gate::tests::private_tmp::tempdir().unwrap(),
+        );
+        let outcomes = if broken { "{" } else { MISSED_BIG };
+        let cargo = cargo(bin.path(), outcomes, 0, 2);
+        work(top.path(), run.path(), &cargo, 30);
+        let mut m = launched(top.path(), run.path());
+        m.base = base.into();
+        let (found, line) = join(&mut m, Duration::ZERO);
+        let line = line.unwrap();
+        assert!(line.contains(why), "{why}: {line}");
+        assert_eq!((found.len(), m.answer), (0, Answer::Nothing), "{why}");
+        assert!(m.degraded_note().unwrap().contains(why), "{why}");
+    }
 }
 
 #[test]
