@@ -61,6 +61,62 @@ async fn a_page_is_cut_from_every_field_of_a_failure() {
     }
 }
 
+/// What a run says of `text` as its failed message, then as its stderr; empty when it said it in
+/// any other way.
+async fn failed_or_on_stderr(text: &str) -> [String; 2] {
+    let mut said = [String::new(), String::new()];
+    if let Err(AgentError::Quit { errors, stdout, .. }) = exiting(&failed(text), "", 0).await {
+        assert_eq!(errors.concat(), stdout, "{text}");
+        said[0] = stdout;
+    }
+    if let Err(AgentError::Quit { stderr, .. }) = exiting("", text, 1).await {
+        said[1] = stderr;
+    }
+    for words in &said {
+        assert!(!words.contains("private notice"), "{text}: {words}");
+    }
+    said
+}
+
+#[tokio::test]
+async fn a_comment_that_opens_a_page_is_cut_with_it() {
+    const REFUSAL: &str = "402: Insufficient Balance";
+    for nl in ["\n", "\r\n"] {
+        let comment = format!("<!--{nl}  private notice{nl}-->");
+        let page = format!("{comment}{nl}<!DOCTYPE html>{nl}<html>x</html>");
+        for alone in [
+            page.clone(),
+            format!("402 {page}"),
+            format!("402: {comment}{page}"),
+            format!("HTTP/1.1 402 Payment Required{nl}Content-Type: text/html{nl}{nl}{page}"),
+        ] {
+            assert_eq!(failed_or_on_stderr(&alone).await, [PAGE; 2], "{alone}");
+        }
+        for (text, said) in [
+            (format!("402 {page}{nl}{REFUSAL}"), REFUSAL),
+            (format!("{REFUSAL}{nl}{page}"), REFUSAL),
+            (format!("{REFUSAL} {page}"), REFUSAL),
+            // Quoted by a page's script, a comment opens nothing after that page.
+            (
+                format!("<html><script>'<!--'</script></html>{nl}{REFUSAL}{nl}{page}"),
+                REFUSAL,
+            ),
+        ] {
+            for got in failed_or_on_stderr(&text).await {
+                assert!(got.contains(said), "{text}: {got}");
+                assert!(got.contains(PAGE), "{text}: {got}");
+            }
+        }
+    }
+    for kept in [
+        "402 <!-- a note -->",
+        "402 <!-- a note -->\nlost",
+        "402 <!-- cut",
+    ] {
+        assert_eq!(failed_or_on_stderr(kept).await, [kept; 2]);
+    }
+}
+
 #[tokio::test]
 async fn an_error_document_and_a_name_that_only_opens_like_a_page_are_kept() {
     for text in [

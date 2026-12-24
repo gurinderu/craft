@@ -95,9 +95,12 @@ fn a_page_reaches_no_event_log_state_or_saved_attempt() {
         .to_string()
     };
     let page = format!("503 <html>\n{MARKER}\n</html>");
+    let commented = format!("402 <!--\n  {MARKER}\n-->\n<!DOCTYPE html>\n<html>x</html>");
     let beside = format!("{page}\nupstream failure").replace('\n', "\r\n");
     for (out, err, code, kept) in [
         (failed(&page), "", 0, NEUTRAL),
+        (failed(&commented), "", 0, NEUTRAL),
+        (String::new(), commented.as_str(), 1, NEUTRAL),
         (failed(&beside), "", 0, "upstream failure"),
         (page.replace('\n', "\r\n"), "", 1, NEUTRAL),
         (String::new(), page.as_str(), 1, NEUTRAL),
