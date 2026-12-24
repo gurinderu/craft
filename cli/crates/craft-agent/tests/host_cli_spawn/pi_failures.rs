@@ -89,13 +89,32 @@ async fn a_comment_that_opens_a_page_is_cut_with_it() {
             format!("402 {page}"),
             format!("402: {comment}{page}"),
             format!("HTTP/1.1 402 Payment Required{nl}Content-Type: text/html{nl}{nl}{page}"),
+            format!("HTTP/1.1 502 Bad Gateway{nl}Server: nginx{nl}{nl}403 Forbidden {page}"),
+            // The status on the line above the comment.
+            format!("402{nl}{page}"),
+            format!("402{nl}<!-- private notice --><!DOCTYPE html><html>x</html>"),
+            // Words on the comment's own line go with the page, as without the comment.
+            "403 Forbidden: <!-- private notice --><!DOCTYPE html><html>x</html>".to_owned(),
+            format!("{REFUSAL} {page}"),
+            format!("Error: upstream failure {page}"),
         ] {
             assert_eq!(failed_or_on_stderr(&alone).await, [PAGE; 2], "{alone}");
         }
         for (text, said) in [
             (format!("402 {page}{nl}{REFUSAL}"), REFUSAL),
             (format!("{REFUSAL}{nl}{page}"), REFUSAL),
-            (format!("{REFUSAL} {page}"), REFUSAL),
+            (
+                format!("{REFUSAL}{nl}<!-- private notice --><html>x</html>"),
+                REFUSAL,
+            ),
+            // A blank line sets the status apart, as without the comment.
+            (format!("402{nl}{nl}{page}"), "402"),
+            // A page named in the comment is not the one it opens.
+            (
+                format!("402 <!-- no <html> --><html>x</html>{nl}{REFUSAL}"),
+                REFUSAL,
+            ),
+            (format!("503 <html>x</html>{nl}{page}"), PAGE),
             // Quoted by a page's script, a comment opens nothing after that page.
             (
                 format!("<html><script>'<!--'</script></html>{nl}{REFUSAL}{nl}{page}"),

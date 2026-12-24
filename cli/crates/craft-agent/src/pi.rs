@@ -28,8 +28,8 @@ pub const ARGV_PROMPT_LIMIT: usize = 32 * 1024;
 /// The reason when a proxy's page is all there is, as [`agy::pi_diagnostics`] words it.
 const PAGE: &str = "a proxy returned a page";
 
-/// `text` with any proxy's page cut, the comments that open it too, before it is copied into an error (realm @nick/craft, node
-/// #1012).
+/// `text` with any proxy's page cut, the comments that open it too, before it is copied into an
+/// error (realm @nick/craft, node #1012).
 fn cut(text: &str) -> String {
     agy::pi_diagnostics(&proxy::uncommented(text))
         .trim()

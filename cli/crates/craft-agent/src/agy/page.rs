@@ -5,6 +5,8 @@ mod markup;
 #[cfg(test)]
 mod tests;
 
+pub(crate) use markup::after as page_end;
+
 const PAGE: &str = "a proxy returned a page\n";
 
 fn space(c: char) -> bool {

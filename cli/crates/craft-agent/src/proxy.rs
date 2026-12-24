@@ -8,6 +8,7 @@ mod scan;
 #[cfg(test)]
 mod tests;
 
+use crate::agy::page_end;
 use crate::pi::answer;
 use scan::Scan;
 
@@ -55,38 +56,35 @@ pub(crate) fn document(line: &str) -> Option<usize> {
         .find_map(|(at, _)| is_document(line.split_at(at).1).then_some(at))
 }
 
-/// `text` without the comments that open a page. A refusal before one stays apart from the page;
-/// a status alone on the comment's line is the page's own (realm `@nick/craft`, node #1012).
+/// `text` without the comments that open a page. Words before one on its line are the page's own;
+/// a refusal on the line above stays apart from it (realm `@nick/craft`, node #1012).
 pub(crate) fn uncommented(text: &str) -> String {
     let lower = text.to_ascii_lowercase();
     let mut safe = String::new();
-    let (mut kept, mut at) = (0, 0);
-    while let Some((_, rest)) = lower.split_at_checked(at)
-        && let Some(open) = rest.find('<')
-    {
+    let (mut kept, mut rest) = (0, lower.as_str());
+    while let Some(open) = rest.find('<') {
         let tail = rest.split_at(open).1;
-        at += open;
         if is_document(tail) {
-            at = lower.len() - markup::after(tail).unwrap_or_default().len();
+            rest = page_end(tail).unwrap_or_default();
         } else if tail.starts_with("<!--") {
-            let (_, after) = tail.split_at(scan::comments(tail));
+            let after = tail.split_at(scan::comments(tail)).1;
             if after.len() == tail.len() {
                 break;
             }
-            let page = after.trim_start_matches(space);
-            if is_document(page) {
-                let before = text.split_at(at).0.split_at(kept).1;
-                let line = before.rsplit(['\r', '\n']).next().unwrap_or_default();
-                let code = line.trim_matches(space).trim_end_matches(':');
-                let own = code.len() <= 3 && code.bytes().all(|b| b.is_ascii_digit());
+            rest = after.trim_start_matches(space);
+            if is_document(rest) {
+                let before = text.split_at(lower.len() - tail.len()).0.split_at(kept).1;
+                let (above, gap) = before.split_at(before.trim_end_matches(space).len());
+                let line = above.rsplit(['\r', '\n']).next().unwrap_or_default();
                 safe.push_str(before);
-                // The empty comment keeps a status with words from reading as a line of its own.
-                safe.push_str(if own { "\n" } else { "<!---->\n" });
-                kept = lower.len() - page.len();
+                // A bare status above the page is the page's, as without the comment.
+                if gap.contains(['\r', '\n']) && line.contains(char::is_alphabetic) {
+                    safe.push('\n');
+                }
+                kept = lower.len() - rest.len();
             }
-            at = lower.len() - page.len();
         } else {
-            at += 1;
+            rest = tail.split_at(1).1;
         }
     }
     safe.push_str(text.split_at(kept).1);

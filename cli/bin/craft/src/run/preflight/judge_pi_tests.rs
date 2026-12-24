@@ -170,6 +170,24 @@ async fn a_balance_refusal_after_a_page_with_a_json_line_stops() {
     assert!(unchecked(&got), "{got:?}");
 }
 
+/// The status on a page's own line is the page's, and a comment that opens a page is part of it.
+#[tokio::test]
+async fn a_page_opened_by_a_comment_refuses_nothing() {
+    for page in [
+        "403 Forbidden: <!-- x --><!DOCTYPE html><html>x</html>".to_owned(),
+        "402 Payment Required: <!-- x --><!DOCTYPE html><html>x</html>".to_owned(),
+        "402 Payment Required: <!--\n  x\n-->\n<!DOCTYPE html><html>x</html>".to_owned(),
+        "402 Payment Required <!-- x --><!doctypehtml><body>x</body>".to_owned(),
+        "402\n<!-- notice -->\n<!DOCTYPE html>\n<html>x</html>".to_owned(),
+        format!("503 <html>x</html>\n<!--\n{USAGE}\n-->\n<!DOCTYPE html>\n<html>x</html>"),
+    ] {
+        for (out, err) in [(message("error", "", &page), ""), (String::new(), &page)] {
+            let got = read(&out, err, 1).await;
+            assert!(unchecked(&got), "{page} | {err}: {got:?}");
+        }
+    }
+}
+
 #[tokio::test]
 async fn an_unexplained_error_is_noted_with_what_stderr_says() {
     for out in [String::new(), message("error", "", "")] {
