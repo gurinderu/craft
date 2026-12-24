@@ -474,17 +474,25 @@ fn a_code_graph_no_profile_records_costs_a_reading_only_once_it_is_there() {
     ended_at_once(&step::start(&asked("r6", unrecorded)).unwrap());
 }
 
+/// Nor is one whose section this craft cannot read.
 #[test]
 fn a_code_graph_the_profile_says_does_not_answer_is_asked_of_no_round() {
-    let repo = repo();
-    let runs = tempfile::tempdir().unwrap();
     let silent: Ask = |o| {
         stand_in(o);
         let note = "it did not answer".into();
         recorded(o, GraphState::Unavailable { note });
     };
-    clean_round(&asking(repo.path(), runs.path(), "r1", silent));
-    ended_at_once(&step::start(&asking(repo.path(), runs.path(), "r2", silent)).unwrap());
+    let unread: Ask = |o| {
+        stand_in(o);
+        let note = "of another shape".into();
+        recorded(o, GraphState::Unreadable { note });
+    };
+    for ask in [silent, unread] {
+        let repo = repo();
+        let runs = tempfile::tempdir().unwrap();
+        clean_round(&asking(repo.path(), runs.path(), "r1", ask));
+        ended_at_once(&step::start(&asking(repo.path(), runs.path(), "r2", ask)).unwrap());
+    }
 }
 
 /// What the graph leaves out of every answer on this commit, here rows that do not read as a

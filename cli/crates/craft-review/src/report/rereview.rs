@@ -235,6 +235,14 @@ mod tests {
         assert!(line.contains("at `abc ## H`"), "{line}");
         assert!(line.contains("since `def ## F`"), "{line}");
         assert!(line.contains("(run /tmp/run ## Injected)"), "{line}");
+        s.chain.unchanged = Some(crate::rereview::unchanged::Unchanged {
+            verdict: "Block\n## V\u{1b}[31m".into(),
+            ..crate::rereview::unchanged::Unchanged::default()
+        });
+        assert_eq!(
+            round_line(&s),
+            "round 2 of this branch, which found nothing changed since round 1 at `abc ## H` (run /tmp/run ## Injected): no lens ran; round 1's verdict was Block ## V, and its findings stay as it left them"
+        );
         let p = PriorFinding {
             row: LedgerRow {
                 file: "src/lib.rs".into(),

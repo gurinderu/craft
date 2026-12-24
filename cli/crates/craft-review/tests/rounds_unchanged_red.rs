@@ -162,6 +162,16 @@ fn a_broken_neighbour_makes_the_branch_read_once_and_no_more() {
     }
 }
 
+/// A red run's state says what it came to whatever its date: only a broken one is passed over for
+/// being dated later than now.
+#[test]
+fn a_red_run_dated_later_than_now_counts() {
+    let b = Approved::new();
+    red_plain(b.at("r2"), b.gate.path());
+    dated(&b.run("r2").join("state.json"), 3600);
+    read_again(&b.at("r3"), RED);
+}
+
 /// What lies beside the runs and is no review of a chain: a directory with no state, a file, and
 /// another kind's run, though it names this commit.
 #[test]
