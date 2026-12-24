@@ -42,6 +42,8 @@ fn next_line(input: &str) -> (&str, &str) {
 
 fn is_document(tail: &str) -> bool {
     tail.strip_prefix("<html")
+        // As minifiers write it.
+        .or_else(|| tail.strip_prefix("<!doctypehtml"))
         .or_else(|| tail.strip_prefix("<!doctype"))
         .is_some_and(|rest| {
             rest.is_empty() || rest.starts_with(['>', '/', ' ', '\t', '\x0c', '\r', '\n'])

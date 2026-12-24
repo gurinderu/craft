@@ -6,7 +6,7 @@ use std::collections::{HashMap, HashSet};
 fn document(tag: &str) -> bool {
     matches!(
         tag,
-        "!doctype" | "head" | "title" | "meta" | "link" | "script" | "style"
+        "!doctype" | "!doctypehtml" | "head" | "title" | "meta" | "link" | "script" | "style"
     )
 }
 

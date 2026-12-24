@@ -140,7 +140,11 @@ pub fn pi_diagnostics(message: &str) -> String {
 #[test]
 fn pi_only_filters_documents_and_preserves_a_separate_bracketed_error() {
     let error = "403: <gateway/>";
-    for page in ["<HtML>x</HTML>", "<!DOCTYPE html>\n<body>x</body>"] {
+    for page in [
+        "<HtML>x</HTML>",
+        "<!DOCTYPE html>\n<body>x</body>",
+        "<!doctypehtml><title>M</title><body>x</body>",
+    ] {
         assert_eq!(
             pi_diagnostics(&format!("{error}\n{page}\n{error}")),
             format!("{error}\na proxy returned a page\n{error}"),
