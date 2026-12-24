@@ -333,6 +333,38 @@ fn a_round_that_does_not_read_the_fixes_since_a_finished_round_judges_all() {
     );
 }
 
+/// An empty digest says the files beside a round are not known: two of them are not the same files.
+#[test]
+fn files_beside_the_rounds_known_at_neither_judge_all() {
+    let mut r = Round::new(vec![]);
+    r.chain.untracked.clear();
+    let covered = r.chain.prior.as_mut().unwrap().covered.as_mut();
+    covered.unwrap().untracked.clear();
+    assert_eq!(r.split(), (vec![], vec![0, 1]));
+}
+
+/// A submodule's change is only named, whichever way git is set to print it.
+#[test]
+fn a_moved_submodule_judges_all() {
+    let mut r = Round::new(vec![]);
+    let link = |commit: &str| {
+        let entry = format!("160000,{commit},sub");
+        git(
+            r.dir.path(),
+            &["update-index", "--add", "--cacheinfo", &entry],
+        );
+        git(r.dir.path(), &["commit", "-qm", "sub"]);
+        git(r.dir.path(), &["rev-parse", "HEAD"])
+    };
+    let head = link(&"1".repeat(40));
+    link(&"2".repeat(40));
+    r.chain.prior.as_mut().unwrap().head = head;
+    for form in ["short", "log"] {
+        git(r.at(), &["config", "diff.submodule", form]);
+        assert_eq!(r.split(), (vec![], vec![0, 1]), "{form}");
+    }
+}
+
 #[test]
 fn what_cannot_be_shown_whole_is_judged() {
     let fix = |text: &str| {

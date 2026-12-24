@@ -191,11 +191,12 @@ fn ask(ctx: &PromptContext, chain: &Chain, diff: &Diff) -> Option<(Vec<(usize, V
 }
 
 /// Whether the rounds up to `prior` say they read their commits with no uncommitted edit, and
-/// beside the very files git says nothing of that this round starts beside: else a finding may
-/// stand on what no commit holds, and the delta does not show it gone.
+/// beside the very files git says nothing of that this round starts beside, known at both (empty,
+/// they are not): else a finding may stand on what no commit holds, and the delta does not show it
+/// gone.
 fn read_its_commit(prior: &PriorRun, chain: &Chain) -> bool {
     let covered = prior.covered.as_ref().filter(|c| !c.dirty);
-    covered.is_some_and(|c| c.untracked == chain.untracked)
+    covered.is_some_and(|c| !c.untracked.is_empty() && c.untracked == chain.untracked)
 }
 
 /// Those of `quiet` a question shows whole, each with what it shows: the first [`ASKED_MAX`]
@@ -216,14 +217,20 @@ fn that_fit<'a>(quiet: impl Iterator<Item = (usize, &'a PriorFinding)>) -> Vec<(
 }
 
 /// Whether `delta` can be shown whole: an empty one shows nothing to ask of, and a binary file's
-/// change is only named.
+/// change, like a submodule's in either form git prints it in, is only named.
 fn whole(delta: &str) -> bool {
+    let named = [
+        "Binary files ",
+        "-Subproject commit ",
+        "+Subproject commit ",
+        "Submodule ",
+    ];
     !delta.trim().is_empty()
         && delta.len() <= DELTA_MAX
         && delta.lines().count() <= DELTA_LINES_MAX
         && delta
             .lines()
-            .all(|l| l.len() <= DELTA_LINE_MAX && !l.starts_with("Binary files "))
+            .all(|l| l.len() <= DELTA_LINE_MAX && !named.iter().any(|n| l.starts_with(n)))
 }
 
 /// Whether `p` may be asked about: open, checked by a verifier, settled by its last judge if it had
@@ -239,8 +246,8 @@ fn askable(p: &PriorFinding) -> bool {
 }
 
 /// The places among `open` whose file is a regular one git tracks and watches, unchanged since the
-/// commit `from`, the working tree included; `None` when git cannot tell, or
-/// when it does not track a file there, which the delta shown leaves out.
+/// commit `from`, the working tree included; `None` when git cannot tell, or when a file there is
+/// neither tracked nor ignored, which the delta shown leaves out.
 fn in_unchanged_files(cwd: &Path, from: &str, open: &[(usize, &str)]) -> Option<Vec<usize>> {
     let top = git::toplevel(cwd).ok()?;
     let root = top.to_string_lossy();
