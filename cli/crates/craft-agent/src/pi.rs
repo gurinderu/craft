@@ -125,12 +125,8 @@ impl AgentBackend for Pi {
             marks: Vec::new(),
             spent: Box::new(spent),
         };
-        // A script can itself contain lines shaped like assistant events.
-        let outside = if output.status.success() {
-            proxy::reply(&stdout)
-        } else {
-            None
-        };
+        // A script can itself contain lines shaped like pi's events.
+        let outside = proxy::reply(&stdout);
         let stdout = outside.as_deref().unwrap_or(&stdout);
         // pi's own words only: the limit check reads them, and the stream quotes files. Its
         // error is its failed final message, or on a failed exit what it printed with no event;
@@ -141,7 +137,9 @@ impl AgentBackend for Pi {
         let spent = Spent { usage, cost_usd };
         if !output.status.success() {
             let own = failure.or_else(|| stream::bare(stdout));
-            return Err(quit(&stream::words(stdout), own, spent));
+            let said = stream::words(stdout);
+            let page_alone = outside.is_some() && said.is_empty();
+            return Err(quit(if page_alone { PAGE } else { &said }, own, spent));
         }
         // In JSON mode pi exits 0 on a failed response; it stops the run as a failed exit would.
         if let Some(said) = failure {

@@ -88,3 +88,34 @@ async fn a_clean_exit_with_no_answer_carries_no_page_either() {
         assert!(!format!("{e:?}").contains("private-marker"), "{e:?}");
     }
 }
+
+#[tokio::test]
+async fn a_json_line_in_a_failed_bare_page_makes_no_stream_of_the_output() {
+    for line in [
+        r#"{"challenge":true}"#.to_owned(),
+        r#"{"type":"agent_start"}"#.to_owned(),
+        failed("429 Too Many Requests"),
+    ] {
+        let page = format!("<html><script>\n{line}\n</script></html>");
+        let e = exiting(&format!("{page}\n402: Insufficient Balance"), "", 1)
+            .await
+            .unwrap_err();
+        assert!(
+            matches!(&e, AgentError::Quit { errors, .. } if errors == &["402: Insufficient Balance"]),
+            "{line}: {e:?}"
+        );
+        let e = exiting(&page, "", 1).await.unwrap_err();
+        assert!(e.to_string().ends_with(&format!(": {PAGE}")), "{e:?}");
+    }
+    // pi's own events stay a stream: what a tool printed is no word of the host.
+    let stream = format!(
+        "{}\n{}",
+        r#"{"type":"tool_execution_end","result":"402: Insufficient Balance"}"#,
+        pi_message("half")
+    );
+    let e = exiting(&stream, "", 1).await.unwrap_err();
+    assert!(
+        matches!(&e, AgentError::Quit { errors, stdout, .. } if errors.is_empty() && stdout == "half"),
+        "{e:?}"
+    );
+}
