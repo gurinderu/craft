@@ -238,10 +238,7 @@ fn a_dispatch_starts_where_it_was_read_through_only_when_nothing_goes_unread() {
         &first,
     );
     let s = s.unwrap();
-    assert_eq!(
-        (s.commit.as_str(), s.from.as_str(), s.round),
-        (second.as_str(), first.as_str(), 1)
-    );
+    assert_eq!((s.commit.as_str(), s.round), (second.as_str(), 1));
     assert_eq!(s.files, ["b.rs"]);
     // Nothing of its part changed since.
     let s = start(&["a.rs"], &[], &read(&["a.rs"], &first, &second), &first).unwrap();
@@ -363,7 +360,6 @@ fn listed(file: &str) -> Listed {
 fn narrow(whole: &[&str], files: &[&str]) -> Narrow {
     let start = Start {
         commit: "c1".into(),
-        from: "mb".into(),
         round: 1,
         files: strings(files),
     };

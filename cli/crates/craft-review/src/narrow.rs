@@ -72,8 +72,6 @@ pub struct LensReads {
 pub struct Start {
     /// The commit an earlier round read its part through.
     pub commit: String,
-    /// Where that reading started.
-    pub from: String,
     pub round: u32,
     /// Its files changed since, those that left the range among them: all it reads. None left: it is
     /// not sent.

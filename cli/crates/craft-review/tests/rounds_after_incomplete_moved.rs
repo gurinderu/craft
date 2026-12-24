@@ -69,16 +69,28 @@ fn a_merge_that_drops_the_trunk_s_side_of_a_file_is_read_whole() {
 #[test]
 fn a_merge_that_leaves_a_lens_s_files_alone_does_not_send_it_again() {
     let (repo, runs) = (branch(), tempfile::tempdir().unwrap());
-    incomplete(repo.path(), runs.path(), |_| ());
+    let lost = ["lens-rust-errors", "lens-rust-tests"];
+    round(&at(repo.path(), runs.path(), "r1"), &lost, &[]);
     merge_trunk(repo.path(), "src/trunk.rs", "pub fn t() {}\n");
-    let s = past_scout(&at(repo.path(), runs.path(), "r2"));
+    let asked = at(repo.path(), runs.path(), "r2");
+    let s = past_scout(&asked);
+    assert_eq!(names(&s), ["errors", "tests"], "{s}");
+    let r2 = head(&drive(&asked.run_dir, s, &lost[..1], &[]));
+    // Nor in the round after that, which sends it what was fixed since alone.
+    let s = past_scout(&at(repo.path(), runs.path(), "r3"));
     assert_eq!(names(&s), ["errors"], "{s}");
+    commit(repo.path(), "src/other.rs", "pub fn g() -> u8 { 7 }\n");
+    let s = past_scout(&at(repo.path(), runs.path(), "r4"));
+    assert_eq!(names(&s), LENSES, "{s}");
+    for name in FINISHED {
+        only(&prompt(&s, name), &r2, "src/other.rs");
+    }
 }
 
-/// A lens not sent, as nothing of its part changed, is read from where its reading started, whatever
-/// the range starts at now, through the later head.
+/// A lens not sent, as nothing of its part changed, is filed as read over the range that said so:
+/// its files are at that range's start what they were at the start of its reading.
 #[test]
-fn a_lens_not_sent_is_filed_as_read_from_its_own_start_through_the_later_head() {
+fn a_lens_not_sent_is_filed_as_read_over_the_range_of_the_round_that_did_not_send_it() {
     let (repo, runs) = (branch(), tempfile::tempdir().unwrap());
     let read = |run: &str| {
         let link = link_of(&runs.path().join(run));
@@ -88,10 +100,16 @@ fn a_lens_not_sent_is_filed_as_read_from_its_own_start_through_the_later_head() 
     };
     let lost = ["lens-rust-errors", "lens-rust-tests"];
     round(&at(repo.path(), runs.path(), "r1"), &lost, &[]);
-    let (from, ..) = read("r1");
     merge_trunk(repo.path(), "src/trunk.rs", "pub fn t() {}\n");
+    let trunk = std::process::Command::new("git")
+        .arg("-C")
+        .arg(repo.path())
+        .args(["rev-parse", "origin/main"])
+        .output();
+    let base = String::from_utf8(trunk.unwrap().stdout).unwrap();
+    assert_ne!(read("r1").0, json!(base.trim()));
     let r2 = round(&at(repo.path(), runs.path(), "r2"), &lost[..1], &[]);
-    assert_eq!(read("r2"), (from, json!(head(&r2)), json!(1)));
+    assert_eq!(read("r2"), (json!(base.trim()), json!(head(&r2)), json!(1)));
 }
 
 /// The rest of the change may have rested on what the fix took back.
@@ -297,6 +315,58 @@ fn a_trunk_file_dropped_as_a_rename_of_the_branch_s_own_is_read_whole() {
         |d| git(d, &["rm", "-qf", "src/theirs.rs"]),
     );
     reads_whole(&at(d, runs.path(), "r2"), "dropped", "`src/mine.rs`");
+}
+
+/// [`big`] in comments: added functions call for checks the answers of these tests do not mark, which
+/// leaves a lens's read unfinished.
+fn table(ten: &str) -> String {
+    big(ten).replace("pub fn", "// fn")
+}
+
+/// The trunk deletes a file one of the branch's own is like, then takes it back, and the branch
+/// deletes it: a rename no range the lenses read ever showed, though round 1's start and round 2's
+/// head, which no round read together, pair the two files the same way.
+#[test]
+fn a_deletion_the_trunk_took_back_between_two_incomplete_rounds_is_read_whole() {
+    let lost = ["lens-rust-errors", "lens-rust-tests"];
+    for fixed in [true, false] {
+        let (repo, runs) = (branch(), tempfile::tempdir().unwrap());
+        let d = repo.path();
+        trunk_then(d, |d| add(d, "src/big.rs", &table("old()")), |_| ());
+        add(d, "src/mine.rs", &table("mine()"));
+        let r1 = head(&round(&at(d, runs.path(), "r1"), &lost, &[]));
+        let drop_big = |d: &Path| {
+            git(d, &["rm", "-q", "src/big.rs"]);
+            git(d, &["commit", "-qm", "chore: drop big"]);
+        };
+        trunk_then(d, drop_big, |_| ());
+        if fixed {
+            commit(d, "src/lib.rs", "pub fn f() -> u8 { 7 }\n");
+        }
+        // Round 2 leans on round 1: what it finished is sent the fix alone, or not at all.
+        let asked = at(d, runs.path(), "r2");
+        let s = past_scout(&asked);
+        for name in ["correctness", "intent"] {
+            assert_eq!(names(&s).iter().any(|n| n == name), fixed, "{name}: {s}");
+            if fixed {
+                only(&prompt(&s, name), &r1, "src/lib.rs");
+            }
+        }
+        drive(&asked.run_dir, s, &lost[..1], &[]);
+        let back = |d: &Path| git(d, &["revert", "--no-edit", "HEAD"]);
+        trunk_then(d, back, |_| ());
+        drop_big(d);
+        let asked = at(d, runs.path(), "r3");
+        let s = past_scout(&asked);
+        for name in FINISHED {
+            whole(&prompt(&s, name));
+        }
+        let said = report(&drive(&asked.run_dir, s, &[], &[]));
+        let why = "Read the whole range, as `src/mine.rs` was read as a rename";
+        let line = said.lines().find(|l| l.starts_with(why));
+        let named = |n: &&str| line.is_some_and(|l| l.contains(*n));
+        assert!(["correctness", "intent"].iter().all(named), "{said}");
+    }
 }
 
 /// Asserts the round `asked` sends every lens over the whole range, the finished ones for `why`.

@@ -24,16 +24,17 @@ impl LensRead {
 
 /// What the lenses of the finished, INCOMPLETE `run` read completely, by the entries of its `read`:
 /// a dispatch it finished, through its head; one it did not send, as nothing of it changed, through
-/// its head too; any other as the rounds before left it. `None` for a run started before its ask
-/// was kept.
+/// its head too; any other as the rounds before left it. Each of the first two from this round's own
+/// start, where its files and what they were renamed from are what they were where it was read from
+/// ([`super::start`]): paired with an older start, this head would name renames no round read.
+/// `None` for a run started before its ask was kept.
 pub(crate) fn filed(run: &RunState, profiles: &[Profile], read: &Read) -> Option<LensReads> {
     let cwd = Path::new(&run.context.repo);
     let narrow = &run.rounds.narrow;
     let before = narrow.prior.iter().flat_map(|p| &p.reads);
     let mut reads: BTreeMap<String, LensRead> = before.map(|r| (r.key(), r.clone())).collect();
     for d in planned(run, profiles) {
-        let start = narrow.start(&d.key());
-        let dropped = start.filter(|s| s.files.is_empty());
+        let dropped = narrow.start(&d.key()).filter(|s| s.files.is_empty());
         if dropped.is_none() && !complete(read, &d) {
             continue;
         }
@@ -43,7 +44,7 @@ pub(crate) fn filed(run: &RunState, profiles: &[Profile], read: &Read) -> Option
             slice: d.slice.as_ref().map_or_default(|(_, s)| s.key.clone()),
             files: d.files().to_vec(),
             rules: d.plan.repo_rules.clone(),
-            from: start.map_or(&run.diff.merge_base, |s| &s.from).clone(),
+            from: run.diff.merge_base.clone(),
             through: run.diff.head.clone(),
             round: dropped.map_or(run.chain.round, |s| s.round),
         };

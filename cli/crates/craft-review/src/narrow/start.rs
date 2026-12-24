@@ -294,7 +294,6 @@ impl Ground<'_> {
         files.extend(left.filter(|f| touched.since.contains(f)).cloned());
         Ok(Start {
             commit: read.through.clone(),
-            from: read.from.clone(),
             round: read.round,
             files,
         })
