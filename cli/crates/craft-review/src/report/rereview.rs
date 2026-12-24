@@ -59,7 +59,7 @@ fn round_line(state: &RunState) -> String {
     }
     if prior.incomplete {
         line.push_str(&format!(
-            "; round {} ended INCOMPLETE, so what its lenses had not finished is read again and its findings are carried as it left them",
+            "; round {} ended INCOMPLETE, so what its lenses had not finished is read again and its findings are carried as it left them, each open one a verifier had checked judged again, touched by a commit since or not",
             prior.round
         ));
         if let Some(why) = state.rounds.narrow.held() {

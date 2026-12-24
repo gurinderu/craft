@@ -6,6 +6,7 @@ mod common;
 
 use std::path::Path;
 
+use common::after_incomplete::{self, only, prompt};
 use common::rounds::{adjudicators, at, commit, drive, link_of, repo, report, round_one};
 use common::{assert_contains_all, git, ids, prompt_of, scout, submit};
 use craft_review::step::{self, Said, StartOptions};
@@ -260,6 +261,53 @@ fn a_run_below_the_top_judges_every_finding() {
     round_one(repo.path(), runs.path());
     commit(repo.path(), "src/other.rs", ELSEWHERE);
     judges_both(&repo.path().join("src"), runs.path(), "r2");
+}
+
+/// After an INCOMPLETE round the lenses it finished start at its head, and the findings do not: one
+/// may have gone without its judge there, so each is judged, whatever changed since that head
+/// (realm @nick/craft, nodes #1058, #1067). The round after that one is spared judges again.
+#[test]
+fn a_round_that_narrows_its_lenses_after_an_incomplete_one_judges_every_finding() {
+    let (repo, runs) = (repo(), tempfile::tempdir().unwrap());
+    let (r2, r3) = (runs.path().join("r2"), runs.path().join("r3"));
+    after_fix(repo.path(), runs.path(), "src/other.rs");
+    let both = said(&[(0, "untouched"), (1, "untouched")]);
+    let s = submit(
+        &r2,
+        json!({"scout-rust": scout("small", &["errors"]), ASK: both}),
+    );
+    let done = after_incomplete::drive(&r2, s, &["lens-rust-errors"], &[]);
+    assert!(
+        done["verdict"].as_str().unwrap().contains("INCOMPLETE"),
+        "{done}"
+    );
+    assert_eq!(done["reReview"]["untouched"].as_array().unwrap().len(), 2);
+    let head = done["head"].as_str().unwrap();
+    commit(repo.path(), "src/other.rs", "pub fn g() -> u8 { 8 }\n");
+    let s = step::start(&at(repo.path(), runs.path(), "r3")).unwrap();
+    assert_eq!(ids(&s), ["scout-rust", "adjudicate-0", "adjudicate-1"]);
+    let s = submit(
+        &r3,
+        json!({"scout-rust": scout("small", &["errors"]), "adjudicate-0": stands(), "adjudicate-1": stands()}),
+    );
+    only(&prompt(&s, "correctness"), head, "src/other.rs");
+    let done = after_incomplete::drive(&r3, s, &[], &[]);
+    assert_eq!(done["reReview"].get("untouched"), None, "{done}");
+    assert_contains_all(
+        &report(&done),
+        &[
+            "Read only what changed since",
+            "round 2 ended INCOMPLETE",
+            "each open one a verifier had checked judged again, touched by a commit since or not",
+        ],
+    );
+    commit(repo.path(), "src/other.rs", "pub fn g() -> u8 { 9 }\n");
+    let s = step::start(&at(repo.path(), runs.path(), "r4")).unwrap();
+    assert_eq!(ids(&s), ["scout-rust", ASK]);
+    assert_contains_all(
+        &prompt_of(&s["tasks"][1]),
+        &["-pub fn g() -> u8 { 8 }", "+pub fn g() -> u8 { 9 }"],
+    );
 }
 
 #[test]
