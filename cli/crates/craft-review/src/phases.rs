@@ -307,6 +307,7 @@ fn next_round(dir: &Path, run: &mut RunState, profiles: &[Profile]) -> Result<()
         }
         return end_rounds(dir, run, profiles);
     }
+    crate::narrow::settle(run, profiles);
     run.rounds.round += 1;
     // The consumer's own agents run once, beside the first round, over the whole change.
     let mut tasks = extra::tasks(run)?;
@@ -335,6 +336,12 @@ fn next_round(dir: &Path, run: &mut RunState, profiles: &[Profile]) -> Result<()
         .map(|(at, files, slices)| (*at, files.as_slice(), *slices))
         .collect();
     let lenses = rounds::round_tasks(&run.context, &views, &run.rounds)?;
+    // Every lens was finished by the incomplete round before and nothing changed since (realm
+    // @nick/craft, node #1058): a round of no task would never settle.
+    if lenses.is_empty() && tasks.is_empty() && contracts.is_empty() {
+        run.rounds.round -= 1;
+        return no_more(dir, run, profiles);
+    }
     // A later round over the agent budget is not bought: the rounds end on what they found (realm
     // @nick/craft, node #634).
     // Every lens task spends the budget once, whatever dispatches it carries; only those a later
@@ -354,10 +361,7 @@ fn next_round(dir: &Path, run: &mut RunState, profiles: &[Profile]) -> Result<()
     if let Some(note) = run.rounds.over_budget(&lenses) {
         run.rounds.round -= 1;
         run.notes.push(note);
-        for t in &mut run.tracks {
-            t.dry = true;
-        }
-        return end_rounds(dir, run, profiles);
+        return no_more(dir, run, profiles);
     }
     run.rounds.count_sent(&lenses, base());
     tasks.extend(lenses);
@@ -365,6 +369,14 @@ fn next_round(dir: &Path, run: &mut RunState, profiles: &[Profile]) -> Result<()
     run.tasks = tasks;
     run.phase = Phase::Lenses;
     Ok(())
+}
+
+/// Ends the rounds with no other sent.
+fn no_more(dir: &Path, run: &mut RunState, profiles: &[Profile]) -> Result<(), Error> {
+    for t in &mut run.tracks {
+        t.dry = true;
+    }
+    end_rounds(dir, run, profiles)
 }
 
 /// After the last round: the extra lenses' findings into the pool, the lenses that never returned,
@@ -401,12 +413,18 @@ fn join_mutants(run: &mut RunState) {
 fn to_pool(dir: &Path, run: &mut RunState, profiles: &[Profile]) -> Result<(), Error> {
     // A reopened prior no verifier judged joins the pool, unless the run ended before any lens —
     // no coverage or a red gate (realm @nick/craft, node #847): then it is carried, out of the
-    // verdict, to a round that verifies.
+    // verdict, to a round that verifies. After a round some lens of which is not read again, so
+    // does a finding that round's verifiers never judged (node #1058).
     let mut reopened = Vec::new();
     if run.exit.is_none() {
         let note;
         (reopened, note) = rereview::reverify(&mut run.chain);
         run.notes.extend(note);
+        if run.rounds.narrow.narrowed() {
+            let (unjudged, note) = rereview::take_unjudged(&mut run.chain, run.light);
+            run.notes.extend(note);
+            reopened.extend(unjudged);
+        }
         for f in &mut reopened {
             state::own_profile_or_first(run, f);
         }
@@ -563,6 +581,9 @@ fn file_round(
         record.carry_from = rereview::interrupted::carry_from(run, &record.from);
         record.covered = chain::Covered::before(run);
         record.not_carried = rereview::interrupted::named_only(&run.chain);
+        let profiles = profiles_of(run)?;
+        let read = record.read.as_ref();
+        record.lens_reads = read.and_then(|r| crate::narrow::filed(run, &profiles, r));
     } else {
         let repo = Path::new(&run.context.repo);
         record.covered = chain::Covered::of(run, verdict).map(|c| c.as_left(run, repo));

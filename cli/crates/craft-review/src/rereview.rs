@@ -36,7 +36,7 @@ pub(crate) use covered::live_repeat;
 pub use dropped::{NotCarried, Unread};
 pub use judge::{hold_deferrals, judge, tasks};
 pub use red_team::{take as take_attacks, tasks as attack_tasks};
-pub(crate) use reverify::take as reverify;
+pub(crate) use reverify::{take as reverify, take_unjudged};
 pub use start::{Asked, begin, scope};
 pub use touched::{first_tasks, second_tasks};
 #[cfg(test)]
@@ -300,6 +300,10 @@ pub struct Chain {
     /// shadow ([`crate::read::shadow`]) and never kept in the state.
     #[serde(skip)]
     pub prior_read: Option<crate::read::Read>,
+    /// What the lenses of the incomplete prior round finished reading, handed from [`begin`] to
+    /// the run's own rounds ([`crate::narrow`]) and never kept here in the state.
+    #[serde(skip)]
+    pub(crate) prior_lens_reads: Option<crate::narrow::LensReads>,
 }
 
 impl Chain {

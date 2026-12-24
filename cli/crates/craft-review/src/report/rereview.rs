@@ -35,6 +35,14 @@ fn round_line(state: &RunState) -> String {
         );
     }
     let scope = match (&state.context.re_review, &c.rescan) {
+        _ if state.rounds.narrow.narrowed() => format!(
+            "its lenses were sent over the {0}, or only over what changed since an earlier round read their part; the lines on this round's lenses say which",
+            if state.context.re_review == ReScope::Fixes {
+                format!("fix commits since `{from}`")
+            } else {
+                "whole diff".into()
+            }
+        ),
         (ReScope::Fixes, _) => format!("its lenses reviewed only the fix commits since `{from}`"),
         (_, Some(why)) => format!(
             "its lenses reviewed the whole diff again: {}",
@@ -54,6 +62,12 @@ fn round_line(state: &RunState) -> String {
             "; round {} ended INCOMPLETE, so what its lenses had not finished is read again and its findings are carried as it left them",
             prior.round
         ));
+        if let Some(why) = state.rounds.narrow.held() {
+            line.push_str(&format!(
+                "; every lens read the whole range again: {}",
+                crate::plain::line(why)
+            ));
+        }
     }
     if prior.joined {
         line.push_str(&format!(
@@ -85,6 +99,8 @@ fn entry(p: &PriorFinding, untouched: bool) -> String {
     let r = &p.row;
     let what = if untouched && p.fate == Fate::StillOpen {
         "Still open (not judged again: no fix commit touched it)"
+    } else if p.fate == Fate::Reverify && r.tier == "unverified" {
+        "Never judged by the verifiers of the INCOMPLETE round that found it: verified anew as this round's finding"
     } else {
         label(p.fate)
     };

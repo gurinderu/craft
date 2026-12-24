@@ -1,7 +1,7 @@
 use std::path::Path;
 use std::process::Command;
 
-use super::{commit_of, symbolic_full_name, unchanged_since};
+use super::{commit_of, symbolic_full_name, touched, unchanged_since};
 
 pub(crate) fn git(dir: &Path, args: &[&str]) -> String {
     let out = Command::new("git")
@@ -34,6 +34,31 @@ fn a_change_is_seen_from_a_subdirectory_of_the_repository() {
     // Read from `src/`, the path would have been `src/src/lib.rs`, which never changes.
     assert!(!unchanged_since(&sub, &commit, "src/lib.rs"));
     assert!(!unchanged_since(d, &commit, "src/lib.rs"));
+}
+
+#[test]
+fn what_was_touched_names_a_renamed_file_twice_and_the_working_tree_when_no_end_is_given() {
+    let t = tempfile::tempdir().unwrap();
+    let d = t.path();
+    git(d, &["init", "-q", "-b", "main"]);
+    std::fs::write(d.join("a b.rs"), "one\ntwo\nthree\n").unwrap();
+    std::fs::write(d.join("c.rs"), "1\n").unwrap();
+    git(d, &["add", "."]);
+    git(d, &["commit", "-qm", "one"]);
+    let one = git(d, &["rev-parse", "HEAD"]);
+    git(d, &["mv", "a b.rs", "d.rs"]);
+    git(d, &["commit", "-qm", "two"]);
+    let two = git(d, &["rev-parse", "HEAD"]);
+    std::fs::write(d.join("c.rs"), "2\n").unwrap();
+    assert_eq!(touched(d, &one, Some(&two)).unwrap(), ["a b.rs", "d.rs"]);
+    assert_eq!(touched(d, &one, None).unwrap(), ["a b.rs", "c.rs", "d.rs"]);
+    assert_eq!(touched(d, &two, None).unwrap(), ["c.rs"]);
+    // From a subdirectory git would list only what is under it.
+    std::fs::create_dir(d.join("sub")).unwrap();
+    git(d, &["config", "diff.relative", "true"]);
+    assert_eq!(touched(&d.join("sub"), &two, None).unwrap(), ["c.rs"]);
+    touched(d, "--stat", None).unwrap_err();
+    touched(d, &one, Some("--stat")).unwrap_err();
 }
 
 #[test]

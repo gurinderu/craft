@@ -42,6 +42,8 @@ pub fn ledger(chain: &Chain, settled: &[Value]) -> Vec<LedgerRow> {
                 },
                 ..p.row.clone()
             }),
+            // An unverified one keeps what its author said of it: no round judged it since.
+            Fate::Unverified if p.row.author_set_aside() => rows.push(p.row.clone()),
             Fate::Pending | Fate::StillOpen | Fate::Regressed | Fate::Unverified => {
                 rows.push(LedgerRow {
                     disposition: "open".into(),

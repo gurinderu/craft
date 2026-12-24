@@ -101,6 +101,10 @@ pub struct ReadEntry {
     #[serde(skip_serializing_if = "String::is_empty")]
     pub slice: String,
     pub files: Vec<ReadFile>,
+    /// The commit it started at when later than the round's own ([`crate::narrow`]; realm
+    /// @nick/craft, node #1058), `files` then its files changed since; empty, the round's.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub since: String,
     /// The digest of what it was briefed by: its template, its brief, its rubric and craft's
     /// version ([`brief_digest`]).
     pub brief: String,
@@ -183,4 +187,15 @@ pub struct Read {
     pub capped: Vec<String>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub light_skipped: Vec<String>,
+}
+
+impl Read {
+    /// The commit `e`, an entry of this read, started at.
+    fn start_of<'a>(&'a self, e: &'a ReadEntry) -> &'a str {
+        if e.since.is_empty() {
+            &self.since
+        } else {
+            &e.since
+        }
+    }
 }
