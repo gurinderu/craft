@@ -119,3 +119,31 @@ async fn a_json_line_in_a_failed_bare_page_makes_no_stream_of_the_output() {
         "{e:?}"
     );
 }
+
+#[tokio::test]
+async fn an_error_that_says_nothing_hides_no_stderr() {
+    for silent in ["", "  ", "<html>x</html>"] {
+        for code in [0, 1] {
+            let e = exiting(&failed(silent), "connection lost", code)
+                .await
+                .unwrap_err();
+            assert!(
+                matches!(&e, AgentError::Quit { stderr, errors, .. }
+                    if stderr == "connection lost" && errors.is_empty()),
+                "{silent:?}: {e:?}"
+            );
+        }
+    }
+    let e = exiting(&failed(""), "", 1).await.unwrap_err();
+    assert!(
+        matches!(&e, AgentError::Quit { errors, .. } if errors == &["pi stopped: error"]),
+        "{e:?}"
+    );
+    let e = exiting(&failed("boom"), "connection lost", 1)
+        .await
+        .unwrap_err();
+    assert!(
+        matches!(&e, AgentError::Quit { errors, .. } if errors == &["boom"]),
+        "{e:?}"
+    );
+}

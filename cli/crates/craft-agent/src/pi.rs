@@ -121,7 +121,12 @@ impl AgentBackend for Pi {
             code: output.status.code(),
             stderr: stderr.clone(),
             stdout: cut(said),
-            errors: own.map(|own| cut(&own)).into_iter().collect(),
+            // An error that says nothing hides no diagnostic on stderr (node #1019).
+            errors: own
+                .map(|own| cut(&own))
+                .filter(|own| stderr.is_empty() || (own != stream::UNEXPLAINED && own != PAGE))
+                .into_iter()
+                .collect(),
             marks: Vec::new(),
             spent: Box::new(spent),
         };

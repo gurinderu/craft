@@ -9,6 +9,9 @@ use crate::opencode::stream::count;
 use crate::reply::Identity;
 use crate::{Tally, Usage};
 
+/// What [`failure`] says of an error pi gave no message for.
+pub(super) const UNEXPLAINED: &str = "pi stopped: error";
+
 /// The final assistant message's text, else the output itself; once a page was cut from it, the
 /// output without pi's own events, which are never the answer (realm @nick/craft, node #1012).
 pub(super) fn read(stdout: &str, cut: bool) -> (String, Option<Identity>) {
