@@ -551,6 +551,13 @@ fn a_402_proxy_page_never_stops_normal_runs_as_a_balance_refusal() {
     );
     assert_eq!(balance_of(&oc, &inline_html), None);
     assert!(crate::run::rate::refusal_of(&oc, &Err(inline_html)).is_none());
+    // The same line, its event's own status a 402, beside an error that is no page.
+    let event = |message: &str, status: u16| {
+        format!(r#"{{"type":"error","error":{{"message":"{message}","status":{status}}}}}"#)
+    };
+    let inline = event("<html><body>Payment needed</body></html>", 402);
+    let beside = opencode_quit(&format!("{inline}\n{}", event("upstream exploded", 500)));
+    assert_eq!(balance_of(&oc, &beside), None);
 
     // Delegated child with `page` mark or HTML body still reports the error without stopping.
     for subtype in [
@@ -574,6 +581,7 @@ fn codex_single_and_multiline_402_proxy_pages_stop_nothing_while_bare_402_stops(
         "ERROR: unexpected status 402 Payment Required: <html><body>Proxy</body></html>, url: https://x",
         "ERROR: unexpected status 402 Payment Required:\n<!DOCTYPE html><html><body>Proxy</body></html>",
         "ERROR: unexpected status 402 Payment Required: Insufficient Balance\n<!DOCTYPE html><html><body>Proxy</body></html>",
+        "ERROR: unexpected status 402 Payment Required: Insufficient Balance\n<?xml version=\"1.0\"?>\n<!DOCTYPE html><html><body>Proxy</body></html>",
     ] {
         let codex_page = quit(stderr, "", &[]);
         assert_eq!(stop(Codex, &codex_page), None, "{stderr}");
@@ -767,6 +775,7 @@ fn a_status_and_a_colon_is_read_but_for_a_lasting_one_that_counts() {
         ("402: Requests need credits", 402),
         ("402: insufficient tokens", 402),
         ("402: Requests served by this key require payment", 402),
+        ("402: 5 requests served by this key require payment", 402),
         ("402: Requests dropped: insufficient credits", 402),
         (
             "402: Requests were dropped because the account has no credits",
@@ -784,10 +793,11 @@ fn a_status_and_a_colon_is_read_but_for_a_lasting_one_that_counts() {
     ] {
         assert_eq!(leading_status(line), Some(status), "{line}");
     }
-    for unit in [
-        "requests", "tokens", "bytes", "ms", "seconds", "jobs", "events", "messages", "files",
-        "failures",
-    ] {
+    let units = "requests responses tokens calls attempts bytes ms seconds errors items jobs events \
+        failures entries lines files pages retries checks hits counts messages records results \
+        cases warnings alerts occurrences instances incidents exceptions faults rejections \
+        refusals blocks denials users widgets payloads";
+    for unit in units.split_whitespace() {
         for tail in [
             "",
             ": 5",
@@ -797,6 +807,9 @@ fn a_status_and_a_colon_is_read_but_for_a_lasting_one_that_counts() {
             " completed",
             " counted",
             " logged",
+            " were processed",
+            " for 10 seconds",
+            " after 3 attempts",
             " in the last minute",
             " in the last minute: 5",
             " in the last minute (limit 400)",
@@ -846,8 +859,10 @@ fn codex_s_status_with_an_xml_error_is_the_provider_s() {
         "\n<!-- <html> --><error>x</error>",
     ] {
         assert!(stop(Codex, &codex("402", body)).is_some(), "{body}");
+        // Said with its body, which a page's 429 is cut before.
         let paced = crate::run::rate::refusal_of(&host(Codex), &Err(codex("429", body)));
-        assert!(paced.is_some(), "{body}");
+        let said = paced.map_or_else(String::new, |r| r.said);
+        assert!(said.contains(" 429 Reason:"), "{body}: {said}");
     }
     for body in [
         "<?xml version=\"1.0\"?><html><error>x</error></html>",
