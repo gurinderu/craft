@@ -27,11 +27,23 @@ fn commit(dir: &Path, file: &str, text: &[u8]) -> String {
 
 impl Branch {
     fn new() -> Self {
+        Self::over(&[])
+    }
+
+    /// A branch as [`Self::new`]'s, off a trunk that holds `files` too.
+    fn over(files: &[(&str, &[u8])]) -> Self {
         let tmp = tempfile::tempdir().unwrap();
         let (dir, runs) = (tmp.path().join("repo"), tmp.path().join("runs"));
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::create_dir_all(&runs).unwrap();
         git(&dir, &["init", "-q", "-b", "b"]);
+        // A mode set in the index alone is no edit of the tree, as where files have no modes.
+        git(&dir, &["config", "core.fileMode", "false"]);
+        for (file, text) in files {
+            let at = dir.join(file);
+            std::fs::create_dir_all(at.parent().unwrap()).unwrap();
+            std::fs::write(at, text).unwrap();
+        }
         let left = commit(&dir, "z.txt", b"z\nz\nz\nz\n");
         let old = vec![
             commit(&dir, "a.rs", b"fn a() {}\n"),
@@ -321,3 +333,5 @@ fn a_base_git_cannot_find_is_refused() {
     let got = b.carry(&b.old[2], true).unwrap_err();
     assert!(got.contains("leaves its base is not known"), "{got}");
 }
+
+mod replay;

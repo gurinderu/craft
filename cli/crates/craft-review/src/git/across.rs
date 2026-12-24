@@ -285,15 +285,31 @@ pub(crate) fn merge_tree(
     ours: &str,
     theirs: &str,
 ) -> Result<(String, Vec<String>), String> {
-    let args = [
+    let (tree, conflicted, _) = merged(cwd, &[ours, theirs], "2.38")?;
+    Ok((tree, conflicted))
+}
+
+/// The tree that `commit`'s own change makes when replayed onto the commit `onto`, as a rebase
+/// replays it; `None` when it conflicts there. Why not when this git cannot run it (2.40 or later
+/// can) or `commit` has no parent.
+pub(crate) fn replayed(cwd: &Path, commit: &str, onto: &str) -> Result<Option<String>, String> {
+    let from = format!("--merge-base={commit}^");
+    let (tree, _, clean) = merged(cwd, &[&from, onto, commit], "2.40")?;
+    Ok(clean.then_some(tree))
+}
+
+/// What `git merge-tree --write-tree` says of `what`, its last words: the tree, the paths that
+/// conflicted, and whether it merged cleanly, which the paths alone do not say (a directory one
+/// side renamed may conflict and name none). `needs` is the first git that knows those words.
+fn merged(cwd: &Path, what: &[&str], needs: &str) -> Result<(String, Vec<String>, bool), String> {
+    let mut args = vec![
         "merge-tree",
         "--write-tree",
         "-z",
         "--name-only",
         "--no-messages",
-        ours,
-        theirs,
     ];
+    args.extend(what);
     let out = super::local(cwd, &args)
         .output()
         .map_err(|e| format!("git could not be run: {e}"))?;
@@ -305,13 +321,14 @@ pub(crate) fn merge_tree(
             .code()
             .map_or_else(|| "none".into(), |c| c.to_string());
         format!(
-            "`git merge-tree --write-tree` failed (it needs git 2.38 or later; exit {code}): {said}"
+            "`git merge-tree --write-tree` failed (it needs git {needs} or later; exit {code}): {said}"
         )
     };
     if !matches!(out.status.code(), Some(0 | 1)) {
         return Err(failed());
     }
-    written(&String::from_utf8_lossy(&out.stdout)).ok_or_else(failed)
+    let (tree, conflicted) = written(&String::from_utf8_lossy(&out.stdout)).ok_or_else(failed)?;
+    Ok((tree, conflicted, out.status.success()))
 }
 
 /// The tree and the conflicted paths `git merge-tree --write-tree -z --name-only` printed: `None`

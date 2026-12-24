@@ -1,5 +1,8 @@
 //! The patches a line of commits makes, by `git patch-id --verbatim`: the same id for the same
-//! change wherever it stands, whitespace and all (realm @nick/craft, node #1059).
+//! change wherever it stands, whitespace and all. The same id is not yet the same change: it leaves
+//! out where a hunk stands in its file, and, after a binary file, the path of one with no text
+//! (observed on git 2.56), so [`crate::chain::rebase`] replays the commit too (realm @nick/craft,
+//! node #1059).
 
 use std::collections::BTreeMap;
 use std::io::Write as _;

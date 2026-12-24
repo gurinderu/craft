@@ -1,8 +1,11 @@
 //! A chain carried over a rebase (realm @nick/craft, node #1059): when the commits its last round
-//! read stand again, patch for patch and in order, as the first commits of the rewritten branch,
+//! read stand again, one by one and in order, as the first commits of the rewritten branch,
 //! the run builds on that round, and the last of those images takes its head's place as where
-//! reading starts. A patch is `git patch-id --verbatim`'s, since the plain one is blind to
-//! whitespace. Anything unmet, git's own failure among it, is no carry, and is named.
+//! reading starts. A commit stands again when its image makes the same patch by `git patch-id
+//! --verbatim`, since the plain id is blind to whitespace, and the very tree git makes by replaying
+//! it onto the image's parent: the id alone leaves out where a hunk stands, and the path of a file
+//! with no text after a binary one. Anything unmet, git's own failure among it, is no carry, and is
+//! named.
 
 use std::path::Path;
 
@@ -51,6 +54,15 @@ pub enum Refused {
     Empty(String),
     #[error("`{}` does not make the patch of `{}`", short(.new), short(.old))]
     Differs { old: String, new: String },
+    #[error(
+        "`{}` does not make the change of `{}` where that one made it: replaying it gives another tree",
+        short(.new), short(.old)
+    )]
+    Moved { old: String, new: String },
+    #[error("`{}` conflicts when replayed onto the parent of `{}`", short(.old), short(.new))]
+    Conflicts { old: String, new: String },
+    #[error("git could not replay the commits: {0}")]
+    Replay(String),
     #[error("git could not compare the commits: {0}")]
     Git(#[from] GitError),
 }
@@ -137,7 +149,30 @@ fn image(cwd: &Path, prior: &Prior, onto: &str) -> Result<String, Refused> {
             });
         }
     }
+    for (old, new) in &pairs {
+        replays(cwd, old, new)?;
+    }
     Ok(last.clone())
+}
+
+/// That `new` makes the very tree git makes by replaying `old` onto its parent.
+fn replays(cwd: &Path, old: &str, new: &str) -> Result<(), Refused> {
+    let (old_id, new_id) = (old.to_owned(), new.to_owned());
+    let made = git::across::replayed(cwd, old, &format!("{new}^")).map_err(Refused::Replay)?;
+    let Some(made) = made else {
+        return Err(Refused::Conflicts {
+            old: old_id,
+            new: new_id,
+        });
+    };
+    let tree = git::git(cwd, &["rev-parse", "--verify", &format!("{new}^{{tree}}")])?;
+    if made == tree.trim() {
+        return Ok(());
+    }
+    Err(Refused::Moved {
+        old: old_id,
+        new: new_id,
+    })
 }
 
 #[cfg(test)]

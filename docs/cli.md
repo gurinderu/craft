@@ -140,7 +140,8 @@ sets such a round aside, does not mention a newer round left off it; a restart m
 A rebase alone does not lose the chain. A run not started `--fresh` whose branch has no round on `HEAD`'s history builds
 on the newest one off it when the rebase only moved the commits that round had read: each stands again, in the same
 order, as the first commits of the branch, making the very same patch (`git patch-id --verbatim`; its message may
-differ). Its lenses then read only the commits after the last of them, every open finding is judged again, and a finding
+differ) and the very tree git makes by replaying the old commit there, since a patch id does not say where in its file a
+hunk stands. Its lenses then read only the commits after the last of them, every open finding is judged again, and a finding
 its author dismissed is checked against the commit the old round really read, so what the new base changed counts as
 changed. With nothing after the rebase no lens runs and no gate either, and the verdict is at most Warning (nothing to
 review): the old round's verdict is never inherited. No lens reads what the new base changed around the branch's
@@ -150,9 +151,10 @@ chain was carried over a rebase and from which commit, and the record's `reRevie
 place (`to`) and where the branch now leaves its base (`onto`). `--delta --base <the last reviewed commit>` is carried
 the same way, reading from the commit that took its place. The run starts a new chain, as above, and its reason names
 what was not met, when a commit was inserted before the reviewed ones or among them, or one of them was dropped,
-squashed, reordered or edited, whitespace included; when a merge stands in the old commits or the branch's new ones;
+squashed, reordered or edited, a changed space or a line moved to another place in its file included; when a merge stands in the old commits or the branch's new ones;
 when the old head is gone from the repository; when that round ended INCOMPLETE, or a round of its chain read uncommitted
-changes; when a reviewed commit is empty, or its patch holds a NUL byte git reads as text; when a `--fresh` run its red
+changes; when a reviewed commit is empty, or its patch holds a NUL byte git reads as text; when git
+cannot replay a reviewed commit cleanly, or at all (a git before 2.40 cannot); when a `--fresh` run its red
 gate ended had set the chain aside; or when git fails. With `--delta --base <the last reviewed commit>` such a run is
 refused, as that base now reaches back to where the branch leaves the trunk.
 
