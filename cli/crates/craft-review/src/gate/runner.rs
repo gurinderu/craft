@@ -55,6 +55,18 @@ pub(crate) enum Ran {
     Broken(String),
 }
 
+impl Ran {
+    /// Whether the tool could not be invoked because it is missing or unstartable (not timed out,
+    /// budget-exhausted, or stopped by cancellation), so no local build could take place.
+    pub(in crate::gate) const fn unstartable(&self, cancelled: bool) -> bool {
+        match self {
+            Self::Missing => true,
+            Self::Broken(_) => !cancelled,
+            Self::Exited { .. } | Self::TimedOut(_) | Self::NotStarted(_) => false,
+        }
+    }
+}
+
 /// The tools of one gate: where they run from and until when.
 #[derive(Debug)]
 pub(crate) struct Runner {
@@ -92,6 +104,11 @@ impl Runner {
     /// What is left of the budget.
     pub(crate) fn left(&self) -> Duration {
         self.deadline.saturating_duration_since(Instant::now())
+    }
+
+    /// Whether a stop was asked of the run.
+    pub(crate) fn is_cancelled(&self) -> bool {
+        self.cancel.is_cancelled()
     }
 
     /// Runs `program args` in `cwd` within what is left of the budget.

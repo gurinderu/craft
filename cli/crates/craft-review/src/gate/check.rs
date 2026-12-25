@@ -107,8 +107,11 @@ pub(super) struct Acc {
     /// (realm @nick/craft, node #743).
     pub checks_passed: bool,
     pub seeds: Vec<Value>,
-    /// A build was impossible: cargo ended with no compiler error, so the signal is unknown and
-    /// CI may stand for it.
+    /// A local build could not run: cargo or cargo-clippy is missing or unstartable (not timed
+    /// out, budget-exhausted, or cancelled), the flake's dev shell did not enter, cargo hit a
+    /// toolchain mismatch (`E0514`), or cargo exited non-zero with no compiler error — so the
+    /// signal is unknown and CI may stand for it. Never set on timeout, spent budget, or
+    /// cancellation.
     pub unbuilt: bool,
     /// cargo ran inside the flake's dev shell.
     pub dev_shell: bool,
