@@ -59,18 +59,16 @@ fn clearable(
         return false;
     }
     let finding = p.row.finding();
-    // Never retire an unverified prior that was owed verification (`verifyOwed: true`, e.g. a
-    // failed-verifier or pre-verify-stopped Medium/High finding even after `finalize_in` caps its
-    // severity to Low). For full-depth verifiable Lows (`SAF-001`, failure-path must-fix Lows,
-    // complexity-metric Lows), require an explicit `routedSkip: true` stamp from a finished prior
-    // round (`route_light = !prior_incomplete && routed_skip`). Plain Lows/Infos (`route_in(...,
-    // false) == Route::Skip`) without `verifyOwed` retire cleanly even after a pre-verify stop.
+    // Plain Lows/Infos (`route_in(..., false) == Route::Skip`) retire cleanly on any whole-branch
+    // rescan once not re-reported. Full-depth verifiable Lows (`SAF-001`..`ERR-002`, failure-path
+    // must-fix Lows, complexity-metric Lows) are protected after an incomplete prior round
+    // (`prior_incomplete`); after a finished prior round they retire on a clean full rescan
+    // (`!run.light`), and on a light rescan only when stamped `routedSkip: true` (deliberately
+    // skipped by a light round rather than left unjudged by an incomplete full round).
     let routed_skip = finding.get(verify::ROUTED_SKIP) == Some(&Value::Bool(true));
-    let verify_owed = finding.get(verify::VERIFY_OWED) == Some(&Value::Bool(true));
-    let route_light = !prior_incomplete && routed_skip;
+    let route_light = !prior_incomplete && (!run.light || routed_skip);
     if tracked.holds(&finding)
         || tool::is_tool_finding(&finding)
-        || verify_owed
         || verify::route_in(&finding, route_light) != Route::Skip
     {
         return false;

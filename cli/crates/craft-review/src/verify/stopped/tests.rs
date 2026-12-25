@@ -64,3 +64,51 @@ fn a_stop_mid_round_gives_a_shared_checks_findings_to_their_owners() {
         [("dotted", "general"), ("rs", "rust"), ("ts", "general")]
     );
 }
+
+#[test]
+fn stood_stamps_routed_skip_only_when_depth_skips_finding_after_floors() {
+    use crate::state::Phase;
+    use crate::verify::ROUTED_SKIP;
+
+    let findings = vec![
+        json!({"file": "src/lib.rs", "line": 1, "ruleId": "SAF-001", "title": "saf low",
+               "severity": "Low", "source": "errors", "why": "w"}),
+        json!({"file": "src/lib.rs", "line": 2, "ruleId": "REC-001", "title": "floored low",
+               "severity": "Low", "source": "reconciler", "why": "w",
+               "deletionOrRecoveryPath": true, "harmLevel": "operator-recovery"}),
+        json!({"file": "src/lib.rs", "line": 3, "ruleId": "INT-001", "title": "plain low",
+               "severity": "Low", "source": "intent", "why": "w"}),
+        json!({"file": "src/lib.rs", "line": 4, "ruleId": "ERR-003", "title": "medium bug",
+               "severity": "Medium", "source": "errors", "why": "w"}),
+    ];
+
+    // 1. Pre-verify stop (`Phase::Dedup`): at `light: true`, SAF-001 Low and plain Low get
+    // `routedSkip: true`, while path-floored reconciler Low and Medium do NOT; at `light: false`,
+    // only plain Low gets `routedSkip: true`.
+    for (light, expected) in [
+        (true, [true, false, true, false]),
+        (false, [false, false, true, false]),
+    ] {
+        let mut run = stopped_with(&json!([]));
+        run.phase = Phase::Dedup;
+        run.light = light;
+        run.findings = findings.clone();
+        stood(&mut run);
+        let flags: Vec<bool> = run
+            .settled
+            .iter()
+            .map(|f| f.get(ROUTED_SKIP) == Some(&json!(true)))
+            .collect();
+        assert_eq!(flags, expected, "Dedup light={light}: {:?}", run.settled);
+    }
+
+    // 2. `Phase::Verify` stop stamps `routedSkip: true` on skipped Lows via `judged`, and leaves
+    // open verifiable findings without `routedSkip`.
+    let mut verify_stop = stopped_with(&json!([]));
+    verify_stop.phase = Phase::Verify;
+    verify_stop.light = true;
+    verify_stop.findings = vec![findings[0].clone(), findings[3].clone()];
+    stood(&mut verify_stop);
+    assert_eq!(verify_stop.settled[0].get(ROUTED_SKIP), Some(&json!(true)));
+    assert!(verify_stop.settled[1].get(ROUTED_SKIP).is_none());
+}

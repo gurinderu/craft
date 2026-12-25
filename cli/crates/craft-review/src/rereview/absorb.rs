@@ -64,15 +64,30 @@ impl Tracked {
     }
 }
 
-/// Whether `host` is at least as severe and at least as verifiable as `finding` at both full and
-/// light depths, so collapsing `finding` onto `host` can neither drop a verifiable defect via
-/// [`super::clear_unverified`], downgrade its severity, nor hide it from [`super::take_unjudged`].
+/// Whether `host` is at least as severe, at least as verifiable at both full and light depths
+/// (after pre-verification severity floors), and carries must-fix harm eligibility whenever
+/// `finding` does, so collapsing `finding` onto `host` can neither drop a verifiable defect via
+/// [`super::clear_unverified`], downgrade its severity or harm-raise eligibility, nor hide it from
+/// [`super::take_unjudged`].
 pub(super) fn route_covers(host: &Value, finding: &Value) -> bool {
-    sev_rank(host) <= sev_rank(finding)
+    let h = crate::harm::raise_weak_floor(&crate::harm::raise_path_floor(host));
+    let f = crate::harm::raise_weak_floor(&crate::harm::raise_path_floor(finding));
+    sev_rank(&h) <= sev_rank(&f)
+        && (!crate::harm::raise::may_be_must_fix(&f) || crate::harm::raise::may_be_must_fix(&h))
         && [false, true].into_iter().all(|light| {
-            crate::verify::route_in(finding, light) == crate::verify::Route::Skip
-                || crate::verify::route_in(host, light) != crate::verify::Route::Skip
+            crate::verify::route_in(&f, light) == crate::verify::Route::Skip
+                || crate::verify::route_in(&h, light) != crate::verify::Route::Skip
         })
+}
+
+/// Strips any stale `routedSkip` mark from an unverified ledger row's `kept` map when a re-found
+/// unverified finding lacks `routedSkip: true` (e.g. its verifier failed or a full round stopped
+/// before verifying it), so a later light rescan cannot mistake the row for a deliberately skipped
+/// Low.
+pub(super) fn sync_unverified_marks(kept: &mut serde_json::Map<String, Value>, finding: &Value) {
+    if finding.get(crate::verify::ROUTED_SKIP) != Some(&Value::Bool(true)) {
+        kept.remove(crate::verify::ROUTED_SKIP);
+    }
 }
 
 /// The unverified prior an unverified finding repeats, as `markTrackedUnverified` collapses one
@@ -151,14 +166,7 @@ pub fn absorb_tracked(chain: &mut Chain, settled: &mut Vec<Value>) -> (Vec<Strin
                 if let (Some(p), Some(obj)) = (chain.priors.get_mut(i), f.as_object_mut()) {
                     let raw = Value::Object(obj.clone());
                     p.row.why = absorbed::absorb_into(&p.row.why, &raw);
-                    if obj.get(crate::verify::ROUTED_SKIP) != Some(&Value::Bool(true)) {
-                        p.row.kept.remove(crate::verify::ROUTED_SKIP);
-                    }
-                    if obj.get(crate::verify::VERIFY_OWED) == Some(&Value::Bool(true)) {
-                        p.row
-                            .kept
-                            .insert(crate::verify::VERIFY_OWED.into(), Value::Bool(true));
-                    }
+                    sync_unverified_marks(&mut p.row.kept, &raw);
                     tracked_priors.record(&raw);
                     obj.insert(LEDGER_DUP.into(), Value::Bool(true));
                     tracked += 1;

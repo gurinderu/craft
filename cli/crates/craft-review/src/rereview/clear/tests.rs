@@ -196,7 +196,7 @@ fn does_not_clear_on_incomplete_narrowed_unknown_profile_hole_wrong_lens_or_wron
 }
 
 #[test]
-fn depth_routing_protects_unmarked_verifiable_priors_on_both_light_and_full_rescans() {
+fn depth_routing_protects_unmarked_verifiable_priors_on_light_and_retires_on_full_rescan() {
     let profiles = Profile::all().unwrap();
     let entries = vec![
         entry("general", "intent", &[AGENTS], true),
@@ -216,37 +216,40 @@ fn depth_routing_protects_unmarked_verifiable_priors_on_both_light_and_full_resc
         .kept
         .insert("metrics".into(), json!({"loc": 200}));
 
-    // A plain Low WITHOUT `routedSkip` and WITHOUT `verifyOwed` (e.g. left by a pre-verify stop)
-    // retires cleanly on rescan (never wedged), whereas a plain Low WITH `verifyOwed: true` (e.g.
-    // a failed-verifier Medium capped to Low by `finalize_in`) must NEVER be cleared!
-    let pre_verify_plain_low = unmarked_prior(AGENTS, "Low", "intent", Fate::Unverified);
-    let mut owed_capped_low = unmarked_prior(AGENTS, "Low", "intent", Fate::Unverified);
-    owed_capped_low
-        .row
-        .kept
-        .insert(crate::verify::VERIFY_OWED.into(), json!(true));
+    // A plain Low without `routedSkip` (e.g. from a pre-verify stop or a harm-capped Medium)
+    // retires cleanly on both light and full rescans (never wedged).
+    let plain_low = unmarked_prior(AGENTS, "Low", "intent", Fate::Unverified);
 
-    for light in [true, false] {
-        let mut run = run_with(
-            vec![
-                saf_low.clone(),
-                fp_low.clone(),
-                metric_low.clone(),
-                owed_capped_low.clone(),
-                pre_verify_plain_low.clone(),
-            ],
-            entries.clone(),
-        );
-        run.light = light;
-        clear_unverified(&mut run, &profiles, &Tracked::default());
-        assert_eq!(run.chain.priors[0].fate, Fate::Unverified);
-        assert_eq!(run.chain.priors[1].fate, Fate::Unverified);
-        assert_eq!(run.chain.priors[2].fate, Fate::Unverified);
-        assert_eq!(run.chain.priors[3].fate, Fate::Unverified);
-        assert_eq!(run.chain.priors[4].fate, Fate::Cleared);
-    }
+    // 1. Light rescan protects unmarked full-depth verifiable Lows while clearing plain Low.
+    let mut light_run = run_with(
+        vec![
+            saf_low.clone(),
+            fp_low.clone(),
+            metric_low.clone(),
+            plain_low.clone(),
+        ],
+        entries.clone(),
+    );
+    light_run.light = true;
+    clear_unverified(&mut light_run, &profiles, &Tracked::default());
+    assert_eq!(light_run.chain.priors[0].fate, Fate::Unverified);
+    assert_eq!(light_run.chain.priors[1].fate, Fate::Unverified);
+    assert_eq!(light_run.chain.priors[2].fate, Fate::Unverified);
+    assert_eq!(light_run.chain.priors[3].fate, Fate::Cleared);
 
-    // 2. Medium and promised weak-assertion Low are NEVER cleared even if stamped `routedSkip`.
+    // 2. Clean FULL rescan after a finished round retires even unmarked full-depth verifiable Lows
+    // once their originating lens re-reads cleanly without reporting them (never wedged).
+    let mut full_run = run_with(
+        vec![saf_low, fp_low, metric_low, plain_low],
+        entries.clone(),
+    );
+    clear_unverified(&mut full_run, &profiles, &Tracked::default());
+    assert_eq!(full_run.chain.priors[0].fate, Fate::Cleared);
+    assert_eq!(full_run.chain.priors[1].fate, Fate::Cleared);
+    assert_eq!(full_run.chain.priors[2].fate, Fate::Cleared);
+    assert_eq!(full_run.chain.priors[3].fate, Fate::Cleared);
+
+    // 3. Medium and promised weak-assertion Low are NEVER cleared even if stamped `routedSkip`.
     let medium = prior("src/lib.rs", "Medium", "errors", Fate::Unverified);
     let mut promised_low = prior("src/lib.rs", "Low", "tests", Fate::Unverified);
     promised_low
@@ -278,19 +281,11 @@ fn routed_skip_retires_after_finished_round_and_is_blocked_after_incomplete() {
         .row
         .kept
         .insert("harmLevel".into(), json!("outage"));
-    fp_skipped
-        .row
-        .kept
-        .insert(crate::verify::ROUTED_SKIP.into(), json!(true));
     let mut metric_skipped = prior("src/lib.rs", "Low", "errors", Fate::Unverified);
     metric_skipped
         .row
         .kept
         .insert("metrics".into(), json!({"loc": 200}));
-    metric_skipped
-        .row
-        .kept
-        .insert(crate::verify::ROUTED_SKIP.into(), json!(true));
 
     // After a FINISHED light round (`routedSkip: true`), both light and full rescans clear them.
     for light in [true, false] {
@@ -310,124 +305,58 @@ fn routed_skip_retires_after_finished_round_and_is_blocked_after_incomplete() {
     }
 
     // After INCOMPLETE prior (`prior.incomplete`): NEVER drops full-depth verifiable Lows (neither
-    // unmarked nor stamped `routedSkip`) nor `verifyOwed` capped Lows, DOES clear plain Low
-    // (whether marked `routedSkip` or left unmarked by a pre-verify stop).
+    // unmarked nor stamped `routedSkip`), on either light or full rescans, while plain Low retires
+    // whether stamped `routedSkip` or left unmarked.
     let mut saf_unmarked = unmarked_prior("src/lib.rs", "Low", "errors", Fate::Unverified);
     saf_unmarked.row.rule_id = "SAF-001".into();
-    let mut owed_plain = unmarked_prior(AGENTS, "Low", "intent", Fate::Unverified);
-    owed_plain
-        .row
-        .kept
-        .insert(crate::verify::VERIFY_OWED.into(), json!(true));
+    let plain_skipped = prior(AGENTS, "Low", "intent", Fate::Unverified);
     let plain_unmarked = unmarked_prior(AGENTS, "Low", "intent", Fate::Unverified);
-    let mut after_inc = run_with(
-        vec![saf_unmarked, saf_skipped, owed_plain, plain_unmarked],
-        entries,
-    );
-    after_inc.chain.prior.as_mut().unwrap().incomplete = true;
-    clear_unverified(&mut after_inc, &profiles, &Tracked::default());
-    assert_eq!(after_inc.chain.priors[0].fate, Fate::Unverified);
-    assert_eq!(after_inc.chain.priors[1].fate, Fate::Unverified);
-    assert_eq!(after_inc.chain.priors[2].fate, Fate::Unverified);
-    assert_eq!(after_inc.chain.priors[3].fate, Fate::Cleared);
+    for light in [true, false] {
+        let mut after_inc = run_with(
+            vec![
+                saf_unmarked.clone(),
+                saf_skipped.clone(),
+                plain_skipped.clone(),
+                plain_unmarked.clone(),
+            ],
+            entries.clone(),
+        );
+        after_inc.light = light;
+        after_inc.chain.prior.as_mut().unwrap().incomplete = true;
+        clear_unverified(&mut after_inc, &profiles, &Tracked::default());
+        assert_eq!(after_inc.chain.priors[0].fate, Fate::Unverified);
+        assert_eq!(after_inc.chain.priors[1].fate, Fate::Unverified);
+        assert_eq!(after_inc.chain.priors[2].fate, Fate::Cleared);
+        assert_eq!(after_inc.chain.priors[3].fate, Fate::Cleared);
+    }
 }
 
 #[test]
-fn settle_run_and_stopped_stamp_routed_skip_and_verify_owed() {
-    // 1. `settle_run` stamps `routedSkip: true` on skipped Lows and `verifyOwed: true` on a
-    // failed-verifier Medium even after `finalize_in` caps its severity to Low.
-    let mut settle = run_with(vec![], vec![]);
-    settle.light = true;
-    settle.findings = vec![json!({
-        "file": "src/lib.rs", "line": 1, "ruleId": "SAF-001", "title": "unsafe invariant",
-        "severity": "Low", "source": "errors", "why": "unchecked"
-    })];
-    crate::verify::settle_run(&mut settle);
-    assert_eq!(settle.settled[0][crate::verify::ROUTED_SKIP], json!(true));
-    assert!(settle.settled[0].get(crate::verify::VERIFY_OWED).is_none());
-
-    let mut failed_med = run_with(vec![], vec![]);
-    failed_med.findings = vec![json!({
-        "file": "src/lib.rs", "line": 2, "ruleId": "INT-001", "title": "self-healing med",
-        "severity": "Medium", "source": "intent", "why": "w", "harmLevel": "self-healing"
-    })];
-    let mut task = crate::state::Task::new(
-        "verify-batch-0".into(),
-        "verify-batch".into(),
-        String::new(),
-        crate::agent::Model::Sonnet,
-        json!({}),
-        crate::state::TaskKind::VerifyBatch { findings: vec![0] },
-    );
-    task.state = crate::state::TaskState::Failed;
-    task.error = Some("dead".into());
-    failed_med.tasks = vec![task];
-    crate::verify::settle_run(&mut failed_med);
-    assert_eq!(failed_med.settled[0]["severity"], json!("Low"));
-    assert_eq!(
-        failed_med.settled[0][crate::verify::VERIFY_OWED],
-        json!(true)
-    );
-
-    // 2. `verify::stood` on a pre-verify stop stamps `verifyOwed: true` on owed Medium findings
-    // (even after `finalize_in` caps to Low) and leaves plain Low without `verifyOwed`.
-    let mut pre_stop = run_with(vec![], vec![]);
-    pre_stop.phase = crate::state::Phase::Dedup;
-    pre_stop.findings = vec![
-        json!({"file": "src/lib.rs", "line": 2, "ruleId": "INT-001", "title": "med stopped",
-               "severity": "Medium", "source": "intent", "why": "w", "harmLevel": "self-healing"}),
-        json!({"file": "src/lib.rs", "line": 3, "ruleId": "INT-002", "title": "plain low stopped",
-               "severity": "Low", "source": "intent", "why": "w", "harmLevel": "self-healing"}),
-    ];
-    crate::verify::stood(&mut pre_stop);
-    assert_eq!(pre_stop.settled[0][crate::verify::VERIFY_OWED], json!(true));
-    assert!(
-        pre_stop.settled[1]
-            .get(crate::verify::VERIFY_OWED)
-            .is_none()
-    );
-}
-
-#[test]
-fn take_unjudged_and_absorb_tracked_maintain_routed_skip_and_verify_owed() {
+fn take_unjudged_and_absorb_tracked_maintain_routed_skip() {
     let profiles = Profile::all().unwrap();
     let entries = vec![entry("rust", "errors", &["src/lib.rs"], true)];
 
-    // 1. `take_unjudged` strips BOTH `routedSkip` and `verifyOwed` from handed finding & row.kept.
+    // 1. `take_unjudged` strips `routedSkip` from both handed finding and `row.kept`.
     let mut saf_skipped = prior("src/lib.rs", "Low", "errors", Fate::Unverified);
     saf_skipped.row.rule_id = "SAF-001".into();
-    saf_skipped
-        .row
-        .kept
-        .insert(crate::verify::VERIFY_OWED.into(), json!(true));
     let mut chain = run_with(vec![saf_skipped.clone()], entries.clone()).chain;
     let (taken, _) = crate::rereview::take_unjudged(&mut chain, false);
     assert_eq!(taken.len(), 1);
     assert!(taken[0].get(crate::verify::ROUTED_SKIP).is_none());
-    assert!(taken[0].get(crate::verify::VERIFY_OWED).is_none());
     assert!(
         !chain.priors[0]
             .row
             .kept
             .contains_key(crate::verify::ROUTED_SKIP)
     );
-    assert!(
-        !chain.priors[0]
-            .row
-            .kept
-            .contains_key(crate::verify::VERIFY_OWED)
-    );
 
-    // 4. `absorb_tracked` strips `routedSkip` and copies `verifyOwed` when tracking an owed
-    // unverified finding, while preserving `routedSkip` when tracking a skipped finding.
+    // 2. `absorb_tracked` strips `routedSkip` when tracking a non-skipped unverified finding (so a
+    // subsequent light rescan cannot drop it), while preserving `routedSkip` when skipped.
     let mut run_failed = run_with(vec![saf_skipped.clone()], entries.clone());
-    run_failed.chain.priors[0]
-        .row
-        .kept
-        .remove(crate::verify::VERIFY_OWED);
+    run_failed.light = true;
     let mut failed_finding = vec![json!({
         "file": "src/lib.rs", "line": 6, "ruleId": "SAF-001", "title": "stale doc",
-        "severity": "Low", "tier": "unverified", "source": "errors", "verifyOwed": true
+        "severity": "Low", "tier": "unverified", "source": "errors"
     })];
     drop(absorb_tracked(&mut run_failed.chain, &mut failed_finding));
     assert!(
@@ -435,13 +364,6 @@ fn take_unjudged_and_absorb_tracked_maintain_routed_skip_and_verify_owed() {
             .row
             .kept
             .contains_key(crate::verify::ROUTED_SKIP)
-    );
-    assert_eq!(
-        run_failed.chain.priors[0]
-            .row
-            .kept
-            .get(crate::verify::VERIFY_OWED),
-        Some(&json!(true))
     );
     clear_unverified(&mut run_failed, &profiles, &Tracked::default());
     assert_eq!(run_failed.chain.priors[0].fate, Fate::Unverified);
@@ -539,72 +461,23 @@ fn tracker_never_collapses_verifiable_finding_onto_less_verifiable_prior() {
 
     let mut med = unmarked_prior("src/lib.rs", "Medium", "errors", Fate::Unverified);
     med.row.rule_id = "ERR-003".into();
-    let mut run_med = run_with(vec![med], entries);
+    let mut run_med = run_with(vec![med.clone()], entries.clone());
     let mut high_over_med = vec![json!({
         "file": "src/lib.rs", "line": 80, "ruleId": "ERR-003", "title": "high bug",
         "severity": "High", "tier": "unverified", "source": "errors"
     })];
     drop(absorb_tracked(&mut run_med.chain, &mut high_over_med));
     assert!(high_over_med[0].get("ledgerDupOfUnverifiedPrior").is_none());
-}
 
-#[test]
-fn interrupted_finished_ledger_handles_dropped_row_routed_skip_owed_and_escalation() {
-    let mut dropped_failed = prior("src/lib.rs", "Low", "errors", Fate::Unverified).row;
-    dropped_failed.rule_id = "SAF-001".into();
-    dropped_failed.title = "unsafe invariant unchecked".into();
-    let mut dropped_skipped = prior("src/other.rs", "Low", "errors", Fate::Unverified).row;
-    dropped_skipped.rule_id = "SAF-001".into();
-    dropped_skipped.title = "still deliberately skipped".into();
-    let mut dropped_escalated = prior("src/esc.rs", "Low", "errors", Fate::Unverified).row;
-    dropped_escalated.rule_id = "ERR-003".into();
-    dropped_escalated.title = "escalated failure path".into();
-    let chain = crate::rereview::Chain {
-        dropped: vec![dropped_failed, dropped_skipped, dropped_escalated],
-        ..crate::rereview::Chain::default()
-    };
-    let settled = vec![
-        // Matches `dropped_failed` without `routedSkip` and with `verifyOwed: true` -> strip
-        // `routedSkip` and set `verifyOwed: true` on dropped row.
-        json!({
-            "file": "src/lib.rs", "line": 1, "ruleId": "SAF-001",
-            "title": "unsafe invariant unchecked", "severity": "Low", "tier": "unverified",
-            "source": "errors", "verifyOwed": true
-        }),
-        // Matches `dropped_skipped` WITH `routedSkip: true` -> preserve `routedSkip: true`.
-        json!({
-            "file": "src/other.rs", "line": 1, "ruleId": "SAF-001",
-            "title": "still deliberately skipped", "severity": "Low", "tier": "unverified",
-            "source": "errors", "routedSkip": true
-        }),
-        // Matches `dropped_escalated` at HIGHER severity (`High`) -> supersedes dropped Low row!
-        json!({
-            "file": "src/esc.rs", "line": 1, "ruleId": "ERR-003",
-            "title": "escalated failure path", "severity": "High", "tier": "unverified",
-            "source": "errors", "verifyOwed": true
-        }),
-    ];
-    let rows = crate::rereview::interrupted::finished_ledger(&chain, &settled, &[]);
-    assert_eq!(rows.len(), 3, "{rows:?}");
-    let row_for = |file: &str| rows.iter().find(|r| r.file == file).unwrap();
-    assert!(
-        !row_for("src/lib.rs")
-            .kept
-            .contains_key(crate::verify::ROUTED_SKIP)
-    );
-    assert_eq!(
-        row_for("src/lib.rs").kept.get(crate::verify::VERIFY_OWED),
-        Some(&json!(true))
-    );
-    assert_eq!(
-        row_for("src/other.rs").kept.get(crate::verify::ROUTED_SKIP),
-        Some(&json!(true))
-    );
-    assert_eq!(row_for("src/esc.rs").severity, "High");
-    assert_eq!(
-        row_for("src/esc.rs").kept.get(crate::verify::VERIFY_OWED),
-        Some(&json!(true))
-    );
+    // 4. Equal-severity must-fix harm escalation (`Medium` without `harmLevel` vs `Medium` with
+    // `harmLevel: "outage"`) does NOT collapse onto the non-must-fix prior.
+    let mut run_harm = run_with(vec![med], entries);
+    let mut outage_med = vec![json!({
+        "file": "src/lib.rs", "line": 80, "ruleId": "ERR-003", "title": "medium outage",
+        "severity": "Medium", "tier": "unverified", "source": "errors", "harmLevel": "outage"
+    })];
+    drop(absorb_tracked(&mut run_harm.chain, &mut outage_med));
+    assert!(outage_med[0].get("ledgerDupOfUnverifiedPrior").is_none());
 }
 
 #[test]

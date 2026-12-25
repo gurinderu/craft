@@ -8,9 +8,10 @@
 
 use serde_json::Value;
 
-use super::outcome::{judged, mark_owed};
+use super::outcome::{ROUTED_SKIP, judged};
 use super::{Route, awaits_escalation, panel, route_in};
 use crate::critic::Stage;
+use crate::harm::{raise_path_floor, raise_weak_floor};
 use crate::rounds::Rounds;
 use crate::settle::{self, finalize_in, not_verified};
 use crate::state::{Phase, RunState, TaskKind, TaskState};
@@ -37,11 +38,7 @@ pub(crate) fn stood(run: &mut RunState) {
             Some(v) if !open(run, i, f) => v,
             _ => partial(run, i, f),
         };
-        run.findings
-            .iter()
-            .enumerate()
-            .map(|(i, f)| mark_owed(at((i, f)), f, run.light))
-            .collect()
+        run.findings.iter().enumerate().map(at).collect()
     } else {
         let pool = if run.findings.is_empty() {
             // The CONSUMERS lines the cut-short round showed, and its answers marked or left,
@@ -54,7 +51,7 @@ pub(crate) fn stood(run: &mut RunState) {
             "{STOPPED}: no verifier had judged it yet, so nothing here has been checked against the code"
         );
         pool.iter()
-            .map(|f| mark_owed(not_verified(f, &why), f, run.light))
+            .map(|f| stood_unverified(f, &why, run.light))
             .collect()
     };
     let in_rounds = matches!(run.phase, Phase::Lenses | Phase::Seam);
@@ -69,6 +66,21 @@ pub(crate) fn stood(run: &mut RunState) {
     };
     all.extend(settled.iter().map(|f| finalize_in(f, run.context.strict)));
     run.settled = all;
+}
+
+/// A finding from a run stopped before verification: unverified, with [`ROUTED_SKIP`] stamped when
+/// this run's depth would have routed it past verification (after pre-verification severity floors)
+/// — matching what `Phase::Verify` stamps via [`judged`] so light-skipped Lows are not stranded by
+/// pre-verify or `--fresh` stops.
+fn stood_unverified(f: &Value, why: &str, light: bool) -> Value {
+    let mut out = not_verified(f, why);
+    let floored = raise_weak_floor(&raise_path_floor(f));
+    if route_in(&floored, light) == Route::Skip
+        && let Some(o) = out.as_object_mut()
+    {
+        o.insert(ROUTED_SKIP.into(), Value::Bool(true));
+    }
+    out
 }
 
 /// The lens rounds with the answers the round a stop cut short already holds, sifted and taken as

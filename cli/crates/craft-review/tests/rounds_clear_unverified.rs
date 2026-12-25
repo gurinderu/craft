@@ -514,7 +514,7 @@ fn unverified_low_prior_stays_carried_on_narrowed_post_incomplete_rescan() {
 }
 
 #[test]
-fn unmarked_full_depth_verifiable_prior_survives_both_light_and_full_rescans() {
+fn unmarked_full_depth_verifiable_prior_survives_light_rescans_and_retires_on_full_rescan() {
     let repo = repo_with_agents_md();
     let runs = tempfile::tempdir().unwrap();
 
@@ -587,8 +587,9 @@ fn unmarked_full_depth_verifiable_prior_survives_both_light_and_full_rescans() {
     assert!(a3["reReview"].get("cleared").is_none(), "{a3}");
     assert_eq!(a3["ledger"].as_array().unwrap().len(), 1, "{a3}");
 
-    // Case B: Full rescan (`!light`) after finished light Round 3 STILL does NOT drop the unjudged
-    // SAF-001 Low carried from incomplete full Round 1 (no `routedSkip` stamp!).
+    // Case B: Full rescan (`!light`) after finished light Round 3 retires the unjudged SAF-001 Low
+    // once `errors` re-reads `src/lib.rs` cleanly at full depth without reporting it (never
+    // permanently wedged).
     commit(repo.path(), "src/lib.rs", "pub fn f() -> u8 { 4 }\n");
     let s = step::start(&StartOptions {
         light: false,
@@ -604,9 +605,9 @@ fn unmarked_full_depth_verifiable_prior_survives_both_light_and_full_rescans() {
         &[],
         "still-open",
     );
-    assert_eq!(a4["reReview"]["unverified"], json!(1), "{a4}");
-    assert!(a4["reReview"].get("cleared").is_none(), "{a4}");
-    assert_eq!(a4["ledger"].as_array().unwrap().len(), 1, "{a4}");
+    assert_eq!(a4["reReview"]["unverified"], json!(0), "{a4}");
+    assert_eq!(a4["reReview"]["cleared"], json!(1), "{a4}");
+    assert!(a4["ledger"].as_array().unwrap().is_empty(), "{a4}");
 }
 
 #[test]

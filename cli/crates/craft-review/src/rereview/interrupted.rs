@@ -109,6 +109,42 @@ pub(crate) fn finished_ledger(chain: &Chain, settled: &[Value], aside: &[Value])
     ledger(chain, settled, aside, false)
 }
 
+/// Whether a dropped open row `d` stays in an incomplete round's ledger: kept unless superseded by
+/// a verified finding or memory record, or unless `d` itself is `unverified` and an unverified
+/// re-find in `settled` escalates it beyond what `d` covers ([`super::absorb::route_covers`]).
+/// Confirmed, suspected, and reopened skipped rows are never evicted by an unverified re-find.
+fn keep_dropped(d: &LedgerRow, settled: &[Value], aside: &[Value]) -> bool {
+    let host = d.finding();
+    if superseded(settled, aside, &host) {
+        return false;
+    }
+    if d.tier != "unverified" {
+        return true;
+    }
+    !settled.iter().any(|f| {
+        Tier::of(f) == Tier::Unverified
+            && f.get(LEDGER_DUP) != Some(&Value::Bool(true))
+            && found_again(f, &host)
+            && !super::absorb::route_covers(&host, f)
+    })
+}
+
+/// A kept dropped row as carried into the incomplete round's ledger: for an `unverified` dropped
+/// row, strips any stale `routedSkip` if a re-found unverified finding lacked `routedSkip: true`.
+fn dropped_row(d: &LedgerRow, settled: &[Value]) -> LedgerRow {
+    let mut row = d.clone();
+    if d.tier == "unverified" {
+        let host = d.finding();
+        for f in settled
+            .iter()
+            .filter(|f| Tier::of(f) == Tier::Unverified && found_again(f, &host))
+        {
+            super::absorb::sync_unverified_marks(&mut row.kept, f);
+        }
+    }
+    row
+}
+
 /// The ledger an incomplete round leaves: each prior once, as it came in — open unless its
 /// author's word set it aside, a resolved one without the note of an incomplete round —,
 /// the carried tombstones, the findings its verifiers settled, and the open findings of the round a
@@ -127,16 +163,7 @@ fn ledger(chain: &Chain, settled: &[Value], aside: &[Value], verifying: bool) ->
     let kept_dropped: Vec<&LedgerRow> = chain
         .dropped
         .iter()
-        .filter(|d| {
-            let host = d.finding();
-            !superseded(settled, aside, &host)
-                && !settled.iter().any(|f| {
-                    Tier::of(f) == Tier::Unverified
-                        && f.get(LEDGER_DUP) != Some(&Value::Bool(true))
-                        && found_again(f, &host)
-                        && !super::absorb::route_covers(&host, f)
-                })
-        })
+        .filter(|d| keep_dropped(d, settled, aside))
         .collect();
     let mut rows: Vec<LedgerRow> = settled
         .iter()
@@ -148,7 +175,10 @@ fn ledger(chain: &Chain, settled: &[Value], aside: &[Value], verifying: bool) ->
                     .iter()
                     .filter_map(|&i| chain.priors.get(i))
                     .any(|p| found_again(f, &p.row.finding()))
-                    && !kept_dropped.iter().any(|d| found_again(f, &d.finding())))
+                    && !kept_dropped.iter().any(|d| {
+                        let host = d.finding();
+                        found_again(f, &host) && super::absorb::route_covers(&host, f)
+                    }))
         })
         .map(LedgerRow::open)
         .collect();
@@ -177,34 +207,7 @@ fn ledger(chain: &Chain, settled: &[Value], aside: &[Value], verifying: bool) ->
         }
     }
     // A dropped finding this round verified again, or its memory set aside, is this round's.
-    // If a `--fresh` round re-found a dropped finding and its verifier failed (or verification
-    // stopped), strip any stale `routedSkip` (and carry `verifyOwed`) on the kept dropped row so a
-    // later rescan cannot mistake it for a deliberately skipped Low.
-    rows.extend(kept_dropped.into_iter().map(|d| {
-        let mut row = d.clone();
-        let host = d.finding();
-        let mut matched_unskipped = false;
-        let mut matched_owed = false;
-        for f in settled
-            .iter()
-            .filter(|f| Tier::of(f) == Tier::Unverified && found_again(f, &host))
-        {
-            if f.get(crate::verify::ROUTED_SKIP) != Some(&Value::Bool(true)) {
-                matched_unskipped = true;
-            }
-            if f.get(crate::verify::VERIFY_OWED) == Some(&Value::Bool(true)) {
-                matched_owed = true;
-            }
-        }
-        if matched_unskipped {
-            row.kept.remove(crate::verify::ROUTED_SKIP);
-        }
-        if matched_owed {
-            row.kept
-                .insert(crate::verify::VERIFY_OWED.into(), Value::Bool(true));
-        }
-        row
-    }));
+    rows.extend(kept_dropped.into_iter().map(|d| dropped_row(d, settled)));
     rows.extend(chain.tombstones.iter().cloned());
     rows
 }
