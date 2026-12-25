@@ -159,7 +159,8 @@ fn ledger(chain: &Chain, settled: &[Value], aside: &[Value], verifying: bool) ->
             | Fate::Resolved
             | Fate::StillOpen
             | Fate::Regressed
-            | Fate::Unverified => rows.push(LedgerRow {
+            | Fate::Unverified
+            | Fate::Cleared => rows.push(LedgerRow {
                 disposition: "open".into(),
                 why: without_resolved(&p.row.why).to_owned(),
                 ..p.row.clone()

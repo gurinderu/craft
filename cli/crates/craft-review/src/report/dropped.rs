@@ -91,7 +91,8 @@ fn standing_outside(state: &crate::state::RunState, p: &crate::rereview::PriorFi
         | Fate::SetAside
         | Fate::Deferred
         | Fate::Covered
-        | Fate::Carried => false,
+        | Fate::Carried
+        | Fate::Cleared => false,
     }
 }
 
@@ -236,6 +237,7 @@ mod tests {
             make("deferred", Fate::Deferred),
             make("covered", Fate::Covered),
             make("carried", Fate::Carried),
+            make("cleared-unverified", Fate::Cleared),
             make("refuted-reverify", Fate::Reverify),
             make("memory-set-aside-reverify", Fate::Reverify),
             make("dual-live-conflict", Fate::Reverify),
@@ -261,6 +263,7 @@ mod tests {
             "deferred",
             "covered",
             "carried",
+            "cleared-unverified",
             "refuted-reverify",
             "memory-set-aside-reverify",
         ] {

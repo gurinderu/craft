@@ -56,8 +56,10 @@ pub fn ledger(chain: &Chain, settled: &[Value]) -> Vec<LedgerRow> {
                 ..p.row.clone()
             }),
             Fate::Carried | Fate::Deferred | Fate::Covered => rows.push(p.row.clone()),
-            // A set-aside one leaves its row to the memory's; a reverified one to its settled finding.
-            Fate::SetAside | Fate::Reverify => {}
+            // A set-aside one leaves its row to the memory's; a reverified one to its settled
+            // finding; a cleared unverified one was not re-reported when its lens re-read cleanly
+            // and leaves neither an open row nor a verified tombstone.
+            Fate::SetAside | Fate::Reverify | Fate::Cleared => {}
         }
     }
     let drop = tombstones.len().saturating_sub(TOMBSTONES_MAX);

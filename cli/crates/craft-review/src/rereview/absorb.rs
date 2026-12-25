@@ -94,6 +94,9 @@ pub fn absorb(chain: &mut Chain, settled: &mut Vec<Value>) -> Vec<String> {
                 if let (Some(p), Some(obj)) = (chain.priors.get_mut(i), f.as_object_mut()) {
                     p.row.why = absorbed::absorb_into(&p.row.why, &Value::Object(obj.clone()));
                     obj.insert(LEDGER_DUP.into(), Value::Bool(true));
+                    if !chain.tracked.contains(&i) {
+                        chain.tracked.push(i);
+                    }
                     tracked += 1;
                 }
                 kept.push(f);
