@@ -484,21 +484,29 @@ async fn agy_accepts_recovered_missing_file_read_but_vetoes_denied_and_other_too
             if stderr == "Tool requires approval" && stdout.is_empty()
     ));
 
-    // Permission-denied read_file, denied write_file, run_command error, and unknown tool errors still veto.
+    // Permission-denied read_file/write_file veto as APPROVAL without leaking paths;
+    // non-recoverable read_file, run_command, and unknown tool errors veto as tool errors.
     for (tool_info, expected) in [
         (
             json!({
                 "name": "read_file",
                 "error": {"type": "TOOL_ERROR", "message": "permission check failed for read_file \"/etc/hosts\": Permission denied"}
             }),
-            "agy reported a tool error: read_file",
+            "Tool requires approval",
         ),
         (
             json!({
                 "name": "write_file",
                 "error": {"type": "TOOL_ERROR", "message": "permission check failed for write_file \"/tmp/out.txt\": Permission denied for write_file(/tmp/out.txt). Matches user-configured deny rule."}
             }),
-            "agy reported a tool error: write_file",
+            "Tool requires approval",
+        ),
+        (
+            json!({
+                "name": "read_file",
+                "error": {"type": "TOOL_ERROR", "message": "binary file cannot be read"}
+            }),
+            "agy reported a tool error: read_file",
         ),
         (
             json!({
