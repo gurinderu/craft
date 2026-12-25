@@ -909,7 +909,7 @@ async fn only_a_safe_tool_name_reaches_the_error() {
         (json!(null), ""),
     ] {
         let event = json!({"event":"step_update","step_update":{"tool_info":{
-            "error":{"type":"denied","message":"secret"},"name":name,
+            "error":{"type":"TOOL_ERROR","message":"secret"},"name":name,
             "parameters":{"CommandLine":"secret"},"output":"secret"
         }}});
         let agy = host(tmp.path(), &format!("printf '%s\\n' '{event}' '{GOOD}'"));

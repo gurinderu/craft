@@ -19,13 +19,10 @@ pub fn never_returned(profile: &str, holes: &[String]) -> String {
     )
 }
 
-/// `profile`'s critic follow-up `lens` that gave no findings.
+/// `profile`'s critic follow-up `lens` that gave no findings, and why.
 #[must_use]
-pub fn critic_dead(profile: &str, lens: &str) -> String {
-    entry(
-        &format!("{profile} critic follow-up lens {lens}"),
-        CRITIC_DEAD,
-    )
+pub fn critic_dead(profile: &str, lens: &str, why: &str) -> String {
+    entry(&format!("{profile} critic follow-up lens {lens}"), why)
 }
 
 /// A changed Markdown file, `named`, the runbook signal could not read, and why: whether its change
