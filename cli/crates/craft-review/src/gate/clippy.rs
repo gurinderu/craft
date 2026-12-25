@@ -203,6 +203,9 @@ pub(super) fn pedantic(cx: &Cx<'_>, acc: &mut Acc, package: &Package, shell: She
 pub(super) fn gate_check(cx: &Cx<'_>, acc: &mut Acc, package: &Package, shell: Shell) -> Status {
     let manifest = &package.manifest;
     let Some((ok, all, err, label)) = clippy(cx, acc, (package, shell), false) else {
+        // No build ran (cargo or clippy missing, timed out, not started, or could not run): CI
+        // may inform the track or block on a red check (realm @nick/craft, node #487).
+        acc.unbuilt = true;
         return Status::Unknown;
     };
     let red: Vec<&Diag> = all.iter().filter(|d| d.level == "error").collect();

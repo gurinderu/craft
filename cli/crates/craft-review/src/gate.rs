@@ -40,6 +40,8 @@ mod ci;
 mod ci_expr_tests;
 #[cfg(test)]
 mod ci_inform_tests;
+#[cfg(test)]
+mod ci_missing_tests;
 mod ci_read;
 #[cfg(test)]
 mod ci_read_tests;
