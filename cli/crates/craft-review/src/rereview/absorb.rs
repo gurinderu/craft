@@ -6,6 +6,8 @@
 //! finding more severe than the prior it repeats as a finding of its own, so absorption never
 //! lowers what the verdict counts.
 
+use std::collections::BTreeSet;
+
 use serde_json::Value;
 
 use super::judge::field;
@@ -43,16 +45,52 @@ enum Landing {
     Own,
 }
 
+/// Unverified priors repeated by an unverified finding in this round: both the exact prior
+/// indices [`absorb_tracked`] attached findings onto and the normalized `(file, ruleId)` keys of
+/// those repeated priors, so sibling unverified priors sharing a `(file, ruleId)` are not dropped
+/// while the lens still reports that `(file, ruleId)` in the file.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub(crate) struct Tracked {
+    indices: BTreeSet<usize>,
+    keys: BTreeSet<String>,
+}
+
+impl Tracked {
+    fn record(&mut self, index: usize, finding: &Value) {
+        self.indices.insert(index);
+        let key = ledger::carried_key(finding);
+        if !key.is_empty() {
+            self.keys.insert(key);
+        }
+    }
+
+    pub(crate) fn holds(&self, index: usize, finding: &Value) -> bool {
+        self.indices.contains(&index) || self.keys.contains(&ledger::carried_key(finding))
+    }
+}
+
 /// The unverified prior an unverified finding repeats, as `markTrackedUnverified` collapses one
 /// ("an unchecked site does not gain a row per round"): a judged host is never one, since it can
 /// resolve and leave the ledger with the site. Nor is one its author set aside, whose word would
 /// then hold a finding they never saw: the key is a file and a rule, which another defect shares.
+/// When multiple unverified priors match, prefers the one closest to `f`'s line (ties broken by
+/// prior index).
 fn tracker(chain: &Chain, f: &Value) -> Landing {
-    let host = chain.priors.iter().position(|p| {
-        p.fate == Fate::Unverified
-            && !p.row.author_set_aside()
-            && ledger::repeats(f, &p.row.finding(), p.located)
-    });
+    let line = f.get("line").and_then(Value::as_i64);
+    let host = chain
+        .priors
+        .iter()
+        .enumerate()
+        .filter(|(_, p)| {
+            p.fate == Fate::Unverified
+                && !p.row.author_set_aside()
+                && ledger::repeats(f, &p.row.finding(), p.located)
+        })
+        .min_by_key(|(i, p)| {
+            let dist = line.map_or(u64::MAX, |l| l.abs_diff(p.row.line));
+            (dist, *i)
+        })
+        .map(|(i, _)| i);
     host.map_or(Landing::Own, Landing::Tracked)
 }
 
@@ -79,8 +117,18 @@ fn landing(chain: &Chain, hosts: &[usize], f: &Value) -> Landing {
 /// leaves them and is recorded on the prior's rationale; a refuted one is left alone; one matching a
 /// tombstone is marked REGRESSION. Returns the notes of what it did.
 pub fn absorb(chain: &mut Chain, settled: &mut Vec<Value>) -> Vec<String> {
+    absorb_tracked(chain, settled).0
+}
+
+/// [`absorb`], also returning [`Tracked`] so [`super::clear_unverified`] keeps every unverified
+/// prior (and any `(file, ruleId)` sibling) that this round's unverified findings repeated.
+pub(crate) fn absorb_tracked(
+    chain: &mut Chain,
+    settled: &mut Vec<Value>,
+) -> (Vec<String>, Tracked) {
+    let mut tracked_priors = Tracked::default();
     if chain.prior.is_none() {
-        return Vec::new();
+        return (Vec::new(), tracked_priors);
     }
     let mut hosts: Vec<usize> = (0..chain.priors.len())
         .filter(|i| chain.priors.get(*i).and_then(host_rank).is_some())
@@ -94,9 +142,7 @@ pub fn absorb(chain: &mut Chain, settled: &mut Vec<Value>) -> Vec<String> {
                 if let (Some(p), Some(obj)) = (chain.priors.get_mut(i), f.as_object_mut()) {
                     p.row.why = absorbed::absorb_into(&p.row.why, &Value::Object(obj.clone()));
                     obj.insert(LEDGER_DUP.into(), Value::Bool(true));
-                    if !chain.tracked.contains(&i) {
-                        chain.tracked.push(i);
-                    }
+                    tracked_priors.record(i, &p.row.finding());
                     tracked += 1;
                 }
                 kept.push(f);
@@ -120,7 +166,7 @@ pub fn absorb(chain: &mut Chain, settled: &mut Vec<Value>) -> Vec<String> {
     if reraised > 0 {
         notes.push(format!("re-review: {reraised} finding(s) match a defect the author dismissed in an earlier round, marked as re-raised (not a regression); each still counts by its severity"));
     }
-    notes
+    (notes, tracked_priors)
 }
 
 /// Extracts the leading round number token from a tombstone rationale (digits before `:` or

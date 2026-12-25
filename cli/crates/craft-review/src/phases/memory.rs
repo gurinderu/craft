@@ -35,8 +35,10 @@ pub(super) fn before_verify(run: &mut RunState) {
 /// # Errors
 /// When a judge's prompt cannot be rendered or the report written.
 pub(crate) fn settle(dir: &Path, run: &mut RunState) -> Result<(), Error> {
-    let absorbed = rereview::absorb(&mut run.chain, &mut run.settled);
+    let (absorbed, tracked) = rereview::absorb_tracked(&mut run.chain, &mut run.settled);
     run.notes.extend(absorbed);
+    let profiles = super::profiles_of(run)?;
+    rereview::clear_unverified(run, &profiles, &tracked);
     let repo = PathBuf::from(&run.context.repo);
     if let Some(task) = run
         .memory

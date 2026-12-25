@@ -33,8 +33,9 @@ mod touched;
 pub mod unchanged;
 
 pub use absorb::absorb;
+pub(crate) use absorb::{Tracked, absorb_tracked};
 pub use carry::{ledger, resolved_note};
-pub(crate) use clear::clear_unverified;
+pub(crate) use clear::{clear_unverified, restore_cleared};
 pub(crate) use covered::live_repeat;
 pub use dropped::{NotCarried, Unread};
 pub use judge::{hold_deferrals, judge, tasks};
@@ -322,11 +323,6 @@ pub struct Chain {
     /// written before it reads as a run that judged them all.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub untouched: Vec<usize>,
-    /// The priors, by their place in `priors`, that an unverified finding of this round repeated
-    /// ([`absorb`]): kept as carried unverified so that finding's `ledgerDupOfUnverifiedPrior`
-    /// row is not lost when stale unverified priors are cleared ([`clear_unverified`]).
-    #[serde(skip_serializing_if = "Vec::is_empty")]
-    pub(crate) tracked: Vec<usize>,
     /// What the prior round read, as its record filed it, handed from [`begin`] to the run's
     /// shadow ([`crate::read::shadow`]) and never kept in the state.
     #[serde(skip)]

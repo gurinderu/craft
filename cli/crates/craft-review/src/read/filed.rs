@@ -24,7 +24,7 @@ pub fn filed(run: &RunState) -> (Read, Option<String>) {
     };
     let blobs = blobs::at(Path::new(run.context.top()), &run.diff.head, &paths);
     for e in &mut entries {
-        e.complete &= !hole(run, e);
+        e.complete = entry_complete(run, e);
         for f in &mut e.files {
             f.blob = blobs.by_path.get(&f.path).cloned().unwrap_or_default();
         }
@@ -82,6 +82,11 @@ fn unread(s: &crate::memory::MemorySource) -> String {
     .into_iter()
     .find_map(Option::clone)
     .unwrap_or_default()
+}
+
+/// Whether `e`'s dispatch left no hole and completed cleanly.
+pub(crate) fn entry_complete(run: &RunState, e: &ReadEntry) -> bool {
+    e.complete && !hole(run, e)
 }
 
 /// Whether `e`'s dispatch never returned.

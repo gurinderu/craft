@@ -167,6 +167,7 @@ fn unverified_low_prior_is_cleared_on_whole_range_rescan_when_originating_lens_r
     );
     assert_eq!(done["reReview"]["scope"], json!("rescan"), "{done}");
     assert_eq!(done["reReview"]["unverified"], json!(0), "{done}");
+    assert_eq!(done["reReview"]["cleared"], json!(1), "{done}");
     assert_eq!(done["reReview"]["resolved"], json!(0), "{done}");
     assert_eq!(done["reReview"]["retired"], json!(0), "{done}");
     assert!(
@@ -182,12 +183,14 @@ fn unverified_low_prior_is_cleared_on_whole_range_rescan_when_originating_lens_r
 }
 
 #[test]
-fn unverified_low_prior_is_cleared_on_delta_when_file_edited_and_lens_runs_cleanly() {
+fn unverified_low_prior_stays_carried_on_fixes_delta_even_when_file_edited() {
     let repo = repo_with_agents_md();
     let runs = tempfile::tempdir().unwrap();
     round_one_unverified_low(repo.path(), runs.path());
 
-    // Author fixes crates/k8s-contracts/AGENTS.md:6; Round 2 is a normal delta round.
+    // Author fixes crates/k8s-contracts/AGENTS.md:6; Round 2 is a ReScope::Fixes delta round.
+    // Fixes-delta prompts instruct lenses not to re-report prior findings, so unverified priors
+    // must NOT be retired on ReScope::Fixes.
     commit(
         repo.path(),
         AGENTS_MD,
@@ -203,13 +206,21 @@ fn unverified_low_prior_is_cleared_on_delta_when_file_edited_and_lens_runs_clean
         "still-open",
     );
     assert_eq!(done["reReview"]["scope"], json!("fixes"), "{done}");
-    assert_eq!(done["reReview"]["unverified"], json!(0), "{done}");
+    assert_eq!(done["reReview"]["unverified"], json!(1), "{done}");
     assert!(
-        done["ledger"].as_array().unwrap().is_empty(),
-        "cleared unverified Low must leave ledger empty: {}",
-        done["ledger"]
+        done["reReview"].get("cleared").is_none(),
+        "cleared must be omitted when 0: {}",
+        done["reReview"]
     );
-    assert!(!report(&done).contains("Carried unverified"));
+    let rows = done["ledger"].as_array().unwrap();
+    assert_eq!(
+        rows.len(),
+        1,
+        "unverified Low must stay carried on Fixes delta: {rows:?}"
+    );
+    assert_eq!(rows[0]["disposition"], json!("open"));
+    assert_eq!(rows[0]["tier"], json!("unverified"));
+    assert!(report(&done).contains("Carried unverified"));
 }
 
 #[test]
@@ -454,4 +465,322 @@ fn confirmed_priors_remain_unaffected_and_judged_normally() {
         "only the 2 confirmed priors remain: {rows:?}"
     );
     assert!(rows.iter().all(|r| r["tier"] == json!("confirmed")));
+}
+
+#[test]
+fn unverified_low_prior_stays_carried_on_narrowed_post_incomplete_rescan() {
+    let repo = repo_with_agents_md();
+    let runs = tempfile::tempdir().unwrap();
+
+    // Round 1: `intent` finishes cleanly and emits an unverified Low on AGENTS.md, while `errors`
+    // fails -> INCOMPLETE round whose link records `intent` as already read through R1's head.
+    let finding = [low_agents_finding()];
+    let s = step::start(&at(repo.path(), runs.path(), "r1")).unwrap();
+    let r1 = drive(
+        &runs.path().join("r1"),
+        s,
+        &["errors"],
+        &[("intent", &finding)],
+        &["lens-rust-errors"],
+        "still-open",
+    );
+    assert_eq!(r1["verdict"], json!("INCOMPLETE"), "{r1}");
+    assert_eq!(r1["ledger"].as_array().unwrap().len(), 1, "{r1}");
+
+    // Author edits AGENTS.md; Round 2 follows up the INCOMPLETE round (`ReScope::Rescan`), so
+    // `intent` is narrowed (`!e.since.is_empty()`) to only what changed since R1.
+    commit(
+        repo.path(),
+        AGENTS_MD,
+        "# Contracts\n\nline 3\nline 4\nline 5\naccurate claim\n",
+    );
+    let s = step::start(&at(repo.path(), runs.path(), "r2")).unwrap();
+    let done = drive(
+        &runs.path().join("r2"),
+        s,
+        &["errors"],
+        &[],
+        &[],
+        "still-open",
+    );
+    assert_eq!(done["reReview"]["scope"], json!("rescan"), "{done}");
+    assert_eq!(done["reReview"]["unverified"], json!(1), "{done}");
+    assert!(done["reReview"].get("cleared").is_none(), "{done}");
+    assert_eq!(done["ledger"].as_array().unwrap().len(), 1, "{done}");
+    assert!(report(&done).contains("Carried unverified"));
+}
+
+#[test]
+fn light_rescan_never_drops_full_depth_verifiable_prior_and_full_rescan_clears_light_skipped_low() {
+    let repo = repo_with_agents_md();
+    let runs = tempfile::tempdir().unwrap();
+
+    // Case A: Round 1 is an INCOMPLETE full round leaving a full-depth verifiable Low (SAF-001)
+    // unverified because its verifier failed.
+    let mut saf_low = low_agents_finding();
+    saf_low["file"] = json!("src/lib.rs");
+    saf_low["line"] = json!(1);
+    saf_low["source"] = json!("errors");
+    saf_low["ruleId"] = json!("SAF-001");
+    saf_low["title"] = json!("unsafe invariant unchecked");
+    let s = step::start(&at(repo.path(), runs.path(), "a1")).unwrap();
+    let a1 = drive(
+        &runs.path().join("a1"),
+        s,
+        &["errors"],
+        &[("errors", &[saf_low.clone()])],
+        &["verify-"],
+        "still-open",
+    );
+    assert!(
+        a1["verdict"].as_str().unwrap().contains("INCOMPLETE"),
+        "{a1}"
+    );
+    let a1_link: Value =
+        serde_json::from_str(&std::fs::read_to_string(runs.path().join("a1/round.json")).unwrap())
+            .unwrap();
+    assert_eq!(a1_link["ledger"].as_array().unwrap().len(), 1, "{a1_link}");
+    assert_eq!(a1_link["ledger"][0]["tier"], json!("unverified"));
+
+    // Round 2 at light depth (whole-branch Rescan): `errors` runs cleanly and does NOT re-report
+    // SAF-001, yet light depth must NEVER drop a full-depth verifiable finding!
+    commit(repo.path(), "src/lib.rs", "pub fn f() -> u8 { 2 }\n");
+    let s = step::start(&StartOptions {
+        light: true,
+        full_every: 1,
+        ..at(repo.path(), runs.path(), "a2")
+    })
+    .unwrap();
+    let a2 = drive(
+        &runs.path().join("a2"),
+        s,
+        &["errors"],
+        &[],
+        &[],
+        "still-open",
+    );
+    assert_eq!(a2["reReview"]["unverified"], json!(1), "{a2}");
+    assert!(a2["reReview"].get("cleared").is_none(), "{a2}");
+    assert_eq!(a2["ledger"].as_array().unwrap().len(), 1, "{a2}");
+
+    // Case B: Round 3 at full depth (`!light`, after finished light Round 2): `errors` runs
+    // cleanly over the whole branch and does NOT re-report the light-skipped SAF-001 Low -> cleared!
+    commit(repo.path(), "src/lib.rs", "pub fn f() -> u8 { 3 }\n");
+    let s = step::start(&StartOptions {
+        light: false,
+        full_every: 1,
+        ..at(repo.path(), runs.path(), "a3")
+    })
+    .unwrap();
+    let a3 = drive(
+        &runs.path().join("a3"),
+        s,
+        &["errors"],
+        &[],
+        &[],
+        "still-open",
+    );
+    assert_eq!(a3["reReview"]["unverified"], json!(0), "{a3}");
+    assert_eq!(a3["reReview"]["cleared"], json!(1), "{a3}");
+    assert!(a3["ledger"].as_array().unwrap().is_empty(), "{a3}");
+}
+
+#[test]
+fn sibling_unverified_priors_with_same_file_and_rule_are_not_dropped_when_one_is_rereported() {
+    let repo = repo_with_agents_md();
+    let runs = tempfile::tempdir().unwrap();
+
+    // Round 1: two unverified Low findings in AGENTS.md under the SAME ruleId `INT-001`.
+    let p0 = low_agents_finding(); // line 6
+    let mut p1 = low_agents_finding();
+    p1["line"] = json!(2);
+    p1["title"] = json!("second stale claim in AGENTS.md");
+    let s = step::start(&at(repo.path(), runs.path(), "r1")).unwrap();
+    let r1 = drive(
+        &runs.path().join("r1"),
+        s,
+        &["errors"],
+        &[("intent", &[p0, p1.clone()])],
+        &[],
+        "still-open",
+    );
+    assert_eq!(r1["ledger"].as_array().unwrap().len(), 2, "{r1}");
+
+    // Round 2 (whole-branch Rescan): line 6 is fixed, line 2 is still reported by `intent`.
+    // Neither unverified sibling may be dropped while `(AGENTS.md, INT-001)` is still reported.
+    commit(
+        repo.path(),
+        AGENTS_MD,
+        "# Contracts\nstill stale\nline 3\nline 4\nline 5\naccurate claim\n",
+    );
+    let s = step::start(&StartOptions {
+        full_every: 1,
+        ..at(repo.path(), runs.path(), "r2")
+    })
+    .unwrap();
+    let done = drive(
+        &runs.path().join("r2"),
+        s,
+        &["errors"],
+        &[("intent", &[p1])],
+        &[],
+        "still-open",
+    );
+    assert_eq!(done["reReview"]["unverified"], json!(2), "{done}");
+    assert!(done["reReview"].get("cleared").is_none(), "{done}");
+    assert_eq!(done["ledger"].as_array().unwrap().len(), 2, "{done}");
+}
+
+/// Drives a run until it pauses at `Phase::Match` (`match-judge`), emitting `kept` from `intent`.
+fn drive_to_match_judge(run_dir: &Path, mut s: Value, kept: &Value) -> Value {
+    while s["done"] == json!(false) && ids(&s) != ["match-judge"] {
+        let mut answers = Map::new();
+        for id in ids(&s) {
+            let a = if id.starts_with("scout-") {
+                scout("small", &["errors"])
+            } else {
+                assert!(
+                    id.starts_with("lens-"),
+                    "unexpected task before match-judge: {id}"
+                );
+                let parts: Vec<&str> = id.split('-').collect();
+                let lens_name = parts[2..parts.len() - 1].join("-");
+                let found = if id.ends_with("-r1") && lens_name == "intent" {
+                    std::slice::from_ref(kept)
+                } else {
+                    &[][..]
+                };
+                lens(&lens_name, found)
+            };
+            answers.insert(id, a);
+        }
+        s = submit(run_dir, Value::Object(answers));
+    }
+    assert_eq!(
+        ids(&s),
+        ["match-judge"],
+        "expected pause at Phase::Match: {s}"
+    );
+    s
+}
+
+/// Active decisions for the `Phase::Match` test: an exact match for the stale `INT-001` prior
+/// (at line 6) and a near-miss for `INT-002` (forcing `Phase::Match`).
+fn match_phase_decisions(head: &str) -> Value {
+    json!([
+        {
+            "kind": "decision", "title": "stale claim in AGENTS.md", "body": "kept intentionally",
+            "scope": AGENTS_MD, "author": "owner", "date": "2026-05-01", "commit": head,
+            "line": 6, "lens": "intent"
+        },
+        {
+            "kind": "decision", "title": "doc drift in AGENTS.md", "body": "minor wording is fine",
+            "scope": AGENTS_MD, "author": "owner", "date": "2026-05-01", "commit": head
+        }
+    ])
+}
+
+/// Stops `run_dir` on a usage limit at `Phase::Match` and asserts `Cleared` is restored to
+/// `Unverified` in both the stopped INCOMPLETE report and the incomplete `round.json` link.
+fn assert_limit_stop_restores_cleared(run_dir: &Path) {
+    let stopped = step::submit_with(
+        run_dir,
+        None,
+        &step::Said {
+            limit: Some("account usage limit reached"),
+            ..step::Said::default()
+        },
+    )
+    .unwrap();
+    assert!(
+        stopped["verdict"].as_str().unwrap().contains("INCOMPLETE"),
+        "{stopped}"
+    );
+    assert!(stopped["reReview"].get("cleared").is_none(), "{stopped}");
+    assert_eq!(stopped["reReview"]["unverified"], json!(2), "{stopped}");
+    assert!(report(&stopped).contains("Carried unverified"));
+    let link: Value =
+        serde_json::from_str(&std::fs::read_to_string(run_dir.join("round.json")).unwrap())
+            .unwrap();
+    let link_rows = link["ledger"].as_array().unwrap();
+    assert_eq!(link_rows.len(), 2, "{link_rows:?}");
+    assert!(link_rows.iter().all(|r| r["disposition"] == json!("open")));
+}
+
+#[test]
+fn clear_runs_before_memory_match_survives_resume_and_restores_on_limit_stop() {
+    let repo = repo_with_agents_md();
+    let runs = tempfile::tempdir().unwrap();
+
+    // Round 1: two unverified Low findings on AGENTS.md under different rules:
+    // INT-001 (stale, fixed before R2) and INT-002 (still present, re-reported in R2).
+    let stale = low_agents_finding();
+    let mut kept = low_agents_finding();
+    kept["line"] = json!(12);
+    kept["ruleId"] = json!("INT-002");
+    kept["title"] = json!("second doc drift in AGENTS.md");
+    let s = step::start(&at(repo.path(), runs.path(), "r1")).unwrap();
+    let r1 = drive(
+        &runs.path().join("r1"),
+        s,
+        &["errors"],
+        &[("intent", &[stale, kept.clone()])],
+        &[],
+        "still-open",
+    );
+    assert_eq!(r1["ledger"].as_array().unwrap().len(), 2, "{r1}");
+
+    commit(
+        repo.path(),
+        AGENTS_MD,
+        "# Contracts\n\nline 3\nline 4\nline 5\naccurate claim\n7\n8\n9\n10\n11\nstill drifted\n",
+    );
+    let head = common::remembered::git_out(repo.path(), &["rev-parse", "HEAD"]);
+    let second_run = runs.path().join("r2");
+    let start = step::start(&StartOptions {
+        full_every: 1,
+        prior_decisions: Some(Ok(match_phase_decisions(&head))),
+        ..at(repo.path(), runs.path(), "r2")
+    })
+    .unwrap();
+    drive_to_match_judge(&second_run, start, &kept);
+    assert_limit_stop_restores_cleared(&second_run);
+
+    // Resume from serialized state.json and reject every disputed pair.
+    let resumed = step::submit_with(
+        &second_run,
+        None,
+        &step::Said {
+            resume: true,
+            ..step::Said::default()
+        },
+    )
+    .unwrap();
+    assert_eq!(ids(&resumed), ["match-judge"], "{resumed}");
+    let verdicts: Vec<Value> = (0..4)
+        .map(|pair| {
+            json!({"pair": pair, "same": false, "violates": false, "why": "different issue"})
+        })
+        .collect();
+    let done = submit(&second_run, json!({"match-judge": {"verdicts": verdicts}}));
+    assert_eq!(done["done"], json!(true), "{done}");
+
+    // (a) Stale INT-001 cleared BEFORE memory.apply (not wedged into SetAside/rejected),
+    // (b) re-reported INT-002 survived Phase::Match resume untouched as unverified.
+    assert_eq!(done["reReview"]["cleared"], json!(1), "{done}");
+    assert_eq!(done["reReview"]["unverified"], json!(1), "{done}");
+    let rows = done["ledger"].as_array().unwrap();
+    assert_eq!(
+        rows.len(),
+        1,
+        "only re-reported INT-002 remains in ledger: {rows:?}"
+    );
+    assert_eq!(rows[0]["ruleId"], json!("INT-002"));
+    assert_eq!(rows[0]["disposition"], json!("open"));
+    assert_eq!(rows[0]["tier"], json!("unverified"));
+    assert!(
+        !report(&done).contains("Rejected before"),
+        "stale prior must not be wedged into Rejected before:\n{}",
+        report(&done)
+    );
 }

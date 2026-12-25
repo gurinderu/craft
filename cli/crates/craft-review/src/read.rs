@@ -20,6 +20,7 @@ mod tests;
 
 pub use answered::{Answered, Asked};
 pub use digest::{brief_digest, memory_digest, rule_sources};
+pub(crate) use filed::entry_complete;
 pub use filed::filed;
 pub(crate) use keep::keep;
 pub use shadow::Shadow;
