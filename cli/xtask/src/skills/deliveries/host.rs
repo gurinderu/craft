@@ -7,7 +7,7 @@
 use std::fs;
 use std::path::Path;
 
-use super::super::access::may_name;
+use super::named::may_reference;
 use crate::js_boundary::is_script;
 
 /// Where each host's shipped scripts are, relative to the checkout.
@@ -27,9 +27,9 @@ pub struct Script {
     pub text: String,
 }
 
-/// Every shipped script under [`ROOTS`] that may name a skill ([`may_name`]), sorted by path; a root that holds no script is
+/// Every shipped script under [`ROOTS`] that may name a skill ([`may_reference`]), sorted by path; a root that holds no script is
 /// a misconfiguration, not a pass.
-pub fn scripts(root: &Path) -> Result<Vec<Script>, String> {
+pub fn scripts(root: &Path, skills: &[String]) -> Result<Vec<Script>, String> {
     let mut out = Vec::new();
     for dir in ROOTS {
         let mut found = Vec::new();
@@ -41,7 +41,7 @@ pub fn scripts(root: &Path) -> Result<Vec<Script>, String> {
         }
         out.extend(found);
     }
-    out.retain(|s: &Script| may_name(&s.text));
+    out.retain(|s: &Script| may_reference(&s.text, skills));
     out.sort_by(|a, b| a.file.cmp(&b.file));
     Ok(out)
 }

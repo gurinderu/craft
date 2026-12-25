@@ -6,6 +6,7 @@
 //! Antigravity CLI delivery files, host wrapper skills, and the review/persistent-`both` skill
 //! bodies themselves.
 
+use std::collections::BTreeSet;
 use std::io;
 use std::path::{Component, Path};
 use std::sync::LazyLock;
@@ -88,10 +89,10 @@ pub fn all(scan: &Scan<'_>, marks: &Marks, report: &mut Report) -> Vec<Named> {
         Ok(list) => out.extend(at(CONTENT, list)),
         Err(e) => report.fail(CONTENT, [format!("cannot be loaded: {e}")]),
     }
-    scan_dir(scan, PROMPTS, md_files, &mut out, report, |_, text| {
+    scan_dir(scan, PROMPTS, md_files, &mut out, report, |text| {
         joined(mentioned(text), named_in_string(text, scan.skills))
     });
-    match binary::literals(scan.root) {
+    match binary::literals(scan.root, scan.skills) {
         Ok(found) => {
             for lit in found {
                 let place = format!("{} ({BINARY})", lit.file);
@@ -100,7 +101,7 @@ pub fn all(scan: &Scan<'_>, marks: &Marks, report: &mut Report) -> Vec<Named> {
         }
         Err(e) => report.fail(BINARY, [e]),
     }
-    match host::scripts(scan.root) {
+    match host::scripts(scan.root, scan.skills) {
         Ok(found) => {
             for script in found {
                 let place = format!("{} ({HOST})", script.file);
@@ -116,63 +117,60 @@ pub fn all(scan: &Scan<'_>, marks: &Marks, report: &mut Report) -> Vec<Named> {
             |d| names(d, ".md", false),
             &mut out,
             report,
-            |rel, src| {
-                joined(
-                    named_in_agent(src, scan.skills),
-                    linked_skills(&scan.patterns.refs, rel, src, scan.skills),
-                )
-            },
+            |src| named_in_agent(src, scan.skills),
         );
     }
     scan_host_surfaces(scan, &mut out, report);
     scan_review_skills(scan, marks, &mut out, report);
+    let mut seen = BTreeSet::new();
+    out.retain(|n| seen.insert((n.place.clone(), n.skill.clone())));
     out
 }
 
-/// Walks `dir` by `list`, reads each file and emits every skill `extract` finds in it.
+/// Reads `rel` (reported at `place`) and emits every skill `extract` or a relative Markdown link
+/// finds in it.
+fn scan_file(
+    scan: &Scan<'_>,
+    rel: &Path,
+    place: &str,
+    out: &mut Vec<Named>,
+    report: &mut Report,
+    extract: impl FnOnce(&str) -> Vec<String>,
+) {
+    if let Some(src) = scan.read(rel, place, report) {
+        let found = joined(
+            extract(&src),
+            linked_skills(&scan.patterns.refs, rel, &src, scan.skills),
+        );
+        out.extend(at(place, found));
+    }
+}
+
+/// Walks `dir` by `list`, reads each file and emits every skill `extract` or a relative link finds.
 fn scan_dir(
     scan: &Scan<'_>,
     dir: &str,
     list: impl Fn(&Path) -> io::Result<Vec<String>>,
     out: &mut Vec<Named>,
     report: &mut Report,
-    extract: impl Fn(&Path, &str) -> Vec<String>,
+    extract: impl Fn(&str) -> Vec<String>,
 ) {
     for f in listed(scan, dir, list, report) {
         let rel = Path::new(dir).join(&f);
         let place = format!("{dir}/{f}");
-        if let Some(src) = scan.read(&rel, &place, report) {
-            out.extend(at(&place, extract(&rel, &src)));
-        }
+        scan_file(scan, &rel, &place, out, report, &extract);
     }
 }
 
 /// Scans OpenCode commands, Antigravity delivery files, and host wrapper skill directories.
 fn scan_host_surfaces(scan: &Scan<'_>, out: &mut Vec<Named>, report: &mut Report) {
-    scan_dir(
-        scan,
-        OPENCODE_COMMANDS,
-        md_files,
-        out,
-        report,
-        |rel, src| {
-            joined(
-                named_in_string(src, scan.skills),
-                linked_skills(&scan.patterns.refs, rel, src, scan.skills),
-            )
-        },
-    );
+    scan_dir(scan, OPENCODE_COMMANDS, md_files, out, report, |src| {
+        named_in_string(src, scan.skills)
+    });
     for file in AGY_FILES {
-        let rel = Path::new(file);
-        if let Some(src) = scan.read(rel, file, report) {
-            out.extend(at(
-                file,
-                joined(
-                    named_in_string(&src, scan.skills),
-                    linked_skills(&scan.patterns.refs, rel, &src, scan.skills),
-                ),
-            ));
-        }
+        scan_file(scan, Path::new(file), file, out, report, |src| {
+            named_in_string(src, scan.skills)
+        });
     }
     for dir in HOST_SKILL_DIRS {
         let files = listed(scan, dir, md_files, report);
@@ -180,13 +178,9 @@ fn scan_host_surfaces(scan: &Scan<'_>, out: &mut Vec<Named>, report: &mut Report
         for f in files {
             let rel = Path::new(dir).join(&f);
             let place = format!("{dir}/{f}");
-            if let Some(src) = scan.read(&rel, &place, report) {
-                let found = joined(
-                    named_in_host_skill(&src, scan.skills, &wrappers),
-                    linked_skills(&scan.patterns.refs, &rel, &src, scan.skills),
-                );
-                out.extend(at(&place, found));
-            }
+            scan_file(scan, &rel, &place, out, report, |src| {
+                named_in_host_skill(src, scan.skills, &wrappers)
+            });
         }
     }
 }
@@ -198,11 +192,8 @@ fn scan_review_skills(scan: &Scan<'_>, marks: &Marks, out: &mut Vec<Named>, repo
             continue;
         }
         let dir = format!("{SKILLS}/{skill}");
-        scan_dir(scan, &dir, md_files, out, report, |rel, src| {
-            joined(
-                named_in_string(src, scan.skills),
-                linked_skills(&scan.patterns.refs, rel, src, scan.skills),
-            )
+        scan_dir(scan, &dir, md_files, out, report, |src| {
+            named_in_string(src, scan.skills)
         });
     }
 }
@@ -344,8 +335,8 @@ fn is_bare_token(bytes: &[u8], i: usize, len: usize) -> bool {
 }
 
 /// Whether `bytes[i..i + len]` sits as a single-slug entry in a labeled list (`Nix: nixos;`,
-/// `fix_pointer = nixos`, `(Nix: nixos)`): preceded by `:` or `=` plus optional horizontal spaces,
-/// and followed by `;`, `)`, `,`, a line break, or end of text.
+/// `Nix: nixos.`, `fix_pointer = nixos`, `(Nix: nixos)`): preceded by `:` or `=` plus optional
+/// horizontal spaces, and followed by `;`, `)`, `,`, `.`, a line break, or end of text.
 fn is_labeled_entry(bytes: &[u8], i: usize, len: usize) -> bool {
     let mut j = i;
     while j > 0 && matches!(bytes.get(j - 1), Some(b' ' | b'\t')) {
@@ -354,15 +345,65 @@ fn is_labeled_entry(bytes: &[u8], i: usize, len: usize) -> bool {
     let labeled = j > 0 && matches!(bytes.get(j - 1), Some(b':' | b'='));
     let end_delim = matches!(
         bytes.get(i + len),
-        None | Some(b';' | b')' | b',' | b'\n' | b'\r')
+        None | Some(b';' | b')' | b',' | b'.' | b'\n' | b'\r')
     );
     labeled && end_delim
 }
 
+/// Extracts maximal chains of tokens separated by `/` or `,` (with optional horizontal spaces
+/// around the separator), trimming sentence-ending `.` from each token while keeping file
+/// extensions like `.md` intact, and emits every known skill from any chain holding at least two.
+fn bare_skill_lists(text: &str, skills: &[String], out: &mut Vec<String>) {
+    let bytes = text.as_bytes();
+    let is_tok = |b: &u8| b.is_ascii_alphanumeric() || matches!(*b, b'-' | b'_' | b'.');
+    let mut i = 0;
+    while let Some(b) = bytes.get(i) {
+        if !is_tok(b) {
+            i += 1;
+            continue;
+        }
+        let mut hits: Vec<&str> = Vec::new();
+        loop {
+            let start = i;
+            while bytes.get(i).is_some_and(is_tok) {
+                i += 1;
+            }
+            if let Some(tok) = text.get(start..i).map(|t| t.trim_end_matches('.'))
+                && skills.iter().any(|s| s == tok)
+            {
+                hits.push(tok);
+            }
+            let mut j = i;
+            while matches!(bytes.get(j), Some(b' ' | b'\t')) {
+                j += 1;
+            }
+            if !matches!(bytes.get(j), Some(b'/' | b',')) {
+                break;
+            }
+            j += 1;
+            while matches!(bytes.get(j), Some(b' ' | b'\t')) {
+                j += 1;
+            }
+            if !bytes.get(j).is_some_and(is_tok) {
+                break;
+            }
+            i = j;
+        }
+        if hits.len() >= 2 {
+            for h in hits {
+                if !out.iter().any(|n| n == h) {
+                    out.push(h.to_owned());
+                }
+            }
+        }
+    }
+}
+
 /// Bare lowercase skill slugs named outside paths/backticks/prefixes:
 /// - any hyphenated skill slug (`s.contains('-')`) on word boundaries (not followed by `.<alnum>`),
-/// - any skill slug in a slash-separated skill list (`a/b/...` with at least two known skills),
-/// - any single-word skill slug as a labeled list entry (`Nix: nixos;`, `fix_pointer = nixos`).
+/// - any skill slug in a `/` or `,`-separated skill list with at least two known skills,
+/// - any single-word skill slug as a labeled list entry (`Nix: nixos;`, `Nix: nixos.`,
+///   `fix_pointer = nixos`).
 pub(super) fn bare_slugs(text: &str, skills: &[String]) -> Vec<String> {
     let bytes = text.as_bytes();
     let mut out = Vec::new();
@@ -381,22 +422,14 @@ pub(super) fn bare_slugs(text: &str, skills: &[String]) -> Vec<String> {
             out.push(s.clone());
         }
     }
-    for run in
-        text.split(|c: char| !(c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.' | '/')))
-    {
-        let hits: Vec<&str> = run
-            .split('/')
-            .filter(|part| skills.iter().any(|s| s == part))
-            .collect();
-        if hits.len() >= 2 {
-            for h in hits {
-                if !out.iter().any(|n| n == h) {
-                    out.push(h.to_owned());
-                }
-            }
-        }
-    }
+    bare_skill_lists(text, skills, &mut out);
     out
+}
+
+/// Whether `text` may name a skill in any form [`named_in_string`] reads: a path/backtick/prefix
+/// or "skill" ([`access::may_name`]), or a bare skill slug ([`bare_slugs`]).
+pub(super) fn may_reference(text: &str, skills: &[String]) -> bool {
+    access::may_name(text) || !bare_slugs(text, skills).is_empty()
 }
 
 /// The skills a string names: each directory by path, each skill of `skills` its prose names in

@@ -11,7 +11,7 @@ use std::sync::LazyLock;
 use regex::Regex;
 use tree_sitter::{Node, Parser, Tree};
 
-use super::super::access::may_name;
+use super::named::may_reference;
 
 mod modules;
 mod unescape;
@@ -58,8 +58,8 @@ fn top_level(terms: &str) -> impl Iterator<Item = &str> {
     })
 }
 
-/// Every string literal of the binary's non-test code that may name a skill ([`may_name`]), by file and in source order.
-pub fn literals(root: &Path) -> Result<Vec<Literal>, String> {
+/// Every string literal of the binary's non-test code that may name a skill ([`may_reference`]), by file and in source order.
+pub fn literals(root: &Path, skills: &[String]) -> Result<Vec<Literal>, String> {
     // A root spelled with `..` would never equal a declaration's target, which `normal` resolves.
     let root = &root
         .canonicalize()
@@ -87,10 +87,15 @@ pub fn literals(root: &Path) -> Result<Vec<Literal>, String> {
         let tree = parse(text).ok_or_else(|| format!("{rel}: cannot be parsed"))?;
         let mut found = Vec::new();
         strings(tree.root_node(), text, &mut found);
-        out.extend(found.into_iter().filter(|s| may_name(s)).map(|s| Literal {
-            file: rel.clone(),
-            text: s,
-        }));
+        out.extend(
+            found
+                .into_iter()
+                .filter(|s| may_reference(s, skills))
+                .map(|s| Literal {
+                    file: rel.clone(),
+                    text: s,
+                }),
+        );
     }
     Ok(out)
 }

@@ -68,6 +68,9 @@ fn a_skill_a_prompt_a_profile_or_an_agent_loads_marked_developer_only_is_refused
         problems(p),
         [
             format!(
+                "FAIL  cli/crates/craft-review/src/prompts/lens.rs (the binary's non-test code) :: names the skill `rust-navigation`, {tail}"
+            ),
+            format!(
                 "FAIL  cli/crates/craft-review/src/rubric_inline.rs (the binary's non-test code) :: names the skill `rust-navigation`, {tail}"
             ),
             format!(
@@ -427,11 +430,29 @@ fn bare_developer_slugs_in_prompts_and_relative_cross_skill_links_and_nested_com
 {
     let root = copy_of(&SHIPPED);
     let p = root.path();
-    // Bare hyphenated slug, slash-separated single-word slug, and labeled single-word slug in a prompt:
+    // Bare hyphenated slug, slash/comma lists (including sentence-ending `.` and spaces), and
+    // labeled single-word slugs in a prompt:
     append(
         p,
         "content/prompts/triage-validate.md",
-        "\n(Rust: rust-errors/rust-ownership; Nix: nix-packaging/nix-flakes/nixos/nix-dev-env; Extra: debugging;)\n",
+        "\nUse rust-ownership, nix-review/nixos., debugging/specs., and Nix: nix-packaging / nix-flakes; Nix: nix-dev-env.\n",
+    );
+    // Bare developer slugs in binary non-test code, shipped host scripts, and shipped agent bodies
+    // (none containing `skill`, backticks, or `<plugin>:`):
+    let binary_bare = "cli/crates/craft-review/src/bare_slug_planted.rs";
+    let binary_src =
+        "pub const A: &str = \"rust-fintech\";\npub const B: &str = \"Nix: nixos.\";\n";
+    assert!(!crate::skills::access::may_name(binary_src));
+    put(p, binary_bare, binary_src);
+    let host_bare = "integrations/pi/bare_slug_planted.mjs";
+    let host_src =
+        "export const A = 'codebase-onboarding';\nexport const B = 'nix-review, specs.';\n";
+    assert!(!crate::skills::access::may_name(host_src));
+    put(p, host_bare, host_src);
+    append(
+        p,
+        "integrations/claude-code/agents/rust-miri.md",
+        "\nSee rust-ownership and Nix: nixos.\n",
     );
     // Relative cross-skill Markdown links from a review skill (top-level and nested subdirectory):
     append(
@@ -455,6 +476,12 @@ fn bare_developer_slugs_in_prompts_and_relative_cross_skill_links_and_nested_com
         problems(p),
         [
             format!(
+                "FAIL  {binary_bare} (the binary's non-test code) :: names the skill `nixos`, {tail}"
+            ),
+            format!(
+                "FAIL  {binary_bare} (the binary's non-test code) :: names the skill `rust-fintech`, {tail}"
+            ),
+            format!(
                 "FAIL  content/prompts/triage-validate.md :: names the skill `debugging`, {tail}"
             ),
             format!(
@@ -470,9 +497,20 @@ fn bare_developer_slugs_in_prompts_and_relative_cross_skill_links_and_nested_com
             format!(
                 "FAIL  content/prompts/triage-validate.md :: names the skill `rust-ownership`, {tail}"
             ),
+            format!("FAIL  content/prompts/triage-validate.md :: names the skill `specs`, {tail}"),
+            format!(
+                "FAIL  integrations/claude-code/agents/rust-miri.md :: names the skill `nixos`, {tail}"
+            ),
+            format!(
+                "FAIL  integrations/claude-code/agents/rust-miri.md :: names the skill `rust-ownership`, {tail}"
+            ),
             format!(
                 "FAIL  integrations/opencode/commands/nested/deep.md :: names the skill `rust-cli`, {tail}"
             ),
+            format!(
+                "FAIL  {host_bare} (shipped host code) :: names the skill `codebase-onboarding`, {tail}"
+            ),
+            format!("FAIL  {host_bare} (shipped host code) :: names the skill `specs`, {tail}"),
             format!("FAIL  skills/nix-review/SKILL.md :: names the skill `rust-web`, {tail}"),
             format!("FAIL  skills/nix-review/sub/guide.md :: names the skill `nixos`, {tail}"),
             format!("FAIL  skills/nix-review/sub/guide.md :: names the skill `rust-ml`, {tail}"),

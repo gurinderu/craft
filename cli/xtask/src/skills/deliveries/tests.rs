@@ -2,8 +2,8 @@ use std::path::Path;
 
 use super::super::refs::Refs;
 use super::named::{
-    bare_slugs, host_wrappers, linked_skills, named_in_host_skill, named_in_string, paths_in,
-    should_scan_skill,
+    bare_slugs, host_wrappers, linked_skills, named_in_agent, named_in_host_skill, named_in_string,
+    paths_in, should_scan_skill,
 };
 use super::{Marks, Named, mark_problems, named_problems, read_marks};
 
@@ -201,36 +201,39 @@ fn bare_slugs_catches_hyphenated_slash_lists_and_labeled_entries_without_prose_f
         "specs",
         "sql-review",
     ]);
-    assert_eq!(
-        bare_slugs(
+    for (input, want) in [
+        (
             "(Rust: rust-errors/rust-ownership; Nix: nix-packaging/nix-flakes/nixos/nix-dev-env; SQL: sql-review)",
-            &all
+            &[
+                "nix-dev-env",
+                "nix-flakes",
+                "nix-packaging",
+                "rust-errors",
+                "rust-ownership",
+                "sql-review",
+                "nixos",
+            ][..],
         ),
-        [
-            "nix-dev-env",
-            "nix-flakes",
-            "nix-packaging",
-            "rust-errors",
-            "rust-ownership",
-            "sql-review",
-            "nixos",
-        ]
-    );
-    assert_eq!(bare_slugs("See rust-ownership.", &all), ["rust-ownership"]);
-    assert_eq!(
-        bare_slugs("nix-review/nixos", &all),
-        ["nix-review", "nixos"]
-    );
-    assert_eq!(
-        bare_slugs("rust-testing/debugging", &all),
-        ["rust-testing", "debugging"]
-    );
-    assert_eq!(bare_slugs("(Nix: nixos;)", &all), ["nixos"]);
-    assert_eq!(bare_slugs("Nix:\tnixos)", &all), ["nixos"]);
-    assert_eq!(bare_slugs("fix_pointer = nixos", &all), ["nixos"]);
-    assert_eq!(bare_slugs("fix_pointer = specs,\n", &all), ["specs"]);
+        ("See rust-ownership.", &["rust-ownership"]),
+        ("nix-review/nixos", &["nix-review", "nixos"]),
+        ("Use nix-review/nixos.", &["nix-review", "nixos"]),
+        ("Use debugging/specs.", &["debugging", "specs"]),
+        ("Nix: nix-review / nixos;", &["nix-review", "nixos"]),
+        ("Nix: nix-review, nixos.", &["nix-review", "nixos"]),
+        ("Nix: nix-review,\tnixos;", &["nix-review", "nixos"]),
+        ("rust-testing/debugging", &["rust-testing", "debugging"]),
+        ("(Nix: nixos;)", &["nixos"]),
+        ("Nix: nixos.", &["nixos"]),
+        ("Nix:\tnixos)", &["nixos"]),
+        ("fix_pointer = nixos", &["nixos"]),
+        ("fix_pointer = specs.", &["specs"]),
+        ("fix_pointer = specs,\n", &["specs"]),
+    ] {
+        assert_eq!(bare_slugs(input, &all), want, "{input}");
+    }
     for clean in [
         "prompts/lens-briefs/nix-packaging.md",
+        "Nix: nixos.md",
         "my-rust-web rust-web-extra rust_web rust-webs xrust-web",
         "NixOS/home-manager NixOS/HM option",
         "testing/debugging root-cause debugging task",
@@ -238,9 +241,20 @@ fn bare_slugs_catches_hyphenated_slash_lists_and_labeled_entries_without_prose_f
         "Note: debugging a flaky test",
         "nixos;",
         "plain nixos mention",
+        "debugging, ;",
     ] {
         assert!(bare_slugs(clean, &all).is_empty(), "{clean}");
     }
+}
+
+#[test]
+fn named_in_agent_detects_bare_slugs_beside_paths_and_prefixes() {
+    let all = skills(&["nix-review", "nixos", "rust-ownership", "rust-web"]);
+    assert_eq!(
+        named_in_agent("See rust-ownership and Nix: nix-review, nixos.", &all),
+        ["nix-review", "rust-ownership", "nixos"]
+    );
+    assert_eq!(named_in_agent("Nix: nixos.", &all), ["nixos"]);
 }
 
 #[test]

@@ -30,8 +30,24 @@ fn only_a_test_build_compiles_what_cfg_test_or_cfg_all_with_test_stands_on() {
     }
 }
 
+fn test_skills() -> Vec<String> {
+    [
+        "nixos",
+        "review-rules",
+        "rust-cli",
+        "rust-ml",
+        "rust-ownership",
+        "rust-review",
+        "rust-web",
+        "specs",
+    ]
+    .into_iter()
+    .map(str::to_owned)
+    .collect()
+}
+
 fn texts(root: &Path) -> Vec<(String, String)> {
-    let found = literals(root).unwrap();
+    let found = literals(root, &test_skills()).unwrap();
     found
         .into_iter()
         .map(|Literal { file, text }| (file, text))
@@ -199,6 +215,8 @@ fn escaped_multiline_and_raw_strings_are_decoded_and_non_matching_literals_ignor
         "pub const UNI: &str = \"see \\u{60}rust-web\\u{00_60}\";\n",
         "pub const BYTES: &[u8] = b\"\\x80\\x60rust-ml\\x60\";\n",
         "pub const CSTR: &core::ffi::CStr = c\"\\xFF\\u{00_60}rust-cli\\u{00_60}\";\n",
+        "pub const BARE: &str = \"rust-ownership\";\n",
+        "pub const LABELED: &str = \"Nix: nixos.\";\n",
         "pub const PLAIN: &str = \"nothing interesting here\";\n",
     );
     assert!(
@@ -245,6 +263,14 @@ fn escaped_multiline_and_raw_strings_are_decoded_and_non_matching_literals_ignor
                 "\u{FFFD}`rust-cli`".to_owned()
             ),
             (
+                "cli/bin/craft/src/escaped_only.rs".to_owned(),
+                "rust-ownership".to_owned()
+            ),
+            (
+                "cli/bin/craft/src/escaped_only.rs".to_owned(),
+                "Nix: nixos.".to_owned()
+            ),
+            (
                 "cli/bin/craft/src/main.rs".to_owned(),
                 "load the rust-ml skill".to_owned()
             ),
@@ -272,18 +298,18 @@ fn escaped_multiline_and_raw_strings_are_decoded_and_non_matching_literals_ignor
 fn a_root_that_is_gone_or_holds_no_crate_is_a_misconfiguration_not_a_pass() {
     let d = dir();
     put(d.path(), "cli/bin/craft/src/main.rs", "fn main() {}\n");
-    let gone = literals(d.path()).unwrap_err();
+    let gone = literals(d.path(), &[]).unwrap_err();
     assert!(gone.starts_with("cli/crates/: cannot be read: "), "{gone}");
     put(d.path(), "cli/crates/empty/Cargo.toml", "");
     assert_eq!(
-        literals(d.path()).unwrap_err(),
+        literals(d.path(), &[]).unwrap_err(),
         "cli/crates/: no crate sources found — nothing was checked (this is a misconfiguration, not a pass)"
     );
 }
 
 #[test]
 fn the_checkouts_strings_hold_the_review_rules_directory_and_no_test_file() {
-    let found = literals(&crate::root()).unwrap();
+    let found = literals(&crate::root(), &test_skills()).unwrap();
     assert!(
         found
             .iter()

@@ -4,8 +4,15 @@ use super::super::named::named_in_string;
 use super::{ROOTS, Script, scripts};
 use crate::scratch::{dir, put};
 
+fn test_skills() -> Vec<String> {
+    ["memory", "nixos", "rust-ownership", "rust-web"]
+        .into_iter()
+        .map(str::to_owned)
+        .collect()
+}
+
 fn files(root: &Path) -> Vec<String> {
-    scripts(root)
+    scripts(root, &test_skills())
         .unwrap()
         .into_iter()
         .map(|Script { file, .. }| file)
@@ -34,6 +41,11 @@ fn a_shipped_script_is_read_and_a_test_a_fixture_a_config_a_package_or_a_link_is
         "const s = 'craft-developer:x';\n",
     );
     put(p, "integrations/shared/quoted.ts", "const s = '`x`';\n");
+    put(
+        p,
+        "integrations/shared/bare-slug.mjs",
+        "const s = 'rust-ownership';\n",
+    );
     put(p, "integrations/shared/b.test.mjs", skill);
     put(p, "integrations/shared/fixtures/c.mjs", skill);
     put(p, "integrations/shared/config/d.mjs", skill);
@@ -56,6 +68,7 @@ fn a_shipped_script_is_read_and_a_test_a_fixture_a_config_a_package_or_a_link_is
             "integrations/opencode/plugin/a.ts",
             "integrations/pi/a.ts",
             "integrations/shared/a.ts",
+            "integrations/shared/bare-slug.mjs",
             "integrations/shared/deep/b.mjs",
             "integrations/shared/prefixed.mjs",
             "integrations/shared/quoted.ts",
@@ -70,12 +83,12 @@ fn a_root_with_no_script_or_none_at_all_is_a_misconfiguration_not_a_pass() {
     std::fs::remove_file(p.join("integrations/pi/a.ts")).unwrap();
     put(p, "integrations/pi/README.md", "the memory skill\n");
     assert_eq!(
-        scripts(p).unwrap_err(),
+        scripts(p, &[]).unwrap_err(),
         "integrations/pi/: no scripts found — nothing was checked (this is a misconfiguration, not a pass)"
     );
     std::fs::remove_dir_all(p.join("integrations/pi")).unwrap();
     assert!(
-        scripts(p)
+        scripts(p, &[])
             .unwrap_err()
             .starts_with("integrations/pi/: cannot be read: ")
     );
@@ -85,7 +98,7 @@ fn a_root_with_no_script_or_none_at_all_is_a_misconfiguration_not_a_pass() {
 fn this_checkout_s_host_scripts_name_the_review_s_skills_and_no_built_engine_is_read() {
     let root = crate::root();
     let skills = ["review-init", "addressing-findings"].map(str::to_owned);
-    let found = scripts(&root).unwrap();
+    let found = scripts(&root, &skills).unwrap();
     let named = |file: &str| -> Vec<String> {
         found
             .iter()
