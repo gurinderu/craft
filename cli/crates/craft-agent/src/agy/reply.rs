@@ -506,7 +506,7 @@ fn usage_handles_agy_1_5_32_uncached_input_thinking_and_multiturn_cache_read() {
 }
 
 #[test]
-fn benign_missing_read_allows_only_missing_path_read_errors() {
+fn benign_read_error_allows_only_recoverable_read_tool_errors() {
     for (name, message) in [
         ("read_file", "file does not exist"),
         ("read_file", "  File does not exist\n"),
@@ -517,7 +517,7 @@ fn benign_missing_read_allows_only_missing_path_read_errors() {
             "name": name,
             "error": {"type": "TOOL_ERROR", "message": message}
         });
-        assert!(benign_missing_read(&info), "{name}: {message}");
+        assert!(benign_read_error(&info), "{name}: {message}");
     }
     for info in [
         serde_json::json!({
@@ -544,7 +544,7 @@ fn benign_missing_read_allows_only_missing_path_read_errors() {
             "error": {"type": "TOOL_ERROR", "message": "file does not exist"}
         }),
     ] {
-        assert!(!benign_missing_read(&info), "{info}");
+        assert!(!benign_read_error(&info), "{info}");
     }
 }
 
@@ -644,7 +644,57 @@ fn refusal(line: &str, subject: bool) -> bool {
     (negated && granted) || (subject && pending)
 }
 
-fn benign_missing_read(info: &Value) -> bool {
+fn permission_denial_message(message: &str) -> bool {
+    let lower = message.to_ascii_lowercase();
+    lower.contains("permission check failed")
+        || lower.contains("user denied permission")
+        || lower.contains("permission denied")
+}
+
+fn permission_denial_type(kind: &str) -> bool {
+    let lower = kind.to_ascii_lowercase();
+    lower.contains("permission") || lower.contains("denied") || lower.contains("approval")
+}
+
+fn permission_tool_error(info: &Value) -> bool {
+    match info.get("error") {
+        Some(Value::Object(error)) => {
+            error
+                .get("type")
+                .and_then(Value::as_str)
+                .is_some_and(permission_denial_type)
+                || error
+                    .get("message")
+                    .and_then(Value::as_str)
+                    .is_some_and(permission_denial_message)
+        }
+        Some(Value::String(message)) => permission_denial_message(message),
+        _ => false,
+    }
+}
+
+fn benign_read_message(msg: &str) -> bool {
+    if msg.contains(['\n', '\r']) || permission_denial_message(msg) {
+        return false;
+    }
+    matches!(
+        msg,
+        "file does not exist"
+            | "directory does not exist"
+            | "no such file or directory"
+            | "path is a directory, not a file"
+    ) || msg
+        .strip_prefix("declaring permissions: failed to parse path:")
+        .and_then(|rest| rest.strip_suffix("must be an absolute path: path is not absolute"))
+        .is_some()
+        || msg.starts_with("invalid line range: ")
+        || msg.starts_with("invalid startline ")
+        || msg.starts_with("invalid endline ")
+        || msg.starts_with("invalid byteoffset: ")
+        || msg.starts_with("invalid byteoffset ")
+}
+
+fn benign_read_error(info: &Value) -> bool {
     let Some("read_file" | "view_file" | "list_dir") = info.get("name").and_then(Value::as_str)
     else {
         return false;
@@ -658,10 +708,7 @@ fn benign_missing_read(info: &Value) -> bool {
     let Some(message) = error.get("message").and_then(Value::as_str) else {
         return false;
     };
-    matches!(
-        message.trim().to_ascii_lowercase().as_str(),
-        "file does not exist" | "directory does not exist" | "no such file or directory"
-    )
+    benign_read_message(&message.trim().to_ascii_lowercase())
 }
 
 fn tool_error(info: &Value) -> String {
@@ -679,6 +726,7 @@ fn tool_error(info: &Value) -> String {
 struct Stream {
     result: Option<Value>,
     failure: Option<&'static str>,
+    permission_denied: bool,
     tool_error: Option<String>,
 }
 
@@ -706,9 +754,12 @@ impl Stream {
             {
                 if let Some(info) = event.pointer("/step_update/tool_info")
                     && info.get("error").is_some_and(|e| !e.is_null())
-                    && !benign_missing_read(info)
                 {
-                    self.tool_error.get_or_insert_with(|| tool_error(info));
+                    if permission_tool_error(info) {
+                        self.permission_denied = true;
+                    } else if !benign_read_error(info) {
+                        self.tool_error.get_or_insert_with(|| tool_error(info));
+                    }
                 }
             }
             _ => self.failure = Some("unexpected agy event"),
@@ -756,15 +807,12 @@ pub(super) fn read(output: &Output, shaped: bool) -> Result<AgentReply, AgentErr
         .get("response")
         .and_then(Value::as_str)
         .filter(|s| !s.trim().is_empty());
-    let failure = stream
-        .tool_error
-        .as_deref()
-        .or_else(|| has_denied_actions(&result).then_some(APPROVAL))
-        .or_else(|| {
-            diagnostic_lines(&stderr)
-                .any(|line| line.is_none_or(notice))
-                .then_some(APPROVAL)
-        })
+    let approval = stream.permission_denied
+        || has_denied_actions(&result)
+        || diagnostic_lines(&stderr).any(|line| line.is_none_or(notice));
+    let failure = approval
+        .then_some(APPROVAL)
+        .or(stream.tool_error.as_deref())
         .or(stream.failure)
         .or_else(|| (shaped && structured.is_none()).then_some("agy gave no structured object"))
         .or_else(|| (!shaped && text.is_none()).then_some("agy gave no response"));
@@ -787,3 +835,7 @@ pub(super) fn read(output: &Output, shaped: bool) -> Result<AgentReply, AgentErr
         identity: None,
     })
 }
+
+#[cfg(test)]
+#[path = "reply_tests.rs"]
+mod tests;
