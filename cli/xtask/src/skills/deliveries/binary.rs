@@ -14,7 +14,7 @@ use tree_sitter::{Node, Parser, Tree};
 use super::super::access::may_name;
 
 mod modules;
-pub(crate) mod unescape;
+mod unescape;
 use modules::{test_files, under_any};
 
 /// The workspace directories whose crates make up the binary.
@@ -138,7 +138,44 @@ fn parse(text: &str) -> Option<Tree> {
     parser
         .set_language(&tree_sitter_rust::LANGUAGE.into())
         .ok()?;
-    parser.parse(text, None)
+    // tree-sitter-rust's escape_sequence regex omits `_` inside `\u{...}`; replace `_` with `'0'`
+    // in a same-byte-length parse copy so string literals parse cleanly while `strings` still
+    // slices and decodes the original `text`.
+    let normalized = normalize_unicode_underscores(text);
+    parser.parse(&normalized, None)
+}
+
+fn normalize_unicode_underscores(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let bytes = text.as_bytes();
+    let mut i = 0;
+    while let Some(rel) = text.get(i..).and_then(|rest| rest.find("\\u{")) {
+        let start = i + rel + 3;
+        if let Some(head) = text.get(i..start) {
+            out.push_str(head);
+        }
+        let mut j = start;
+        while bytes
+            .get(j)
+            .is_some_and(|b| b.is_ascii_hexdigit() || *b == b'_')
+        {
+            j += 1;
+        }
+        if bytes.get(j) == Some(&b'}')
+            && let Some(body) = bytes.get(start..j)
+        {
+            for &b in body {
+                out.push(if b == b'_' { '0' } else { char::from(b) });
+            }
+            i = j;
+        } else {
+            i = start;
+        }
+    }
+    if let Some(tail) = text.get(i..) {
+        out.push_str(tail);
+    }
+    out
 }
 
 /// Every string literal under `node`, an item under a test-only attribute left out, and all of them when an inner

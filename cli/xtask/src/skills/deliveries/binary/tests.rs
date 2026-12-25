@@ -135,13 +135,25 @@ fn unescape_decodes_rust_escapes_continuations_and_raw_strings() {
     // Rust Reference STRING_CONTINUE skips only space, tab, LF and CR — never form feed (\x0C).
     assert_eq!(unescape::quoted("\"a\\\n\x0Cb\""), "a\x0Cb");
     assert_eq!(
-        unescape::quoted(r#""\n\r\t\\\0\'\" \x60\x73\u{60}\u{00_60}\u{000060}""#),
-        "\n\r\t\\\0'\" `s```"
+        unescape::quoted(r#""\n\r\t\\\0\'\" \x60\x73\x7F\u{60}\u{00_60}\u{60_}\u{000060}""#),
+        "\n\r\t\\\0'\" `s\x7f````"
+    );
+    assert_eq!(
+        unescape::quoted(r#"b"\x80\x60rust-web\x60""#),
+        "\u{FFFD}`rust-web`"
+    );
+    assert_eq!(
+        unescape::quoted(r#"c"\xFF\x60specs\x60""#),
+        "\u{FFFD}`specs`"
     );
     assert_eq!(unescape::raw(r#"r"skills/rust-web""#), "skills/rust-web");
     assert_eq!(
-        unescape::raw("r#\"see \"skills/rust-cli\"\"#"),
-        r#"see "skills/rust-cli""#
+        unescape::raw(r#"r"skills/rust-web\n\x60""#),
+        r"skills/rust-web\n\x60"
+    );
+    assert_eq!(
+        unescape::raw("r#\"see \"skills/rust-cli\"\\t\\u{60}\"#"),
+        r#"see "skills/rust-cli"\t\u{60}"#
     );
     assert_eq!(unescape::raw("r##\"plain\"##"), "plain");
 }
@@ -152,8 +164,13 @@ fn unescape_preserves_malformed_escapes_without_panicking() {
         (r#""\x""#, r"\x"),
         (r#""\x6""#, r"\x6"),
         (r#""\xZZ""#, r"\xZZ"),
+        (r#""\x80""#, r"\x80"),
+        (r#""\xFF""#, r"\xFF"),
         (r#""\uX""#, r"\uX"),
         (r#""\u{}""#, r"\u{}"),
+        (r#""\u{+60}""#, r"\u{+60}"),
+        (r#""\u{_60}""#, r"\u{_60}"),
+        (r#""\u{60g}""#, r"\u{60g}"),
         (r#""\u{60""#, r"\u{60"),
         (r#""\u{0000060}""#, r"\u{0000060}"),
         (r#""\u{D800}""#, r"\u{D800}"),
@@ -165,46 +182,71 @@ fn unescape_preserves_malformed_escapes_without_panicking() {
         assert_eq!(unescape::quoted(input), want, "{input}");
     }
     assert_eq!(unescape::raw("r\""), "r\"");
+    assert_eq!(
+        super::normalize_unicode_underscores(r#""\u{00_60}" "\u{00_60" "\u{00_60g}" "plain""#),
+        r#""\u{00060}" "\u{00_60" "\u{00_60g}" "plain""#
+    );
 }
 
 #[test]
 fn escaped_multiline_and_raw_strings_are_decoded_and_non_matching_literals_ignored() {
     let d = dir();
     let p = d.path();
-    // File has no bare `skill`, backtick, or `craft:` in raw source — only decoded forms match.
+    // Separate file with ZERO bare `skill`, backtick, or `craft:` in raw source so a raw-source
+    // `may_name` pre-filter would skip it entirely.
+    let escaped_only = concat!(
+        "pub const HEX: &str = \"see \\x60specs\\x60\";\n",
+        "pub const UNI: &str = \"see \\u{60}rust-web\\u{00_60}\";\n",
+        "pub const BYTES: &[u8] = b\"\\x80\\x60rust-ml\\x60\";\n",
+        "pub const CSTR: &core::ffi::CStr = c\"\\xFF\\u{00_60}rust-cli\\u{00_60}\";\n",
+        "pub const PLAIN: &str = \"nothing interesting here\";\n",
+    );
+    assert!(
+        !crate::skills::access::may_name(escaped_only),
+        "fixture must not trigger raw-source may_name"
+    );
+    put(p, "cli/bin/craft/src/escaped_only.rs", escaped_only);
     put(
         p,
         "cli/bin/craft/src/main.rs",
         concat!(
             "pub const CONT: &str = \"load the rust-ml \\\n    skill\";\n",
-            "pub const HEX: &str = \"see \\x60specs\\x60\";\n",
-            "pub const UNI: &str = \"see \\u{60}rust-web\\u{60}\";\n",
             "pub const QUOTED: &str = \"say \\\"the rust-cli skill\\\"\";\n",
-            "pub const PLAIN: &str = \"nothing interesting here\";\n",
         ),
     );
+    // Raw strings carry backslashes so routing raw_string_literal through unescape::quoted fails.
     put(
         p,
         "cli/crates/one/src/lib.rs",
         concat!(
-            "pub const RAW: &str = r#\"load `rust-ml` from skills/rust-ml\"#;\n",
-            "pub const OTHER: &str = r\"just text\";\n",
+            "pub const RAW: &str = r#\"skills/rust-ml\\n\\x60\"#;\n",
+            "pub const BRAW: &[u8] = br#\"skills/rust-web\\t\"#;\n",
+            "pub const CRAW: &core::ffi::CStr = cr#\"skills/rust-cli\\\\\"#;\n",
+            "pub const OTHER: &str = r\"just\\ntext\";\n",
         ),
     );
     assert_eq!(
         texts(p),
         [
             (
-                "cli/bin/craft/src/main.rs".to_owned(),
-                "load the rust-ml skill".to_owned()
-            ),
-            (
-                "cli/bin/craft/src/main.rs".to_owned(),
+                "cli/bin/craft/src/escaped_only.rs".to_owned(),
                 "see `specs`".to_owned()
             ),
             (
-                "cli/bin/craft/src/main.rs".to_owned(),
+                "cli/bin/craft/src/escaped_only.rs".to_owned(),
                 "see `rust-web`".to_owned()
+            ),
+            (
+                "cli/bin/craft/src/escaped_only.rs".to_owned(),
+                "\u{FFFD}`rust-ml`".to_owned()
+            ),
+            (
+                "cli/bin/craft/src/escaped_only.rs".to_owned(),
+                "\u{FFFD}`rust-cli`".to_owned()
+            ),
+            (
+                "cli/bin/craft/src/main.rs".to_owned(),
+                "load the rust-ml skill".to_owned()
             ),
             (
                 "cli/bin/craft/src/main.rs".to_owned(),
@@ -212,7 +254,15 @@ fn escaped_multiline_and_raw_strings_are_decoded_and_non_matching_literals_ignor
             ),
             (
                 "cli/crates/one/src/lib.rs".to_owned(),
-                "load `rust-ml` from skills/rust-ml".to_owned()
+                r"skills/rust-ml\n\x60".to_owned()
+            ),
+            (
+                "cli/crates/one/src/lib.rs".to_owned(),
+                r"skills/rust-web\t".to_owned()
+            ),
+            (
+                "cli/crates/one/src/lib.rs".to_owned(),
+                r"skills/rust-cli\\".to_owned()
             ),
         ]
     );

@@ -68,7 +68,13 @@ fn a_skill_a_prompt_a_profile_or_an_agent_loads_marked_developer_only_is_refused
         problems(p),
         [
             format!(
+                "FAIL  cli/crates/craft-review/src/rubric_inline.rs (the binary's non-test code) :: names the skill `rust-navigation`, {tail}"
+            ),
+            format!(
                 "FAIL  content/prompts/audit-dimension-rust-contracts.md :: names the skill `rust-errors`, {tail}"
+            ),
+            format!(
+                "FAIL  content/prompts/triage-validate.md :: names the skill `rust-errors`, {tail}"
             ),
             format!(
                 "FAIL  integrations/claude-code/agents/rust-reviewer.md :: names the skill `rust-navigation`, {tail}"
@@ -284,15 +290,22 @@ fn a_host_root_that_is_gone_or_holds_no_script_is_a_misconfiguration_not_a_pass(
 fn escaped_and_multiline_binary_strings_naming_developer_skills_are_refused() {
     let root = copy_of(&SHIPPED);
     let p = root.path();
-    let planted = "cli/crates/craft-review/src/escaped_planted.rs";
+    // Separate file with no bare `skill`, backtick, or `craft:` in raw source so a raw-source
+    // pre-filter would miss it.
+    let escaped_only = "cli/crates/craft-review/src/escaped_only_planted.rs";
+    let escaped_src = concat!(
+        "pub const B: &str = \"see \\x60specs\\x60\";\n",
+        "pub const C: &str = \"see \\u{00_60}rust-web\\u{00_60}\";\n",
+    );
+    assert!(!crate::skills::access::may_name(escaped_src));
+    put(p, escaped_only, escaped_src);
+    let multiline_raw = "cli/crates/craft-review/src/multiline_raw_planted.rs";
     put(
         p,
-        planted,
+        multiline_raw,
         concat!(
             "pub const A: &str = \"load the rust-ml \\\n    skill\";\n",
-            "pub const B: &str = \"see \\x60specs\\x60\";\n",
-            "pub const C: &str = \"see \\u{60}rust-web\\u{60}\";\n",
-            "pub const D: &str = r#\"skills/rust-cli/SKILL.md\"#;\n",
+            "pub const D: &str = r#\"skills/rust-cli/SKILL.md\\n\"#;\n",
         ),
     );
     let tail = "which only the developer delivery carries — a skill the review loads by name is marked review or both in skills/deliveries.json";
@@ -300,17 +313,169 @@ fn escaped_and_multiline_binary_strings_naming_developer_skills_are_refused() {
         problems(p),
         [
             format!(
-                "FAIL  {planted} (the binary's non-test code) :: names the skill `rust-cli`, {tail}"
+                "FAIL  {escaped_only} (the binary's non-test code) :: names the skill `rust-web`, {tail}"
             ),
             format!(
-                "FAIL  {planted} (the binary's non-test code) :: names the skill `rust-ml`, {tail}"
+                "FAIL  {escaped_only} (the binary's non-test code) :: names the skill `specs`, {tail}"
             ),
             format!(
-                "FAIL  {planted} (the binary's non-test code) :: names the skill `rust-web`, {tail}"
+                "FAIL  {multiline_raw} (the binary's non-test code) :: names the skill `rust-cli`, {tail}"
             ),
             format!(
-                "FAIL  {planted} (the binary's non-test code) :: names the skill `specs`, {tail}"
+                "FAIL  {multiline_raw} (the binary's non-test code) :: names the skill `rust-ml`, {tail}"
             ),
+        ]
+    );
+}
+
+#[test]
+fn missing_agy_files_and_empty_host_command_or_skill_dirs_are_refused() {
+    let root = copy_of(&SHIPPED);
+    let p = root.path();
+    fs::remove_file(p.join("integrations/agy/launch.md")).unwrap();
+    fs::remove_file(p.join("integrations/agy/package.sh")).unwrap();
+    fs::remove_file(p.join("integrations/agy/run.sh")).unwrap();
+    let cmds = p.join("integrations/opencode/commands");
+    fs::remove_dir_all(&cmds).unwrap();
+    fs::create_dir_all(&cmds).unwrap();
+    fs::remove_dir_all(p.join("integrations/agy/skills")).unwrap();
+    let pi_skills = p.join("integrations/pi/skills");
+    fs::remove_dir_all(&pi_skills).unwrap();
+    fs::create_dir_all(&pi_skills).unwrap();
+    let got = problems(p);
+    assert!(
+        got.iter()
+            .any(|l| l.starts_with("FAIL  integrations/agy/launch.md :: cannot be read: ")),
+        "{got:?}"
+    );
+    assert!(
+        got.iter()
+            .any(|l| l.starts_with("FAIL  integrations/agy/package.sh :: cannot be read: ")),
+        "{got:?}"
+    );
+    assert!(
+        got.iter()
+            .any(|l| l.starts_with("FAIL  integrations/agy/run.sh :: cannot be read: ")),
+        "{got:?}"
+    );
+    assert!(
+        got.iter()
+            .any(|l| l.starts_with("FAIL  integrations/agy/skills/ :: cannot be read: ")),
+        "{got:?}"
+    );
+    assert!(
+        got.iter().any(|l| {
+            l == "FAIL  integrations/opencode/commands/ :: no files found — nothing was checked (this is a misconfiguration, not a pass)"
+        }),
+        "{got:?}"
+    );
+    assert!(
+        got.iter().any(|l| {
+            l == "FAIL  integrations/pi/skills/ :: no files found — nothing was checked (this is a misconfiguration, not a pass)"
+        }),
+        "{got:?}"
+    );
+}
+
+#[test]
+fn host_wrapper_filtering_and_per_host_scoping_reject_non_wrappers_and_cross_host_wrappers() {
+    let root = copy_of(&SHIPPED);
+    let p = root.path();
+    // Wrapper unique to agy: referencing it inside agy is allowed, inside pi is refused.
+    put(
+        p,
+        "integrations/agy/skills/only-in-agy/SKILL.md",
+        "Agy wrapper.\n",
+    );
+    append(
+        p,
+        "integrations/agy/skills/craft-review/SKILL.md",
+        "\nSee `$root/skills/only-in-agy/SKILL.md`.\n",
+    );
+    append(
+        p,
+        "integrations/pi/skills/craft/SKILL.md",
+        "\nSee `$root/skills/only-in-agy/SKILL.md`.\n",
+    );
+    // Non-wrapper directory (no SKILL.md) under agy: referencing it is refused even inside agy.
+    put(
+        p,
+        "integrations/agy/skills/not-a-wrapper/notes.md",
+        "Just notes.\n",
+    );
+    append(
+        p,
+        "integrations/agy/skills/craft-review/SKILL.md",
+        "\nSee `$root/skills/not-a-wrapper/notes.md`.\n",
+    );
+    let tail = "which no delivery marks — a skill the review loads by name is marked review or both in skills/deliveries.json";
+    assert_eq!(
+        problems(p),
+        [
+            format!(
+                "FAIL  integrations/agy/skills/craft-review/SKILL.md :: names the skill `not-a-wrapper`, {tail}"
+            ),
+            format!(
+                "FAIL  integrations/pi/skills/craft/SKILL.md :: names the skill `only-in-agy`, {tail}"
+            ),
+        ]
+    );
+}
+
+#[test]
+fn bare_developer_slugs_in_prompts_and_relative_cross_skill_links_and_nested_commands_are_refused()
+{
+    let root = copy_of(&SHIPPED);
+    let p = root.path();
+    // Bare hyphenated slug, slash-separated single-word slug, and labeled single-word slug in a prompt:
+    append(
+        p,
+        "content/prompts/triage-validate.md",
+        "\n(Rust: rust-errors/rust-ownership; Nix: nix-packaging/nix-flakes/nixos/nix-dev-env; Extra: debugging;)\n",
+    );
+    // Relative cross-skill Markdown links from a review skill (top-level and nested subdirectory):
+    append(
+        p,
+        "skills/nix-review/SKILL.md",
+        "\nSee [guide](../rust-web/SKILL.md).\n",
+    );
+    put(
+        p,
+        "skills/nix-review/sub/guide.md",
+        "See [os](../../nixos/SKILL.md) and [deep](../../rust-ml/SKILL.md#sec).\n",
+    );
+    // Nested OpenCode command file (recursive md_files scan):
+    put(
+        p,
+        "integrations/opencode/commands/nested/deep.md",
+        "See `rust-cli`.\n",
+    );
+    let tail = "which only the developer delivery carries — a skill the review loads by name is marked review or both in skills/deliveries.json";
+    assert_eq!(
+        problems(p),
+        [
+            format!(
+                "FAIL  content/prompts/triage-validate.md :: names the skill `debugging`, {tail}"
+            ),
+            format!(
+                "FAIL  content/prompts/triage-validate.md :: names the skill `nix-dev-env`, {tail}"
+            ),
+            format!(
+                "FAIL  content/prompts/triage-validate.md :: names the skill `nix-flakes`, {tail}"
+            ),
+            format!(
+                "FAIL  content/prompts/triage-validate.md :: names the skill `nix-packaging`, {tail}"
+            ),
+            format!("FAIL  content/prompts/triage-validate.md :: names the skill `nixos`, {tail}"),
+            format!(
+                "FAIL  content/prompts/triage-validate.md :: names the skill `rust-ownership`, {tail}"
+            ),
+            format!(
+                "FAIL  integrations/opencode/commands/nested/deep.md :: names the skill `rust-cli`, {tail}"
+            ),
+            format!("FAIL  skills/nix-review/SKILL.md :: names the skill `rust-web`, {tail}"),
+            format!("FAIL  skills/nix-review/sub/guide.md :: names the skill `nixos`, {tail}"),
+            format!("FAIL  skills/nix-review/sub/guide.md :: names the skill `rust-ml`, {tail}"),
         ]
     );
 }

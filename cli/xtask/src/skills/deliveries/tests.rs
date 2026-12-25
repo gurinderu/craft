@@ -1,4 +1,10 @@
-use super::named::{named_in_host_skill, named_in_string, paths_in, should_scan_skill};
+use std::path::Path;
+
+use super::super::refs::Refs;
+use super::named::{
+    bare_slugs, host_wrappers, linked_skills, named_in_host_skill, named_in_string, paths_in,
+    should_scan_skill,
+};
 use super::{Marks, Named, mark_problems, named_problems, read_marks};
 
 fn skills(names: &[&str]) -> Vec<String> {
@@ -163,5 +169,109 @@ fn host_wrapper_self_paths_are_ignored_unless_the_name_is_a_shared_skill() {
     assert_eq!(
         named_in_host_skill(text, &all, &wrappers),
         ["craft", "memory", "rust-web", "missing"]
+    );
+}
+
+#[test]
+fn host_wrappers_keeps_only_direct_subdirs_with_skill_md() {
+    let files = skills(&[
+        "craft-review/SKILL.md",
+        "craft-review/extra.md",
+        "not-a-wrapper/notes.md",
+        "README.md",
+        "nested/sub/SKILL.md",
+        "craft/SKILL.md",
+    ]);
+    assert_eq!(host_wrappers(&files), ["craft-review", "craft"]);
+}
+
+#[test]
+fn bare_slugs_catches_hyphenated_slash_lists_and_labeled_entries_without_prose_false_positives() {
+    let all = skills(&[
+        "debugging",
+        "nix-dev-env",
+        "nix-flakes",
+        "nix-packaging",
+        "nix-review",
+        "nixos",
+        "rust-errors",
+        "rust-ownership",
+        "rust-testing",
+        "rust-web",
+        "specs",
+        "sql-review",
+    ]);
+    assert_eq!(
+        bare_slugs(
+            "(Rust: rust-errors/rust-ownership; Nix: nix-packaging/nix-flakes/nixos/nix-dev-env; SQL: sql-review)",
+            &all
+        ),
+        [
+            "nix-dev-env",
+            "nix-flakes",
+            "nix-packaging",
+            "rust-errors",
+            "rust-ownership",
+            "sql-review",
+            "nixos",
+        ]
+    );
+    assert_eq!(bare_slugs("See rust-ownership.", &all), ["rust-ownership"]);
+    assert_eq!(
+        bare_slugs("nix-review/nixos", &all),
+        ["nix-review", "nixos"]
+    );
+    assert_eq!(
+        bare_slugs("rust-testing/debugging", &all),
+        ["rust-testing", "debugging"]
+    );
+    assert_eq!(bare_slugs("(Nix: nixos;)", &all), ["nixos"]);
+    assert_eq!(bare_slugs("Nix:\tnixos)", &all), ["nixos"]);
+    assert_eq!(bare_slugs("fix_pointer = nixos", &all), ["nixos"]);
+    assert_eq!(bare_slugs("fix_pointer = specs,\n", &all), ["specs"]);
+    for clean in [
+        "prompts/lens-briefs/nix-packaging.md",
+        "my-rust-web rust-web-extra rust_web rust-webs xrust-web",
+        "NixOS/home-manager NixOS/HM option",
+        "testing/debugging root-cause debugging task",
+        "gRPC or OpenAPI specs vendored",
+        "Note: debugging a flaky test",
+        "nixos;",
+        "plain nixos mention",
+    ] {
+        assert!(bare_slugs(clean, &all).is_empty(), "{clean}");
+    }
+}
+
+#[test]
+fn linked_skills_resolves_relative_cross_skill_markdown_links_and_dedups() {
+    let refs = Refs::new().unwrap();
+    let all = skills(&["nix-review", "nixos", "rust-web"]);
+    assert_eq!(
+        linked_skills(
+            &refs,
+            Path::new("skills/nix-review/SKILL.md"),
+            "See [guide](../rust-web/SKILL.md), [again](../rust-web/other.md#sec), [os](../nixos/SKILL.md), [readme](../../README.md), [other](../../other/rust-web/SKILL.md), [idx](../README.md), [unk](../unknown/SKILL.md), [url](https://example.com/skills/rust-web/SKILL.md).",
+            &all
+        ),
+        ["nixos", "rust-web"]
+    );
+    assert_eq!(
+        linked_skills(
+            &refs,
+            Path::new("skills/nix-review/sub/guide.md"),
+            "See [deep](../../rust-web/SKILL.md).",
+            &all
+        ),
+        ["rust-web"]
+    );
+    assert_eq!(
+        linked_skills(
+            &refs,
+            Path::new("integrations/agy/skills/craft-review/SKILL.md"),
+            "See [shared](../../../../skills/rust-web/SKILL.md).",
+            &all
+        ),
+        ["rust-web"]
     );
 }

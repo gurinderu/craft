@@ -17,12 +17,13 @@ pub fn raw(lit: &str) -> String {
     inner(lit).unwrap_or(lit).to_owned()
 }
 
-/// Decodes a regular Rust string literal (`"..."`), unescaping Rust escape sequences and
-/// collapsing `\`-newline string continuations per the Rust Reference.
+/// Decodes a regular, byte, or C Rust string literal (`"..."`, `b"..."`, `c"..."`), unescaping
+/// Rust escape sequences and collapsing `\`-newline string continuations per the Rust Reference.
 pub fn quoted(lit: &str) -> String {
     let Some(body) = inner(lit) else {
         return lit.to_owned();
     };
+    let allow_high_hex = lit.starts_with("b\"") || lit.starts_with("c\"");
     let mut out = String::with_capacity(body.len());
     let mut chars = body.chars().peekable();
     while let Some(c) = chars.next() {
@@ -30,12 +31,12 @@ pub fn quoted(lit: &str) -> String {
             out.push(c);
             continue;
         }
-        decode_escape(&mut chars, &mut out);
+        decode_escape(&mut chars, &mut out, allow_high_hex);
     }
     out
 }
 
-fn decode_escape(chars: &mut Peekable<Chars<'_>>, out: &mut String) {
+fn decode_escape(chars: &mut Peekable<Chars<'_>>, out: &mut String, allow_high_hex: bool) {
     match chars.next() {
         Some('n') => out.push('\n'),
         Some('r') => out.push('\r'),
@@ -49,7 +50,7 @@ fn decode_escape(chars: &mut Peekable<Chars<'_>>, out: &mut String) {
             chars.next();
             skip_continuation_ws(chars);
         }
-        Some('x') => decode_hex_byte(chars, out),
+        Some('x') => decode_hex_byte(chars, out, allow_high_hex),
         Some('u') => decode_unicode(chars, out),
         Some(other) => {
             out.push('\\');
@@ -69,7 +70,7 @@ fn skip_continuation_ws(chars: &mut Peekable<Chars<'_>>) {
     }
 }
 
-fn decode_hex_byte(chars: &mut Peekable<Chars<'_>>, out: &mut String) {
+fn decode_hex_byte(chars: &mut Peekable<Chars<'_>>, out: &mut String, allow_high_hex: bool) {
     let Some(h1) = chars.next() else {
         out.push_str("\\x");
         return;
@@ -80,14 +81,20 @@ fn decode_hex_byte(chars: &mut Peekable<Chars<'_>>, out: &mut String) {
         return;
     };
     if let (Some(d1), Some(d2)) = (h1.to_digit(16), h2.to_digit(16))
-        && let Some(ch) = char::from_u32(d1 * 16 + d2)
+        && let Ok(byte) = u8::try_from(d1 * 16 + d2)
     {
-        out.push(ch);
-    } else {
-        out.push_str("\\x");
-        out.push(h1);
-        out.push(h2);
+        if byte <= 0x7f {
+            out.push(char::from(byte));
+            return;
+        }
+        if allow_high_hex {
+            out.push(char::REPLACEMENT_CHARACTER);
+            return;
+        }
     }
+    out.push_str("\\x");
+    out.push(h1);
+    out.push(h2);
 }
 
 fn decode_unicode(chars: &mut Peekable<Chars<'_>>, out: &mut String) {
@@ -110,6 +117,8 @@ fn decode_unicode(chars: &mut Peekable<Chars<'_>>, out: &mut String) {
         }
     }
     if closed
+        && raw.starts_with(|c: char| c.is_ascii_hexdigit())
+        && raw.chars().all(|c| c.is_ascii_hexdigit() || c == '_')
         && hex.len() <= 6
         && let Some(ch) = u32::from_str_radix(&hex, 16).ok().and_then(char::from_u32)
     {
