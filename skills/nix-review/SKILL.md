@@ -135,20 +135,20 @@ Best-effort: skip if there are no external-input changes.
 
 ## Step 2 — Severity checklist
 
-Review the diff against these tiers. This skill owns only the review *process*; cite the owning
-skill for each fix. Each item has a stable ID in the [rules.md](rules.md) catalog — cite it in a
-finding (e.g. `INJ-001`) so the finding is addressable and dedup-able; novel issues without a
-catalog ID are still welcome. The tiers are defaults: every finding names its harm, and the harm
-cap of the `review-rules` skill (`severity.md`) bounds its severity — read that skill alongside this
-one for severity, finding classes and the search sweeps.
+Review the diff against these tiers. Each item has a stable ID in the [rules.md](rules.md)
+catalog — cite it in a finding (e.g. `INJ-001`) so the finding is addressable and dedup-able;
+novel issues without a catalog ID are still welcome. The tiers are defaults: every finding names
+its harm, and the harm cap of the `review-rules` skill (`severity.md`) bounds its severity — read
+that skill alongside this one for severity, finding classes and the search sweeps.
 
-- Purity / reproducibility → `nix-packaging`, `nix-flakes`
-- Command injection / untrusted interpolation → `nix-packaging`
-- Packaging correctness (hashes, meta) → `nix-packaging`
-- Dev-env config (`allowUnfree`, overlays) → `nix-dev-env`
-- NixOS / HM modules (secrets, options) → `nixos`
-- Maintainability (deadnix, statix, anti-idioms) → `nix-dev-env`
-- Flake input management → `nix-flakes`
+Areas covered:
+- Purity and reproducibility (fixed-output hashes, pure eval, pinned flake inputs)
+- Command injection and untrusted interpolation in build phases or shell scripts
+- Packaging correctness (dependency hashes, builder hooks, `meta`)
+- Dev-env configuration (`allowUnfree` propagation, overlays, dev shells)
+- NixOS / Home Manager modules (typed options, defaults, runtime secret management)
+- Maintainability (`deadnix`, `statix`, avoiding needless `rec`/`with`)
+- Flake input management (`flake.lock` pins, `follows`, IFD avoidance)
 
 ### CRITICAL — block on sight
 
@@ -202,17 +202,17 @@ one for severity, finding classes and the search sweeps.
 The workflow fans the rubric out into independent lenses, each reviewing ONE slice blind to the
 others (higher recall than one broad pass):
 
-| Lens | Slice | Owning skill for the fix |
+| Lens | Slice | Fix area |
 |---|---|---|
-| purity | impure builtins, missing hashes, channel paths | `nix-packaging` |
-| reproducibility | IFD, unpinned inputs, `--impure` reliance | `nix-flakes` |
-| injection | untrusted interpolation in build/shell scripts | `nix-packaging` |
-| packaging | hash correctness, meta completeness | `nix-packaging` |
-| dev-env | allowUnfree propagation, overlays, shell config | `nix-dev-env` |
-| modules | NixOS/HM option types, defaults, secrets management | `nixos` |
-| maintainability | deadnix, statix, needless rec/with, structural simplification | `nix-dev-env` |
-| dependencies | stale/floating inputs, version-specific misuse | `nix-flakes` |
-| intent | does the change do what the brief/spec says? | `specs` |
+| purity | impure builtins, missing hashes, channel paths | Nix packaging & pure derivations |
+| reproducibility | IFD, unpinned inputs, `--impure` reliance | Nix flake pinning & evaluation |
+| injection | untrusted interpolation in build/shell scripts | Nix packaging & shell quoting |
+| packaging | hash correctness, meta completeness | Nix packaging conventions |
+| dev-env | allowUnfree propagation, overlays, shell config | Nix dev-shell & overlay config |
+| modules | NixOS/HM option types, defaults, secrets management | NixOS / Home Manager modules |
+| maintainability | deadnix, statix, needless rec/with, structural simplification | Nix lint hygiene & idioms |
+| dependencies | stale/floating inputs, version-specific misuse | Nix flake input management |
+| intent | does the change do what the brief/spec says? | specification / brief alignment |
 
 ## Confidence tiers — surface, don't censor
 
@@ -309,8 +309,6 @@ gate). A red one is proof the command fails.
 
 ## Boundaries
 
-- *How* to package a derivation correctly → `nix-packaging` (this rubric only flags that it's wrong).
-- *How* to manage flake inputs / lock files → `nix-flakes`.
-- *How* to configure a dev shell → `nix-dev-env`.
-- *How* to write NixOS/HM modules or manage secrets → `nixos`.
-- This skill judges; it does not rewrite. Propose the fix, let the author apply it.
+- This rubric flags defects in derivations, flake inputs and lock files, dev shells, and
+  NixOS/Home Manager modules (including secret management); it does not author or rewrite them.
+- Propose the fix direction and cite the rule ID; let the author apply the change.

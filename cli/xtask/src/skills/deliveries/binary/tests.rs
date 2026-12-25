@@ -1,5 +1,6 @@
 use std::path::Path;
 
+use super::unescape;
 use super::{Literal, literals, test_only};
 use crate::scratch::{dir, put};
 
@@ -103,19 +104,115 @@ fn the_strings_are_the_non_test_code_of_each_crate_and_no_test_code_or_comment()
         [
             (
                 "cli/bin/craft/src/main.rs".to_owned(),
-                "\"skills/shipped\"".to_owned()
+                "skills/shipped".to_owned()
             ),
             (
                 "cli/bin/craft/src/run.rs".to_owned(),
-                "\"skills/{}/the rust-review skill\"".to_owned()
+                "skills/{}/the rust-review skill".to_owned()
             ),
             (
                 "cli/crates/one/src/kept.rs".to_owned(),
-                "\"Load the rust-review Skill.\"".to_owned()
+                "Load the rust-review Skill.".to_owned()
             ),
             (
                 "cli/crates/one/src/lib.rs".to_owned(),
-                "\"skills/review-rules\"".to_owned()
+                "skills/review-rules".to_owned()
+            ),
+        ]
+    );
+}
+
+#[test]
+fn unescape_decodes_rust_escapes_continuations_and_raw_strings() {
+    assert_eq!(
+        unescape::quoted("\"load the rust-ml \\\n    skill\""),
+        "load the rust-ml skill"
+    );
+    assert_eq!(
+        unescape::quoted("\"load the rust-ml \\\r\n\t \n  skill\""),
+        "load the rust-ml skill"
+    );
+    // Rust Reference STRING_CONTINUE skips only space, tab, LF and CR — never form feed (\x0C).
+    assert_eq!(unescape::quoted("\"a\\\n\x0Cb\""), "a\x0Cb");
+    assert_eq!(
+        unescape::quoted(r#""\n\r\t\\\0\'\" \x60\x73\u{60}\u{00_60}\u{000060}""#),
+        "\n\r\t\\\0'\" `s```"
+    );
+    assert_eq!(unescape::raw(r#"r"skills/rust-web""#), "skills/rust-web");
+    assert_eq!(
+        unescape::raw("r#\"see \"skills/rust-cli\"\"#"),
+        r#"see "skills/rust-cli""#
+    );
+    assert_eq!(unescape::raw("r##\"plain\"##"), "plain");
+}
+
+#[test]
+fn unescape_preserves_malformed_escapes_without_panicking() {
+    for (input, want) in [
+        (r#""\x""#, r"\x"),
+        (r#""\x6""#, r"\x6"),
+        (r#""\xZZ""#, r"\xZZ"),
+        (r#""\uX""#, r"\uX"),
+        (r#""\u{}""#, r"\u{}"),
+        (r#""\u{60""#, r"\u{60"),
+        (r#""\u{0000060}""#, r"\u{0000060}"),
+        (r#""\u{D800}""#, r"\u{D800}"),
+        (r#""\z""#, r"\z"),
+        ("\"a\\\rX\"", "a\\\rX"),
+        ("\"\\", "\"\\"),
+        ("\"a\\\"", "a\\"),
+    ] {
+        assert_eq!(unescape::quoted(input), want, "{input}");
+    }
+    assert_eq!(unescape::raw("r\""), "r\"");
+}
+
+#[test]
+fn escaped_multiline_and_raw_strings_are_decoded_and_non_matching_literals_ignored() {
+    let d = dir();
+    let p = d.path();
+    // File has no bare `skill`, backtick, or `craft:` in raw source — only decoded forms match.
+    put(
+        p,
+        "cli/bin/craft/src/main.rs",
+        concat!(
+            "pub const CONT: &str = \"load the rust-ml \\\n    skill\";\n",
+            "pub const HEX: &str = \"see \\x60specs\\x60\";\n",
+            "pub const UNI: &str = \"see \\u{60}rust-web\\u{60}\";\n",
+            "pub const QUOTED: &str = \"say \\\"the rust-cli skill\\\"\";\n",
+            "pub const PLAIN: &str = \"nothing interesting here\";\n",
+        ),
+    );
+    put(
+        p,
+        "cli/crates/one/src/lib.rs",
+        concat!(
+            "pub const RAW: &str = r#\"load `rust-ml` from skills/rust-ml\"#;\n",
+            "pub const OTHER: &str = r\"just text\";\n",
+        ),
+    );
+    assert_eq!(
+        texts(p),
+        [
+            (
+                "cli/bin/craft/src/main.rs".to_owned(),
+                "load the rust-ml skill".to_owned()
+            ),
+            (
+                "cli/bin/craft/src/main.rs".to_owned(),
+                "see `specs`".to_owned()
+            ),
+            (
+                "cli/bin/craft/src/main.rs".to_owned(),
+                "see `rust-web`".to_owned()
+            ),
+            (
+                "cli/bin/craft/src/main.rs".to_owned(),
+                "say \"the rust-cli skill\"".to_owned()
+            ),
+            (
+                "cli/crates/one/src/lib.rs".to_owned(),
+                "load `rust-ml` from skills/rust-ml".to_owned()
             ),
         ]
     );
@@ -141,7 +238,7 @@ fn the_checkouts_strings_hold_the_review_rules_directory_and_no_test_file() {
         found
             .iter()
             .any(|l| l.file == "cli/crates/craft-review/src/prompts.rs"
-                && l.text == "\"skills/review-rules\""),
+                && l.text == "skills/review-rules"),
         "{found:?}"
     );
     let tests: Vec<&Literal> = found

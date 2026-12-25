@@ -14,6 +14,7 @@ use tree_sitter::{Node, Parser, Tree};
 use super::super::access::may_name;
 
 mod modules;
+pub(crate) mod unescape;
 use modules::{test_files, under_any};
 
 /// The workspace directories whose crates make up the binary.
@@ -22,7 +23,7 @@ pub const ROOTS: [&str; 2] = ["cli/bin", "cli/crates"];
 /// A `cfg` attribute, spaces removed, with what it holds.
 static CFG: LazyLock<Option<Regex>> = LazyLock::new(|| Regex::new(r"^#!?\[cfg\((.*)\)\]$").ok());
 
-/// One string literal, as written, with the file it is in, relative to the checkout.
+/// One decoded string literal, with the file it is in, relative to the checkout.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Literal {
     pub file: String,
@@ -75,7 +76,7 @@ pub fn literals(root: &Path) -> Result<Vec<Literal>, String> {
     let only_tests = test_files(&texts);
     let mut out = Vec::new();
     for (file, text) in &texts {
-        if !may_name(text) || under_any(file, &only_tests) {
+        if under_any(file, &only_tests) {
             continue;
         }
         let rel = file
@@ -158,7 +159,8 @@ fn strings(node: Node<'_>, src: &str, out: &mut Vec<String>) {
             "attribute_item" => skip |= test_only(text(child)),
             "line_comment" | "block_comment" => {}
             _ if std::mem::take(&mut skip) => {}
-            "string_literal" | "raw_string_literal" => out.push(text(child).to_owned()),
+            "string_literal" => out.push(unescape::quoted(text(child))),
+            "raw_string_literal" => out.push(unescape::raw(text(child))),
             _ => strings(child, src, out),
         }
     }

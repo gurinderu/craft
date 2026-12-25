@@ -1,4 +1,4 @@
-use super::named::{named_in_string, paths_in};
+use super::named::{named_in_host_skill, named_in_string, paths_in, should_scan_skill};
 use super::{Marks, Named, mark_problems, named_problems, read_marks};
 
 fn skills(names: &[&str]) -> Vec<String> {
@@ -138,4 +138,30 @@ fn a_string_names_a_skill_as_an_agent_body_does_by_its_prefix_or_backticked_in_a
     );
     assert_eq!(named_in_string("`see \\`specs\\` first`", &all), ["specs"]);
     assert!(named_in_string("the craft:rust-webs skill", &all).is_empty());
+}
+
+#[test]
+fn skill_body_scanning_covers_review_and_persistent_both_and_skips_deferred_rust_topics_and_developer()
+ {
+    let (m, form) = read_marks(
+        r#"{"review": ["rust-review"], "both": ["refactoring", "rust-errors", "rust-navigation"], "developer": ["rust-web"]}"#,
+    );
+    assert!(form.is_empty(), "{form:?}");
+    assert!(should_scan_skill("rust-review", &m));
+    assert!(should_scan_skill("refactoring", &m));
+    assert!(should_scan_skill("rust-navigation", &m));
+    assert!(!should_scan_skill("rust-errors", &m));
+    assert!(!should_scan_skill("rust-web", &m));
+    assert!(!should_scan_skill("unmarked", &m));
+}
+
+#[test]
+fn host_wrapper_self_paths_are_ignored_unless_the_name_is_a_shared_skill() {
+    let all = skills(&["craft", "memory", "rust-web"]);
+    let wrappers = skills(&["craft", "craft-review", "rust-web"]);
+    let text = "Read `$root/skills/craft-review/SKILL.md`, `skills/craft/SKILL.md`, `skills/memory/SKILL.md`, `skills/rust-web/SKILL.md`, `skills/missing/SKILL.md`.";
+    assert_eq!(
+        named_in_host_skill(text, &all, &wrappers),
+        ["craft", "memory", "rust-web", "missing"]
+    );
 }

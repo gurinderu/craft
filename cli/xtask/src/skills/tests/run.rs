@@ -35,11 +35,12 @@ pub(super) fn copy_of(dirs: &[&str]) -> TempDir {
     root
 }
 
-pub(super) const SHIPPED: [&str; 15] = [
+pub(super) const SHIPPED: [&str; 16] = [
     "skills",
     "content/prompts",
     "cli/bin",
     "cli/crates",
+    "integrations/agy",
     "integrations/opencode/agents",
     "integrations/opencode/skills",
     "integrations/opencode/commands",
@@ -88,6 +89,21 @@ pub(super) fn deliveries_for(root: &Path, skills: &[&str]) -> usize {
     }
     put(root, "content/prompts/lens.md", "Judge the change.\n");
     put(root, "integrations/opencode/agents/a.md", "An agent.\n");
+    put(root, "integrations/opencode/commands/a.md", "A command.\n");
+    put(root, "integrations/agy/launch.md", "Launch craft.\n");
+    put(root, "integrations/agy/package.sh", "#!/bin/sh\n");
+    put(root, "integrations/agy/run.sh", "#!/bin/sh\n");
+    put(
+        root,
+        "integrations/agy/skills/craft-review/SKILL.md",
+        "Set root from `$root/skills/craft-review/SKILL.md`.\n",
+    );
+    put(
+        root,
+        "integrations/opencode/skills/craft/SKILL.md",
+        "Entry.\n",
+    );
+    put(root, "integrations/pi/skills/craft/SKILL.md", "Entry.\n");
     named.len()
 }
 

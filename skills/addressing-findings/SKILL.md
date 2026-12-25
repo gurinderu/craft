@@ -237,7 +237,7 @@ Validate each finding against the code (pinned to the ref it was generated again
 | `accept` | real, in scope | into the plan |
 | `reject` | wrong / not a real problem | ledger + drafted pushback + a decision in `memory` |
 | `defer` | valid but out of scope now | ledger (stays deferred across runs) + an open question in `memory`; not this PR's → also an issue |
-| `needs-decision` | valid but needs a product/spec call, **or** has no resolvable location | → `specs` |
+| `needs-decision` | valid but needs a product/spec call, **or** has no resolvable location | open question in `memory` for a product/spec call |
 | `conflict` | contradicts another finding, or goes against a record in memory | surfaced for a human; never silently pick one |
 
 **Locationless findings** (file- or PR-level comments) get an explicit lane: resolve a concrete
@@ -491,9 +491,9 @@ Reading PR threads, and drafting/posting/resolving replies (only after explicit 
 
 ## Boundaries
 
-- *How* to fix a specific problem → topic skills (`rust-errors`, `rust-ownership`,
-  `rust-concurrency`, `rust-security`, …).
+- *How* to fix a specific problem → topic skills (`rust-errors`, `rust-concurrency`,
+  `rust-security`, …) and the language's ownership, borrowing, and domain conventions.
 - *How* to write the missing test → `rust-testing`.
-- Findings needing product/spec input → `specs`.
+- Findings needing product/spec input → product/spec decision (open question in `memory`).
 - This skill does **not** rewrite for the reviewer and does **not** duplicate the `rust-review`
   rubric or its proof table — it cites them.

@@ -122,7 +122,7 @@ pub fn check(scan: &Scan<'_>, report: &mut Report) {
     let (marks, form) = read_marks(&text);
     report.fail(MARKS, form);
     report.fail(MARKS, mark_problems(&marks, scan.skills));
-    let all = named::all(scan, report);
+    let all = named::all(scan, &marks, report);
     for (place, problem) in named_problems(&marks, &all) {
         report.fail(&place, [problem]);
     }
