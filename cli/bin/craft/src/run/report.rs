@@ -1,7 +1,8 @@
 //! The answer `craft review run` prints, as the review's other drivers print it (integrations/shared/cli-review-verdict.mjs):
 //! a `## Verdict` block whose first line is the verdict, marked with its glyph, then where the report
 //! is, what publishing on the PR did, how the run ran weaker than asked, its stop and how to resume
-//! it; the report's memory part verbatim; and a `## Findings` list, one line each. A parent reads
+//! it; a `## Not run` section when `notRun` is non-empty; the report's memory part verbatim; and a
+//! `## Findings` list, one line each. A parent reads
 //! the stop by `stopped: usage limit reached (<text>)` (realm @nick/craft, nodes #298, #453), and
 //! the pace's give-up on the request rate by `stopped: <its text>` (node #889).
 
@@ -124,7 +125,21 @@ fn strings(v: Option<&Value>) -> Vec<String> {
     })
 }
 
-/// The finished run: its verdict line, where its report is, and its findings.
+/// What did not run, as a `## Not run` section; empty when `step["notRun"]` has nothing to name.
+fn not_run_section(step: &Value) -> String {
+    let rows: Vec<String> = strings(step.get("notRun"))
+        .into_iter()
+        .map(|n| one_line(&n))
+        .filter(|n| !n.is_empty())
+        .map(|n| format!("- {n}"))
+        .collect();
+    if rows.is_empty() {
+        return String::new();
+    }
+    format!("## Not run\n\n{}\n\n", rows.join("\n"))
+}
+
+/// The finished run: its verdict line, where its report is, what did not run, and its findings.
 pub(crate) fn finished_answer(step: &Value, again: &str) -> String {
     let run = text(step, "run");
     // The verdict line carries what the gate's tools and the stop said: plain on the terminal.
@@ -154,6 +169,7 @@ pub(crate) fn finished_answer(step: &Value, again: &str) -> String {
     if step.get("stopped").is_some_and(Value::is_object) {
         rest.push(resume_hint(again));
     }
+    let not_run = not_run_section(step);
     // The memory part ends with the tool finding titles, which keep their words verbatim: plain
     // here, line by line, as the triage's and the audit's answers are.
     let memory = craft_review::plain::block(text(step, "memorySections").js_trim());
@@ -163,7 +179,7 @@ pub(crate) fn finished_answer(step: &Value, again: &str) -> String {
         format!("{memory}\n\n")
     };
     format!(
-        "{}\n\n{memory}{}",
+        "{}\n\n{not_run}{memory}{}",
         block(line, &rest),
         super::findings::list(step)
     )
