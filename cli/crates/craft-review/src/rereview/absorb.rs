@@ -64,12 +64,24 @@ impl Tracked {
     }
 }
 
+/// Whether `host` is at least as verifiable as `finding` at both full and light depths, so
+/// collapsing `finding` onto `host` can neither drop a verifiable defect via
+/// [`super::clear_unverified`] nor hide it from [`super::take_unjudged`].
+fn route_covers(host: &Value, finding: &Value) -> bool {
+    [false, true].into_iter().all(|light| {
+        crate::verify::route_in(finding, light) == crate::verify::Route::Skip
+            || crate::verify::route_in(host, light) != crate::verify::Route::Skip
+    })
+}
+
 /// The unverified prior an unverified finding repeats, as `markTrackedUnverified` collapses one
 /// ("an unchecked site does not gain a row per round"): a judged host is never one, since it can
 /// resolve and leave the ledger with the site. Nor is one its author set aside, whose word would
 /// then hold a finding they never saw: the key is a file and a rule, which another defect shares.
-/// When multiple unverified priors match, prefers an exact title match, then the one closest to
-/// `f`'s line (ties broken by prior index).
+/// Nor is one strictly less verifiable than `f` ([`route_covers`]), so a verifiable finding whose
+/// verifier failed never collapses onto a plain-Low or light-skipped host. When multiple
+/// unverified priors match, prefers an exact title match, then the one closest to `f`'s line
+/// (ties broken by prior index).
 fn tracker(chain: &Chain, f: &Value) -> Landing {
     let line = f.get("line").and_then(Value::as_i64);
     let title = field(f, "title");
@@ -78,9 +90,11 @@ fn tracker(chain: &Chain, f: &Value) -> Landing {
         .iter()
         .enumerate()
         .filter(|(_, p)| {
+            let pf = p.row.finding();
             p.fate == Fate::Unverified
                 && !p.row.author_set_aside()
-                && ledger::repeats(f, &p.row.finding(), p.located)
+                && route_covers(&pf, f)
+                && ledger::repeats(f, &pf, p.located)
         })
         .min_by_key(|(i, p)| {
             let title_miss = u8::from(p.row.title != title);

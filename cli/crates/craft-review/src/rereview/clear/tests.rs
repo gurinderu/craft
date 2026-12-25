@@ -385,6 +385,80 @@ fn routed_skip_is_stamped_by_settle_run_and_stripped_by_take_unjudged_and_absorb
 }
 
 #[test]
+fn tracker_never_collapses_verifiable_finding_onto_less_verifiable_prior() {
+    let profiles = Profile::all().unwrap();
+    let entries = vec![entry("rust", "errors", &["src/lib.rs"], true)];
+
+    // 1. Plain Low prior (line 10) + failure-path outage Low prior (line 50) sharing `(src/lib.rs,
+    // ERR-003)`: re-reported outage Low at line 20 (closer to line 10!) MUST track onto the
+    // verifiable outage Low prior (index 1) and strip its `routedSkip`, NOT onto the plain Low!
+    let mut plain = prior("src/lib.rs", "Low", "errors", Fate::Unverified);
+    plain.row.line = 10;
+    plain.row.rule_id = "ERR-003".into();
+    plain.row.title = "plain error remark".into();
+    plain
+        .row
+        .kept
+        .insert(crate::verify::ROUTED_SKIP.into(), json!(true));
+    let mut outage = prior("src/lib.rs", "Low", "errors", Fate::Unverified);
+    outage.row.line = 50;
+    outage.row.rule_id = "ERR-003".into();
+    outage.row.title = "outage error path".into();
+    outage.row.kept.insert("harmLevel".into(), json!("outage"));
+    outage
+        .row
+        .kept
+        .insert(crate::verify::ROUTED_SKIP.into(), json!(true));
+
+    let mut run = run_with(vec![plain.clone(), outage.clone()], entries.clone());
+    let mut settled = vec![json!({
+        "file": "src/lib.rs", "line": 20, "ruleId": "ERR-003", "title": "outage error path still broken",
+        "severity": "Low", "tier": "unverified", "source": "errors", "harmLevel": "outage"
+    })];
+    drop(absorb_tracked(&mut run.chain, &mut settled));
+    assert!(run.chain.priors[1].row.why.contains("still broken"));
+    assert!(!run.chain.priors[0].row.why.contains("still broken"));
+    assert!(
+        !run.chain.priors[1]
+            .row
+            .kept
+            .contains_key(crate::verify::ROUTED_SKIP)
+    );
+    assert_eq!(settled[0]["ledgerDupOfUnverifiedPrior"], json!(true));
+
+    // 2. When only a plain Low prior exists, a failed-verifier High finding at the same
+    // `(file, ruleId)` keeps its OWN row (`LEDGER_DUP` absent) rather than collapsing onto it.
+    let mut run_high = run_with(vec![plain], entries.clone());
+    let mut high_failed = vec![json!({
+        "file": "src/lib.rs", "line": 10, "ruleId": "ERR-003", "title": "real high bug",
+        "severity": "High", "tier": "unverified", "source": "errors"
+    })];
+    let (_, tracked) = absorb_tracked(&mut run_high.chain, &mut high_failed);
+    assert!(high_failed[0].get("ledgerDupOfUnverifiedPrior").is_none());
+    clear_unverified(&mut run_high, &profiles, &tracked);
+    let rows = ledger(&run_high.chain, &high_failed);
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0].severity, "High");
+
+    // 3. A failed-verifier High finding (verifiable at light depth too) does NOT collapse onto a
+    // full-only verifiable Low prior (`outage`), keeping its own High row for light `take_unjudged`.
+    let mut run_light_v = run_with(vec![outage], entries);
+    let mut high_over_outage = vec![json!({
+        "file": "src/lib.rs", "line": 50, "ruleId": "ERR-003", "title": "escalated to high",
+        "severity": "High", "tier": "unverified", "source": "errors"
+    })];
+    drop(absorb_tracked(
+        &mut run_light_v.chain,
+        &mut high_over_outage,
+    ));
+    assert!(
+        high_over_outage[0]
+            .get("ledgerDupOfUnverifiedPrior")
+            .is_none()
+    );
+}
+
+#[test]
 fn finish_restores_cleared_priors_when_run_ends_incomplete() {
     let dir = crate::gate::tests::private_tmp::tempdir().unwrap();
     let mut run = run_with(

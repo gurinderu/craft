@@ -514,7 +514,7 @@ fn unverified_low_prior_stays_carried_on_narrowed_post_incomplete_rescan() {
 }
 
 #[test]
-fn light_rescan_never_drops_full_depth_verifiable_prior_and_full_rescan_clears_light_skipped_low() {
+fn unmarked_full_depth_verifiable_prior_survives_both_light_and_full_rescans() {
     let repo = repo_with_agents_md();
     let runs = tempfile::tempdir().unwrap();
 
