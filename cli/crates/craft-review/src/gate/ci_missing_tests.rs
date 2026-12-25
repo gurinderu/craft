@@ -592,17 +592,19 @@ esac"#,
 #[cfg(unix)]
 #[test]
 fn devshell_failure_consults_ci_but_timeout_and_cancel_do_not() {
+    fn flake_world(check_runs: &[(&str, &str, &str)]) -> World {
+        let w = world(&runs(check_runs), FMT_GREEN);
+        std::fs::write(w.repo.path().join("flake.nix"), "{ }\n").unwrap();
+        git(w.repo.path(), &["add", "flake.nix"]);
+        git(w.repo.path(), &["commit", "-qm", "flake"]);
+        w
+    }
+
     // A genuinely broken dev shell (exit 1) consults CI and blocks on red CI.
-    let broken = world(
-        &runs(&[
-            ("clippy", "completed", "failure"),
-            ("tests", "completed", "success"),
-        ]),
-        FMT_GREEN,
-    );
-    std::fs::write(broken.repo.path().join("flake.nix"), "{ }\n").unwrap();
-    git(broken.repo.path(), &["add", "flake.nix"]);
-    git(broken.repo.path(), &["commit", "-qm", "flake"]);
+    let broken = flake_world(&[
+        ("clippy", "completed", "failure"),
+        ("tests", "completed", "success"),
+    ]);
     tool(
         broken.tools.path(),
         "nix",
@@ -615,17 +617,13 @@ esac"#,
     assert_eq!(t.status, Status::Fail, "{t:?}");
     assert_eq!(gate.exit().unwrap().verdict, "Block");
 
-    // A dev shell whose entry times out must not consult CI.
-    let timed = world(
-        &runs(&[
-            ("clippy", "completed", "failure"),
-            ("tests", "completed", "failure"),
-        ]),
-        FMT_GREEN,
-    );
-    std::fs::write(timed.repo.path().join("flake.nix"), "{ }\n").unwrap();
-    git(timed.repo.path(), &["add", "flake.nix"]);
-    git(timed.repo.path(), &["commit", "-qm", "flake"]);
+    // A dev shell whose entry times out at ENTRY_MAX (1s in test) while 29s of gate budget still
+    // remain (can_start() == true) must not consult CI — reverting rust.rs's `acc.unbuilt = unbuilt`
+    // or devshell's `fault_unbuilt` would consult red CI and fail this test.
+    let timed = flake_world(&[
+        ("clippy", "completed", "failure"),
+        ("tests", "completed", "failure"),
+    ]);
     tool(
         timed.tools.path(),
         "nix",
@@ -636,21 +634,15 @@ esac"#,
 esac"#
         ),
     );
-    let (_, t) = gated_with(&timed, Duration::from_secs(2), Cancel::default());
+    let (_, t) = gated_with(&timed, Duration::from_secs(30), Cancel::default());
     assert!(t.provenance.contains(": timed out"), "{t:?}");
     assert_ci_not_consulted(&timed, &t);
 
     // A dev shell whose entry is cancelled after eval succeeds must not consult CI.
-    let cancelled = world(
-        &runs(&[
-            ("clippy", "completed", "failure"),
-            ("tests", "completed", "failure"),
-        ]),
-        FMT_GREEN,
-    );
-    std::fs::write(cancelled.repo.path().join("flake.nix"), "{ }\n").unwrap();
-    git(cancelled.repo.path(), &["add", "flake.nix"]);
-    git(cancelled.repo.path(), &["commit", "-qm", "flake"]);
+    let cancelled = flake_world(&[
+        ("clippy", "completed", "failure"),
+        ("tests", "completed", "failure"),
+    ]);
     let marker = cancelled.tools.path().join("in-develop");
     tool(
         cancelled.tools.path(),
@@ -679,4 +671,123 @@ esac"#,
         "{t:?}"
     );
     assert_ci_not_consulted(&cancelled, &t);
+}
+
+#[cfg(unix)]
+#[test]
+fn devshell_probe_and_sysroot_timeouts_with_remaining_budget_do_not_consult_ci() {
+    fn flake_world() -> World {
+        let w = world(
+            &runs(&[
+                ("clippy", "completed", "failure"),
+                ("tests", "completed", "failure"),
+            ]),
+            FMT_GREEN,
+        );
+        std::fs::write(w.repo.path().join("flake.nix"), "{ }\n").unwrap();
+        git(w.repo.path(), &["add", "flake.nix"]);
+        git(w.repo.path(), &["commit", "-qm", "flake"]);
+        w
+    }
+
+    // `nix eval .#devShells` hits PROBE_MAX (1s in test) while 29s remain and host has no cargo:
+    // must stop without falling back to host cargo or consulting red CI.
+    let probe_timed = flake_world();
+    std::fs::remove_file(probe_timed.tools.path().join("cargo")).unwrap();
+    tool(probe_timed.tools.path(), "nix", HANGS);
+    let (_, t) = gated_with(&probe_timed, Duration::from_secs(30), Cancel::default());
+    assert!(t.notes.iter().any(|n| n.contains("timed out")), "{t:?}");
+    assert_ci_not_consulted(&probe_timed, &t);
+
+    // `nix eval .#devShells` cancelled before starting: must not fall back or consult CI.
+    let probe_cancelled = flake_world();
+    std::fs::remove_file(probe_cancelled.tools.path().join("cargo")).unwrap();
+    tool(probe_cancelled.tools.path(), "nix", "echo true");
+    let cancel = Cancel::default();
+    cancel.cancel();
+    let (_, t) = gated_with(&probe_cancelled, Duration::from_secs(30), cancel);
+    assert!(
+        t.provenance.contains("`nix eval .#devShells`: stopped")
+            && !t.notes.iter().any(|n| n.contains("ran outside it")),
+        "{t:?}"
+    );
+    assert_ci_not_consulted(&probe_cancelled, &t);
+
+    // Non-cancelled unstartable `nix` still falls back outside the dev shell to host cargo.
+    let probe_broken = flake_world();
+    std::fs::write(probe_broken.tools.path().join("nix"), "not a program").unwrap();
+    tool(probe_broken.tools.path(), "cargo", "exit 0");
+    let (_, t) = gated_with(&probe_broken, Duration::from_secs(30), Cancel::default());
+    assert_eq!(t.status, Status::Pass, "{t:?}");
+    assert!(
+        t.notes.iter().any(|n| n.contains("ran outside it")),
+        "{t:?}"
+    );
+
+    // Sysroot probe (`clippy-driver --print sysroot` and `rustc --print sysroot`) hitting
+    // ENTRY_MAX (1s in test) while 29s remain must keep Fault::Ran and not consult red CI.
+    for hanging in ["clippy-driver", "rustc"] {
+        let sysroot_timed = flake_world();
+        tool(
+            sysroot_timed.tools.path(),
+            "nix",
+            &format!(
+                r#"case "$*" in
+  *" eval "*) echo true ;;
+  *" clippy --version"*) echo 'clippy 0.1.99' ;;
+  *" {hanging} --print sysroot"*) {HANGS} ;;
+  *" --print sysroot"*) echo /nix/store/r-rustc ;;
+esac"#
+            ),
+        );
+        let (_, t) = gated_with(&sysroot_timed, Duration::from_secs(30), Cancel::default());
+        assert!(t.provenance.contains(": timed out"), "{hanging}: {t:?}");
+        assert_ci_not_consulted(&sysroot_timed, &t);
+    }
+
+    // `nix eval` spends enough of a 1.5s budget that `nix develop` gets Ran::NotStarted: must not
+    // consult CI.
+    let budget_spent = flake_world();
+    tool(
+        budget_spent.tools.path(),
+        "nix",
+        r#"case "$*" in
+  *" eval "*) /bin/sleep 0.7; echo true ;;
+  *" develop "*) echo 'error: builder failed' >&2; exit 1 ;;
+esac"#,
+    );
+    let (_, t) = gated_with(
+        &budget_spent,
+        Duration::from_millis(1200),
+        Cancel::default(),
+    );
+    assert!(t.notes.iter().any(|n| n.contains("did not start")), "{t:?}");
+    assert_ci_not_consulted(&budget_spent, &t);
+}
+
+#[test]
+fn ci_git_returns_none_without_spawning_when_cancelled() {
+    let w = world(&runs(&[]), FMT_GREEN);
+    let cancel = Cancel::default();
+    cancel.cancel();
+    let run_dir = tempfile::tempdir().unwrap();
+    let runner = super::runner::Runner::new(
+        Duration::from_secs(30),
+        Some(w.tools.path().as_os_str().to_owned()),
+        run_dir.path().join("gate"),
+    )
+    .stopped_by(cancel);
+    let lines = super::lines::Lines::default();
+    let cx = super::check::Cx {
+        runner: &runner,
+        top: w.repo.path(),
+        files: &[],
+        lines: &lines,
+        profile: "rust",
+        scope: None,
+        projects: Some(w.projects.path()),
+        locked: false,
+        over: super::check::Over::Change,
+    };
+    assert_eq!(super::ci::ci_git(&cx, &["rev-parse", "HEAD"]), Ok(None));
 }

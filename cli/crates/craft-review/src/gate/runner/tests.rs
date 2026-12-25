@@ -233,25 +233,40 @@ fn unstartable_respects_cancellation_for_every_ran_variant() {
 }
 
 #[test]
-fn can_start_respects_cancellation_and_budget_thresholds() {
+fn can_start_respects_budget_thresholds() {
     let d = tempfile::tempdir().unwrap();
     let zero = Runner::new(Duration::ZERO, None, d.path().join("out"));
     assert!(zero.too_short(Duration::ZERO));
     assert!(!zero.can_start());
 
+    // Budget below 2 * START_MIN uses budget / 2 as the threshold.
     let short = Runner::new(Duration::from_millis(200), None, d.path().join("out"));
     assert!(!short.too_short(Duration::from_millis(100)));
     assert!(!short.too_short(Duration::from_millis(150)));
     assert!(short.too_short(Duration::from_millis(99)));
-    assert!(short.can_start());
 
+    // Budget above 2 * START_MIN caps the threshold at START_MIN (1s), and can_start rejects a
+    // non-zero remaining time below START_MIN.
+    let mut long = Runner::new(Duration::from_secs(30), None, d.path().join("out"));
+    assert!(!long.too_short(Duration::from_secs(1)));
+    assert!(long.too_short(Duration::from_millis(999)));
+    assert!(long.can_start());
+    long.deadline = Instant::now() + Duration::from_millis(500);
+    assert!(!long.can_start());
+}
+
+#[test]
+fn can_start_and_zero_cap_respect_cancellation() {
+    let d = tempfile::tempdir().unwrap();
     let cancel = crate::cancel::Cancel::default();
     let stopped = runner(d.path()).stopped_by(cancel.clone());
     assert!(stopped.can_start());
+    assert!(!stopped.cancel().is_cancelled());
     assert!(matches!(
         stopped.run_within(d.path(), "sh", &["-c", "true"], Duration::ZERO),
         Ran::NotStarted(_)
     ));
     cancel.cancel();
+    assert!(stopped.cancel().is_cancelled());
     assert!(!stopped.can_start());
 }

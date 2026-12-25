@@ -113,6 +113,16 @@ impl Runner {
         self.cancel.is_cancelled()
     }
 
+    /// The stop token bounding this runner's tools.
+    pub(crate) const fn cancel(&self) -> &Cancel {
+        &self.cancel
+    }
+
+    /// When this runner's budget runs out.
+    pub(crate) const fn deadline(&self) -> Instant {
+        self.deadline
+    }
+
     /// Whether `left` is too short to start a tool without cutting it at once.
     fn too_short(&self, left: Duration) -> bool {
         left.is_zero() || left < START_MIN.min(self.budget / 2)

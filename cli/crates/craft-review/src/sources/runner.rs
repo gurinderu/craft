@@ -109,6 +109,19 @@ impl Git {
         }
     }
 
+    /// Local git commands bounded by `deadline` and stopped by `cancel`: spawns nothing on
+    /// construction, never prompts, and kills its process group on stop or deadline.
+    pub(crate) fn local(cancel: Cancel, deadline: Instant) -> Self {
+        Self {
+            env: Vec::new(),
+            unset: Vec::new(),
+            timeout: GIT_TIMEOUT,
+            budget: BUDGET,
+            deadline: Some(deadline),
+            cancel,
+        }
+    }
+
     /// This git, its commands stopped once `cancel` is.
     #[must_use]
     pub fn stopped_by(&self, cancel: Cancel) -> Self {

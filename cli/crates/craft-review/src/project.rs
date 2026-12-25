@@ -227,6 +227,13 @@ pub fn project_id(common_dir: &str) -> String {
     format!("{}-{hex}", if slug.is_empty() { "repo" } else { &slug })
 }
 
+/// Where the profile of the repository whose shared git directory is `common` lives under
+/// `projects` (`~/.craft/projects`).
+#[must_use]
+pub fn profile_path_for(projects: &Path, common: &str) -> PathBuf {
+    projects.join(project_id(common)).join(FILE)
+}
+
 /// Where the profile of the repository at `cwd` lives under `projects` (`~/.craft/projects`), and
 /// that repository's shared git directory.
 ///
@@ -234,7 +241,7 @@ pub fn project_id(common_dir: &str) -> String {
 /// When `cwd` is no repository.
 pub fn profile_path(projects: &Path, cwd: &Path) -> Result<(PathBuf, String), git::GitError> {
     let common = git::common_dir(cwd)?;
-    Ok((projects.join(project_id(&common)).join(FILE), common))
+    Ok((profile_path_for(projects, &common), common))
 }
 
 /// The profile at `path`, `None` when there is none.
