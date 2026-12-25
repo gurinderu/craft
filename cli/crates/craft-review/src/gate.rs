@@ -43,6 +43,7 @@ mod ci_expr_tests;
 #[cfg(test)]
 mod ci_inform_tests;
 #[cfg(test)]
+#[cfg(unix)]
 mod ci_missing_tests;
 mod ci_read;
 #[cfg(test)]

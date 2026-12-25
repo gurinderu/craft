@@ -226,7 +226,6 @@ fn assert_ci_not_consulted(w: &World, t: &GateTrack) {
     );
 }
 
-#[cfg(unix)]
 #[test]
 fn timed_out_cargo_does_not_consult_ci() {
     let w = world(
@@ -276,7 +275,6 @@ fn cancelled_cargo_does_not_consult_ci() {
     assert_ci_not_consulted(&w, &t);
 }
 
-#[cfg(unix)]
 #[test]
 fn unstartable_cargo_consults_ci_for_green_and_red() {
     let green = world(
@@ -358,7 +356,6 @@ fn missing_cargo_on_large_workspace_audit_consults_ci_for_green_and_red() {
     assert_eq!(gate.exit().unwrap().verdict, "Block");
 }
 
-#[cfg(unix)]
 #[test]
 fn unstartable_cargo_on_large_workspace_audit_consults_ci() {
     let red = large_world(
@@ -427,7 +424,6 @@ fn cancelled_or_failed_metadata_on_large_workspace_audit_does_not_consult_ci() {
     assert_ci_not_consulted(&bad_json, &t);
 }
 
-#[cfg(unix)]
 #[test]
 fn timed_out_metadata_on_large_workspace_audit_does_not_consult_ci() {
     let w = large_world(
@@ -499,7 +495,6 @@ fn two_package_world() -> World {
     }
 }
 
-#[cfg(unix)]
 #[test]
 fn multi_package_sticky_unbuilt_does_not_consult_ci_after_timeout_or_cancel() {
     let tracks = [Track::new(
@@ -589,7 +584,6 @@ esac"#,
     assert_ci_not_consulted(&cancelled, t);
 }
 
-#[cfg(unix)]
 #[test]
 fn devshell_failure_consults_ci_but_timeout_and_cancel_do_not() {
     fn flake_world(check_runs: &[(&str, &str, &str)]) -> World {
@@ -673,7 +667,6 @@ esac"#,
     assert_ci_not_consulted(&cancelled, &t);
 }
 
-#[cfg(unix)]
 #[test]
 fn devshell_probe_and_sysroot_timeouts_with_remaining_budget_do_not_consult_ci() {
     fn flake_world() -> World {
@@ -790,4 +783,125 @@ fn ci_git_returns_none_without_spawning_when_cancelled() {
         over: super::check::Over::Change,
     };
     assert_eq!(super::ci::ci_git(&cx, &["rev-parse", "HEAD"]), Ok(None));
+}
+
+#[test]
+fn ci_git_stops_silently_on_mid_call_cancel_and_budget_expiry_and_surfaces_git_errors() {
+    let w = world(&runs(&[]), FMT_GREEN);
+    let lines = super::lines::Lines::default();
+    let run_with = |budget: Duration, cancel: Cancel, args: &[&str]| {
+        let run_dir = tempfile::tempdir().unwrap();
+        let runner = super::runner::Runner::new(
+            budget,
+            Some(w.tools.path().as_os_str().to_owned()),
+            run_dir.path().join("gate"),
+        )
+        .stopped_by(cancel);
+        let cx = super::check::Cx {
+            runner: &runner,
+            top: w.repo.path(),
+            files: &[],
+            lines: &lines,
+            profile: "rust",
+            scope: None,
+            projects: Some(w.projects.path()),
+            locked: false,
+            over: super::check::Over::Change,
+        };
+        super::ci::ci_git(&cx, args)
+    };
+
+    // Normal git failure while neither cancelled nor expired still returns Err.
+    let err = run_with(
+        Duration::from_secs(30),
+        Cancel::default(),
+        &["rev-parse", "--verify", "refs/heads/no-such-branch"],
+    )
+    .unwrap_err();
+    assert!(err.contains("git failed"), "{err}");
+
+    // Mid-call cancellation while budget remains returns Ok(None).
+    let cancel_marker = w.tools.path().join("in-git-cancel");
+    let cancel = Cancel::default();
+    let stop = cancel.clone();
+    let watch = cancel_marker.clone();
+    let waiter = std::thread::spawn(move || {
+        let deadline = std::time::Instant::now() + Duration::from_secs(15);
+        while !watch.exists() && std::time::Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        stop.cancel();
+    });
+    let alias = format!(
+        "alias.slow=!sh -c ': > \"{}\"; {HANGS}'",
+        cancel_marker.display()
+    );
+    let cancelled = run_with(Duration::from_secs(30), cancel, &["-c", &alias, "slow"]);
+    waiter.join().unwrap();
+    assert!(
+        cancel_marker.exists(),
+        "git must have started before cancel"
+    );
+    assert_eq!(cancelled, Ok(None));
+
+    // Mid-call budget expiry without cancellation returns Ok(None).
+    let expiry_marker = w.tools.path().join("in-git-expiry");
+    let alias = format!(
+        "alias.slow=!sh -c ': > \"{}\"; {HANGS}'",
+        expiry_marker.display()
+    );
+    let expired = run_with(
+        Duration::from_secs(1),
+        Cancel::default(),
+        &["-c", &alias, "slow"],
+    );
+    assert!(
+        expiry_marker.exists(),
+        "git must have started before expiry"
+    );
+    assert_eq!(expired, Ok(None));
+}
+
+#[test]
+fn from_ci_notes_gh_budget_timeout_but_stays_silent_on_gh_cancel() {
+    // When gh exhausts the gate budget, from_ci still emits its diagnostic note.
+    let timed = world(&runs(&[]), FMT_GREEN);
+    std::fs::remove_file(timed.tools.path().join("cargo")).unwrap();
+    tool(timed.tools.path(), "gh", HANGS);
+    let (_, t) = gated_with(&timed, Duration::from_secs(1), Cancel::default());
+    assert_eq!(t.status, Status::Unknown, "{t:?}");
+    assert!(
+        t.notes
+            .iter()
+            .any(|n| n.contains("CI was not read") && n.contains("time budget")),
+        "{t:?}"
+    );
+
+    // When gh is cancelled mid-call, from_ci suppresses the note.
+    let cancelled = world(&runs(&[]), FMT_GREEN);
+    std::fs::remove_file(cancelled.tools.path().join("cargo")).unwrap();
+    let marker = cancelled.tools.path().join("in-gh");
+    tool(
+        cancelled.tools.path(),
+        "gh",
+        &format!(": > '{}'; {HANGS}", marker.display()),
+    );
+    let cancel = Cancel::default();
+    let stop = cancel.clone();
+    let watch = marker.clone();
+    let waiter = std::thread::spawn(move || {
+        let deadline = std::time::Instant::now() + Duration::from_secs(15);
+        while !watch.exists() && std::time::Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        stop.cancel();
+    });
+    let (_, t) = gated_with(&cancelled, Duration::from_secs(30), cancel);
+    waiter.join().unwrap();
+    assert!(marker.exists(), "gh must have started before cancel");
+    assert_eq!(t.status, Status::Unknown, "{t:?}");
+    assert!(
+        !t.notes.iter().any(|n| n.contains("CI was not read")),
+        "cancelled gh must not emit a CI note: {t:?}"
+    );
 }

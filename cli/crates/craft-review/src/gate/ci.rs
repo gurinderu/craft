@@ -73,7 +73,7 @@ pub(super) fn from_ci(cx: &Cx<'_>, acc: &mut Acc) {
     match seen(cx.runner, cx.top, &head) {
         Ok(s) => apply(acc, &verdict(&fresh, &s), head.get(..7).unwrap_or(&head)),
         Err(why) => {
-            if cx.runner.can_start() {
+            if !cx.runner.is_cancelled() {
                 acc.notes.push(format!(
                     "CI was not read ({why}), so the build signal stays unknown"
                 ));
@@ -93,9 +93,11 @@ pub(super) fn ci_git(cx: &Cx<'_>, args: &[&str]) -> Result<Option<String>, Strin
     let mut full = Vec::with_capacity(args.len() + 2);
     full.extend(["-C", top.as_str()]);
     full.extend(args);
-    crate::sources::Git::local(cx.runner.cancel().clone(), cx.runner.deadline())
-        .run(&full)
-        .map(Some)
+    match crate::sources::Git::local(cx.runner.cancel().clone(), cx.runner.deadline()).run(&full) {
+        Ok(out) => Ok(Some(out)),
+        Err(_) if cx.runner.is_cancelled() || cx.runner.left().is_zero() => Ok(None),
+        Err(e) => Err(e),
+    }
 }
 
 /// The entries of `map` the gate may read runs for; each other is skipped and named in `acc`'s
