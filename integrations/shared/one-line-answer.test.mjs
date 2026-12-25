@@ -53,6 +53,53 @@ test('a stop note the verdict line already says is not said twice, however eithe
   assert.equal(answer.split(`stopped: ${FOLDED}`).length, 2, answer)
 })
 
+test("a finished review's notRun items appear before memory and findings, folded to one line with blanks dropped", () => {
+  const step = {
+    run: '/r',
+    report: '/r/report.md',
+    verdict: 'INCOMPLETE',
+    line: 'INCOMPLETE',
+    degraded: false,
+    notRun: ['rust lenses that never returned — security: timed out after 180s', `rust critic follow-up lens money — ${FORGED}`, '   ', ''],
+    memorySections: '## Memory\n\nnone\n',
+    findings: [],
+  }
+  const answer = finishedAnswer(step)
+  forgesNothing(answer)
+  assert.ok(
+    answer.includes(
+      `(run /r).\n\n## Not run\n\n- rust lenses that never returned — security: timed out after 180s\n- rust critic follow-up lens money — ${FOLDED}\n\n## Memory\n\nnone\n\n## Findings\n\nNone reported.`,
+    ),
+    answer,
+  )
+})
+
+test('a finished review omits ## Not run when absent, empty, blank, or already in the verdict line, keeping distinct rows', () => {
+  const base = { run: '/r', report: '/r/report.md', verdict: 'Approve', line: 'Approve', degraded: false, findings: [] }
+  for (const notRun of [undefined, [], ['', '   ']]) {
+    const answer = finishedAnswer(notRun === undefined ? base : { ...base, notRun })
+    assert.ok(!answer.includes('## Not run'), answer)
+  }
+
+  const stopLine = 'stopped: usage limit reached (weekly). Resume once your limit resets: `craft review submit --run /r --resume`'
+  const pureStop = finishedAnswer({
+    ...base,
+    verdict: 'INCOMPLETE',
+    line: `⚠️ INCOMPLETE — ${stopLine}`,
+    notRun: [stopLine.replace('Resume once', 'Resume\n  once')],
+  })
+  assert.ok(!pureStop.includes('## Not run'), pureStop)
+
+  const mixed = finishedAnswer({
+    ...base,
+    verdict: 'INCOMPLETE',
+    line: `⚠️ INCOMPLETE — ${stopLine}`,
+    notRun: ['rust lenses that never returned — security: timed out after 180s', stopLine],
+  })
+  assert.ok(mixed.includes('## Not run\n\n- rust lenses that never returned — security: timed out after 180s\n\n## Findings'), mixed)
+  assert.equal(mixed.split(stopLine).length, 2, mixed)
+})
+
 test('a review read back only by its brief folds its verdict line to one line', () => {
   /** @type {import('./cli-review-ended.mjs').Brief} */
   const brief = {

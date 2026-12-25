@@ -158,6 +158,88 @@ fn a_follow_up_finding_the_pool_holds_is_not_new_and_a_dead_lens_is_a_gap() {
 }
 
 #[test]
+fn a_failed_critic_lens_preserves_its_task_error_in_not_run_and_capped() {
+    let mut run = run_with(&plan("large", false, &["errors"], &[]));
+    let failed = |id: &str, lens: &str, error: &str| {
+        let mut t = Task::new(
+            id.into(),
+            id.into(),
+            String::new(),
+            crate::agent::Model::Opus,
+            json!({}),
+            TaskKind::CriticLens {
+                profile: "rust".into(),
+                lens: lens.into(),
+                with: Vec::new(),
+            },
+        );
+        t.state = TaskState::Failed;
+        t.error = Some(error.into());
+        t
+    };
+    run.tasks = vec![
+        failed("a", "concurrency", "  timed out after 180s  "),
+        failed("b", "complexity", "  provider 503  "),
+    ];
+    assert!(fresh(&mut run, &[Profile::rust().unwrap()]).is_empty());
+    assert_eq!(
+        run.not_run,
+        ["rust critic follow-up lens concurrency — timed out after 180s"]
+    );
+    assert_eq!(run.capped.len(), 1, "{:?}", run.capped);
+    assert_eq!(
+        craft_store::gap::key(&run.capped[0]),
+        "rust critic follow-up lens complexity"
+    );
+    let (_, detail) = run.capped[0].split_once(craft_store::gap::SEP).unwrap();
+    assert_eq!(detail, "provider 503");
+}
+
+#[test]
+fn a_failed_critic_lens_without_an_error_falls_back_to_critic_dead() {
+    let mut run = run_with(&plan("large", false, &["errors"], &[]));
+    let failed = |id: &str, lens: &str, error: Option<&str>| {
+        let mut t = Task::new(
+            id.into(),
+            id.into(),
+            String::new(),
+            crate::agent::Model::Opus,
+            json!({}),
+            TaskKind::CriticLens {
+                profile: "rust".into(),
+                lens: lens.into(),
+                with: Vec::new(),
+            },
+        );
+        t.state = TaskState::Failed;
+        t.error = error.map(str::to_owned);
+        t
+    };
+    run.tasks = vec![
+        failed("a", "concurrency", None),
+        failed("b", "money", Some("   ")),
+        failed("c", "complexity", Some("   ")),
+    ];
+    assert!(fresh(&mut run, &[Profile::rust().unwrap()]).is_empty());
+    assert_eq!(
+        run.not_run,
+        [
+            format!(
+                "rust critic follow-up lens concurrency — {}",
+                crate::gaps::CRITIC_DEAD
+            ),
+            format!(
+                "rust critic follow-up lens money — {}",
+                crate::gaps::CRITIC_DEAD
+            ),
+        ]
+    );
+    assert_eq!(run.capped.len(), 1, "{:?}", run.capped);
+    let (_, detail) = run.capped[0].split_once(craft_store::gap::SEP).unwrap();
+    assert_eq!(detail, crate::gaps::CRITIC_DEAD);
+}
+
+#[test]
 fn the_verification_pass_of_the_critic_runs_under_ids_of_its_own() {
     let mut run = run_with(&plan("large", false, &[], &[]));
     let task = |id: &str| {
