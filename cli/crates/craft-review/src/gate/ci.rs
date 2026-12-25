@@ -1,12 +1,15 @@
-//! CI as the gate's evidence when its own build is impossible (realm @nick/craft, node #482): cargo
-//! ended with no compiler error (a private registry without a token, say), so the gate reads the
-//! reviewer's CI map (node #483) and what GitHub reports for the head. CI informs, it never
-//! certifies: a green mapped check is reported and the track stays unknown; a red one fails it, a
-//! Block like a local red; a pending or absent one gives no signal. An entry one of whose files
-//! changed since it was confirmed, or whose command is no longer found in them, is skipped and the
-//! map named stale; one the workflows now refuse as `craft init --write` would — a sibling job in
-//! any workflow claims its runs, a workflow added since included — is skipped with a note. A working tree with uncommitted changes is not what CI built for its head, so
-//! CI is not read. No map, no gh, no auth or no network: the gate stays as it was, with a note.
+//! CI as the gate's evidence when its own build is impossible (realm @nick/craft, nodes #482,
+//! #487): cargo or cargo-clippy is missing or unstartable, the flake's dev shell did not enter,
+//! cargo hit a toolchain mismatch (`E0514`), or cargo ended with no compiler error (a private
+//! registry without a token, say) — never on timeout, spent budget, or cancellation — so the gate
+//! reads the reviewer's CI map (node #483) and what GitHub reports for the head. CI informs, it
+//! never certifies: a green mapped check is reported and the track stays unknown; a red one fails
+//! it, a Block like a local red; a pending or absent one gives no signal. An entry one of whose
+//! files changed since it was confirmed, or whose command is no longer found in them, is skipped
+//! and the map named stale; one the workflows now refuse as `craft init --write` would — a sibling
+//! job in any workflow claims its runs, a workflow added since included — is skipped with a note.
+//! A working tree with uncommitted changes is not what CI built for its head, so CI is not read.
+//! No map, no gh, no auth or no network: the gate stays as it was, with a note.
 
 use super::check::{Acc, Cx};
 use super::ci_read::seen;
@@ -18,6 +21,9 @@ const NO_MAP: &str = "no CI map in the review profile, so the build signal stays
 
 /// Reads CI for the head and folds it into `acc`, whose build signal is unknown.
 pub(super) fn from_ci(cx: &Cx<'_>, acc: &mut Acc) {
+    if !cx.runner.can_start() {
+        return;
+    }
     let Some(projects) = cx.projects else {
         return;
     };

@@ -6,9 +6,11 @@
 //! so (realm @nick/craft, node #898). The engine hands this to an agent only because
 //! its sandbox spawns no process; reading a project's own lint recipe, which takes judgement, is
 //! the reviewer's at `craft init`, not the gate's. CI is read only when the gate's own build is
-//! impossible (cargo ended with no compiler error), and it informs, never certifies (`gate/ci.rs`,
-//! realm @nick/craft, node #482): a red check the reviewer's CI map names for the head blocks; a
-//! green one is reported and the signal stays unknown, as it does without a map, gh or network.
+//! impossible (cargo or cargo-clippy missing or unstartable, dev shell could not enter, toolchain
+//! mismatch, or cargo ended with no compiler error — never on timeout, spent budget, or
+//! cancellation), and it informs, never certifies (`gate/ci.rs`, realm @nick/craft, nodes #482,
+//! #487): a red check the reviewer's CI map names for the head blocks; a green one is reported and
+//! the signal stays unknown, as it does without a map, gh or network.
 //! A red check this change is answerable for blocks the review before any lens; a clippy, statix
 //! or deadnix diagnostic on a line the change added, and any result of semgrep's repository rules
 //! in a changed file, is a seed finding every lens and verifier sees, carrying its `toolRule`; a

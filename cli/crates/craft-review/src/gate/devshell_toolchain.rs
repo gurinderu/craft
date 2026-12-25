@@ -46,9 +46,12 @@ pub(super) fn toolchain(cx: &Cx<'_>) -> Result<(), Fault> {
         }
         Err(e) => return Err(e),
     };
-    // The shell entered: what fails from here is its toolchain's.
-    let driver = first_line(cx, "clippy-driver", &["--print", "sysroot"]).map_err(seen)?;
-    let rustc = first_line(cx, "rustc", &["--print", "sysroot"]).map_err(seen)?;
+    // The shell entered: what fails from here is its toolchain's, except timeout, spent budget, or
+    // cancellation, which keep `Fault::Ran` so they are neither mislabelled nor sent to CI.
+    let driver = first_line(cx, "clippy-driver", &["--print", "sysroot"])
+        .map_err(|f| seen(f, cx.runner.is_cancelled()))?;
+    let rustc = first_line(cx, "rustc", &["--print", "sysroot"])
+        .map_err(|f| seen(f, cx.runner.is_cancelled()))?;
     if !driver.is_empty() && same_dir(&driver, &rustc) {
         return Ok(());
     }
@@ -61,9 +64,15 @@ pub(super) fn toolchain(cx: &Cx<'_>) -> Result<(), Fault> {
     )))
 }
 
-/// A call into the entered shell that came to nothing, as what was seen.
-fn seen(f: Fault) -> Fault {
+/// A call into the entered shell that came to nothing, as what was seen — except a timeout, spent
+/// budget, or cancellation, which keeps its `Fault::Ran`.
+pub(super) fn seen(f: Fault, cancelled: bool) -> Fault {
     match f {
+        Fault::Ran { ref ran, .. }
+            if cancelled || matches!(ran, Ran::TimedOut(_) | Ran::NotStarted(_)) =>
+        {
+            f
+        }
         Fault::Ran { cmd, ran } => Fault::NoClippy(format!("{cmd}: {}", why(&ran))),
         f @ Fault::NoClippy(_) => f,
     }

@@ -404,4 +404,279 @@ fn cancelled_or_failed_metadata_on_large_workspace_audit_does_not_consult_ci() {
     tool(failed.tools.path(), "cargo", "exit 101");
     let (_, t) = gated_whole(&failed, Duration::from_secs(30), Cancel::default());
     assert_ci_not_consulted(&failed, &t);
+
+    let not_started = large_world(
+        &runs(&[
+            ("clippy", "completed", "failure"),
+            ("tests", "completed", "failure"),
+        ]),
+        FMT_GREEN,
+    );
+    let (_, t) = gated_whole(&not_started, Duration::ZERO, Cancel::default());
+    assert_ci_not_consulted(&not_started, &t);
+
+    let bad_json = large_world(
+        &runs(&[
+            ("clippy", "completed", "failure"),
+            ("tests", "completed", "failure"),
+        ]),
+        FMT_GREEN,
+    );
+    tool(bad_json.tools.path(), "cargo", "echo not-json");
+    let (_, t) = gated_whole(&bad_json, Duration::from_secs(30), Cancel::default());
+    assert_ci_not_consulted(&bad_json, &t);
+}
+
+#[cfg(unix)]
+#[test]
+fn timed_out_metadata_on_large_workspace_audit_does_not_consult_ci() {
+    let w = large_world(
+        &runs(&[
+            ("clippy", "completed", "failure"),
+            ("tests", "completed", "failure"),
+        ]),
+        FMT_GREEN,
+    );
+    tool(w.tools.path(), "cargo", HANGS);
+    let (_, t) = gated_whole(&w, Duration::from_secs(1), Cancel::default());
+    assert_ci_not_consulted(&w, &t);
+}
+
+/// A repo with two independent Cargo packages (`a/` and `b/`), a confirmed CI map, and red CI.
+fn two_package_world() -> World {
+    let repo = tempfile::tempdir().unwrap();
+    let top = repo.path();
+    git(top, &["init", "-q", "-b", "main"]);
+    std::fs::create_dir_all(top.join(".github/workflows")).unwrap();
+    std::fs::write(top.join(WF), MAPPED).unwrap();
+    for name in ["a", "b"] {
+        let dir = top.join(name);
+        std::fs::create_dir_all(dir.join("src")).unwrap();
+        std::fs::write(
+            dir.join("Cargo.toml"),
+            format!("[package]\nname = \"{name}\"\n"),
+        )
+        .unwrap();
+        std::fs::write(dir.join("src/lib.rs"), "pub fn f() {}\n").unwrap();
+    }
+    git(top, &["add", "."]);
+    git(top, &["commit", "-qm", "init"]);
+    for name in ["a", "b"] {
+        std::fs::write(
+            top.join(name).join("src/lib.rs"),
+            "pub fn f() -> u8 { 1 }\n",
+        )
+        .unwrap();
+    }
+    git(top, &["add", "."]);
+    git(top, &["commit", "-qm", "change"]);
+    let (tools, projects) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    tool(tools.path(), "gh", GH);
+    std::fs::write(
+        tools.path().join("runs.json"),
+        runs(&[
+            ("clippy", "completed", "failure"),
+            ("tests", "completed", "failure"),
+        ]),
+    )
+    .unwrap();
+    std::fs::write(tools.path().join("status.json"), FMT_GREEN).unwrap();
+    let ci = vec![
+        entry(
+            top,
+            "clippy",
+            "clippy",
+            "cargo clippy --all-targets -- -D warnings",
+        ),
+        entry(top, "tests", "test", "cargo test --locked"),
+        entry(top, "fmt", "fmt", "cargo fmt --check"),
+    ];
+    save(projects.path(), top, ci);
+    World {
+        repo,
+        tools,
+        projects,
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn multi_package_sticky_unbuilt_does_not_consult_ci_after_timeout_or_cancel() {
+    let tracks = [Track::new(
+        "rust",
+        vec!["a/src/lib.rs".into(), "b/src/lib.rs".into()],
+    )];
+
+    // Package a exits non-zero without compiler errors (setting acc.unbuilt = true), then
+    // package b exhausts the time budget: from_ci must not run or spawn git.
+    let timed = two_package_world();
+    tool(
+        timed.tools.path(),
+        "cargo",
+        &format!(
+            r#"case "$*" in
+  *a/Cargo.toml*) echo 'error: no token' >&2; exit 101 ;;
+  *) {HANGS} ;;
+esac"#
+        ),
+    );
+    let setup = GateSetup {
+        budget: Duration::from_secs(1),
+        path: Some(timed.tools.path().as_os_str().to_owned()),
+        scope: None,
+        projects: Some(timed.projects.path().to_owned()),
+        locked: false,
+        cancel: Cancel::default(),
+    };
+    let run_dir = tempfile::tempdir().unwrap();
+    let (gate, _) = run(
+        timed.repo.path(),
+        crate::git::Since::MergeBase("HEAD~1"),
+        &tracks,
+        &setup,
+        run_dir.path(),
+    );
+    let t = &gate.tracks[0];
+    assert!(t.provenance.contains(": timed out"), "{t:?}");
+    assert_ci_not_consulted(&timed, t);
+
+    // Package a sets acc.unbuilt = true, then cancel fires while package b runs: from_ci must
+    // not run or spawn git.
+    let cancelled = two_package_world();
+    let marker = cancelled.tools.path().join("in-b");
+    tool(
+        cancelled.tools.path(),
+        "cargo",
+        &format!(
+            r#"case "$*" in
+  *a/Cargo.toml*) echo 'error: no token' >&2; exit 101 ;;
+  *) : > '{}'; {HANGS} ;;
+esac"#,
+            marker.display()
+        ),
+    );
+    let cancel = Cancel::default();
+    let stop = cancel.clone();
+    let waiter = std::thread::spawn(move || {
+        let deadline = std::time::Instant::now() + Duration::from_secs(15);
+        while !marker.exists() && std::time::Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        stop.cancel();
+    });
+    let setup = GateSetup {
+        budget: Duration::from_secs(30),
+        path: Some(cancelled.tools.path().as_os_str().to_owned()),
+        scope: None,
+        projects: Some(cancelled.projects.path().to_owned()),
+        locked: false,
+        cancel,
+    };
+    let run_dir = tempfile::tempdir().unwrap();
+    let (gate, _) = run(
+        cancelled.repo.path(),
+        crate::git::Since::MergeBase("HEAD~1"),
+        &tracks,
+        &setup,
+        run_dir.path(),
+    );
+    waiter.join().unwrap();
+    let t = &gate.tracks[0];
+    assert!(
+        t.notes.iter().any(|n| n.contains(crate::cancel::STOPPED)),
+        "{t:?}"
+    );
+    assert_ci_not_consulted(&cancelled, t);
+}
+
+#[cfg(unix)]
+#[test]
+fn devshell_failure_consults_ci_but_timeout_and_cancel_do_not() {
+    // A genuinely broken dev shell (exit 1) consults CI and blocks on red CI.
+    let broken = world(
+        &runs(&[
+            ("clippy", "completed", "failure"),
+            ("tests", "completed", "success"),
+        ]),
+        FMT_GREEN,
+    );
+    std::fs::write(broken.repo.path().join("flake.nix"), "{ }\n").unwrap();
+    git(broken.repo.path(), &["add", "flake.nix"]);
+    git(broken.repo.path(), &["commit", "-qm", "flake"]);
+    tool(
+        broken.tools.path(),
+        "nix",
+        r#"case "$*" in
+  *" eval "*) echo true ;;
+  *" develop "*) echo 'error: builder failed' >&2; exit 1 ;;
+esac"#,
+    );
+    let (gate, t) = gated(&broken);
+    assert_eq!(t.status, Status::Fail, "{t:?}");
+    assert_eq!(gate.exit().unwrap().verdict, "Block");
+
+    // A dev shell whose entry times out must not consult CI.
+    let timed = world(
+        &runs(&[
+            ("clippy", "completed", "failure"),
+            ("tests", "completed", "failure"),
+        ]),
+        FMT_GREEN,
+    );
+    std::fs::write(timed.repo.path().join("flake.nix"), "{ }\n").unwrap();
+    git(timed.repo.path(), &["add", "flake.nix"]);
+    git(timed.repo.path(), &["commit", "-qm", "flake"]);
+    tool(
+        timed.tools.path(),
+        "nix",
+        &format!(
+            r#"case "$*" in
+  *" eval "*) echo true ;;
+  *" develop "*) {HANGS} ;;
+esac"#
+        ),
+    );
+    let (_, t) = gated_with(&timed, Duration::from_secs(2), Cancel::default());
+    assert!(t.provenance.contains(": timed out"), "{t:?}");
+    assert_ci_not_consulted(&timed, &t);
+
+    // A dev shell whose entry is cancelled after eval succeeds must not consult CI.
+    let cancelled = world(
+        &runs(&[
+            ("clippy", "completed", "failure"),
+            ("tests", "completed", "failure"),
+        ]),
+        FMT_GREEN,
+    );
+    std::fs::write(cancelled.repo.path().join("flake.nix"), "{ }\n").unwrap();
+    git(cancelled.repo.path(), &["add", "flake.nix"]);
+    git(cancelled.repo.path(), &["commit", "-qm", "flake"]);
+    let marker = cancelled.tools.path().join("in-develop");
+    tool(
+        cancelled.tools.path(),
+        "nix",
+        &format!(
+            r#"case "$*" in
+  *" eval "*) echo true ;;
+  *" develop "*) : > '{}'; {HANGS} ;;
+esac"#,
+            marker.display()
+        ),
+    );
+    let cancel = Cancel::default();
+    let stop = cancel.clone();
+    let waiter = std::thread::spawn(move || {
+        let deadline = std::time::Instant::now() + Duration::from_secs(15);
+        while !marker.exists() && std::time::Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        stop.cancel();
+    });
+    let (_, t) = gated_with(&cancelled, Duration::from_secs(30), cancel);
+    waiter.join().unwrap();
+    assert!(
+        t.notes.iter().any(|n| n.contains(crate::cancel::STOPPED)),
+        "{t:?}"
+    );
+    assert_ci_not_consulted(&cancelled, &t);
 }

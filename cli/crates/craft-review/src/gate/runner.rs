@@ -59,9 +59,11 @@ impl Ran {
     /// Whether the tool could not be invoked because it is missing or unstartable (not timed out,
     /// budget-exhausted, or stopped by cancellation), so no local build could take place.
     pub(in crate::gate) const fn unstartable(&self, cancelled: bool) -> bool {
+        if cancelled {
+            return false;
+        }
         match self {
-            Self::Missing => true,
-            Self::Broken(_) => !cancelled,
+            Self::Missing | Self::Broken(_) => true,
             Self::Exited { .. } | Self::TimedOut(_) | Self::NotStarted(_) => false,
         }
     }
@@ -111,6 +113,17 @@ impl Runner {
         self.cancel.is_cancelled()
     }
 
+    /// Whether `left` is too short to start a tool without cutting it at once.
+    fn too_short(&self, left: Duration) -> bool {
+        left.is_zero() || left < START_MIN.min(self.budget / 2)
+    }
+
+    /// Whether the runner may start another tool: not cancelled, and enough of the budget remains
+    /// that a tool will not be cut at once (the same gate [`Self::launch`] applies).
+    pub(crate) fn can_start(&self) -> bool {
+        !self.cancel.is_cancelled() && !self.too_short(self.left())
+    }
+
     /// Runs `program args` in `cwd` within what is left of the budget.
     pub(crate) fn run(&self, cwd: &Path, program: &str, args: &[&str]) -> Ran {
         self.run_within(cwd, program, args, Duration::MAX)
@@ -152,7 +165,7 @@ impl Runner {
         }
         let left = self.left();
         let limit = left.min(cap);
-        if limit.is_zero() || left < START_MIN.min(self.budget / 2) {
+        if limit.is_zero() || self.too_short(left) {
             return Ran::NotStarted(self.spent.said(self.budget));
         }
         let n = self.count.fetch_add(1, Ordering::Relaxed) + 1;

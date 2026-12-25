@@ -214,3 +214,44 @@ fn a_tool_sees_the_callers_prompt_environment_unchanged() {
         assert_eq!(seen, callers, "{var}");
     }
 }
+
+#[test]
+fn unstartable_respects_cancellation_for_every_ran_variant() {
+    let exited = Ran::Exited {
+        ok: false,
+        code: Some(1),
+        out: String::new(),
+        err: String::new(),
+    };
+    assert!(Ran::Missing.unstartable(false));
+    assert!(!Ran::Missing.unstartable(true));
+    assert!(Ran::Broken("denied".into()).unstartable(false));
+    assert!(!Ran::Broken("denied".into()).unstartable(true));
+    assert!(!exited.unstartable(false));
+    assert!(!Ran::TimedOut(Duration::from_secs(1)).unstartable(false));
+    assert!(!Ran::NotStarted("spent".into()).unstartable(false));
+}
+
+#[test]
+fn can_start_respects_cancellation_and_budget_thresholds() {
+    let d = tempfile::tempdir().unwrap();
+    let zero = Runner::new(Duration::ZERO, None, d.path().join("out"));
+    assert!(zero.too_short(Duration::ZERO));
+    assert!(!zero.can_start());
+
+    let short = Runner::new(Duration::from_millis(200), None, d.path().join("out"));
+    assert!(!short.too_short(Duration::from_millis(100)));
+    assert!(!short.too_short(Duration::from_millis(150)));
+    assert!(short.too_short(Duration::from_millis(99)));
+    assert!(short.can_start());
+
+    let cancel = crate::cancel::Cancel::default();
+    let stopped = runner(d.path()).stopped_by(cancel.clone());
+    assert!(stopped.can_start());
+    assert!(matches!(
+        stopped.run_within(d.path(), "sh", &["-c", "true"], Duration::ZERO),
+        Ran::NotStarted(_)
+    ));
+    cancel.cancel();
+    assert!(!stopped.can_start());
+}

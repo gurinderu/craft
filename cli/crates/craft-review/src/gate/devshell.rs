@@ -42,11 +42,16 @@ pub(super) enum Shell {
     /// Inside the flake's default dev shell.
     Inside,
     /// The dev shell is there and did not enter, or its clippy is not its rustc's: cargo does not
-    /// run, the signal is unknown.
-    Broken,
+    /// run, the signal is unknown. `unbuilt` is true when CI may stand for it (false on timeout,
+    /// spent budget, or cancellation).
+    Broken { unbuilt: bool },
 }
 
 impl Shell {
+    /// Whether the dev shell could not be entered or lacked matching clippy.
+    pub(super) const fn is_broken(self) -> bool {
+        matches!(self, Self::Broken { .. })
+    }
     /// The program and arguments that run `cargo args` here.
     pub(super) fn command<'a>(self, args: &[&'a str]) -> (&'static str, Vec<&'a str>) {
         if self == Self::Outside {
@@ -97,6 +102,7 @@ pub(super) fn shell(cx: &Cx<'_>, acc: &mut Acc) -> Shell {
         ));
         return Shell::Inside;
     };
+    let unbuilt = fault_unbuilt(&fault, cx.runner.is_cancelled());
     let (part, why) = match fault {
         Fault::Ran {
             cmd,
@@ -120,7 +126,23 @@ pub(super) fn shell(cx: &Cx<'_>, acc: &mut Acc) -> Shell {
     acc.notes.push(format!(
         "the checkout's flake defines a dev shell for this system and {why} — clippy did not run, the Rust signal is unknown, not a failure"
     ));
-    Shell::Broken
+    Shell::Broken { unbuilt }
+}
+
+/// Whether a dev-shell fault leaves the build unbuilt for CI to stand in for: true when the shell
+/// itself failed to enter or lacked matching clippy, false on timeout, spent budget, or
+/// cancellation.
+pub(super) const fn fault_unbuilt(fault: &Fault, cancelled: bool) -> bool {
+    if cancelled {
+        return false;
+    }
+    match fault {
+        Fault::NoClippy(_) => true,
+        Fault::Ran { ran, .. } => match ran {
+            Ran::Exited { .. } | Ran::Missing | Ran::Broken(_) => true,
+            Ran::TimedOut(_) | Ran::NotStarted(_) => false,
+        },
+    }
 }
 
 /// Notes the Nix environment a checkout with no flake names, which the gate does not enter.
