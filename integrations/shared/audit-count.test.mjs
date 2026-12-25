@@ -1,11 +1,17 @@
 // Unit tests for audit-count.mjs: CI's non-blocking dev-dependency vulnerability summary.
 import assert from 'node:assert/strict'
+import { execFile } from 'node:child_process'
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { promisify } from 'node:util'
 import { afterEach, beforeEach, test } from 'vitest'
 
 import { run } from './audit-count.mjs'
+
+const runFile = promisify(execFile)
+const scriptPath = fileURLToPath(new URL('./audit-count.mjs', import.meta.url))
 
 let dir = ''
 
@@ -35,7 +41,6 @@ test('sums integer high and critical counts and exits 0', () => {
 test('exits 1 with a diagnostic when the report is missing, malformed, or lacks integer counts', () => {
   const expected = { exitCode: 1, stdout: [], stderr: ['audit report has no integer high/critical count'] }
   assert.deepEqual(run([join(dir, 'absent.json')]), expected)
-  assert.deepEqual(run([]), expected)
   /** @type {[string, string][]} */
   const cases = [
     ['bad-json.json', '{not json'],
@@ -49,4 +54,19 @@ test('exits 1 with a diagnostic when the report is missing, malformed, or lacks 
   for (const [name, content] of cases) {
     assert.deepEqual(run([writeReport(name, content)]), expected, name)
   }
+})
+
+test('defaults to dev-audit.json in the working directory when invoked with no path argument', async () => {
+  await assert.rejects(
+    () => runFile(process.execPath, [scriptPath], { cwd: dir }),
+    e => {
+      const err = /** @type {{ code?: unknown, stdout?: unknown, stderr?: unknown }} */ (e)
+      return err.code === 1 && err.stdout === '' && err.stderr === 'audit report has no integer high/critical count\n'
+    },
+  )
+
+  writeReport('dev-audit.json', JSON.stringify({ metadata: { vulnerabilities: { high: 1, critical: 4 } } }))
+  const ok = await runFile(process.execPath, [scriptPath], { cwd: dir })
+  assert.equal(ok.stdout, '5\n')
+  assert.equal(ok.stderr, '')
 })

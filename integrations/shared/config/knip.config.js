@@ -17,8 +17,8 @@ export default {
   vitest: { config: ['integrations/shared/config/vitest.config.mjs'] },
   workspaces: {
     '.': {
-      // opencode-install.test.mjs uses the POSIX mkfifo utility to create a real named pipe.
-      ignoreBinaries: ['mkfifo'],
+      // opencode-install.test.mjs uses mkfifo for a real named pipe; http-download.test.mjs uses openssl for an ephemeral loopback TLS cert.
+      ignoreBinaries: ['mkfifo', 'openssl'],
       entry: [
         'integrations/claude-code/src/*.js!',
         // The shipped Node entries: run, not imported. The list is shared with integrations/shared/config/.dependency-cruiser.mjs.

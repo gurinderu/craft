@@ -61,7 +61,7 @@ function makeSandbox(args, replies) {
 const ok = v => ({ exitCode: 0, stdout: typeof v === 'string' ? v : JSON.stringify(v), stderr: '' })
 
 test('runCliSteps runs binary lookup, start, task dispatch, submit, and finished answer', async () => {
-  const { sb, logs, calls } = makeSandbox(
+  const { sb, logs, phases, calls } = makeSandbox(
     { craftBin: '/opt/craft', repo: '/work/repo' },
     {
       'step:locate': ok(''),
@@ -72,20 +72,22 @@ test('runCliSteps runs binary lookup, start, task dispatch, submit, and finished
   )
   const out = await runCliSteps(sb, '0.40.1', KIND)
   assert.equal(out, '## Audit\n\nOK /tmp/run')
+  assert.deepEqual(phases, ['Start', 'Agents', 'Submit'])
   assert.ok(logs.some(l => l.includes('start note')))
   assert.ok(logs.some(l => l.includes('audit 0.40.1: /opt/craft over /work/repo')))
   assert.ok(calls.some(c => c.label === 'lens:sec'))
 })
 
 test('runCliSteps stops and notes NO_BINARY when binary resolution fails', async () => {
-  const { sb } = makeSandbox({}, { 'step:resolve': { exitCode: 1, stdout: '', stderr: 'no fetcher' } })
+  const { sb, phases } = makeSandbox({}, { 'step:resolve': { exitCode: 1, stdout: '', stderr: 'no fetcher' } })
   const out = await runCliSteps(sb, '0.40.1', KIND)
   assert.match(out, /^## Audit\n\n⚠️ INCOMPLETE —/)
   assert.ok(out.includes('No run record was filed'))
+  assert.deepEqual(phases, ['Start', 'Record'])
 })
 
 test('runCliSteps files argument refusal without opening a run', async () => {
-  const { sb, calls } = makeSandbox(
+  const { sb, phases, calls } = makeSandbox(
     { craftBin: '/opt/craft', craftRoot: '/p/craft' },
     {
       'step:root': ok('root=/p/craft\n'),
@@ -95,6 +97,7 @@ test('runCliSteps files argument refusal without opening a run', async () => {
   )
   const out = await runCliSteps(sb, '0.40.1', KIND)
   assert.match(out, /^## Verdict\n⚠️ INCOMPLETE —/)
+  assert.deepEqual(phases, ['Start', 'Record'])
   assert.ok(calls.some(c => c.label === 'step:unfinished'))
 })
 
@@ -109,6 +112,7 @@ test('runCliSteps handles start lost, busy opening, resume recovery (unknown and
   )
   const outLost = await runCliSteps(lostStart.sb, '0.40.1', KIND)
   assert.match(outLost, /^## Audit\n\n⚠️ INCOMPLETE — audit stopped:/)
+  assert.deepEqual(lostStart.phases, ['Start', 'Record'])
   assert.ok(lostStart.calls.some(c => c.label === 'step:unfinished'))
 
   const busyOpen = makeSandbox(
@@ -120,6 +124,7 @@ test('runCliSteps handles start lost, busy opening, resume recovery (unknown and
   )
   const outBusy = await runCliSteps(busyOpen.sb, '0.40.1', KIND)
   assert.ok(outBusy.includes('pid 11'))
+  assert.deepEqual(busyOpen.phases, ['Start'])
   assert.ok(!busyOpen.calls.some(c => c.label === 'step:unfinished'))
 
   const resumeUnknown = makeSandbox(
@@ -133,6 +138,7 @@ test('runCliSteps handles start lost, busy opening, resume recovery (unknown and
   const outUnknown = await runCliSteps(resumeUnknown.sb, '0.40.1', KIND)
   assert.ok(outUnknown.includes(UNKNOWN_COMPLETION))
   assert.ok(outUnknown.includes('no state'))
+  assert.deepEqual(resumeUnknown.phases, ['Start'])
 
   const resumeUnrecorded = makeSandbox(
     { craftBin: '/opt/craft', craftRoot: '/p/craft', run: '/tmp/run' },
@@ -144,6 +150,7 @@ test('runCliSteps handles start lost, busy opening, resume recovery (unknown and
   )
   const outUnrec = await runCliSteps(resumeUnrecorded.sb, '0.40.1', KIND)
   assert.ok(outUnrec.includes('refile failed'))
+  assert.deepEqual(resumeUnrecorded.phases, ['Start'])
   assert.ok(!resumeUnrecorded.calls.some(c => c.label === 'step:unfinished'))
 
   const gaveUp = makeSandbox(
@@ -159,5 +166,6 @@ test('runCliSteps handles start lost, busy opening, resume recovery (unknown and
   )
   const outGaveUp = await runCliSteps(gaveUp.sb, '0.40.1', KIND)
   assert.ok(outGaveUp.includes('gave up after 2 rounds'))
+  assert.deepEqual(gaveUp.phases, ['Start', 'Agents', 'Submit', 'Agents', 'Submit', 'Record'])
   assert.ok(gaveUp.calls.some(c => c.label === 'step:unfinished'))
 })

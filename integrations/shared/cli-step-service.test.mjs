@@ -96,4 +96,26 @@ test('serviceOf falls back to default agent type when missing, unless a usage li
   assert.equal(seenOpts.length, 2)
   assert.equal(seenOpts[0]?.['agentType'], SERVICE_AGENT_TYPE)
   assert.equal(seenOpts[1]?.['agentType'], undefined)
+
+  /** @type {Array<Record<string, unknown> | undefined>} */
+  const limitOpts = []
+  let limitCall = 0
+  const limited = serviceOf({
+    agent: async (_prompt, opts) => {
+      limitOpts.push(opts)
+      limitCall++
+      if (limitCall === 1) return 'You have hit your usage limit for today'
+      throw new Error(`Agent type '${SERVICE_AGENT_TYPE}' not found`)
+    },
+    log: () => {},
+  })
+  const serveLimited = serveWith(limited.service, limited.limit)
+  const hit = await serveLimited('step:limit', 'Submit', 'p')
+  assert.deepEqual(hit, { limit: 'You have hit your usage limit for today' })
+  assert.equal(limitOpts.length, 1, 'limit-triggered null does not rerun on default agent type')
+  assert.deepEqual(limited.service.fallbacks(), [])
+
+  await assert.rejects(() => serveLimited('step:after', 'Submit', 'p'), /not found/)
+  assert.equal(limitOpts.length, 2, 'throw after a usage limit is not retried on default agent type')
+  assert.deepEqual(limited.service.fallbacks(), [])
 })
