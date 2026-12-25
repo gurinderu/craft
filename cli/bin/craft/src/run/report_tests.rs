@@ -279,3 +279,49 @@ fn a_finished_run_with_empty_or_absent_not_run_omits_the_not_run_section() {
         assert!(!answer.contains("## Not run"), "{answer}");
     }
 }
+
+#[test]
+fn a_not_run_row_already_in_the_verdict_line_is_suppressed_while_distinct_rows_stay() {
+    let stop_line = "stopped: usage limit reached (weekly). Resume once your limit resets: `craft review submit --run /runs/a --resume`";
+    let pure_stop = json!({
+        "run": "/runs/a", "done": true, "report": "/runs/a/report.md", "verdict": "INCOMPLETE",
+        "line": format!("⚠️ INCOMPLETE — {stop_line}"),
+        "notRun": [stop_line],
+        "findings": [],
+    });
+    let pure_stop_answer = finished_answer(&pure_stop, "again");
+    assert!(
+        !pure_stop_answer.contains("## Not run"),
+        "{pure_stop_answer}"
+    );
+
+    let coverage_msg = "NOTHING WAS REVIEWED — no language profile";
+    let pure_coverage = json!({
+        "run": "/runs/a", "done": true, "report": "/runs/a/report.md",
+        "verdict": "INCOMPLETE (no language profile)",
+        "line": format!("⚠️ INCOMPLETE — {coverage_msg}"),
+        "notRun": ["\u{1b}[31mNOTHING WAS REVIEWED —\n  no language profile\u{1b}[0m"],
+        "findings": [],
+    });
+    let pure_coverage_answer = finished_answer(&pure_coverage, "again");
+    assert!(
+        !pure_coverage_answer.contains("## Not run"),
+        "{pure_coverage_answer}"
+    );
+
+    let mixed = json!({
+        "run": "/runs/a", "done": true, "report": "/runs/a/report.md", "verdict": "INCOMPLETE",
+        "line": format!("⚠️ INCOMPLETE — {stop_line}"),
+        "notRun": [
+            "rust lenses that never returned — security: timed out after 180s",
+            stop_line,
+        ],
+        "findings": [],
+    });
+    let mixed_answer = finished_answer(&mixed, "again");
+    assert!(
+        mixed_answer.contains("## Not run\n\n- rust lenses that never returned — security: timed out after 180s\n\n## Findings"),
+        "{mixed_answer}"
+    );
+    assert_eq!(mixed_answer.matches(stop_line).count(), 1, "{mixed_answer}");
+}

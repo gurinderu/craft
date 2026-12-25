@@ -3,7 +3,8 @@
 // report is. The line is the binary's own (the finished step's `line`, the report's verdict line, which says why when
 // nothing or not everything was reviewed), marked with the glyph review's verdicts open with; with `comment`, what
 // landed on the PR and how many findings wait for the reviewer — the caller asked for comments, so whether they landed
-// is part of the answer. Then a `## Findings` list built from the binary's JSON (integrations/shared/cli-review-findings.mjs), so a
+// is part of the answer. Then a `## Not run` section when `notRun` names anything beyond the verdict line, the report's
+// memory part verbatim, and a `## Findings` list built from the binary's JSON (integrations/shared/cli-review-findings.mjs), so a
 // reader of the answer (the hosts' review summary, integrations/shared/craft-run-answer.mjs) has each finding the report
 // lists — and the count of those it holds apart — without any model copying the report; and a
 // run the binary held on the usage limit says `stopped: usage limit reached (<text>)`.
@@ -11,7 +12,7 @@ import { findingsList, oneLine } from './cli-review-findings.mjs'
 import { indented } from './visible-text.mjs'
 
 /** @typedef {import('./cli-review-record.mjs').Finding} Finding */
-/** @typedef {{ run: string, report: string, verdict: string, line: string, degraded: boolean, degradedNotes?: string[], memorySections?: string, stopped?: boolean, stopNote?: string, worktree?: string, findings?: Finding[], unverifiedLow?: { count: number, file: string } | null, sorting?: Record<string, unknown> | null, prComments?: Record<string, unknown> | null }} Finished  stopNote: the binary's stop as a parent reads it, '' when none; worktree: the line naming craft's own worktree of the PR given the run reviewed in (realm @nick/craft, node #517) */
+/** @typedef {{ run: string, report: string, verdict: string, line: string, degraded: boolean, degradedNotes?: string[], notRun?: string[], memorySections?: string, stopped?: boolean, stopNote?: string, worktree?: string, findings?: Finding[], unverifiedLow?: { count: number, file: string } | null, sorting?: Record<string, unknown> | null, prComments?: Record<string, unknown> | null }} Finished  stopNote: the binary's stop as a parent reads it, '' when none; worktree: the line naming craft's own worktree of the PR given the run reviewed in (realm @nick/craft, node #517) */
 
 /**
  * The line with the glyph of its verdict, unless it opens with one already: a red verdict ⛔, a clean one ✅, any
@@ -78,6 +79,19 @@ const endedParts = (step, line, driver) => {
 }
 
 /**
+ * What did not run, as a `## Not run` section; '' when `step.notRun` adds nothing beyond `line` (blank rows and rows
+ * `line` already carries — such as a stop's or coverage exit's own message — are dropped, since every string includes `''`).
+ * @param {Finished} step @param {string} line @returns {string}
+ */
+function notRunSection(step, line) {
+  const rows = (step.notRun ?? [])
+    .map(oneLine)
+    .filter(n => !line.includes(n))
+    .map(n => `- ${n}`)
+  return rows.length ? `## Not run\n\n${rows.join('\n')}\n\n` : ''
+}
+
+/**
  * The finished run: its verdict line and where its report is. No model copies the report: the caller reads the file.
  * @param {Finished} step @param {string} [driver]  how a stopped run is resumed with the driver (resumeHint) @returns {string}
  */
@@ -85,10 +99,11 @@ export function finishedAnswer(step, driver) {
   // One line, whatever the gate's tools or a coverage gap's paths put in it: no line of it forges one of the answer's.
   const line = oneLine(step.line || step.verdict)
   const verdict = block(line, [`The report is ${step.report} — read that file for the findings (run ${step.run}).`, ...endedParts(step, line, driver)])
+  const notRun = notRunSection(step, line)
   // The report's memory part, verbatim and before the findings list, so a parent lifts what memory set aside and the
   // nested memory line as it lifts a review's (realm @nick/craft, node #196).
   const memory = (step.memorySections ?? '').trim()
-  return `${verdict}\n\n${memory ? `${memory}\n\n` : ''}${findingsList(step.findings ?? [], step.unverifiedLow ?? null)}`
+  return `${verdict}\n\n${notRun}${memory ? `${memory}\n\n` : ''}${findingsList(step.findings ?? [], step.unverifiedLow ?? null)}`
 }
 
 /** `text` as the answer's one sentence, none when empty. @param {string | undefined} text @returns {string[]} */

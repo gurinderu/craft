@@ -1,8 +1,8 @@
 //! The answer `craft review run` prints, as the review's other drivers print it (integrations/shared/cli-review-verdict.mjs):
 //! a `## Verdict` block whose first line is the verdict, marked with its glyph, then where the report
 //! is, what publishing on the PR did, how the run ran weaker than asked, its stop and how to resume
-//! it; a `## Not run` section when `notRun` is non-empty; the report's memory part verbatim; and a
-//! `## Findings` list, one line each. A parent reads
+//! it; a `## Not run` section when `notRun` names anything beyond the verdict line; the report's
+//! memory part verbatim; and a `## Findings` list, one line each. A parent reads
 //! the stop by `stopped: usage limit reached (<text>)` (realm @nick/craft, nodes #298, #453), and
 //! the pace's give-up on the request rate by `stopped: <its text>` (node #889).
 
@@ -125,12 +125,14 @@ fn strings(v: Option<&Value>) -> Vec<String> {
     })
 }
 
-/// What did not run, as a `## Not run` section; empty when `step["notRun"]` has nothing to name.
-fn not_run_section(step: &Value) -> String {
+/// What did not run, as a `## Not run` section; empty when `step["notRun"]` adds nothing beyond
+/// `line` (blank rows and rows `line` already carries — such as a stop's or coverage exit's own
+/// message — are dropped, since every string contains `""`).
+fn not_run_section(step: &Value, line: &str) -> String {
     let rows: Vec<String> = strings(step.get("notRun"))
         .into_iter()
         .map(|n| one_line(&n))
-        .filter(|n| !n.is_empty())
+        .filter(|n| !line.contains(n.as_str()))
         .map(|n| format!("- {n}"))
         .collect();
     if rows.is_empty() {
@@ -169,7 +171,7 @@ pub(crate) fn finished_answer(step: &Value, again: &str) -> String {
     if step.get("stopped").is_some_and(Value::is_object) {
         rest.push(resume_hint(again));
     }
-    let not_run = not_run_section(step);
+    let not_run = not_run_section(step, line);
     // The memory part ends with the tool finding titles, which keep their words verbatim: plain
     // here, line by line, as the triage's and the audit's answers are.
     let memory = craft_review::plain::block(text(step, "memorySections").js_trim());
