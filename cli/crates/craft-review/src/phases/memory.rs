@@ -29,11 +29,14 @@ pub(super) fn before_verify(run: &mut RunState) {
     run.notes.extend(notes);
 }
 
-/// Once verification settled: a lens finding repeating a live prior is absorbed into it, then the
-/// project's memory is applied — the match judge handed out first when a near miss needs it.
+/// Once verification settled: a lens finding repeating a live prior is absorbed into it, stale
+/// unverified priors whose originating lenses re-read cleanly on a whole-branch rescan are cleared
+/// before memory applies, then the project's memory is applied — the match judge handed out first
+/// when a near miss needs it.
 ///
 /// # Errors
-/// When a judge's prompt cannot be rendered or the report written.
+/// When the run's profiles cannot be loaded, a judge's prompt cannot be rendered, or the report
+/// cannot be written.
 pub(crate) fn settle(dir: &Path, run: &mut RunState) -> Result<(), Error> {
     let (absorbed, tracked) = rereview::absorb_tracked(&mut run.chain, &mut run.settled);
     run.notes.extend(absorbed);

@@ -15,15 +15,16 @@ use super::{Chain, Fate, PriorFinding};
 use crate::memory::SKIPPED;
 use crate::verify::{Route, route_in};
 
-/// The marks of the round that set the prior aside, which a finding of this round does not carry,
-/// nor the record's note in its rationale.
-const SET_ASIDE_MARKS: [&str; 6] = [
+/// The marks of the round that set the prior aside (or routed it past verification), which a
+/// finding handed to this round's verifiers does not carry, nor the record's note in its rationale.
+const SET_ASIDE_MARKS: [&str; 7] = [
     "tier",
     "verifySkipped",
     "coveredBy",
     "ruleBasis",
     "deferral",
     "setAsideNote",
+    crate::verify::ROUTED_SKIP,
 ];
 
 /// `why` without `note`, the exact text the memory appended to it when it set the finding aside:

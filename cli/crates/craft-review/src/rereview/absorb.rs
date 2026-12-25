@@ -6,8 +6,6 @@
 //! finding more severe than the prior it repeats as a finding of its own, so absorption never
 //! lowers what the verdict counts.
 
-use std::collections::BTreeSet;
-
 use serde_json::Value;
 
 use super::judge::field;
@@ -45,27 +43,24 @@ enum Landing {
     Own,
 }
 
-/// Unverified priors repeated by an unverified finding in this round: both the exact prior
-/// indices [`absorb_tracked`] attached findings onto and the normalized `(file, ruleId)` keys of
-/// those repeated priors, so sibling unverified priors sharing a `(file, ruleId)` are not dropped
-/// while the lens still reports that `(file, ruleId)` in the file.
+/// Unverified findings of this round that repeated an unverified prior in [`absorb_tracked`], so
+/// [`super::clear_unverified`] keeps every unverified prior (including same-`(file, ruleId)` and
+/// ruleless title-overlapping siblings) that any re-reported finding matches via
+/// [`ledger::repeats`].
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub(crate) struct Tracked {
-    indices: BTreeSet<usize>,
-    keys: BTreeSet<String>,
+pub struct Tracked {
+    findings: Vec<Value>,
 }
 
 impl Tracked {
-    fn record(&mut self, index: usize, finding: &Value) {
-        self.indices.insert(index);
-        let key = ledger::carried_key(finding);
-        if !key.is_empty() {
-            self.keys.insert(key);
-        }
+    fn record(&mut self, finding: &Value) {
+        self.findings.push(finding.clone());
     }
 
-    pub(crate) fn holds(&self, index: usize, finding: &Value) -> bool {
-        self.indices.contains(&index) || self.keys.contains(&ledger::carried_key(finding))
+    pub(super) fn holds(&self, finding: &Value) -> bool {
+        self.findings
+            .iter()
+            .any(|f| ledger::repeats(f, finding, false))
     }
 }
 
@@ -73,10 +68,11 @@ impl Tracked {
 /// ("an unchecked site does not gain a row per round"): a judged host is never one, since it can
 /// resolve and leave the ledger with the site. Nor is one its author set aside, whose word would
 /// then hold a finding they never saw: the key is a file and a rule, which another defect shares.
-/// When multiple unverified priors match, prefers the one closest to `f`'s line (ties broken by
-/// prior index).
+/// When multiple unverified priors match, prefers an exact title match, then the one closest to
+/// `f`'s line (ties broken by prior index).
 fn tracker(chain: &Chain, f: &Value) -> Landing {
     let line = f.get("line").and_then(Value::as_i64);
+    let title = field(f, "title");
     let host = chain
         .priors
         .iter()
@@ -87,8 +83,9 @@ fn tracker(chain: &Chain, f: &Value) -> Landing {
                 && ledger::repeats(f, &p.row.finding(), p.located)
         })
         .min_by_key(|(i, p)| {
+            let title_miss = u8::from(p.row.title != title);
             let dist = line.map_or(u64::MAX, |l| l.abs_diff(p.row.line));
-            (dist, *i)
+            (title_miss, dist, *i)
         })
         .map(|(i, _)| i);
     host.map_or(Landing::Own, Landing::Tracked)
@@ -121,11 +118,8 @@ pub fn absorb(chain: &mut Chain, settled: &mut Vec<Value>) -> Vec<String> {
 }
 
 /// [`absorb`], also returning [`Tracked`] so [`super::clear_unverified`] keeps every unverified
-/// prior (and any `(file, ruleId)` sibling) that this round's unverified findings repeated.
-pub(crate) fn absorb_tracked(
-    chain: &mut Chain,
-    settled: &mut Vec<Value>,
-) -> (Vec<String>, Tracked) {
+/// prior (and any matching sibling) that this round's unverified findings repeated.
+pub fn absorb_tracked(chain: &mut Chain, settled: &mut Vec<Value>) -> (Vec<String>, Tracked) {
     let mut tracked_priors = Tracked::default();
     if chain.prior.is_none() {
         return (Vec::new(), tracked_priors);
@@ -140,9 +134,10 @@ pub(crate) fn absorb_tracked(
         match landing(chain, &hosts, &f) {
             Landing::Tracked(i) => {
                 if let (Some(p), Some(obj)) = (chain.priors.get_mut(i), f.as_object_mut()) {
-                    p.row.why = absorbed::absorb_into(&p.row.why, &Value::Object(obj.clone()));
+                    let raw = Value::Object(obj.clone());
+                    p.row.why = absorbed::absorb_into(&p.row.why, &raw);
+                    tracked_priors.record(&raw);
                     obj.insert(LEDGER_DUP.into(), Value::Bool(true));
-                    tracked_priors.record(i, &p.row.finding());
                     tracked += 1;
                 }
                 kept.push(f);

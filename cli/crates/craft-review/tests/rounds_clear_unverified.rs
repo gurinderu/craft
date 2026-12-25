@@ -66,6 +66,21 @@ fn low_agents_finding() -> Value {
     })
 }
 
+/// Builds the lens answer for a `lens-<profile>-<lens>-r<n>` task id from `by_lens` (r1 only).
+fn lens_answer(id: &str, by_lens: &[(&str, &[Value])]) -> Value {
+    let parts: Vec<&str> = id.split('-').collect();
+    let lens_name = parts[2..parts.len() - 1].join("-");
+    let found = if id.ends_with("-r1") {
+        by_lens
+            .iter()
+            .find(|(k, _)| *k == lens_name)
+            .map_or(&[][..], |(_, v)| *v)
+    } else {
+        &[][..]
+    };
+    lens(&lens_name, found)
+}
+
 /// Drives a run with per-lens findings (`lens_id` -> findings in r1), optional dropped task ids,
 /// and adjudicator status.
 fn drive(
@@ -85,19 +100,7 @@ fn drive(
             let a = if id.starts_with("scout-") {
                 scout("small", scout_lenses)
             } else if id.starts_with("lens-") {
-                // Task ids look like `lens-<profile>-<lens>-r<n>`.
-                let parts: Vec<&str> = id.split('-').collect();
-                let r1 = id.ends_with("-r1");
-                let lens_name = parts[2..parts.len() - 1].join("-");
-                let found = if r1 {
-                    by_lens
-                        .iter()
-                        .find(|(k, _)| *k == lens_name)
-                        .map_or(&[][..], |(_, v)| *v)
-                } else {
-                    &[][..]
-                };
-                lens(&lens_name, found)
+                lens_answer(&id, by_lens)
             } else if id.starts_with("dedup-") {
                 json!({"groups": []})
             } else if id.starts_with("adjudicate-") {
@@ -563,11 +566,11 @@ fn light_rescan_never_drops_full_depth_verifiable_prior_and_full_rescan_clears_l
     assert!(a2["reReview"].get("cleared").is_none(), "{a2}");
     assert_eq!(a2["ledger"].as_array().unwrap().len(), 1, "{a2}");
 
-    // Case B: Round 3 at full depth (`!light`, after finished light Round 2): `errors` runs
-    // cleanly over the whole branch and does NOT re-report the light-skipped SAF-001 Low -> cleared!
+    // Case A2: A second light Rescan (Round 3 after finished light Round 2) STILL does NOT drop
+    // the SAF-001 Low carried from incomplete full Round 1 (no `routedSkip` stamp!).
     commit(repo.path(), "src/lib.rs", "pub fn f() -> u8 { 3 }\n");
     let s = step::start(&StartOptions {
-        light: false,
+        light: true,
         full_every: 1,
         ..at(repo.path(), runs.path(), "a3")
     })
@@ -580,9 +583,79 @@ fn light_rescan_never_drops_full_depth_verifiable_prior_and_full_rescan_clears_l
         &[],
         "still-open",
     );
-    assert_eq!(a3["reReview"]["unverified"], json!(0), "{a3}");
-    assert_eq!(a3["reReview"]["cleared"], json!(1), "{a3}");
-    assert!(a3["ledger"].as_array().unwrap().is_empty(), "{a3}");
+    assert_eq!(a3["reReview"]["unverified"], json!(1), "{a3}");
+    assert!(a3["reReview"].get("cleared").is_none(), "{a3}");
+    assert_eq!(a3["ledger"].as_array().unwrap().len(), 1, "{a3}");
+
+    // Case B: Full rescan (`!light`) after finished light Round 3: `errors` runs cleanly over the
+    // whole branch at full depth and does NOT re-report SAF-001 Low -> cleared!
+    commit(repo.path(), "src/lib.rs", "pub fn f() -> u8 { 4 }\n");
+    let s = step::start(&StartOptions {
+        light: false,
+        full_every: 1,
+        ..at(repo.path(), runs.path(), "a4")
+    })
+    .unwrap();
+    let a4 = drive(
+        &runs.path().join("a4"),
+        s,
+        &["errors"],
+        &[],
+        &[],
+        "still-open",
+    );
+    assert_eq!(a4["reReview"]["unverified"], json!(0), "{a4}");
+    assert_eq!(a4["reReview"]["cleared"], json!(1), "{a4}");
+    assert!(a4["ledger"].as_array().unwrap().is_empty(), "{a4}");
+}
+
+#[test]
+fn finished_light_round_routed_skip_low_is_cleared_on_subsequent_light_rescan() {
+    let repo = repo_with_agents_md();
+    let runs = tempfile::tempdir().unwrap();
+
+    // Finished light round legitimately skips SAF-001 Low (`routedSkip: true`) -> a subsequent
+    // light Rescan cleanly retires it (no stranding on light/periodic rescans!).
+    let mut saf_low = low_agents_finding();
+    saf_low["file"] = json!("src/lib.rs");
+    saf_low["line"] = json!(1);
+    saf_low["source"] = json!("errors");
+    saf_low["ruleId"] = json!("SAF-001");
+    saf_low["title"] = json!("unsafe invariant unchecked");
+    let s = step::start(&StartOptions {
+        light: true,
+        ..at(repo.path(), runs.path(), "b1")
+    })
+    .unwrap();
+    let b1 = drive(
+        &runs.path().join("b1"),
+        s,
+        &["errors"],
+        &[("errors", &[saf_low])],
+        &[],
+        "still-open",
+    );
+    assert_eq!(b1["ledger"].as_array().unwrap().len(), 1, "{b1}");
+    assert_eq!(b1["ledger"][0]["routedSkip"], json!(true), "{b1}");
+
+    commit(repo.path(), "src/lib.rs", "pub fn f() -> u8 { 2 }\n");
+    let s = step::start(&StartOptions {
+        light: true,
+        full_every: 1,
+        ..at(repo.path(), runs.path(), "b2")
+    })
+    .unwrap();
+    let b2 = drive(
+        &runs.path().join("b2"),
+        s,
+        &["errors"],
+        &[],
+        &[],
+        "still-open",
+    );
+    assert_eq!(b2["reReview"]["unverified"], json!(0), "{b2}");
+    assert_eq!(b2["reReview"]["cleared"], json!(1), "{b2}");
+    assert!(b2["ledger"].as_array().unwrap().is_empty(), "{b2}");
 }
 
 #[test]
@@ -633,6 +706,7 @@ fn sibling_unverified_priors_with_same_file_and_rule_are_not_dropped_when_one_is
 
 /// Drives a run until it pauses at `Phase::Match` (`match-judge`), emitting `kept` from `intent`.
 fn drive_to_match_judge(run_dir: &Path, mut s: Value, kept: &Value) -> Value {
+    let by_lens = [("intent", std::slice::from_ref(kept))];
     while s["done"] == json!(false) && ids(&s) != ["match-judge"] {
         let mut answers = Map::new();
         for id in ids(&s) {
@@ -643,14 +717,7 @@ fn drive_to_match_judge(run_dir: &Path, mut s: Value, kept: &Value) -> Value {
                     id.starts_with("lens-"),
                     "unexpected task before match-judge: {id}"
                 );
-                let parts: Vec<&str> = id.split('-').collect();
-                let lens_name = parts[2..parts.len() - 1].join("-");
-                let found = if id.ends_with("-r1") && lens_name == "intent" {
-                    std::slice::from_ref(kept)
-                } else {
-                    &[][..]
-                };
-                lens(&lens_name, found)
+                lens_answer(&id, &by_lens)
             };
             answers.insert(id, a);
         }

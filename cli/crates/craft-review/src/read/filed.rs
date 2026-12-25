@@ -85,7 +85,7 @@ fn unread(s: &crate::memory::MemorySource) -> String {
 }
 
 /// Whether `e`'s dispatch left no hole and completed cleanly.
-pub(crate) fn entry_complete(run: &RunState, e: &ReadEntry) -> bool {
+pub fn entry_complete(run: &RunState, e: &ReadEntry) -> bool {
     e.complete && !hole(run, e)
 }
 

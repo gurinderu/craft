@@ -15,6 +15,8 @@
 //! `Fate::SetAside`. If the run later turns `INCOMPLETE` or stops on a limit, [`restore_cleared`]
 //! returns every `Fate::Cleared` prior to `Fate::Unverified`.
 
+use serde_json::Value;
+
 use super::{Chain, Fate, PriorFinding, Tracked};
 use crate::anchor;
 use crate::profile::Profile;
@@ -45,20 +47,26 @@ fn lens_read_cleanly(run: &RunState, profiles: &[Profile], lens: &str, file: &st
     entries.peek().is_some() && entries.all(|e| read::entry_complete(run, e) && e.since.is_empty())
 }
 
-/// Whether `p` at index `index` in `run.chain` is a stale unverified prior that may be cleared.
+/// Whether `p` in `run.chain` is a stale unverified prior that may be cleared.
 fn clearable(
     run: &RunState,
-    index: usize,
     p: &PriorFinding,
     profiles: &[Profile],
     tracked: &Tracked,
-    route_light: bool,
+    prior_incomplete: bool,
 ) -> bool {
     if p.fate != Fate::Unverified || p.row.author_set_aside() {
         return false;
     }
     let finding = p.row.finding();
-    if tracked.holds(index, &finding)
+    // On a round after an INCOMPLETE prior, or on a light round when the prior was not explicitly
+    // stamped `routedSkip` by a round that skipped it, never drop anything full depth would verify
+    // (CRITICAL_TIER_RULES Lows, failure-path must-fix Lows, complexity-metric Lows). After a
+    // finished prior round, a prior stamped `routedSkip` (or any light-skipped Low on a clean full
+    // rescan) may retire once its originating lens re-reads cleanly.
+    let routed_skip = finding.get(verify::ROUTED_SKIP) == Some(&Value::Bool(true));
+    let route_light = !prior_incomplete && (routed_skip || !run.light);
+    if tracked.holds(&finding)
         || tool::is_tool_finding(&finding)
         || verify::route_in(&finding, route_light) != Route::Skip
     {
@@ -79,7 +87,7 @@ fn clearable(
 /// Does nothing when required work failed (`!run.not_run.is_empty()`) or when started below the
 /// repository's top (`!run.context.top.is_empty()`), since a prior row's relative path may name
 /// another file than the repo-root path `run.read` records.
-pub(crate) fn clear_unverified(run: &mut RunState, profiles: &[Profile], tracked: &Tracked) {
+pub fn clear_unverified(run: &mut RunState, profiles: &[Profile], tracked: &Tracked) {
     let Some(prior) = &run.chain.prior else {
         return;
     };
@@ -91,17 +99,13 @@ pub(crate) fn clear_unverified(run: &mut RunState, profiles: &[Profile], tracked
     {
         return;
     }
-    // On a light round or after an INCOMPLETE prior round, never drop anything full depth would
-    // verify (CRITICAL_TIER_RULES Lows, failure-path must-fix Lows, complexity-metric Lows). On a
-    // clean full rescan after a finished prior round, a Low/Info an earlier light round routed to
-    // Route::Skip may retire once its originating lens re-reads cleanly.
-    let route_light = !run.light && !prior.incomplete;
+    let prior_incomplete = prior.incomplete;
     let to_clear: Vec<usize> = run
         .chain
         .priors
         .iter()
         .enumerate()
-        .filter(|(i, p)| clearable(run, *i, p, profiles, tracked, route_light))
+        .filter(|(_, p)| clearable(run, p, profiles, tracked, prior_incomplete))
         .map(|(i, _)| i)
         .collect();
     for i in to_clear {
@@ -113,7 +117,7 @@ pub(crate) fn clear_unverified(run: &mut RunState, profiles: &[Profile], tracked
 
 /// Restores every `Fate::Cleared` prior back to `Fate::Unverified` (used when a run stops or ends
 /// `INCOMPLETE` after `clear_unverified` ran).
-pub(crate) fn restore_cleared(chain: &mut Chain) {
+pub fn restore_cleared(chain: &mut Chain) {
     for p in &mut chain.priors {
         if p.fate == Fate::Cleared {
             p.fate = Fate::Unverified;
