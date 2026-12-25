@@ -587,8 +587,8 @@ fn light_rescan_never_drops_full_depth_verifiable_prior_and_full_rescan_clears_l
     assert!(a3["reReview"].get("cleared").is_none(), "{a3}");
     assert_eq!(a3["ledger"].as_array().unwrap().len(), 1, "{a3}");
 
-    // Case B: Full rescan (`!light`) after finished light Round 3: `errors` runs cleanly over the
-    // whole branch at full depth and does NOT re-report SAF-001 Low -> cleared!
+    // Case B: Full rescan (`!light`) after finished light Round 3 STILL does NOT drop the unjudged
+    // SAF-001 Low carried from incomplete full Round 1 (no `routedSkip` stamp!).
     commit(repo.path(), "src/lib.rs", "pub fn f() -> u8 { 4 }\n");
     let s = step::start(&StartOptions {
         light: false,
@@ -604,58 +604,165 @@ fn light_rescan_never_drops_full_depth_verifiable_prior_and_full_rescan_clears_l
         &[],
         "still-open",
     );
-    assert_eq!(a4["reReview"]["unverified"], json!(0), "{a4}");
-    assert_eq!(a4["reReview"]["cleared"], json!(1), "{a4}");
-    assert!(a4["ledger"].as_array().unwrap().is_empty(), "{a4}");
+    assert_eq!(a4["reReview"]["unverified"], json!(1), "{a4}");
+    assert!(a4["reReview"].get("cleared").is_none(), "{a4}");
+    assert_eq!(a4["ledger"].as_array().unwrap().len(), 1, "{a4}");
 }
 
 #[test]
-fn finished_light_round_routed_skip_low_is_cleared_on_subsequent_light_rescan() {
+fn finished_light_round_routed_skip_low_retires_on_light_and_full_rescan_unless_verifier_fails() {
     let repo = repo_with_agents_md();
-    let runs = tempfile::tempdir().unwrap();
-
-    // Finished light round legitimately skips SAF-001 Low (`routedSkip: true`) -> a subsequent
-    // light Rescan cleanly retires it (no stranding on light/periodic rescans!).
     let mut saf_low = low_agents_finding();
     saf_low["file"] = json!("src/lib.rs");
     saf_low["line"] = json!(1);
     saf_low["source"] = json!("errors");
     saf_low["ruleId"] = json!("SAF-001");
     saf_low["title"] = json!("unsafe invariant unchecked");
+
+    // 1. Finished light round stamps `routedSkip: true`; subsequent light OR full Rescan clears it.
+    for next_light in [true, false] {
+        let runs = tempfile::tempdir().unwrap();
+        let s = step::start(&StartOptions {
+            light: true,
+            ..at(repo.path(), runs.path(), "b1")
+        })
+        .unwrap();
+        let b1 = drive(
+            &runs.path().join("b1"),
+            s,
+            &["errors"],
+            &[("errors", std::slice::from_ref(&saf_low))],
+            &[],
+            "still-open",
+        );
+        assert_eq!(b1["ledger"][0]["routedSkip"], json!(true), "{b1}");
+        commit(
+            repo.path(),
+            "src/lib.rs",
+            &format!("pub fn f() -> u8 {{ {} }}\n", u8::from(next_light) + 2),
+        );
+        let s = step::start(&StartOptions {
+            light: next_light,
+            full_every: 1,
+            ..at(repo.path(), runs.path(), "b2")
+        })
+        .unwrap();
+        let b2 = drive(
+            &runs.path().join("b2"),
+            s,
+            &["errors"],
+            &[],
+            &[],
+            "still-open",
+        );
+        assert_eq!(b2["reReview"]["unverified"], json!(0), "{b2}");
+        assert_eq!(b2["reReview"]["cleared"], json!(1), "{b2}");
+        assert!(b2["ledger"].as_array().unwrap().is_empty(), "{b2}");
+    }
+}
+
+#[test]
+fn failed_verifier_on_full_round_strips_stale_routed_skip_so_later_light_rescans_keep_prior() {
+    let repo = repo_with_agents_md();
+    let mut saf_low = low_agents_finding();
+    saf_low["file"] = json!("src/lib.rs");
+    saf_low["line"] = json!(1);
+    saf_low["source"] = json!("errors");
+    saf_low["ruleId"] = json!("SAF-001");
+    saf_low["title"] = json!("unsafe invariant unchecked");
+
+    // Finished light round stamps `routedSkip: true`, then full round re-reports it and its
+    // verifier fails (`absorb_tracked` strips `routedSkip`): later finished light rounds + rescans
+    // must NOT clear it!
+    let runs = tempfile::tempdir().unwrap();
     let s = step::start(&StartOptions {
         light: true,
-        ..at(repo.path(), runs.path(), "b1")
+        ..at(repo.path(), runs.path(), "c1")
     })
     .unwrap();
-    let b1 = drive(
-        &runs.path().join("b1"),
+    let c1 = drive(
+        &runs.path().join("c1"),
         s,
         &["errors"],
-        &[("errors", &[saf_low])],
+        &[("errors", std::slice::from_ref(&saf_low))],
         &[],
         "still-open",
     );
-    assert_eq!(b1["ledger"].as_array().unwrap().len(), 1, "{b1}");
-    assert_eq!(b1["ledger"][0]["routedSkip"], json!(true), "{b1}");
+    assert_eq!(c1["ledger"][0]["routedSkip"], json!(true), "{c1}");
 
-    commit(repo.path(), "src/lib.rs", "pub fn f() -> u8 { 2 }\n");
+    // Round 2 (full): `errors` re-reports SAF-001 Low alongside a confirmed Medium so the round
+    // finishes INCOMPLETE (not `round_died`) with SAF-001's verifier dead (`verify-0` dropped).
+    let medium = json!({
+        "severity": "Medium", "title": "other issue", "file": "src/lib.rs", "line": 1,
+        "why": "bad", "fix": "fix", "blastRadius": "", "source": "errors", "ruleId": "RS-M",
+        "whereChecked": "", "harmLevel": "intent-unmet", "harm": "wrong"
+    });
+    commit(repo.path(), "src/lib.rs", "pub fn f() -> u8 { 5 }\n");
+    let s = step::start(&StartOptions {
+        light: false,
+        full_every: 1,
+        ..at(repo.path(), runs.path(), "c2")
+    })
+    .unwrap();
+    let c2 = drive(
+        &runs.path().join("c2"),
+        s,
+        &["errors"],
+        &[("errors", &[saf_low, medium])],
+        &["verify-0"],
+        "still-open",
+    );
+    assert!(
+        c2["verdict"].as_str().unwrap().contains("INCOMPLETE"),
+        "{c2}"
+    );
+    let entry_row = c2["ledger"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|r| r["ruleId"] == json!("SAF-001"))
+        .unwrap();
+    assert!(
+        entry_row.get("routedSkip").is_none(),
+        "absorb_tracked must strip stale routedSkip after verifier failure: {entry_row}"
+    );
+
+    // Round 3 (finished light Rescan): clears `prior.incomplete` while keeping SAF-001 unverified.
+    commit(repo.path(), "src/lib.rs", "pub fn f() -> u8 { 6 }\n");
     let s = step::start(&StartOptions {
         light: true,
         full_every: 1,
-        ..at(repo.path(), runs.path(), "b2")
+        ..at(repo.path(), runs.path(), "c3")
     })
     .unwrap();
-    let b2 = drive(
-        &runs.path().join("b2"),
+    let c3 = drive(
+        &runs.path().join("c3"),
         s,
         &["errors"],
         &[],
         &[],
-        "still-open",
+        "resolved",
     );
-    assert_eq!(b2["reReview"]["unverified"], json!(0), "{b2}");
-    assert_eq!(b2["reReview"]["cleared"], json!(1), "{b2}");
-    assert!(b2["ledger"].as_array().unwrap().is_empty(), "{b2}");
+    assert_eq!(c3["reReview"]["unverified"], json!(1), "{c3}");
+
+    // Round 4 (light Rescan after finished Round 3): MUST STILL keep SAF-001 unverified!
+    commit(repo.path(), "src/lib.rs", "pub fn f() -> u8 { 7 }\n");
+    let s = step::start(&StartOptions {
+        light: true,
+        full_every: 1,
+        ..at(repo.path(), runs.path(), "c4")
+    })
+    .unwrap();
+    let c4 = drive(
+        &runs.path().join("c4"),
+        s,
+        &["errors"],
+        &[],
+        &[],
+        "resolved",
+    );
+    assert_eq!(c4["reReview"]["unverified"], json!(1), "{c4}");
+    assert!(c4["reReview"].get("cleared").is_none(), "{c4}");
 }
 
 #[test]

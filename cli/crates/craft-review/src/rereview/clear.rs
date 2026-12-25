@@ -59,13 +59,12 @@ fn clearable(
         return false;
     }
     let finding = p.row.finding();
-    // On a round after an INCOMPLETE prior, or on a light round when the prior was not explicitly
-    // stamped `routedSkip` by a round that skipped it, never drop anything full depth would verify
-    // (CRITICAL_TIER_RULES Lows, failure-path must-fix Lows, complexity-metric Lows). After a
-    // finished prior round, a prior stamped `routedSkip` (or any light-skipped Low on a clean full
-    // rescan) may retire once its originating lens re-reads cleanly.
+    // Never drop a finding that full depth would verify (CRITICAL_TIER_RULES Lows, failure-path
+    // must-fix Lows, complexity-metric Lows) unless it was explicitly stamped `routedSkip` by a
+    // finished round that routed it past verification. Plain Lows/Infos (`route_in(..., false) ==
+    // Route::Skip`) retire on any clean unnarrowed rescan regardless of `routedSkip`.
     let routed_skip = finding.get(verify::ROUTED_SKIP) == Some(&Value::Bool(true));
-    let route_light = !prior_incomplete && (routed_skip || !run.light);
+    let route_light = !prior_incomplete && routed_skip;
     if tracked.holds(&finding)
         || tool::is_tool_finding(&finding)
         || verify::route_in(&finding, route_light) != Route::Skip

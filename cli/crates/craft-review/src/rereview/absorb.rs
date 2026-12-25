@@ -136,6 +136,9 @@ pub fn absorb_tracked(chain: &mut Chain, settled: &mut Vec<Value>) -> (Vec<Strin
                 if let (Some(p), Some(obj)) = (chain.priors.get_mut(i), f.as_object_mut()) {
                     let raw = Value::Object(obj.clone());
                     p.row.why = absorbed::absorb_into(&p.row.why, &raw);
+                    if obj.get(crate::verify::ROUTED_SKIP) != Some(&Value::Bool(true)) {
+                        p.row.kept.remove(crate::verify::ROUTED_SKIP);
+                    }
                     tracked_priors.record(&raw);
                     obj.insert(LEDGER_DUP.into(), Value::Bool(true));
                     tracked += 1;

@@ -53,6 +53,7 @@ fn handed(p: &mut PriorFinding) -> Value {
             Value::from(without_note(&p.row.why, &p.row.set_aside_note)),
         );
     }
+    p.row.kept.remove(crate::verify::ROUTED_SKIP);
     p.fate = Fate::Reverify;
     f
 }
