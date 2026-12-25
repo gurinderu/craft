@@ -191,6 +191,54 @@ fn permission_error_phrases_and_types_classify_as_approval() {
 }
 
 #[test]
+fn uppercase_and_mixed_case_permission_denial_messages_classify_as_approval() {
+    for info in [
+        json!({
+            "name": "read_file",
+            "error": {
+                "type": "TOOL_ERROR",
+                "message": "Permission Check Failed for read_file \"/secret\": User Denied Permission"
+            }
+        }),
+        json!({
+            "name": "read_file",
+            "error": {
+                "type": "TOOL_ERROR",
+                "message": "Permission Check Failed for read_file \"/secret\": blocked by policy"
+            }
+        }),
+        json!({
+            "name": "read_file",
+            "error": {
+                "type": "TOOL_ERROR",
+                "message": "User Denied Permission for read_file(\"/secret\")"
+            }
+        }),
+        json!({
+            "name": "read_file",
+            "error": {
+                "type": "TOOL_ERROR",
+                "message": "read_file \"/secret\": PERMISSION DENIED"
+            }
+        }),
+        json!({
+            "name": "read_file",
+            "error": {
+                "type": "TOOL_ERROR",
+                "message": "PERMISSION DENIED"
+            }
+        }),
+        json!({
+            "name": "read_file",
+            "error": "PERMISSION DENIED for /secret"
+        }),
+    ] {
+        let out = ok_output(&[tool_step(&info), success_result(&json!([]))], "");
+        assert_approval(&out, &info.to_string());
+    }
+}
+
+#[test]
 fn denied_actions_and_stderr_approval_precede_generic_tool_error() {
     let real_stderr = r#"agy: no output produced — a tool required the "read_file" permission that headless mode cannot prompt for, so it was auto-denied."#;
     let generic = tool_step(&json!({
@@ -208,6 +256,52 @@ fn denied_actions_and_stderr_approval_precede_generic_tool_error() {
 
     let with_stderr = ok_output(&[generic, success_result(&json!([]))], real_stderr);
     assert_approval(&with_stderr, "generic tool error + stderr approval");
+}
+
+#[test]
+fn permission_tool_error_precedes_earlier_tool_errors_without_denied_actions_or_stderr() {
+    let generic = tool_step(&json!({
+        "name": "run_command",
+        "error": {"type": "TOOL_ERROR", "message": "command exited with code 1"}
+    }));
+    let recoverable = tool_step(&json!({
+        "name": "read_file",
+        "error": {
+            "type": "TOOL_ERROR",
+            "message": "declaring permissions: failed to parse path: hello.txt must be an absolute path: path is not absolute"
+        }
+    }));
+    let denied = tool_step(&json!({
+        "name": "read_file",
+        "error": {
+            "type": "TOOL_ERROR",
+            "message": "permission check failed for read_file \"/secret\": user denied permission"
+        }
+    }));
+
+    let generic_then_denied = ok_output(
+        &[generic.clone(), denied.clone(), success_result(&json!([]))],
+        "",
+    );
+    assert_approval(
+        &generic_then_denied,
+        "generic tool error followed by permission tool error",
+    );
+
+    let recoverable_then_denied = ok_output(
+        &[recoverable, denied.clone(), success_result(&json!([]))],
+        "",
+    );
+    assert_approval(
+        &recoverable_then_denied,
+        "recoverable read_file error followed by permission tool error",
+    );
+
+    let denied_then_generic = ok_output(&[denied, generic, success_result(&json!([]))], "");
+    assert_approval(
+        &denied_then_generic,
+        "permission tool error followed by generic tool error",
+    );
 }
 
 #[test]
