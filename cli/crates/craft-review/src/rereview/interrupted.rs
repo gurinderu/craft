@@ -168,7 +168,21 @@ fn ledger(chain: &Chain, settled: &[Value], aside: &[Value], verifying: bool) ->
         }
     }
     // A dropped finding this round verified again, or its memory set aside, is this round's.
-    rows.extend(kept_dropped.into_iter().cloned());
+    // If a `--fresh` round re-found a dropped finding and its verifier failed (or verification
+    // stopped), strip any stale `routedSkip` from the carried dropped row so a later rescan cannot
+    // mistake it for a deliberately skipped Low.
+    rows.extend(kept_dropped.into_iter().map(|d| {
+        let mut row = d.clone();
+        let failed_verify = settled.iter().any(|f| {
+            Tier::of(f) == Tier::Unverified
+                && f.get(crate::verify::ROUTED_SKIP) != Some(&Value::Bool(true))
+                && found_again(f, &d.finding())
+        });
+        if failed_verify {
+            row.kept.remove(crate::verify::ROUTED_SKIP);
+        }
+        row
+    }));
     rows.extend(chain.tombstones.iter().cloned());
     rows
 }

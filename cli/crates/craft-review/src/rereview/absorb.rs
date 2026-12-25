@@ -64,14 +64,15 @@ impl Tracked {
     }
 }
 
-/// Whether `host` is at least as verifiable as `finding` at both full and light depths, so
-/// collapsing `finding` onto `host` can neither drop a verifiable defect via
-/// [`super::clear_unverified`] nor hide it from [`super::take_unjudged`].
+/// Whether `host` is at least as severe and at least as verifiable as `finding` at both full and
+/// light depths, so collapsing `finding` onto `host` can neither drop a verifiable defect via
+/// [`super::clear_unverified`], downgrade its severity, nor hide it from [`super::take_unjudged`].
 fn route_covers(host: &Value, finding: &Value) -> bool {
-    [false, true].into_iter().all(|light| {
-        crate::verify::route_in(finding, light) == crate::verify::Route::Skip
-            || crate::verify::route_in(host, light) != crate::verify::Route::Skip
-    })
+    sev_rank(host) <= sev_rank(finding)
+        && [false, true].into_iter().all(|light| {
+            crate::verify::route_in(finding, light) == crate::verify::Route::Skip
+                || crate::verify::route_in(host, light) != crate::verify::Route::Skip
+        })
 }
 
 /// The unverified prior an unverified finding repeats, as `markTrackedUnverified` collapses one

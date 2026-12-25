@@ -59,15 +59,15 @@ fn clearable(
         return false;
     }
     let finding = p.row.finding();
-    // Never drop a finding that full depth would verify (CRITICAL_TIER_RULES Lows, failure-path
-    // must-fix Lows, complexity-metric Lows) unless it was explicitly stamped `routedSkip` by a
-    // finished round that routed it past verification. Plain Lows/Infos (`route_in(..., false) ==
-    // Route::Skip`) retire on any clean unnarrowed rescan regardless of `routedSkip`.
+    // Only retire priors explicitly stamped `routedSkip: true` by `verify::outcome::skipped`
+    // (never an unjudged finding whose verifier died or stopped, even if `finalize_in` capped its
+    // severity to Low). After an INCOMPLETE prior round, also require `route_in(..., false) ==
+    // Route::Skip` so full-depth verifiable light-skipped Lows are never dropped.
     let routed_skip = finding.get(verify::ROUTED_SKIP) == Some(&Value::Bool(true));
-    let route_light = !prior_incomplete && routed_skip;
     if tracked.holds(&finding)
         || tool::is_tool_finding(&finding)
-        || verify::route_in(&finding, route_light) != Route::Skip
+        || !routed_skip
+        || verify::route_in(&finding, !prior_incomplete) != Route::Skip
     {
         return false;
     }
