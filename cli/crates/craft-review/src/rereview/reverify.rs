@@ -15,9 +15,9 @@ use super::{Chain, Fate, PriorFinding};
 use crate::memory::SKIPPED;
 use crate::verify::{Route, route_in};
 
-/// The marks of the round that set the prior aside (or routed it past verification), which a
+/// The marks of the round that set the prior aside (or routed/owed verification), which a
 /// finding handed to this round's verifiers does not carry, nor the record's note in its rationale.
-const SET_ASIDE_MARKS: [&str; 7] = [
+const SET_ASIDE_MARKS: [&str; 8] = [
     "tier",
     "verifySkipped",
     "coveredBy",
@@ -25,6 +25,7 @@ const SET_ASIDE_MARKS: [&str; 7] = [
     "deferral",
     "setAsideNote",
     crate::verify::ROUTED_SKIP,
+    crate::verify::VERIFY_OWED,
 ];
 
 /// `why` without `note`, the exact text the memory appended to it when it set the finding aside:
@@ -54,6 +55,7 @@ fn handed(p: &mut PriorFinding) -> Value {
         );
     }
     p.row.kept.remove(crate::verify::ROUTED_SKIP);
+    p.row.kept.remove(crate::verify::VERIFY_OWED);
     p.fate = Fate::Reverify;
     f
 }

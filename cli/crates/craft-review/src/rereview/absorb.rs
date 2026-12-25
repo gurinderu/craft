@@ -67,7 +67,7 @@ impl Tracked {
 /// Whether `host` is at least as severe and at least as verifiable as `finding` at both full and
 /// light depths, so collapsing `finding` onto `host` can neither drop a verifiable defect via
 /// [`super::clear_unverified`], downgrade its severity, nor hide it from [`super::take_unjudged`].
-fn route_covers(host: &Value, finding: &Value) -> bool {
+pub(super) fn route_covers(host: &Value, finding: &Value) -> bool {
     sev_rank(host) <= sev_rank(finding)
         && [false, true].into_iter().all(|light| {
             crate::verify::route_in(finding, light) == crate::verify::Route::Skip
@@ -153,6 +153,11 @@ pub fn absorb_tracked(chain: &mut Chain, settled: &mut Vec<Value>) -> (Vec<Strin
                     p.row.why = absorbed::absorb_into(&p.row.why, &raw);
                     if obj.get(crate::verify::ROUTED_SKIP) != Some(&Value::Bool(true)) {
                         p.row.kept.remove(crate::verify::ROUTED_SKIP);
+                    }
+                    if obj.get(crate::verify::VERIFY_OWED) == Some(&Value::Bool(true)) {
+                        p.row
+                            .kept
+                            .insert(crate::verify::VERIFY_OWED.into(), Value::Bool(true));
                     }
                     tracked_priors.record(&raw);
                     obj.insert(LEDGER_DUP.into(), Value::Bool(true));

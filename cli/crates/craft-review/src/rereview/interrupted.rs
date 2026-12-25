@@ -127,7 +127,16 @@ fn ledger(chain: &Chain, settled: &[Value], aside: &[Value], verifying: bool) ->
     let kept_dropped: Vec<&LedgerRow> = chain
         .dropped
         .iter()
-        .filter(|d| !superseded(settled, aside, &d.finding()))
+        .filter(|d| {
+            let host = d.finding();
+            !superseded(settled, aside, &host)
+                && !settled.iter().any(|f| {
+                    Tier::of(f) == Tier::Unverified
+                        && f.get(LEDGER_DUP) != Some(&Value::Bool(true))
+                        && found_again(f, &host)
+                        && !super::absorb::route_covers(&host, f)
+                })
+        })
         .collect();
     let mut rows: Vec<LedgerRow> = settled
         .iter()
@@ -169,17 +178,30 @@ fn ledger(chain: &Chain, settled: &[Value], aside: &[Value], verifying: bool) ->
     }
     // A dropped finding this round verified again, or its memory set aside, is this round's.
     // If a `--fresh` round re-found a dropped finding and its verifier failed (or verification
-    // stopped), strip any stale `routedSkip` from the carried dropped row so a later rescan cannot
-    // mistake it for a deliberately skipped Low.
+    // stopped), strip any stale `routedSkip` (and carry `verifyOwed`) on the kept dropped row so a
+    // later rescan cannot mistake it for a deliberately skipped Low.
     rows.extend(kept_dropped.into_iter().map(|d| {
         let mut row = d.clone();
-        let failed_verify = settled.iter().any(|f| {
-            Tier::of(f) == Tier::Unverified
-                && f.get(crate::verify::ROUTED_SKIP) != Some(&Value::Bool(true))
-                && found_again(f, &d.finding())
-        });
-        if failed_verify {
+        let host = d.finding();
+        let mut matched_unskipped = false;
+        let mut matched_owed = false;
+        for f in settled
+            .iter()
+            .filter(|f| Tier::of(f) == Tier::Unverified && found_again(f, &host))
+        {
+            if f.get(crate::verify::ROUTED_SKIP) != Some(&Value::Bool(true)) {
+                matched_unskipped = true;
+            }
+            if f.get(crate::verify::VERIFY_OWED) == Some(&Value::Bool(true)) {
+                matched_owed = true;
+            }
+        }
+        if matched_unskipped {
             row.kept.remove(crate::verify::ROUTED_SKIP);
+        }
+        if matched_owed {
+            row.kept
+                .insert(crate::verify::VERIFY_OWED.into(), Value::Bool(true));
         }
         row
     }));

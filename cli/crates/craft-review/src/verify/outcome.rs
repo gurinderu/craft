@@ -14,6 +14,24 @@ use crate::state::{RunState, Task, TaskKind, TaskState, finding_profile};
 /// incomplete round whose verifier died or stopped.
 pub const ROUTED_SKIP: &str = "routedSkip";
 
+/// The field stamped on an unverified finding that WAS routed to a verifier (`route_in != Skip`)
+/// before [`finalize_in`] ran, whose verifier failed or was stopped before returning a verdict:
+/// preserved in [`crate::ledger::LedgerRow::kept`] so `clear_unverified` never drops it even if
+/// `finalize_in` capped its severity to Low.
+pub const VERIFY_OWED: &str = "verifyOwed";
+
+/// Stamps [`VERIFY_OWED`] onto `f` when it settled as [`Tier::Unverified`] even though `orig` was
+/// routed to a verifier at `light`.
+pub(super) fn mark_owed(mut f: Value, orig: &Value, light: bool) -> Value {
+    if Tier::of(&f) == Tier::Unverified
+        && route_in(orig, light) != Route::Skip
+        && let Some(o) = f.as_object_mut()
+    {
+        o.insert(VERIFY_OWED.into(), Value::Bool(true));
+    }
+    f
+}
+
 /// The note a skipped finding carries, as `routedUnverified` words it.
 fn skipped(f: &Value, light: bool) -> Value {
     let sev = f.get("severity").and_then(Value::as_str);
@@ -178,8 +196,11 @@ pub(crate) fn settle_run(run: &mut RunState) {
     run.notes.extend(failed);
     let settled: Vec<Value> = out
         .into_iter()
-        .flatten()
-        .map(|f| finalize_in(&f, run.context.strict))
+        .zip(&run.findings)
+        .filter_map(|(v, orig)| {
+            let f = mark_owed(v?, orig, run.light);
+            Some(finalize_in(&f, run.context.strict))
+        })
         .collect();
     crate::telemetry::verified(run, &settled);
     let gaps = not_run(run, &settled);

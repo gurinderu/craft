@@ -8,7 +8,7 @@
 
 use serde_json::Value;
 
-use super::outcome::judged;
+use super::outcome::{judged, mark_owed};
 use super::{Route, awaits_escalation, panel, route_in};
 use crate::critic::Stage;
 use crate::rounds::Rounds;
@@ -37,7 +37,11 @@ pub(crate) fn stood(run: &mut RunState) {
             Some(v) if !open(run, i, f) => v,
             _ => partial(run, i, f),
         };
-        run.findings.iter().enumerate().map(at).collect()
+        run.findings
+            .iter()
+            .enumerate()
+            .map(|(i, f)| mark_owed(at((i, f)), f, run.light))
+            .collect()
     } else {
         let pool = if run.findings.is_empty() {
             // The CONSUMERS lines the cut-short round showed, and its answers marked or left,
@@ -49,7 +53,9 @@ pub(crate) fn stood(run: &mut RunState) {
         let why = format!(
             "{STOPPED}: no verifier had judged it yet, so nothing here has been checked against the code"
         );
-        pool.iter().map(|f| not_verified(f, &why)).collect()
+        pool.iter()
+            .map(|f| mark_owed(not_verified(f, &why), f, run.light))
+            .collect()
     };
     let in_rounds = matches!(run.phase, Phase::Lenses | Phase::Seam);
     if settled.is_empty() && !in_rounds {

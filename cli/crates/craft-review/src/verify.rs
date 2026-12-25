@@ -11,7 +11,7 @@ mod outcome;
 mod route_tests;
 mod stopped;
 mod waves;
-pub(crate) use outcome::{ROUTED_SKIP, settle_run};
+pub(crate) use outcome::{ROUTED_SKIP, VERIFY_OWED, settle_run};
 pub(crate) use stopped::stood;
 use waves::{awaits_escalation, culls, is_high, panel, returned};
 pub(crate) use waves::{escalation, tasks};
