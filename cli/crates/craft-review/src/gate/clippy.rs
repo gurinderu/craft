@@ -136,15 +136,25 @@ fn label(package: &Package, pedantic: bool, locked: bool, shell: Shell) -> Strin
     )
 }
 
+/// Why [`clippy`] gave no run to read.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum NoClippy {
+    /// Cargo or cargo-clippy is missing, or could not run without cancellation: CI may stand for
+    /// it.
+    Unbuilt,
+    /// Timed out, budget-exhausted, or stopped by cancellation: do not consult CI.
+    Stopped,
+}
+
 /// One clippy run on `manifest`, in `shell`, the pedantic pass when `pedantic`, each warning on a
 /// line the change added a seed: whether it exited clean, its diagnostics, its stderr and its
-/// label; `None` when it gave none to read.
+/// label; [`NoClippy`] when it gave none to read.
 fn clippy(
     cx: &Cx<'_>,
     acc: &mut Acc,
     (package, shell): (&Package, Shell),
     pedantic: bool,
-) -> Option<(bool, Vec<Diag>, String, String)> {
+) -> Result<(bool, Vec<Diag>, String, String), NoClippy> {
     let kept = Lockfiles::keep(cx.top, &package.manifest);
     let locked = cx.locked && kept.held();
     let label = label(package, pedantic, locked, shell);
@@ -160,13 +170,20 @@ fn clippy(
     let (program, args) = shell.command(&args);
     let ran = cx.runner.run(cx.top, program, &args);
     drop(kept);
-    let (ok, out, err) = acc.exited(&label, program, ran)?;
+    let unbuilt = ran.unstartable(cx.runner.is_cancelled());
+    let Some((ok, out, err)) = acc.exited(&label, program, ran) else {
+        return Err(if unbuilt {
+            NoClippy::Unbuilt
+        } else {
+            NoClippy::Stopped
+        });
+    };
     if !ok
         && (err.contains("no such command: `clippy`")
             || err.contains("cargo-clippy` is not installed"))
     {
         acc.missing(&label, "clippy");
-        return None;
+        return Err(NoClippy::Unbuilt);
     }
     let all = diags(&out);
     let tool = if pedantic {
@@ -190,20 +207,30 @@ fn clippy(
             );
         }
     }
-    Some((ok, all, err, label))
+    Ok((ok, all, err, label))
 }
 
 /// The pedantic and nursery pass on `package` in `shell`, its warnings seeds: whether it ran.
 pub(super) fn pedantic(cx: &Cx<'_>, acc: &mut Acc, package: &Package, shell: Shell) -> bool {
-    clippy(cx, acc, (package, shell), true).is_some()
+    clippy(cx, acc, (package, shell), true).is_ok()
 }
 
 /// The gate's clippy run on `package` in `shell`: red on a compile error or a lint the project
 /// denies, its warnings seeds.
 pub(super) fn gate_check(cx: &Cx<'_>, acc: &mut Acc, package: &Package, shell: Shell) -> Status {
     let manifest = &package.manifest;
-    let Some((ok, all, err, label)) = clippy(cx, acc, (package, shell), false) else {
-        return Status::Unknown;
+    let (ok, all, err, label) = match clippy(cx, acc, (package, shell), false) {
+        Ok(ran) => ran,
+        Err(why) => {
+            if why == NoClippy::Unbuilt {
+                // No build could run (cargo or cargo-clippy missing, or unstartable without
+                // cancellation): CI may inform the track or block on a red check (realm
+                // @nick/craft, node #487). Timed-out, not-started, and cancelled runs do not
+                // consult CI.
+                acc.unbuilt = true;
+            }
+            return Status::Unknown;
+        }
     };
     let red: Vec<&Diag> = all.iter().filter(|d| d.level == "error").collect();
     if red.iter().any(|d| d.code == MISMATCH) {

@@ -55,6 +55,20 @@ pub(crate) enum Ran {
     Broken(String),
 }
 
+impl Ran {
+    /// Whether the tool could not be invoked because it is missing or unstartable (not timed out,
+    /// budget-exhausted, or stopped by cancellation), so no local build could take place.
+    pub(in crate::gate) const fn unstartable(&self, cancelled: bool) -> bool {
+        if cancelled {
+            return false;
+        }
+        match self {
+            Self::Missing | Self::Broken(_) => true,
+            Self::Exited { .. } | Self::TimedOut(_) | Self::NotStarted(_) => false,
+        }
+    }
+}
+
 /// The tools of one gate: where they run from and until when.
 #[derive(Debug)]
 pub(crate) struct Runner {
@@ -92,6 +106,32 @@ impl Runner {
     /// What is left of the budget.
     pub(crate) fn left(&self) -> Duration {
         self.deadline.saturating_duration_since(Instant::now())
+    }
+
+    /// Whether a stop was asked of the run.
+    pub(crate) fn is_cancelled(&self) -> bool {
+        self.cancel.is_cancelled()
+    }
+
+    /// The stop token bounding this runner's tools.
+    pub(crate) const fn cancel(&self) -> &Cancel {
+        &self.cancel
+    }
+
+    /// When this runner's budget runs out.
+    pub(crate) const fn deadline(&self) -> Instant {
+        self.deadline
+    }
+
+    /// Whether `left` is too short to start a tool without cutting it at once.
+    fn too_short(&self, left: Duration) -> bool {
+        left.is_zero() || left < START_MIN.min(self.budget / 2)
+    }
+
+    /// Whether the runner may start another tool: not cancelled, and enough of the budget remains
+    /// that a tool will not be cut at once (the same gate [`Self::launch`] applies).
+    pub(crate) fn can_start(&self) -> bool {
+        !self.cancel.is_cancelled() && !self.too_short(self.left())
     }
 
     /// Runs `program args` in `cwd` within what is left of the budget.
@@ -135,7 +175,7 @@ impl Runner {
         }
         let left = self.left();
         let limit = left.min(cap);
-        if limit.is_zero() || left < START_MIN.min(self.budget / 2) {
+        if limit.is_zero() || self.too_short(left) {
             return Ran::NotStarted(self.spent.said(self.budget));
         }
         let n = self.count.fetch_add(1, Ordering::Relaxed) + 1;

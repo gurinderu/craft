@@ -23,7 +23,10 @@ const DEVELOP: &str =
     "nix --extra-experimental-features 'nix-command flakes' develop --no-write-lock-file . -c ";
 
 /// How long the probe for a dev shell may take: an evaluation of the flake's outputs, not a build.
+#[cfg(not(test))]
 const PROBE_MAX: Duration = Duration::from_secs(60);
+#[cfg(test)]
+const PROBE_MAX: Duration = Duration::from_secs(1);
 
 /// Whether the flake's outputs give this system a default dev shell: `true` or `false` on stdout.
 const HAS_DEFAULT: &str = "s: builtins.hasAttr builtins.currentSystem s && builtins.hasAttr \"default\" s.${builtins.currentSystem}";
@@ -42,11 +45,16 @@ pub(super) enum Shell {
     /// Inside the flake's default dev shell.
     Inside,
     /// The dev shell is there and did not enter, or its clippy is not its rustc's: cargo does not
-    /// run, the signal is unknown.
-    Broken,
+    /// run, the signal is unknown. `unbuilt` is true when CI may stand for it (false on timeout,
+    /// spent budget, or cancellation).
+    Broken { unbuilt: bool },
 }
 
 impl Shell {
+    /// Whether the dev shell could not be entered or lacked matching clippy.
+    pub(super) const fn is_broken(self) -> bool {
+        matches!(self, Self::Broken { .. })
+    }
     /// The program and arguments that run `cargo args` here.
     pub(super) fn command<'a>(self, args: &[&'a str]) -> (&'static str, Vec<&'a str>) {
         if self == Self::Outside {
@@ -87,8 +95,10 @@ pub(super) fn shell(cx: &Cx<'_>, acc: &mut Acc) -> Shell {
         not_entered(cx, acc);
         return Shell::Outside;
     }
-    if !probe(cx, acc) {
-        return Shell::Outside;
+    match probe(cx, acc) {
+        Probe::Yes => {}
+        Probe::No => return Shell::Outside,
+        Probe::Stopped => return Shell::Broken { unbuilt: false },
     }
     let Err(fault) = toolchain(cx) else {
         acc.parts.push(format!(
@@ -97,6 +107,7 @@ pub(super) fn shell(cx: &Cx<'_>, acc: &mut Acc) -> Shell {
         ));
         return Shell::Inside;
     };
+    let unbuilt = fault_unbuilt(&fault, cx.runner.is_cancelled());
     let (part, why) = match fault {
         Fault::Ran {
             cmd,
@@ -120,7 +131,23 @@ pub(super) fn shell(cx: &Cx<'_>, acc: &mut Acc) -> Shell {
     acc.notes.push(format!(
         "the checkout's flake defines a dev shell for this system and {why} — clippy did not run, the Rust signal is unknown, not a failure"
     ));
-    Shell::Broken
+    Shell::Broken { unbuilt }
+}
+
+/// Whether a dev-shell fault leaves the build unbuilt for CI to stand in for: true when the shell
+/// itself failed to enter or lacked matching clippy, false on timeout, spent budget, or
+/// cancellation.
+pub(super) const fn fault_unbuilt(fault: &Fault, cancelled: bool) -> bool {
+    if cancelled {
+        return false;
+    }
+    match fault {
+        Fault::NoClippy(_) => true,
+        Fault::Ran { ran, .. } => match ran {
+            Ran::Exited { .. } | Ran::Missing | Ran::Broken(_) => true,
+            Ran::TimedOut(_) | Ran::NotStarted(_) => false,
+        },
+    }
 }
 
 /// Notes the Nix environment a checkout with no flake names, which the gate does not enter.
@@ -137,9 +164,21 @@ fn not_entered(cx: &Cx<'_>, acc: &mut Acc) {
     }
 }
 
+/// What probing `flake.nix` for a default dev shell came to.
+enum Probe {
+    /// The flake defines a default dev shell for this system.
+    Yes,
+    /// No default dev shell, nix is not installed, or evaluation failed for a non-stop reason:
+    /// fall back to running cargo outside the dev shell.
+    No,
+    /// Probing timed out, spent the gate budget, or was cancelled: stop without falling back to
+    /// host cargo or consulting CI.
+    Stopped,
+}
+
 /// Whether the flake gives this system a default dev shell; a probe that could not tell is noted
-/// and read as none.
-fn probe(cx: &Cx<'_>, acc: &mut Acc) -> bool {
+/// and read as none unless it timed out, spent the budget, or was cancelled.
+fn probe(cx: &Cx<'_>, acc: &mut Acc) -> Probe {
     let mut args = FLAGS.to_vec();
     args.extend([
         "eval",
@@ -153,17 +192,39 @@ fn probe(cx: &Cx<'_>, acc: &mut Acc) -> bool {
     ]);
     let ran = cx.runner.run_within(cx.top, "nix", &args, PROBE_MAX);
     match &ran {
-        Ran::Exited { ok: true, out, .. } => return out.trim() == "true",
-        Ran::Exited { err, .. } if err.contains(NO_OUTPUT) => return false,
+        Ran::Exited { ok: true, out, .. } => {
+            return if out.trim() == "true" {
+                Probe::Yes
+            } else {
+                Probe::No
+            };
+        }
+        Ran::Exited { err, .. } if err.contains(NO_OUTPUT) => return Probe::No,
         Ran::Missing => acc.notes.push(
             "the checkout has a flake.nix and nix is not installed: clippy ran outside its dev shell".into(),
         ),
-        Ran::Exited { .. } | Ran::TimedOut(_) | Ran::NotStarted(_) | Ran::Broken(_) => acc.notes.push(format!(
+        Ran::TimedOut(_) | Ran::NotStarted(_) => {
+            acc.parts.push("`nix eval .#devShells`: timed out or not started".into());
+            acc.notes.push(format!(
+                "whether the checkout's flake defines a dev shell could not be read (`nix eval .#devShells`): {} — clippy did not run, the Rust signal is unknown, not a failure",
+                why(&ran)
+            ));
+            return Probe::Stopped;
+        }
+        Ran::Broken(_) if cx.runner.is_cancelled() => {
+            acc.parts.push("`nix eval .#devShells`: stopped".into());
+            acc.notes.push(format!(
+                "whether the checkout's flake defines a dev shell could not be read (`nix eval .#devShells`): {} — clippy did not run, the Rust signal is unknown, not a failure",
+                why(&ran)
+            ));
+            return Probe::Stopped;
+        }
+        Ran::Exited { .. } | Ran::Broken(_) => acc.notes.push(format!(
             "whether the checkout's flake defines a dev shell could not be read (`nix eval .#devShells`): {} — clippy ran outside it",
             why(&ran)
         )),
     }
-    false
+    Probe::No
 }
 
 /// Why a nix call came to nothing, in one line.

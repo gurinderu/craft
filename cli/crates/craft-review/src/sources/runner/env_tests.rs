@@ -69,3 +69,19 @@ fn the_callers_own_choices_pass_through_and_the_terminal_prompt_is_still_off() {
         ]
     );
 }
+
+#[test]
+fn local_disables_lazy_fetch_in_the_git_environment() {
+    let git = Git::local(
+        crate::cancel::Cancel::default(),
+        std::time::Instant::now() + std::time::Duration::from_secs(30),
+    );
+    let out = git
+        .run(&[
+            "-c",
+            "alias.lazy=!sh -c 'printf %s \"$GIT_NO_LAZY_FETCH\"'",
+            "lazy",
+        ])
+        .unwrap();
+    assert_eq!(out, "1");
+}
