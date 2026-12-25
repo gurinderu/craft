@@ -7,6 +7,14 @@ import { test } from 'vitest'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 
+/** Step 7 of the addressing-findings skill, both its markers there. */
+function stepSeven() {
+  const skill = fs.readFileSync(new URL('../../skills/addressing-findings/SKILL.md', import.meta.url), 'utf8')
+  const [from, to] = [skill.indexOf('7. Re-review'), skill.indexOf('\n8. ')]
+  assert.ok(from >= 0 && to > from, 'the step-7 markers')
+  return skill.slice(from, to)
+}
+
 // base...HEAD is the fix commits only while no merge sits between. A merge of origin's default branch since the review,
 // told apart by the binary's own test, keeps the round a chained delta: the binary reads it from a synthetic base and
 // names the seam files (realm @nick/craft, nodes #923, #1055); any other merge, no trunk resolved or a delta that
@@ -15,10 +23,7 @@ import fs from 'node:fs'
 // here; the guard is the session's step before the run, checked in the skill that holds it. The hooks carry no rule of their own (realm @nick/craft,
 // node #854): the re-review nudge sends the session to the entry skill, which routes it to step 7.
 test('step 7 checks for a merge since the reviewed commit before a light re-review, and the hook nudge sends the session to the entry skill', () => {
-  const skill = fs.readFileSync(new URL('../../skills/addressing-findings/SKILL.md', import.meta.url), 'utf8')
-  const [from, to] = [skill.indexOf('7. Re-review'), skill.indexOf('\n8. ')]
-  assert.ok(from >= 0 && to > from, 'the step-7 markers')
-  const step7 = skill.slice(from, to)
+  const step7 = stepSeven()
   assert.match(step7, /--is-ancestor <that commit> HEAD`[\s\S]*`git rev-list --merges --parents <that commit>\.\.HEAD`/)
   const [start, end] = [step7.indexOf('`git rev-list --merges'), step7.indexOf('Both checks come first')]
   assert.ok(start >= 0 && end > start, 'the merge-check markers')
@@ -51,15 +56,17 @@ test('step 7 checks for a merge since the reviewed commit before a light re-revi
 test('no frozen hook text advises a fresh delta re-review', () => {
   const raw = fs.readFileSync(new URL('../../content/parity/hook-cases.json', import.meta.url), 'utf8')
   const texts = raw.split('\n').filter(l => /delta/.test(l))
-  for (const t of texts) assert.doesNotMatch(t, /fresh: true|--fresh|\bfresh,|, fresh\b/)
+  const advised = /fresh[\\"'`]*\s*[:=]\s*[\\"'`]*true|--fresh|\bfresh,|, fresh\b/
+  for (const spelled of ['{ delta: true, fresh: true }', String.raw`\"fresh\": true`, 'fresh:true', 'fresh=true', '--delta --fresh'])
+    assert.match(spelled, advised)
+  for (const t of texts) assert.doesNotMatch(t, advised)
 })
 
 // A re-review round over fix commits runs at depth light (the diff-scoped lenses once, Medium and above verified,
 // the priors the chain left open that the fixes could have touched adjudicated whatever the depth), chained to the branch's last craft:review round,
 // never fresh; full depth is for a first review and the final full review.
 test('step 7, chained, and the review skills each host routes to run the re-review at depth light', () => {
-  const skill = fs.readFileSync(new URL('../../skills/addressing-findings/SKILL.md', import.meta.url), 'utf8')
-  const step7 = skill.slice(skill.indexOf('7. Re-review'), skill.indexOf('\n8. '))
+  const step7 = stepSeven()
   assert.match(step7, /`\{ base: <that commit>, delta: true, fullEvery: 0, depth: 'light', extraLenses: \[\] \}`/)
   assert.match(step7, /no `fresh`: when the branch has an earlier `craft:review` round/)
   assert.doesNotMatch(step7, /fresh: true|--fresh/)
@@ -103,8 +110,7 @@ test("every host's entry body routes a re-review of fix commits to step 7, which
     assert.deepEqual(rows.length, 1, `${rel}: one route for a re-review of fix commits`)
     assert.ok(rows[0]?.startsWith(`| A re-review of fix commits | step 7 of ${skill}:`), `${rel}: ${String(rows[0])}`)
   }
-  const skill = read('../../skills/addressing-findings/SKILL.md')
-  const step7 = skill.slice(skill.indexOf('7. Re-review'), skill.indexOf('\n8. '))
+  const step7 = stepSeven()
   const guard = step7.indexOf('`git rev-list --merges --parents <that commit>..HEAD`')
   assert.ok(guard > 0, 'the merge check')
   assert.match(step7, /Both checks come first on every host\./)
@@ -125,8 +131,7 @@ test("every host's entry body routes a re-review of fix commits to step 7, which
 // OpenCode's run recalls a pinned MCP store on its memory-recall agent; Codex's and pi's agents cannot reach one (pi starts
 // them with --no-mcp): step 7 passes what the session recalled there, as their skills say.
 test("step 7 passes the recalled records to Codex's and pi's re-review when the memory store is MCP", () => {
-  const skill = fs.readFileSync(new URL('../../skills/addressing-findings/SKILL.md', import.meta.url), 'utf8')
-  const step7 = skill.slice(skill.indexOf('7. Re-review'), skill.indexOf('\n8. '))
+  const step7 = stepSeven()
   const others = step7.slice(step7.indexOf('On the other hosts'))
   assert.match(others, /OpenCode's\s+run\s+recalls\s+a\s+pinned\s+MCP\s+store\s+on\s+its\s+`memory-recall`\s+agent;\s+pi's\s+and\s+Codex's\s+agents\s+cannot/)
   assert.match(others, /`--no-recall --prior-decisions <file>`/)

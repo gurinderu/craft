@@ -154,6 +154,24 @@ fn an_added_file_deleted_beside_an_edit_is_shown_to_the_finished_lenses() {
     );
 }
 
+/// The range knows no such rename, the trunk holding neither name: both are files changed since.
+#[test]
+fn an_added_file_renamed_since_is_shown_at_both_its_names() {
+    let (repo, runs) = (branch(), tempfile::tempdir().unwrap());
+    add(repo.path(), "src/mine.rs", &big("mine()"));
+    let r1 = head(&incomplete(repo.path(), runs.path(), |_| ()));
+    git(repo.path(), &["mv", "src/mine.rs", "src/yours.rs"]);
+    git(repo.path(), &["commit", "-qm", "fix: name"]);
+    let s = past_scout(&at(repo.path(), runs.path(), "r2"));
+    whole(&prompt(&s, "errors"));
+    for name in FINISHED {
+        let p = prompt(&s, name);
+        only(&p, &r1, "src/yours.rs");
+        only(&p, &r1, "src/mine.rs");
+        assert!(!p.contains("src/lib.rs"), "{name}: {p}");
+    }
+}
+
 /// A round some lens of which read less than its range is no full review, whatever its range is.
 #[test]
 fn a_narrowed_round_is_recorded_as_a_delta() {

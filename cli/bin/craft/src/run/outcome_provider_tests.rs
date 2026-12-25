@@ -183,6 +183,16 @@ fn assert_unanswered(kind: HostKind, e: AgentError, label: &str) {
     );
 }
 
+/// A page with no status line or mark beside it, alone in each channel of a failed exit.
+fn paged_in_each_channel() -> [AgentError; 3] {
+    let page = "<html><body>You've hit your usage limit. Not logged in.</body></html>";
+    [
+        quit(page, "", &[]),
+        quit("", page, &[]),
+        quit("", "", &[page]),
+    ]
+}
+
 /// OpenCode direct-stream and delegated proxy HTML pages containing usage-limit or login wording
 /// never stop normal runs as `Outcome::Limit` or `Outcome::Login` (realm @nick/craft, node #1001).
 #[test]
@@ -207,6 +217,10 @@ fn opencode_proxy_html_pages_never_trigger_normal_run_limit_or_login_stops() {
         spent: Box::default(),
     };
     assert_unanswered(HostKind::OpenCode, direct_mark_only, "Marks { page: true }");
+    for e in paged_in_each_channel() {
+        let label = format!("{e:?}");
+        assert_unanswered(HostKind::OpenCode, e, &label);
+    }
 
     for subtype in [
         "the child session failed (provider.quota; status 402; page): You've hit your usage limit. Not logged in.",
@@ -229,6 +243,10 @@ fn codex_and_pi_proxy_html_pages_never_stop_while_genuine_limits_and_logins_stil
         "ERROR: unexpected status 402 Payment Required: You've hit your usage limit\n<!DOCTYPE html><html><body>Not logged in</body></html>\nERROR: unexpected status 503 Service Unavailable: upstream busy, url: https://x",
     ] {
         assert_unanswered(HostKind::Codex, quit(stderr, "", &[]), stderr);
+    }
+    for e in paged_in_each_channel() {
+        let label = format!("{e:?}");
+        assert_unanswered(HostKind::Codex, e, &label);
     }
 
     for html in [

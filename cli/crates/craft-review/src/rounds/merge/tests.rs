@@ -91,6 +91,37 @@ fn dispatches_that_start_at_different_commits_are_two_checks() {
     }
 }
 
+/// A narrowed check two profiles share is told of the files of each changed since, and of the commits
+/// since the one both start at (realm @nick/craft, node #1058).
+#[test]
+fn a_narrowed_check_of_two_profiles_reads_what_changed_of_each_part() {
+    let ctx = PromptContext::fixture("/work/repo", "main");
+    let (rust, general) = (Profile::rust().unwrap(), Profile::load("general").unwrap());
+    let plan = Plan {
+        churn: strings(&["src/a.rs", "src/b.rs", "deploy/app.yaml", "deploy/b.yaml"]),
+        ..plan_of(&["errors"])
+    };
+    let rf = strings(&["src/a.rs", "src/b.rs"]);
+    let gf = strings(&["deploy/app.yaml", "deploy/b.yaml"]);
+    let parts: [Part<'_>; 2] = [((&rust, &plan), &rf, &[]), ((&general, &plan), &gf, &[])];
+    let from = |file: &str| json!({"commit": "c1", "round": 1, "files": [file]});
+    let narrow = json!({"starts": {"rust:errors": from("src/b.rs"), "general:errors": from("deploy/b.yaml")}});
+    let r = Rounds {
+        narrow: serde_json::from_value(narrow).unwrap(),
+        ..first_round()
+    };
+    let got = round_tasks(&ctx, &parts, &r).unwrap();
+    assert_eq!(checks(&got), ["rust+general errors"]);
+    let p = &got[0].prompt;
+    assert!(
+        p.contains("--merge-base 'c1' -- ':(literal)src/b.rs' ':(literal)deploy/b.yaml'"),
+        "{p}"
+    );
+    for read in ["src/a.rs", "deploy/app.yaml", "'main'"] {
+        assert!(!p.contains(read), "{read}: {p}");
+    }
+}
+
 /// The first line of the general profile's brief of `lens`, which every prompt of it holds.
 fn general_brief(lens: &str) -> String {
     let text = crate::content::text(&format!("lens-briefs/general-{lens}")).unwrap();

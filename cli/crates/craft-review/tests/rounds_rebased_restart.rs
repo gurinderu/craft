@@ -14,8 +14,10 @@ use common::restart::{finished, package, red, red_fresh};
 use common::rounds::{link_of, round_one};
 use serde_json::{Value, json};
 
-/// Round 1, and only it, named by `done` and its report, none of it carried.
+/// Round 1, and only it, named by `done` and its report, none of it carried or judged.
 fn names_only_round_one(done: &Value, text: &str, r1: &str) {
+    let rr = &done["reReview"];
+    assert_eq!((&done["ledger"], &rr["stillOpen"]), (&json!([]), &json!(0)));
     assert_eq!(chain_named(done), [(json!(1), json!(r1), json!(3))]);
     names_round_one(done, text, r1);
     names_once(text, &[(1, r1)]);

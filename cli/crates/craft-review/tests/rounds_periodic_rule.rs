@@ -173,13 +173,84 @@ fn a_period_over_a_new_commit_with_uncommitted_edits_on_top_runs_light() {
     edit(repo.path(), 3);
     let (started, done) = run(&every("r2"));
     assert_eq!(started["diff"]["dirty"], json!(true), "{started}");
+    assert_lowered(&started, &done, "fullEvery=2");
+}
+
+/// The round (`started`, `done`) re-read the whole diff on the period `every`, lowered to light.
+fn assert_lowered(started: &Value, done: &Value, every: &str) {
     assert_eq!(started["light"], json!(true), "{started}");
-    assert_eq!(done["reReview"]["lightened"], json!(true), "{done}");
-    let why = done["reReview"]["rescan"].as_str().unwrap();
-    assert!(
-        why.contains("fullEvery=2") && !why.contains("depth asked"),
-        "{why}"
+    let said = |key| done.pointer(key).and_then(Value::as_str);
+    assert_eq!(said("/reReview/scope"), Some("rescan"), "{done}");
+    let lightened = done.pointer("/reReview/lightened");
+    assert_eq!(lightened, Some(&json!(true)), "{done}");
+    let why = said("/reReview/rescan").unwrap_or_default();
+    assert!(why.contains(every) && !why.contains("depth asked"), "{why}");
+}
+
+/// A `fresh` delta from an older round's head, as the one that keeps the depth asked, but over a
+/// commit no round has read.
+#[test]
+fn a_period_of_a_delta_from_an_older_round_over_a_new_commit_runs_light() {
+    let repo = fixture(true);
+    let runs = tempfile::tempdir().unwrap();
+    let every = |name| StartOptions {
+        full_every: 3,
+        ..at(repo.path(), runs.path(), name)
+    };
+    let (_, r1) = run(&every("r1"));
+    fix(repo.path(), 2);
+    run(&every("r2"));
+    fix(repo.path(), 3);
+    let (started, done) = run(&StartOptions {
+        fresh: true,
+        delta: true,
+        base: Some(r1["head"].as_str().unwrap().to_owned()),
+        ..every("r3")
+    });
+    assert_lowered(&started, &done, "fullEvery=3");
+}
+
+/// A run that is no delta reads its whole range by the base it names, default branch or none.
+#[test]
+fn a_period_with_no_default_branch_on_origin_runs_light() {
+    let repo = fixture(true);
+    let runs = tempfile::tempdir().unwrap();
+    git(repo.path(), &["branch", "base", "origin/main"]);
+    git(
+        repo.path(),
+        &["update-ref", "-d", "refs/remotes/origin/main"],
     );
+    let every = |name| StartOptions {
+        base: Some("base".into()),
+        full_every: 2,
+        ..at(repo.path(), runs.path(), name)
+    };
+    run(&every("r1"));
+    fix(repo.path(), 2);
+    let (started, done) = run(&every("r2"));
+    assert_lowered(&started, &done, "fullEvery=2");
+}
+
+/// A new commit of the same tree gives the period nothing to read: the whole diff is read for the
+/// commit no round stands on, at the depth asked.
+#[test]
+fn a_period_over_an_empty_commit_keeps_the_depth_asked() {
+    let repo = fixture(true);
+    let runs = tempfile::tempdir().unwrap();
+    let every = |name| StartOptions {
+        full_every: 2,
+        ..at(repo.path(), runs.path(), name)
+    };
+    run(&every("r1"));
+    git(
+        repo.path(),
+        &["commit", "-q", "--allow-empty", "-m", "empty"],
+    );
+    let (started, done) = run(&every("r2"));
+    assert_eq!(done["reReview"]["scope"], json!("rescan"), "{done}");
+    let why = done["reReview"]["rescan"].as_str().unwrap();
+    assert!(why.contains("HEAD is another commit"), "{why}");
+    assert_full(&started, &done, &runs.path().join("r2"));
 }
 
 /// The finished round `done` re-read the whole diff on the period `every` with `HEAD` still at round

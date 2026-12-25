@@ -127,6 +127,20 @@ async fn a_comment_that_opens_a_page_is_cut_with_it() {
             }
         }
     }
+    let page = "<!-- private notice -->\n<html>x</html>";
+    for (text, said) in [
+        // Only the line right above the page is its status.
+        (
+            format!("connecting\n402\n{page}"),
+            format!("connecting\n{PAGE}"),
+        ),
+        (
+            format!("{page}\n{REFUSAL}\n{page}\nlost"),
+            format!("{PAGE}\n{REFUSAL}\n\n{PAGE}\nlost"),
+        ),
+    ] {
+        assert_eq!(failed_or_on_stderr(&text).await, [said.as_str(); 2]);
+    }
     for kept in [
         "402 <!-- a note -->",
         "402 <!-- a note -->\nlost",
@@ -214,11 +228,19 @@ async fn an_error_that_says_nothing_hides_no_stderr() {
         matches!(&e, AgentError::Quit { errors, .. } if errors == &["pi stopped: error"]),
         "{e:?}"
     );
-    let e = exiting(&failed("boom"), "connection lost", 1)
-        .await
-        .unwrap_err();
-    assert!(
-        matches!(&e, AgentError::Quit { errors, .. } if errors == &["boom"]),
-        "{e:?}"
-    );
+    // One that says something is kept beside stderr, a page in it or not.
+    let paged = format!("{PAGE}\n402: Insufficient Balance");
+    for (words, said) in [
+        ("boom", "boom"),
+        ("<html>x</html>\n402: Insufficient Balance", paged.as_str()),
+    ] {
+        let e = exiting(&failed(words), "connection lost", 1)
+            .await
+            .unwrap_err();
+        assert!(
+            matches!(&e, AgentError::Quit { stderr, errors, .. }
+                if stderr == "connection lost" && errors == &[said]),
+            "{e:?}"
+        );
+    }
 }

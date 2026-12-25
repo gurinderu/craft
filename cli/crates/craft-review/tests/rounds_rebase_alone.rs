@@ -10,10 +10,10 @@ mod common;
 
 use std::path::Path;
 
-use common::ids;
 use common::moved::rebased_over;
 use common::rebased::{Stop, incomplete_of, stopped};
 use common::rounds::{at, clean_round, commit, drive, ended_at_once, link_of, repo, round_one};
+use common::{git, ids};
 use craft_review::step::{self, StartOptions};
 use serde_json::{Value, json};
 
@@ -29,6 +29,10 @@ fn round(repo: &Path, runs: &Path, name: &str, full_every: u32) -> Value {
         return json!("nothing");
     }
     done["reReview"]["scope"].clone()
+}
+
+fn state_of(run: &Path) -> Value {
+    serde_json::from_str(&std::fs::read_to_string(run.join("state.json")).unwrap()).unwrap()
 }
 
 fn fix(repo: &Path, n: u8) {
@@ -60,6 +64,10 @@ fn a_whole_re_read_a_lone_rebase_put_off_is_done_by_the_next_round_with_somethin
         }
         fix(d, 3);
         assert_eq!(round(d, r, "r4", 7), json!("rescan"), "again: {again}");
+        let state = state_of(&r.join("r4"));
+        let why = state["chain"]["rescan"].as_str().unwrap();
+        let due = "it was due on an earlier round, which had nothing but a rebase to read";
+        assert!(why.ends_with(due), "{why}");
         let link = link_of(&r.join("r4"));
         assert_eq!(link.get("owed"), None, "done: {link}");
         fix(d, 4);
@@ -164,24 +172,56 @@ fn a_run_that_asks_more_than_the_branchs_rounds_covered_reads_the_whole_branch()
     }
 }
 
-/// The repeat after a lone rebase takes over the outcome of a round no lens read: its record says
-/// so, as that round's does, or a hook would count it as a review of the whole change.
+/// A fix commit no lens reads.
+fn inert(repo: &Path) {
+    std::fs::write(repo.join("Cargo.lock"), "version = 4\n").unwrap();
+    git(repo, &["add", "."]);
+    git(repo, &["commit", "-qm", "fix: lock"]);
+}
+
+/// The repeat after a lone rebase, or after fix commits with nothing in them for a lens, takes over
+/// the outcome of a round no lens read: its record says so, as that round's does, or a hook would
+/// count it as a review of the whole change.
 #[test]
-fn the_repeat_after_a_lone_rebase_is_no_full_review() {
+fn the_repeat_of_a_round_no_lens_read_is_no_full_review() {
+    for what in ["a rebase", "an inert fix"] {
+        let (repo, runs) = (repo(), tempfile::tempdir().unwrap());
+        let (d, r) = (repo.path(), runs.path());
+        clean_round(&at(d, r, "r1"));
+        // The repeat of a round that read the whole change stands for it.
+        let same = step::start(&at(d, r, "r1-again")).unwrap();
+        assert_eq!(same["lensScope"], json!("full"));
+        if what == "a rebase" {
+            rebase(d, 1);
+        } else {
+            inert(d);
+        }
+        for name in ["r2", "r3"] {
+            let s = step::start(&at(d, r, name)).unwrap();
+            ended_at_once(&s);
+            assert_eq!(s["verdict"], json!("Warning (nothing to review)"), "{what}");
+            assert_eq!(s["lensScope"], json!("delta"), "{what}: {name}");
+        }
+        let round = &state_of(&r.join("r3"))["chain"]["unchanged"]["round"];
+        assert_eq!(*round, json!(2), "the repeat");
+    }
+}
+
+/// A delta asked from the last reviewed commit, which the rebase set off the branch, reads no more
+/// than a plain run does.
+#[test]
+fn a_delta_over_a_lone_rebase_reads_nothing() {
     let (repo, runs) = (repo(), tempfile::tempdir().unwrap());
     let (d, r) = (repo.path(), runs.path());
-    clean_round(&at(d, r, "r1"));
-    // The repeat of a round that read the whole change stands for it.
-    let same = step::start(&at(d, r, "r1-again")).unwrap();
-    assert_eq!(same["lensScope"], json!("full"));
+    let r1 = clean_round(&at(d, r, "r1"));
     rebase(d, 1);
-    for name in ["r2", "r3"] {
-        let s = step::start(&at(d, r, name)).unwrap();
-        ended_at_once(&s);
-        assert_eq!(s["verdict"], json!("Warning (nothing to review)"), "{name}");
-        assert_eq!(s["lensScope"], json!("delta"), "{name}");
-    }
-    let state = std::fs::read_to_string(r.join("r3/state.json")).unwrap();
-    let state: Value = serde_json::from_str(&state).unwrap();
-    assert_eq!(state["chain"]["unchanged"]["round"], json!(2), "the repeat");
+    let s = step::start(&StartOptions {
+        base: Some(r1["head"].as_str().unwrap().to_owned()),
+        delta: true,
+        ..at(d, r, "r2")
+    })
+    .unwrap();
+    ended_at_once(&s);
+    assert_eq!(s["verdict"], json!("Warning (nothing to review)"));
+    assert_eq!(s["reReview"]["rebased"]["from"], r1["head"]);
 }

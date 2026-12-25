@@ -47,6 +47,25 @@ fn only_the_commit_a_finished_round_read_to_its_head_is_the_same_one() {
     }
 }
 
+/// What the runs beside the round came to is not known when their directory cannot be listed.
+#[test]
+fn a_runs_directory_that_cannot_be_listed_ends_the_verdict() {
+    let t = tempfile::tempdir().unwrap();
+    let find = |run: std::path::PathBuf| {
+        let p = PriorRun {
+            dir: run.display().to_string(),
+            ..prior()
+        };
+        super::beside::find(&p, |_, _| super::beside::Said::Nothing, |_, _| None)
+    };
+    assert_eq!(find(t.path().join("r1")), None);
+    let why = find(t.path().join("gone/r1")).unwrap();
+    assert!(
+        why.contains("since round 1 started cannot be listed"),
+        "{why}"
+    );
+}
+
 #[test]
 fn a_list_of_untracked_files_git_could_not_give_matches_none() {
     let of = |now: &str, then: &str| {

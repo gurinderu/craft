@@ -53,6 +53,13 @@ pub(super) fn repo() -> tempfile::TempDir {
     dir
 }
 
+/// Without it the tests that compare a repository byte for byte would fail only now and then.
+#[test]
+fn the_tests_git_starts_no_background_maintenance() {
+    let asked = ["--fixed-value", "--get", "maintenance.auto", "false"];
+    git(repo().path(), &[["config"].as_slice(), &asked].concat());
+}
+
 pub(super) fn nix_track() -> Vec<Track> {
     vec![Track::new("nix", vec!["a.nix".into()])]
 }

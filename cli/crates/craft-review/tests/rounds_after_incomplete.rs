@@ -10,8 +10,9 @@ mod common;
 use common::after_incomplete::{
     LENSES, branch, drive, incomplete, lenses, names, only, past_scout, prompt, round, whole,
 };
-use common::ids;
 use common::rounds::{at, commit, found, link_of, report};
+use common::{ids, lens, sized, submit};
+use craft_review::step::StartOptions;
 use serde_json::{Value, json};
 
 const FIXED: &str = "pub fn g() -> u8 { 2 }\n";
@@ -202,6 +203,104 @@ fn a_lost_verifier_is_asked_again_and_no_lens_is() {
         rows.iter().all(|r| r["tier"] == json!("confirmed")),
         "{link}"
     );
+}
+
+/// A finding no verifier judged is taken up again by the depth this round reads at: a Low on a
+/// failure path is verified at full depth, never on a light pass.
+#[test]
+fn an_unjudged_finding_is_asked_again_only_when_this_depth_verifies_it() {
+    for light in [false, true] {
+        let (repo, runs) = (branch(), tempfile::tempdir().unwrap());
+        let asked = |name: &str| StartOptions {
+            light,
+            ..at(repo.path(), runs.path(), name)
+        };
+        let both = [
+            found("Low", "ERR-009", "X: f swallows the error"),
+            found("High", "RS-Y", "Y: f has no error path"),
+        ];
+        let lost = ["lens-rust-errors", "verify-batch-"];
+        let r1 = round(&asked("r1"), &lost, &both);
+        assert_eq!(r1["verdict"], json!("Block (INCOMPLETE)"), "{r1}");
+        let done = round(&asked("r2"), &[], &[]);
+        let said = report(&done);
+        let again = said.contains("1 finding(s) the INCOMPLETE round before left");
+        assert_eq!(again, !light, "{said}");
+        let unjudged = &done["reReview"]["unverified"];
+        assert_eq!(*unjudged, json!(u8::from(light)), "{done}");
+    }
+}
+
+/// When every lens reads the whole range again, the one that found it finds it again: it stays
+/// carried unverified, and is sent to no verifier as a finding of its own.
+#[test]
+fn an_unjudged_finding_is_left_to_its_lens_when_no_lens_is_narrowed() {
+    let (repo, runs) = (branch(), tempfile::tempdir().unwrap());
+    let high = [
+        found("High", "RS-X", "X: f returns 1"),
+        found("High", "RS-Y", "Y: f has no error path"),
+    ];
+    let lost = ["lens-rust-errors", "verify-0-"];
+    let r1 = round(&at(repo.path(), runs.path(), "r1"), &lost, &high);
+    assert_eq!(r1["verdict"], json!("Block (INCOMPLETE)"), "{r1}");
+    let asked = StartOptions {
+        craft_version: Some("9.9.10".into()),
+        ..at(repo.path(), runs.path(), "r2")
+    };
+    let s = past_scout(&asked);
+    assert_eq!(names(&s), LENSES, "{s}");
+    let done = drive(&asked.run_dir, s, &[], &[]);
+    assert_eq!(done["reReview"]["unverified"], json!(1), "{done}");
+    let said = report(&done);
+    assert!(!said.contains("the INCOMPLETE round before left"), "{said}");
+}
+
+/// A narrowed lens that found something is sent again in the next lens round, over the same files.
+#[test]
+fn a_narrowed_lens_stays_narrowed_in_a_later_lens_round() {
+    let (repo, runs) = (branch(), tempfile::tempdir().unwrap());
+    sized(repo.path(), "medium");
+    let r1 = head(&incomplete(repo.path(), runs.path(), |_| ()));
+    commit(repo.path(), "src/other.rs", FIXED);
+    let asked = at(repo.path(), runs.path(), "r2");
+    let s = past_scout(&asked);
+    only(&prompt(&s, "correctness"), &r1, "src/other.rs");
+    let answers = ids(&s).into_iter().map(|id| {
+        let mine = id == "lens-rust-correctness-r1";
+        let high = [found("High", "RS-X", "X: g returns 2")];
+        let a = lens(&id, if mine { &high } else { &[] });
+        (id, a)
+    });
+    let s = submit(&asked.run_dir, Value::Object(answers.collect()));
+    assert_eq!(ids(&s), ["lens-rust-correctness-r2"], "{s}");
+    only(&prompt(&s, "correctness"), &r1, "src/other.rs");
+}
+
+/// An INCOMPLETE round of fix commits is leaned on over its own range: the lost lens reads the fixes
+/// since the round before it, the others what came after its head.
+#[test]
+fn after_an_incomplete_round_of_fix_commits_only_the_lost_lens_reads_them_again() {
+    let (repo, runs) = (branch(), tempfile::tempdir().unwrap());
+    let r1 = head(&round(&at(repo.path(), runs.path(), "r1"), &[], &[]));
+    commit(repo.path(), "src/other.rs", FIXED);
+    let lost = ["lens-rust-errors"];
+    let r2 = round(&at(repo.path(), runs.path(), "r2"), &lost, &[]);
+    assert_eq!(r2["verdict"], json!("INCOMPLETE"), "{r2}");
+    commit(repo.path(), "src/lib.rs", "pub fn f() -> u8 { 2 }\n");
+    let asked = at(repo.path(), runs.path(), "r3");
+    let s = past_scout(&asked);
+    assert_eq!(names(&s), LENSES, "{s}");
+    let errors = prompt(&s, "errors");
+    assert!(errors.contains(&format!("--merge-base '{r1}'")), "{errors}");
+    for name in ["correctness", "intent", "tests"] {
+        only(&prompt(&s, name), &head(&r2), "src/lib.rs");
+    }
+    let said = report(&drive(&asked.run_dir, s, &[], &[]));
+    let line = format!(
+        "its lenses were sent over the fix commits since `{}`, or only over what changed",
+        r1.get(..12).unwrap()
+    );
+    assert!(said.contains(&line), "{said}");
 }
 
 #[test]

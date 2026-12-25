@@ -16,12 +16,12 @@ permissions:
 jobs:
   kani:
     runs-on: ubuntu-latest
-    # The proofs alone take about twenty minutes one after another; installing Kani comes on top.
-    timeout-minutes: 45
+    # The proofs take about a minute and a half one after another, the whole job about two minutes.
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
       # The CLI's toolchain, as ci.yml's rust job pins it; Kani brings its own nightly.
-      - uses: dtolnay/rust-toolchain@1.99.0
+      - uses: dtolnay/rust-toolchain@1.100.1
       - name: Run executable spec tests
         run: cargo test --manifest-path cli/proofs/Cargo.toml
       - name: Install Kani

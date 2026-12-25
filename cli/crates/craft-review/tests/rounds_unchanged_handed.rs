@@ -100,6 +100,15 @@ fn a_red_gate_handed_to_a_delta_blocks_it_too() {
     });
 }
 
+/// Nor does a rebase alone, over which nothing is read, pass a red gate by.
+#[test]
+fn a_red_gate_handed_to_a_run_with_nothing_but_a_rebase_blocks_it_too() {
+    let (b, _tools) = gated();
+    common::moved::rebased_over(b.repo.path(), "src/other.rs", "pub fn g() -> u8 { 0 }\n");
+    let red = alone_in(&b, None, b.gate.path(), "fail");
+    blocked(&handed(&b, "r2", red));
+}
+
 #[test]
 fn a_green_gate_handed_on_keeps_the_verdict() {
     let (b, tools) = gated();

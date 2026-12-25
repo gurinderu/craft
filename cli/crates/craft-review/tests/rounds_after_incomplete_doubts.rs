@@ -17,7 +17,9 @@ use common::after_incomplete::{
 use common::git;
 use common::rounds::{at, commit, found, link_of, report};
 use craft_review::composition::State;
-use craft_review::step::{self, StartOptions};
+use craft_review::gate::GateSetup;
+use craft_review::gate::mutants::{BUDGET, MutantsSetup};
+use craft_review::step::{self, Said, StartOptions};
 use serde_json::{Value, json};
 
 /// Asserts the round `asked` sends every lens over the whole branch, and says it does for `why`.
@@ -91,12 +93,33 @@ fn a_round_asked_more_or_otherwise_reads_the_whole_range() {
 
 /// What runs whole in every round — the gate, the extra lenses — is no reason to read again.
 #[test]
-fn an_extra_lens_asked_anew_does_not_send_the_finished_lenses_again() {
-    let (repo, runs) = (branch(), tempfile::tempdir().unwrap());
-    incomplete(repo.path(), runs.path(), plain);
-    let mut asked = at(repo.path(), runs.path(), "r2");
-    asked.extra_lenses = Some("reviewer".into());
-    assert_eq!(names(&past_scout(&asked)), ["errors"]);
+fn what_runs_whole_asked_anew_does_not_send_the_finished_lenses_again() {
+    let extra: Ask = |o| o.extra_lenses = Some("reviewer".into());
+    let gated: Ask = |o| {
+        o.gate = Some(GateSetup {
+            path: Some("/nowhere".into()),
+            ..GateSetup::default()
+        });
+    };
+    let mutated: Ask = |o| {
+        o.mutants = Some(MutantsSetup {
+            exe: "/nowhere/craft".into(),
+            budget: BUDGET,
+            off: false,
+            cargo: "/nowhere/cargo".into(),
+            nix: "/nowhere/nix".into(),
+            note: String::new(),
+            scratch: None,
+        });
+    };
+    for (before, after) in [(plain as Ask, extra), (plain, gated), (gated, mutated)] {
+        let (repo, runs) = (branch(), tempfile::tempdir().unwrap());
+        incomplete(repo.path(), runs.path(), before);
+        let mut asked = at(repo.path(), runs.path(), "r2");
+        before(&mut asked);
+        after(&mut asked);
+        assert_eq!(names(&past_scout(&asked)), ["errors"]);
+    }
 }
 
 #[test]
@@ -126,12 +149,45 @@ fn a_tree_that_moved_under_the_round_is_read_whole() {
     );
 }
 
+/// One that comes while the round runs is there for some of its lenses alone.
 #[test]
 fn other_untracked_files_are_read_beside_whole() {
+    for during in [false, true] {
+        let (repo, runs) = (branch(), tempfile::tempdir().unwrap());
+        let come = || std::fs::write(repo.path().join("notes.txt"), "n\n").unwrap();
+        let asked = at(repo.path(), runs.path(), "r1");
+        let s = step::start(&asked).unwrap();
+        if during {
+            come();
+        }
+        drive(&asked.run_dir, s, &["lens-rust-errors"], &[]);
+        if !during {
+            come();
+        }
+        reads_whole(&at(repo.path(), runs.path(), "r2"), "the untracked files");
+    }
+}
+
+/// A round stopped, resumed and then INCOMPLETE says so of its lenses' reads: another host may have
+/// made some.
+#[test]
+fn a_resumed_incomplete_round_is_read_whole() {
     let (repo, runs) = (branch(), tempfile::tempdir().unwrap());
-    incomplete(repo.path(), runs.path(), plain);
-    std::fs::write(repo.path().join("notes.txt"), "n\n").unwrap();
-    reads_whole(&at(repo.path(), runs.path(), "r2"), "the untracked files");
+    let asked = at(repo.path(), runs.path(), "r1");
+    past_scout(&asked);
+    let limit = Said {
+        limit: Some("You've hit your limit"),
+        ..Said::default()
+    };
+    step::submit_with(&asked.run_dir, None, &limit).unwrap();
+    let resume = Said {
+        resume: true,
+        ..Said::default()
+    };
+    let s = step::submit_with(&asked.run_dir, None, &resume).unwrap();
+    let done = drive(&asked.run_dir, s, &["lens-rust-errors"], &[]);
+    assert_eq!(done["verdict"], json!("INCOMPLETE"), "{done}");
+    reads_whole(&at(repo.path(), runs.path(), "r2"), "stopped and resumed");
 }
 
 /// A `fresh` delta from the incomplete round's head joins its chain and reads everything again.

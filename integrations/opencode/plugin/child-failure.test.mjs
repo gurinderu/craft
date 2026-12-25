@@ -59,8 +59,8 @@ test('a body that is an HTML page is marked page in the kind', () => {
   assert.equal(isPage(undefined), false)
 })
 
-// A document whose root is <error> is the provider's own answer, as the binary's `stream::is_page` reads it; many
-// comments before a page are read in linear time.
+// A document whose root is <error> is the provider's own answer, as the binary's `stream::is_page` reads it; a page
+// is one after any number of comments.
 test('an error document is no page, whatever precedes its root', () => {
   for (const body of [
     '<error>x</error>',

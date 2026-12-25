@@ -212,7 +212,11 @@ fn a_round_reached_what_ran_of_what_it_was_asked() {
     assert_eq!(Depth::reached(&s).unwrap().mutants, 0, "not asked for");
     s.gate = crate::gate::Gate::not_asked();
     assert!(!Depth::reached(&s).unwrap().gate);
-    // Ended before its lenses: no named lens and no check of it ran.
+}
+
+/// No named lens and no check of it ran; the graph was asked before it ended.
+#[test]
+fn a_round_ended_before_its_lenses_reached_what_ran_before_them() {
     let mut s = run();
     s.exit = Some(crate::coverage::Exit {
         verdict: crate::coverage::NOTHING_TO_REVIEW.into(),
@@ -223,6 +227,9 @@ fn a_round_reached_what_ran_of_what_it_was_asked() {
     let reached = Depth::reached(&s).unwrap();
     assert!(reached.extra.is_empty() && reached.optional.is_empty());
     assert!(!reached.gate && reached.mutants == 0);
+    assert!(reached.graph);
+    s.context.consumers.graph_again = true;
+    assert!(!Depth::reached(&s).unwrap().graph);
     // A run started before its ask was kept says nothing.
     s.chain.depth = None;
     assert_eq!(Depth::reached(&s), None);

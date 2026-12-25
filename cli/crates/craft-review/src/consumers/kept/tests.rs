@@ -3,7 +3,7 @@
 use std::path::PathBuf;
 use std::time::{Duration, Instant, SystemTime};
 
-use super::key::{Key, digest, exe_name, file, located};
+use super::key::{Key, digest, exe_name, file, located, there};
 use super::lock::locked;
 use super::{answered_within, keep, prune};
 use crate::cancel::{Cancel, STOPPED};
@@ -47,6 +47,13 @@ fn a_bare_name_is_found_on_the_path_and_a_path_is_taken_as_it_is() {
     assert_eq!(exe_name("cbm.exe", ".exe"), "cbm.exe");
     assert_eq!(exe_name("cbm.EXE", ".exe"), "cbm.EXE");
     assert_eq!(exe_name("x", ".exe"), "x.exe");
+}
+
+/// Of the process's own `PATH`, which holds the git every test runs.
+#[test]
+fn a_graph_named_without_a_path_is_there_when_the_path_holds_it() {
+    assert!(there("git"));
+    assert!(!there("no-program-of-this-name"));
 }
 
 #[test]

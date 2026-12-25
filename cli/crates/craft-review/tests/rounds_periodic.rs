@@ -4,9 +4,9 @@
 
 mod common;
 
-use common::fixture;
 use common::periodic::{at, filed_depth, fix, report, run};
-use craft_review::step::StartOptions;
+use common::{fixture, rounds};
+use craft_review::step::{self, StartOptions};
 use serde_json::json;
 
 #[test]
@@ -101,9 +101,11 @@ fn says_why(text: &str, line: &str) {
         !text.contains("Re-run without `depth`") && !text.contains("(`fresh`)"),
         "a periodic round is not made full by asking for full depth, nor by a new chain: {text}"
     );
+    // Its own section's, not the verdict line's above it.
+    let section = text.split_once("## Light pass").map_or("", |(_, s)| s);
     assert!(
-        text.contains("run the next round with `fullEvery=1` at full depth"),
-        "{text}"
+        section.contains("run the next round with `fullEvery=1` at full depth"),
+        "{section}"
     );
     assert!(
         line.contains("the branch's periodic re-read (fullEvery), run light")
@@ -114,4 +116,34 @@ fn says_why(text: &str, line: &str) {
         !line.contains("depth=light") && !line.contains("depth=full"),
         "full depth was asked: {line}"
     );
+}
+
+/// The way to a full review the lowered round names, on its own head and with findings open: it reads
+/// the whole diff at full depth and judges what the chain left open.
+#[test]
+fn a_full_every_1_round_after_a_lowered_one_is_full_and_judges_its_open_findings() {
+    let (repo, runs) = (rounds::repo(), tempfile::tempdir().unwrap());
+    let (d, runs) = (repo.path(), runs.path());
+    rounds::round_one(d, runs);
+    fix(d, 2);
+    let every = |name, full_every| StartOptions {
+        full_every,
+        ..at(d, runs, name)
+    };
+    let drive = |asked: &StartOptions| {
+        let s = step::start(asked).unwrap();
+        assert_eq!(rounds::adjudicators(&s), 2, "{s}");
+        rounds::drive(&asked.run_dir, s, &[])
+    };
+    let lowered = drive(&every("r2", 2));
+    assert_eq!(lowered["reReview"]["lightened"], json!(true), "{lowered}");
+    let done = drive(&every("r3", 1));
+    let rr = &done["reReview"];
+    assert_eq!(
+        (&rr["scope"], rr.get("lightened")),
+        (&json!("rescan"), None)
+    );
+    assert_eq!(rr["stillOpen"], json!(2), "{rr}");
+    assert_eq!(filed_depth(&runs.join("r3")), "full");
+    assert_eq!(done["verdict"], json!("Block"));
 }

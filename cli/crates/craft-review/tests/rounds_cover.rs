@@ -13,8 +13,11 @@ mod common;
 use std::path::Path;
 
 use common::moved::rebased_over;
+use common::remembered;
+use common::restart::{package, red};
 use common::rounds::{adjudicators, at, commit, covered, drive, link_of, repo, reviewed};
-use common::{git, ids};
+use common::{git, ids, titled};
+use craft_review::gate::GateSetup;
 use craft_review::state::{self, RunState, TaskKind, TaskState};
 use craft_review::step::{self, StartOptions};
 use serde_json::{Value, json};
@@ -70,8 +73,12 @@ fn pending(run: &RunState) -> Value {
 
 /// How the link of the run in `run` holds the finding whose title starts with `title`.
 fn disposition(run: &Path, title: char) -> Value {
-    let link = link_of(run);
-    let rows = link["ledger"].as_array().unwrap();
+    left_in(&link_of(run)["ledger"], title)
+}
+
+/// How `ledger` holds that finding.
+fn left_in(ledger: &Value, title: char) -> Value {
+    let rows = ledger.as_array().unwrap();
     let of = |r: &&Value| r["title"].as_str().unwrap().starts_with(title);
     rows.iter().find(of).unwrap()["disposition"].clone()
 }
@@ -136,6 +143,34 @@ fn a_round_ended_before_its_scouts_settles_a_cover_only_by_a_whole_list() {
         }
     }
     assert!(wrong.is_empty(), "{wrong:#?}");
+}
+
+/// A round its red gate ended read nothing either; it leaves no link, only its own ledger.
+#[test]
+fn a_round_its_red_gate_ended_settles_a_cover_only_by_a_whole_list() {
+    let gate = red();
+    for (records, left) in [(None, "covered"), (Some(json!([])), "open")] {
+        let (repo, runs) = (package(), tempfile::tempdir().unwrap());
+        let d = repo.path();
+        reviewed(d, runs.path(), &|row| {
+            if row["title"].as_str().unwrap().starts_with('Y') {
+                covered(row);
+            }
+        });
+        fix(d);
+        let asked = StartOptions {
+            gate: Some(GateSetup {
+                path: Some(gate.path().into()),
+                ..GateSetup::default()
+            }),
+            prior_decisions: records.map(Ok),
+            ..at(d, runs.path(), "r2")
+        };
+        let done = drive(&asked.run_dir, step::start(&asked).unwrap(), &[]);
+        let line = done["line"].as_str().unwrap();
+        assert!(line.contains("mechanical gate is red"), "{line}");
+        assert_eq!(left_in(&done["ledger"], 'Y'), json!(left), "{done}");
+    }
 }
 
 /// What a round told not to recall may know that holds no rule: nothing, a list no one could read,
@@ -224,5 +259,50 @@ fn a_whole_list_settles_a_cover_with_nothing_else_to_judge() {
         let s = step::start(&asked).unwrap();
         assert_eq!(s["done"], json!(true), "{s}");
         assert_eq!(disposition(&asked.run_dir, 'Y'), json!(left));
+    }
+}
+
+/// The whole list of a launcher whose one record is a rule of the text `body`.
+fn rule(body: &str) -> Value {
+    json!([{"id": "rule-0123456789", "kind": "rule", "title": "f may return any constant",
+        "body": body, "scope": "src", "status": "active"}])
+}
+
+/// A whole list that holds the rule keeps the cover its judge gave while the rule stands as it was
+/// judged; one that holds it reworded lets the cover go, and the judge is asked again.
+#[test]
+fn a_whole_list_keeps_a_cover_unasked_while_it_holds_the_rule_as_judged() {
+    const JUDGED: &str = "callers ignore it";
+    const REWORDED: &str = "callers ignore it, but only in tests";
+    let elsewhere: Change = |d| {
+        commit(d, "src/other.rs", "pub fn g() -> u8 { 0 }\n");
+    };
+    let changes: [(&str, Change); 3] = [
+        ("a rebase", rebase),
+        ("an inert fix", inert),
+        ("a fix elsewhere", elsewhere),
+    ];
+    let bodies = [(JUDGED, false), (REWORDED, true)];
+    for ((what, change), (body, again)) in changes
+        .into_iter()
+        .flat_map(|c| bodies.into_iter().map(move |b| (c, b)))
+    {
+        let (repo, runs) = (repo(), tempfile::tempdir().unwrap());
+        let d = repo.path();
+        let asked = |name: &str, body: &str| StartOptions {
+            prior_decisions: Some(Ok(rule(body))),
+            ..at(d, runs.path(), name)
+        };
+        let judged = |asked: &StartOptions, found: &[Value]| {
+            let s = step::start(asked).unwrap();
+            let (_, seen) = remembered::drive(&asked.run_dir, s, found, &Value::Null);
+            let left = disposition(&asked.run_dir, 'Y');
+            assert_eq!(left, json!("covered"), "{what}: {body}");
+            seen.ids.iter().any(|id| id == "rule-judge")
+        };
+        let found = [titled("Medium", 1, "Y: f returns 1, not 0")];
+        assert!(judged(&asked("r1", JUDGED), &found), "round 1");
+        change(d);
+        assert_eq!(judged(&asked("r2", body), &[]), again, "{what}: {body}");
     }
 }

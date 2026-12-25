@@ -455,6 +455,15 @@ fn an_unverified_finding_is_not_tracked_on_a_prior_its_author_set_aside() {
         absorb(&mut c, &mut found);
         let finished = ledger(&c, &found);
         let incomplete = interrupted::finished_ledger(&c, &found, &[]);
+        // The very defect it was said of is told apart no better, so it too gets a row of its own.
+        let mut same = chained(vec![row("R1 at 3", "R1", word, "unverified")]);
+        let mut again = vec![settled("R1", 3, "High", "unverified")];
+        absorb(&mut same, &mut again);
+        assert_eq!(
+            ledger(&same, &again).len(),
+            if own { 2 } else { 1 },
+            "{word}"
+        );
         for rows in [finished, incomplete] {
             let said: Vec<&str> = rows.iter().map(|r| r.disposition.as_str()).collect();
             if !own {
@@ -471,6 +480,23 @@ fn an_unverified_finding_is_not_tracked_on_a_prior_its_author_set_aside() {
             assert_eq!(lines, [40], "{word}");
         }
     }
+}
+
+/// Beside a prior its author set aside, an open one of the same file and rule tracks it.
+#[test]
+fn an_unverified_finding_is_tracked_on_the_open_prior_past_a_set_aside_one() {
+    let mut c = chained(vec![
+        row("X", "R1", "rejected", "unverified"),
+        row("Y", "R1", "open", "unverified"),
+    ]);
+    let mut found = vec![settled("R1", 40, "High", "unverified")];
+    absorb(&mut c, &mut found);
+    let rows = ledger(&c, &found);
+    let said: Vec<(&str, bool)> = rows
+        .iter()
+        .map(|r| (r.title.as_str(), r.why.contains("src/lib.rs:40")))
+        .collect();
+    assert_eq!(said, [("X", false), ("Y", true)]);
 }
 
 #[test]
