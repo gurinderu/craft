@@ -18,6 +18,7 @@ fn carried(row: LedgerRow, fate: Fate) -> Chain {
             fate,
             located: false,
             contradicts: None,
+            downgraded_from: None,
         }],
         ..Chain::default()
     }

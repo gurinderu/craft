@@ -167,6 +167,7 @@ fn only_a_prior_still_live_holds_a_repeat_back() {
         fate: Fate::StillOpen,
         located: false,
         contradicts: None,
+        downgraded_from: None,
     });
     assert!(live_repeat(&chain, &f));
     for fate in [Fate::SetAside, Fate::Resolved, Fate::Unverified] {

@@ -97,6 +97,15 @@ pub struct PriorFinding {
     /// The record a memory judge says its code goes against (`memoryContradicts`), when one does.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub contradicts: Option<Value>,
+    /// Original `Critical`/`High` severity when the adjudicator applied a `residualSeverity`
+    /// downgrade below `High`, pending independent red-team verification. Cleared once red-team
+    /// settles; never written into [`LedgerRow`].
+    #[serde(
+        rename = "downgradedFrom",
+        default,
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub downgraded_from: Option<String>,
 }
 
 impl PriorFinding {
@@ -353,13 +362,21 @@ impl Chain {
         self.owed && !(finished && re_review == ReScope::Rescan)
     }
 
-    /// The priors still holding the verdict, as findings.
+    /// The priors still holding the verdict, as findings. A Critical/High prior whose adjudicator
+    /// downgrade has not yet been verified by red-team (`downgraded_from`) keeps its original
+    /// severity so a stopped run never disarms the blocker before red-team settles.
     #[must_use]
     pub fn gating(&self) -> Vec<Value> {
         self.priors
             .iter()
             .filter(|p| p.gates())
-            .map(|p| p.row.finding())
+            .map(|p| {
+                let mut f = p.row.finding();
+                if let (Some(orig), Some(o)) = (&p.downgraded_from, f.as_object_mut()) {
+                    o.insert("severity".into(), Value::String(orig.clone()));
+                }
+                f
+            })
             .collect()
     }
 

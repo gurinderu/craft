@@ -16,6 +16,7 @@ fn prior(line: i64, fate: Fate) -> PriorFinding {
         fate,
         located: false,
         contradicts: None,
+        downgraded_from: None,
     }
 }
 

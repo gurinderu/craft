@@ -242,11 +242,19 @@ fn ledger(chain: &Chain, settled: &[Value], aside: &[Value], verifying: bool) ->
             | Fate::StillOpen
             | Fate::Regressed
             | Fate::Unverified
-            | Fate::Cleared => rows.push(LedgerRow {
-                disposition: "open".into(),
-                why: without_resolved(&p.row.why).to_owned(),
-                ..p.row.clone()
-            }),
+            | Fate::Cleared => {
+                let mut row = LedgerRow {
+                    disposition: "open".into(),
+                    why: without_resolved(&p.row.why).to_owned(),
+                    ..p.row.clone()
+                };
+                // Never persist an adjudicator downgrade that red-team has not yet verified.
+                if let Some(orig) = &p.downgraded_from {
+                    row.severity.clone_from(orig);
+                    crate::absorbed::base_why(&p.row.why).clone_into(&mut row.why);
+                }
+                rows.push(row);
+            }
         }
     }
     // A dropped finding this round verified again, or its memory set aside, is this round's.

@@ -406,6 +406,7 @@ fn every_prior() -> Vec<PriorFinding> {
                     fate,
                     located,
                     contradicts: None,
+                    downgraded_from: None,
                 });
             }
         }
@@ -621,6 +622,7 @@ fn carry_increments_rounds_open_only_for_open_fates_and_incomplete_or_unchanged_
         fate,
         located: false,
         contradicts: None,
+        downgraded_from: None,
     };
 
     let mut c = chained(Vec::new());

@@ -1,6 +1,8 @@
 //! What a report says about the round it was in its branch's chain: which round, what it built on,
 //! what its lenses reviewed, and what became of each finding the prior round left.
 
+use craft_kernel::verdict::Severity;
+
 use super::dropped::not_carried;
 use crate::prompts::ReScope;
 use crate::rereview::{Fate, PriorFinding, resolved_note};
@@ -114,10 +116,15 @@ fn label(fate: Fate) -> Option<&'static str> {
 /// How many open rounds trigger the stagnation tag and callout on a gating prior.
 const STAGNATION_ROUNDS: u32 = 3;
 
-/// The number of rounds a gating prior has stayed open (counting this round) once it reaches
-/// [`STAGNATION_ROUNDS`]; `None` for non-gating priors or earlier rounds.
+/// The number of rounds a gating prior at Medium or above has stayed open (counting this round)
+/// once it reaches [`STAGNATION_ROUNDS`]; `None` for non-gating priors, `Low`/`Info` priors, or
+/// earlier rounds.
 fn stagnant_rounds(p: &PriorFinding) -> Option<u32> {
     if !p.gates() {
+        return None;
+    }
+    let severity = p.downgraded_from.as_deref().unwrap_or(&p.row.severity);
+    if Severity::parse_ascii_ci(severity).is_none_or(|s| s < Severity::Medium) {
         return None;
     }
     let open_rounds = p.row.rounds_open.max(1).saturating_add(1);
@@ -248,6 +255,7 @@ mod tests {
             fate: Fate::StillOpen,
             located: false,
             contradicts: None,
+            downgraded_from: None,
         };
         let e = entry(&p, false).unwrap();
         assert!(
@@ -301,6 +309,7 @@ mod tests {
             fate: Fate::StillOpen,
             located: false,
             contradicts: None,
+            downgraded_from: None,
         };
         let e = entry(&p, false).unwrap();
         assert!(e.contains("**High ## Fake**"), "{e:?}");
@@ -404,6 +413,7 @@ mod tests {
             fate: Fate::Cleared,
             located: false,
             contradicts: None,
+            downgraded_from: None,
         };
 
         // Zero cleared: no cleared sentence.
@@ -437,6 +447,7 @@ mod tests {
             fate: Fate::StillOpen,
             located: false,
             contradicts: None,
+            downgraded_from: None,
         });
         let two = section(&s);
         assert!(
@@ -473,49 +484,54 @@ mod tests {
             });
             s
         };
-        let prior = |title: &str, rounds_open: u32, fate: Fate, tier: &str| PriorFinding {
-            row: LedgerRow {
-                file: "src/lib.rs".into(),
-                line: 1,
-                severity: "High".into(),
-                tier: tier.into(),
-                disposition: "open".into(),
-                title: title.into(),
-                why: "still broken".into(),
-                rounds_open,
-                ..LedgerRow::default()
-            },
-            fate,
-            located: false,
-            contradicts: None,
-        };
+        let prior =
+            |title: &str, severity: &str, rounds_open: u32, fate: Fate, tier: &str| PriorFinding {
+                row: LedgerRow {
+                    file: "src/lib.rs".into(),
+                    line: 1,
+                    severity: severity.into(),
+                    tier: tier.into(),
+                    disposition: "open".into(),
+                    title: title.into(),
+                    why: "still broken".into(),
+                    rounds_open,
+                    ..LedgerRow::default()
+                },
+                fate,
+                located: false,
+                contradicts: None,
+                downgraded_from: None,
+            };
 
         // open_rounds == 2 (rounds_open == 0 or 1): no tag, no stagnation warning.
         for r in [0, 1] {
             let mut s = base_state();
-            s.chain.priors = vec![prior("bug", r, Fate::StillOpen, "confirmed")];
+            s.chain.priors = vec![prior("bug", "High", r, Fate::StillOpen, "confirmed")];
             let out = section(&s);
             assert!(!out.contains("(open for"), "r={r}: {out}");
             assert!(!out.contains("Stagnation warning"), "r={r}: {out}");
         }
 
-        // Non-gating priors with high rounds_open never trigger stagnation.
+        // Non-gating priors and Low/Info/unknown confirmed priors never trigger stagnation.
         let mut s = base_state();
         s.chain.priors = vec![
-            prior("res", 5, Fate::Resolved, "confirmed"),
-            prior("unver", 5, Fate::Unverified, "unverified"),
-            prior("unver-open", 5, Fate::StillOpen, "unverified"),
+            prior("res", "High", 5, Fate::Resolved, "confirmed"),
+            prior("unver", "High", 5, Fate::Unverified, "unverified"),
+            prior("unver-open", "High", 5, Fate::StillOpen, "unverified"),
+            prior("low-prior", "Low", 5, Fate::StillOpen, "confirmed"),
+            prior("info-prior", "Info", 5, Fate::Regressed, "confirmed"),
+            prior("unknown-sev", "Bogus", 5, Fate::StillOpen, "confirmed"),
         ];
         let out = section(&s);
         assert!(!out.contains("(open for"), "{out}");
         assert!(!out.contains("Stagnation warning"), "{out}");
 
-        // Single gating prior at rounds_open == 2 -> open_rounds == 3 (singular wording).
+        // Single Medium gating prior at rounds_open == 2 -> open_rounds == 3 (singular wording).
         let mut s = base_state();
-        s.chain.priors = vec![prior("stuck", 2, Fate::StillOpen, "confirmed")];
+        s.chain.priors = vec![prior("stuck", "Medium", 2, Fate::StillOpen, "confirmed")];
         let one = section(&s);
         assert!(
-            one.contains("- Still open: **High** `src/lib.rs:1` — stuck (open for 3 rounds)\n"),
+            one.contains("- Still open: **Medium** `src/lib.rs:1` — stuck (open for 3 rounds)\n"),
             "{one}"
         );
         assert!(
@@ -526,11 +542,16 @@ mod tests {
         );
         assert!(one.contains("craft:memory"), "{one}");
 
+        // Pending downgrade from High to Low still uses original High until red-team settles.
+        let mut pending = prior("pending-down", "Low", 2, Fate::StillOpen, "confirmed");
+        pending.downgraded_from = Some("High".into());
+        assert_eq!(stagnant_rounds(&pending), Some(3));
+
         // Two gating priors (rounds_open == 2 StillOpen, rounds_open == 3 Regressed) -> plural wording.
         let mut s = base_state();
         s.chain.priors = vec![
-            prior("stuck-a", 2, Fate::StillOpen, "confirmed"),
-            prior("stuck-b", 3, Fate::Regressed, "confirmed"),
+            prior("stuck-a", "High", 2, Fate::StillOpen, "confirmed"),
+            prior("stuck-b", "Critical", 3, Fate::Regressed, "confirmed"),
         ];
         let two = section(&s);
         assert!(two.contains("stuck-a (open for 3 rounds)\n"), "{two}");

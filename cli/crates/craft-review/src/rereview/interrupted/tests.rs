@@ -17,7 +17,24 @@ fn prior(title: &str, disposition: &str, fate: Fate) -> PriorFinding {
         fate,
         located: false,
         contradicts: None,
+        downgraded_from: None,
     }
+}
+
+#[test]
+fn an_incomplete_round_restores_pending_downgraded_from_severity_and_why() {
+    let mut p = prior("downgraded", "open", Fate::StillOpen);
+    p.row.severity = "Low".into();
+    p.row.why = "core defect — fix incomplete (severity lowered from High to Low): edge".into();
+    p.downgraded_from = Some("High".into());
+    let chain = Chain {
+        priors: vec![p],
+        ..Chain::default()
+    };
+    let rows = ledger(&chain, &[], &[], false);
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0].severity, "High");
+    assert_eq!(rows[0].why, "core defect");
 }
 
 /// A round that did not finish closes nothing: a prior its adjudicator judged resolved stays open

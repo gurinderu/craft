@@ -421,3 +421,84 @@ fn a_red_gate_round_still_selects() {
     assert_eq!(done["done"], json!(true), "{done}");
     assert_eq!(done["reReview"]["stillOpen"], json!(2), "{done}");
 }
+
+/// `roundsOpen: 2` persisted in round 2's `round.json` survives load into round 3 and triggers
+/// stagnation reporting only for Medium+ gating priors — a confirmed Low prior (here downgraded
+/// via `residualSeverity` and confirmed by red-team) never triggers stagnation.
+#[test]
+fn rounds_open_survives_load_into_round_three_stagnation_reporting_for_medium_plus_only() {
+    let (repo, runs) = (repo(), tempfile::tempdir().unwrap());
+    round_one(repo.path(), runs.path());
+
+    // Round 2: touch src/lib.rs so both High priors are adjudicated. Keep prior 0 at High,
+    // downgrade prior 1 to Low (confirmed by red-team returning defeated=false).
+    commit(repo.path(), "src/lib.rs", "pub fn f() -> u8 { 2 }\n");
+    let r2 = runs.path().join("r2");
+    step::start(&at(repo.path(), runs.path(), "r2")).unwrap();
+    let lower_to_low = json!({
+        "status": "still-open",
+        "currentLine": 1,
+        "note": "core fixed",
+        "invariant": "inv",
+        "attack": "minor edge",
+        "residualSeverity": "Low"
+    });
+    let s = submit(
+        &r2,
+        json!({
+            "scout-rust": scout("small", &["errors"]),
+            "adjudicate-0": stands(),
+            "adjudicate-1": lower_to_low,
+        }),
+    );
+    assert_eq!(ids(&s), ["red-team-1"]);
+    let s = submit(
+        &r2,
+        json!({"red-team-1": {"defeated": false, "attack": ""}}),
+    );
+    let done2 = drive(&r2, s, &[]);
+    assert!(!report(&done2).contains("Stagnation warning"));
+    let link2 = link_of(&r2);
+    assert_eq!(row(&link2, "X: f returns 1")["roundsOpen"], json!(2));
+    assert_eq!(
+        row(&link2, "Y: f has no error path")["roundsOpen"],
+        json!(2)
+    );
+    assert_eq!(
+        row(&link2, "Y: f has no error path")["severity"],
+        json!("Low")
+    );
+
+    // Round 3: both priors loaded from round 2's round.json stay open -> roundsOpen becomes 3.
+    commit(repo.path(), "src/lib.rs", "pub fn f() -> u8 { 3 }\n");
+    let r3 = runs.path().join("r3");
+    step::start(&at(repo.path(), runs.path(), "r3")).unwrap();
+    let s = submit(
+        &r3,
+        json!({
+            "scout-rust": scout("small", &["errors"]),
+            "adjudicate-0": stands(),
+            "adjudicate-1": stands(),
+        }),
+    );
+    let done3 = drive(&r3, s, &[]);
+    let r3_report = report(&done3);
+    assert_contains_all(
+        &r3_report,
+        &[
+            "Stagnation warning: 1 gating prior finding has stayed open for 3+ rounds",
+            "- Still open: **High** `src/lib.rs:1` — X: f returns 1 (open for 3 rounds)",
+            "- Still open: **Low** `src/lib.rs:1` — Y: f has no error path\n",
+        ],
+    );
+    assert!(
+        !r3_report.contains("Y: f has no error path (open for"),
+        "Low prior must not carry stagnation tag: {r3_report}"
+    );
+    let link3 = link_of(&r3);
+    assert_eq!(row(&link3, "X: f returns 1")["roundsOpen"], json!(3));
+    assert_eq!(
+        row(&link3, "Y: f has no error path")["roundsOpen"],
+        json!(3)
+    );
+}

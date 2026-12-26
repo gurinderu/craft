@@ -48,6 +48,7 @@ fn reopened(mut row: LedgerRow, marks: &[&str]) -> String {
             fate: Fate::StillOpen,
             located: false,
             contradicts: None,
+            downgraded_from: None,
         }],
         ..Chain::default()
     };

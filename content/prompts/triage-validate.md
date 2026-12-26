@@ -18,7 +18,7 @@ PREMISE DISCIPLINE: name the ONE claim your verdict rests on. If it lives outsid
 
 NOISE CLASSES (noise_class; 0 when none applies — a defect of this change). They are judged on the code, never on the source's own label:
 1 — not this change's: the problem already stands at the PR's base (the diff did not bring it) or lies outside the change's task. Check it AT THE BASE, not by the reviewer's word ("pre-existing", "out of scope"): {{classOneBase}}. Verdict defer when the problem is real — the triage carries it to an issue; reject when it is not (no issue is filed).
-2 — inflated severity: the claimed harm is unreachable, heals itself (a default requeue, only a metric), or is a strictly conservative fallback with zero data, finding, or security loss. Judge the verdict on the merits and lower severity to what the code supports.
+2 — inflated severity: the claimed harm is unreachable, heals itself (a default requeue, only a metric), or is a strictly conservative fallback with zero data, correctness, or security loss. Judge the verdict on the merits and lower severity to what the code supports.
 3 — a repeat of a finding already decided — reject, naming it.
 4 — a deliberate trade-off written in the project's docs or rules — reject, naming where it is written.
 5 — not decidable from the code (a rollout step, a version you cannot verify) — needs-decision, not a fix.

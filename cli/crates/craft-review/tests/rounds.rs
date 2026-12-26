@@ -12,7 +12,7 @@ mod common;
 use std::path::{Path, PathBuf};
 
 use common::{assert_contains_all, fixture, git, ids, lens, prompt_of, scout, submit, titled};
-use craft_review::step::{self, StartOptions};
+use craft_review::step::{self, Said, StartOptions};
 use serde_json::{Value, json};
 
 /// A High finding of rule `rule` at `src/lib.rs:<line>`.
@@ -477,6 +477,136 @@ fn a_red_team_that_breaks_a_resolved_high_reopens_it() {
             "- Resolved: **High** `src/lib.rs:1` — Y: f has no error path",
             "the red team for src/lib.rs:1 claimed defeat with NO attack — invalid verdict discarded, keeping resolved",
             "red team: 2 resolved Critical/High prior(s) attacked — 1 overturned (still open), 0 red team(s) died, 1 invalid",
+        ],
+    );
+}
+
+#[test]
+fn adjudicator_residual_severity_downgrade_of_high_runs_red_team_and_honors_verdict() {
+    let repo = fixture(true);
+    let (_keep, runs1) = runs();
+    round_one(repo.path(), &runs1);
+    fix(repo.path());
+    let r2 = runs1.join("r2");
+    step::start(&at(repo.path(), &runs1, "r2")).unwrap();
+    let lower = |inv: &str| {
+        json!({
+            "status": "still-open",
+            "currentLine": 1,
+            "note": "core defect fixed",
+            "invariant": inv,
+            "attack": "minor edge",
+            "residualSeverity": "Low"
+        })
+    };
+    let s = submit(
+        &r2,
+        json!({
+            "scout-rust": scout("small", &["errors"]),
+            "adjudicate-0": lower("f never returns 1"),
+            "adjudicate-1": lower("f returns Result"),
+        }),
+    );
+    assert_eq!(s["phase"], json!("red-team"), "{s}");
+    assert_eq!(ids(&s), ["red-team-0", "red-team-1"]);
+    assert_contains_all(
+        &prompt_of(&s["tasks"][0]),
+        &[
+            "FINDING: [High] X: f returns 1",
+            "INVARIANT it violated: f never returns 1",
+        ],
+    );
+
+    // Stopping during Phase::RedTeam must NOT leak the unverified downgrade into round.json or
+    // drop the Block verdict, and resuming must preserve downgradedFrom across state.json.
+    let limit = Said {
+        limit: Some("You've hit your limit"),
+        ..Said::default()
+    };
+    let stopped = step::submit_with(&r2, None, &limit).unwrap();
+    assert_eq!(stopped["stopped"]["cause"], json!("limit"), "{stopped}");
+    assert_eq!(stopped["verdict"], json!("Block (INCOMPLETE)"), "{stopped}");
+    let incomplete_link: Value =
+        serde_json::from_str(&std::fs::read_to_string(r2.join("round.json")).unwrap()).unwrap();
+    for row in incomplete_link["ledger"].as_array().unwrap() {
+        assert_eq!(row["severity"], json!("High"), "{incomplete_link}");
+        assert!(row.get("downgradedFrom").is_none(), "{incomplete_link}");
+    }
+
+    let resume = Said {
+        resume: true,
+        ..Said::default()
+    };
+    let s = step::submit_with(&r2, None, &resume).unwrap();
+    assert_eq!(ids(&s), ["red-team-0", "red-team-1"]);
+
+    // red-team-0 does not defeat -> Low stands; red-team-1 defeats at Medium -> raised to Medium.
+    let s = submit(
+        &r2,
+        json!({
+            "red-team-0": {"defeated": false, "attack": ""},
+            "red-team-1": {"defeated": true, "attack": "error path still drops cause", "residualSeverity": "Medium"},
+        }),
+    );
+    let done = drive(&r2, s, &[], &[]);
+    assert_eq!(
+        done["verdict"],
+        json!("Warning"),
+        "Low + raised Medium should yield Warning, not Block or Approve: {done}"
+    );
+    let report = std::fs::read_to_string(done["report"].as_str().unwrap()).unwrap();
+    assert_contains_all(
+        &report,
+        &[
+            "- Still open: **Low** `src/lib.rs:1` — X: f returns 1",
+            "- Still open: **Medium** `src/lib.rs:1` — Y: f has no error path\n  - Why: wrong — fix incomplete: (red-team, severity lowered from High to Medium) error path still drops cause",
+            "red team: 2 downgraded Critical/High prior(s) attacked — 1 overturned, 0 red team(s) died, 0 invalid",
+        ],
+    );
+}
+
+#[test]
+fn adjudicator_residual_severity_downgrade_restored_to_high_by_red_team() {
+    let repo2 = fixture(true);
+    let (_keep2, runs2) = runs();
+    round_one(repo2.path(), &runs2);
+    fix(repo2.path());
+    let r2b = runs2.join("r2");
+    step::start(&at(repo2.path(), &runs2, "r2")).unwrap();
+    let lower = |inv: &str| {
+        json!({
+            "status": "still-open",
+            "currentLine": 1,
+            "note": "core defect fixed",
+            "invariant": inv,
+            "attack": "minor edge",
+            "residualSeverity": "Low"
+        })
+    };
+    let s = submit(
+        &r2b,
+        json!({
+            "scout-rust": scout("small", &["errors"]),
+            "adjudicate-0": lower("f never returns 1"),
+            "adjudicate-1": lower("f returns Result"),
+        }),
+    );
+    assert_eq!(ids(&s), ["red-team-0", "red-team-1"]);
+    let s = submit(
+        &r2b,
+        json!({
+            "red-team-0": {"defeated": true, "attack": "f still returns 1 on default input"},
+            "red-team-1": {"defeated": false, "attack": ""},
+        }),
+    );
+    let done = drive(&r2b, s, &[], &[]);
+    assert_eq!(done["verdict"], json!("Block"), "restored High blocks");
+    let report = std::fs::read_to_string(done["report"].as_str().unwrap()).unwrap();
+    assert_contains_all(
+        &report,
+        &[
+            "- Still open: **High** `src/lib.rs:1` — X: f returns 1\n  - Why: wrong — fix incomplete: (red-team) f still returns 1 on default input",
+            "- Still open: **Low** `src/lib.rs:1` — Y: f has no error path",
         ],
     );
 }

@@ -152,6 +152,7 @@ fn an_inherited_verdict_names_its_report_its_gaps_and_only_findings_it_has() {
         fate: Fate::Pending,
         located: false,
         contradicts: None,
+        downgraded_from: None,
     });
     assert!(
         exit(&chain)

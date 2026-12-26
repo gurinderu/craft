@@ -231,6 +231,7 @@ mod tests {
             fate,
             located: false,
             contradicts: None,
+            downgraded_from: None,
         };
         s.chain.priors = vec![
             make("still-open", Fate::StillOpen),

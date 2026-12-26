@@ -58,6 +58,7 @@ fn prior(file: &str, severity: &str, source: &str, fate: Fate) -> PriorFinding {
         fate,
         located: false,
         contradicts: None,
+        downgraded_from: None,
     }
 }
 

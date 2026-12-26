@@ -68,6 +68,7 @@ fn an_unjudged_finding_is_owed_a_verifier_by_its_row_at_this_depth() {
             fate: Fate::Unverified,
             located: false,
             contradicts: None,
+            downgraded_from: None,
         }
     };
     let mut resolved = finding("High", "data-loss");
