@@ -87,8 +87,8 @@ client.authenticate(key.expose_secret());   // .expose_secret() is the only way 
   in a log line or error) and **zeroize the memory on drop** (via `zeroize`, so it doesn't linger).
 - `expose_secret()` is the single, searchable point where the raw value is accessed — easy to
   audit and to lint.
-- Load secrets straight into a `SecretString` at the config boundary (→ `rust-cloud-native` /
-  `rust-cli` config); never put a raw `String` secret on a struct that derives `Debug`/`Serialize`.
+- Load secrets straight into a `SecretString` at the config boundary (service or CLI config
+  parsing); never put a raw `String` secret on a struct that derives `Debug`/`Serialize`.
 
 `zeroize` (`zeroize = "1"`) is the lower-level primitive if you need to scrub a buffer (keys,
 decrypted plaintext) without the `secrecy` wrapper.

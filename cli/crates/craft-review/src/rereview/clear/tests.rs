@@ -58,6 +58,7 @@ fn prior(file: &str, severity: &str, source: &str, fate: Fate) -> PriorFinding {
         fate,
         located: false,
         contradicts: None,
+        downgraded_from: None,
     }
 }
 
@@ -957,6 +958,7 @@ fn tool_prior(file: &str, line: i64, tool: &str, rule: &str, title: &str) -> Pri
         fate: Fate::Unverified,
         located: false,
         contradicts: None,
+        downgraded_from: None,
     }
 }
 
@@ -1466,6 +1468,7 @@ fn merged_same_tool_deadnix_prior_fails_closed() {
         fate: Fate::Unverified,
         located: false,
         contradicts: None,
+        downgraded_from: None,
     };
 
     // Merged marker via `sources: Some([tool])` alone (even with empty `source` and plain `why`).
@@ -1532,6 +1535,7 @@ fn next_round(run: &RunState, settled: &[Value]) -> RunState {
             fate: Fate::Unverified,
             located: false,
             contradicts: None,
+            downgraded_from: None,
         })
         .collect();
     let mut next = run_with(priors, vec![]);

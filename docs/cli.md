@@ -97,6 +97,8 @@ may approve. It does so only when all of this holds:
 - each of them was given the same `--prior-decisions`: a record added, edited or withdrawn is a difference, one a round
   recalled for itself is not;
 - no finding was edited in that round's link since;
+- that round left no open finding with no judgement that stands: one whose adjudicator gave no valid answer or could not
+  tell, or whose lower severity no red team verified, is judged again on every repeat until a judgement stands;
 - the gate handed to this run (`--gate-from`), when there is one, is green: a red one ends the run in Block, as it does
   under `--fresh`, and one that cannot be used, or could not establish some part of the change, makes it read again;
 - no run of the branch on this commit was ended by a red gate since that round started, whatever `--path` it had and

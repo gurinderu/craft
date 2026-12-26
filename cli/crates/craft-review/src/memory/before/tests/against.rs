@@ -116,6 +116,7 @@ fn prior_of(f: &Value) -> Chain {
             fate: crate::rereview::Fate::StillOpen,
             located: false,
             contradicts: None,
+            downgraded_from: None,
         }],
         ..Chain::default()
     }

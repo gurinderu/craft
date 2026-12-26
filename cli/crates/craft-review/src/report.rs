@@ -87,6 +87,12 @@ pub fn verdict(state: &RunState) -> String {
     compute_verdict(&items, caps).as_str().to_owned()
 }
 
+/// Whether a run of the verdict `verdict` ends INCOMPLETE: its ledger closes nothing and counts no
+/// round. A red gate's run does not, whatever did not run after it.
+pub(crate) fn incomplete(state: &RunState, verdict: &str) -> bool {
+    state.gate.exit().is_none() && verdict.contains("INCOMPLETE")
+}
+
 /// The verdict line as the report and the finished step show it: a coverage exit's own line, else
 /// the verdict with what a coverage gap left out; marked as a light pass's when it was one.
 #[must_use]

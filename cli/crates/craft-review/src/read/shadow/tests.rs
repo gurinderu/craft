@@ -264,6 +264,7 @@ fn with_prior_finding(fate: crate::rereview::Fate, reopened: bool) -> Found {
         fate,
         located: false,
         contradicts: None,
+        downgraded_from: None,
     });
     if reopened {
         r.chain.reopened.push(0);

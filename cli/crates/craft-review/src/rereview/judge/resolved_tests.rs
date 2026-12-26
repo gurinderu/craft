@@ -18,13 +18,17 @@ fn row() -> LedgerRow {
 #[test]
 fn a_resolved_prior_keeps_its_adjudicators_note() {
     let said = |note: &str| json!({"status": "resolved", "note": note, "attack": ""});
-    let (fate, why) = fate_of(&row(), Some(&said("the guard now returns early")));
+    let (fate, why, downgrade) = fate_of(&row(), Some(&said("the guard now returns early")));
     assert_eq!(fate, Fate::Resolved);
     assert_eq!(why, "it breaks — resolved: the guard now returns early");
+    assert_eq!(downgrade, None);
     assert_eq!(resolved_note(&why), Some("the guard now returns early"));
     assert_eq!(base_why(&why), "it breaks");
-    let (fate, why) = fate_of(&row(), Some(&said("")));
-    assert_eq!((fate, why.as_str()), (Fate::Resolved, "it breaks"));
+    let (fate, why, downgrade) = fate_of(&row(), Some(&said("")));
+    assert_eq!(
+        (fate, why.as_str(), downgrade),
+        (Fate::Resolved, "it breaks", None)
+    );
     assert_eq!(resolved_note(&why), None);
 }
 
@@ -38,9 +42,15 @@ fn an_earlier_rounds_resolved_note_is_never_carried_as_this_rounds() {
         ..LedgerRow::default()
     };
     let said = |status: &str| json!({"status": status, "note": "", "attack": ""});
-    let (fate, why) = fate_of(&stale, Some(&said("still-open")));
-    assert_eq!((fate, why.as_str()), (Fate::StillOpen, "it breaks"));
-    let (fate, why) = fate_of(&stale, Some(&said("resolved")));
-    assert_eq!((fate, why.as_str()), (Fate::Resolved, "it breaks"));
+    let (fate, why, downgrade) = fate_of(&stale, Some(&said("still-open")));
+    assert_eq!(
+        (fate, why.as_str(), downgrade),
+        (Fate::StillOpen, "it breaks", None)
+    );
+    let (fate, why, downgrade) = fate_of(&stale, Some(&said("resolved")));
+    assert_eq!(
+        (fate, why.as_str(), downgrade),
+        (Fate::Resolved, "it breaks", None)
+    );
     assert_eq!(resolved_note(&why), None);
 }

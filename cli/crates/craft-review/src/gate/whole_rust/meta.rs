@@ -2,7 +2,7 @@
 //! metadata --no-deps`), read as the gate reads paths — separators made one, git's `/` and a Windows
 //! cargo's `\` alike — and the JSON found past whatever a dev shell's `shellHook` printed.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use serde_json::Value;
 
@@ -112,7 +112,20 @@ pub(in crate::gate) fn members(
     Err(NoList { why, unbuilt })
 }
 
-/// The JSON object `cargo metadata` printed in `out`, a flake dev shell's `shellHook` maybe
+/// The root directory of the workspace the package of `manifest` is in, as `cargo locate-project`
+/// names it, run where clippy runs; `None` when cargo gave none to read. It reads manifests alone,
+/// no lockfile.
+pub(in crate::gate) fn located(cx: &Cx<'_>, manifest: &str, shell: Shell) -> Option<PathBuf> {
+    let args = ["locate-project", "--workspace", "--manifest-path", manifest];
+    let (program, args) = shell.command(&args);
+    let Ran::Exited { ok: true, out, .. } = cx.runner.run(cx.top, program, &args) else {
+        return None;
+    };
+    let root = slashed(object(&out)?.get("root")?.as_str()?);
+    Some(Path::new(&root).parent()?.to_owned())
+}
+
+/// The JSON object cargo printed in `out`, a flake dev shell's `shellHook` maybe
 /// printing to stdout before it: its last line that is one, else what follows the first `{`, else
 /// what follows a line that opens one (pretty-printed, after a banner holding a `{` of its own).
 pub(in crate::gate) fn object(out: &str) -> Option<Value> {

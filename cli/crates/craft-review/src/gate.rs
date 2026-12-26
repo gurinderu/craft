@@ -56,6 +56,12 @@ mod ci_verdict;
 #[cfg(test)]
 mod ci_world;
 mod clippy;
+#[cfg(test)]
+#[cfg(unix)]
+mod clippy_place_tests;
+#[cfg(test)]
+#[cfg(unix)]
+mod clippy_root_tests;
 mod devshell;
 #[cfg(test)]
 mod devshell_tests;

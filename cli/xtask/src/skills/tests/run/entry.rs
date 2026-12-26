@@ -34,15 +34,19 @@ fn an_entry_body_whose_frontmatter_differs_names_a_dangling_skill_or_is_gone_fai
     assert_eq!(r.code, FAILED);
     let mut got: Vec<&str> = r.err.lines().collect();
     got.sort_unstable();
-    assert_eq!(got.len(), 5, "{}", r.err);
+    assert_eq!(got.len(), 6, "{}", r.err);
+    assert_eq!(
+        got[0],
+        "FAIL  integrations/opencode/skills/ :: no files found — nothing was checked (this is a misconfiguration, not a pass)"
+    );
     assert!(
-        got[0].starts_with("FAIL  integrations/opencode/skills/craft/SKILL.md :: cannot be read: "),
+        got[1].starts_with("FAIL  integrations/opencode/skills/craft/SKILL.md :: cannot be read: "),
         "{}",
         r.err
     );
     // A foreign reference once each: the skill walk reads the body beside the switch, the entry check the other.
     assert_eq!(
-        got[1..],
+        got[2..],
         [
             "FAIL  integrations/pi/skills/craft/SKILL.md :: foreign plugin ref superpowers:brainstorming (craft is self-contained)",
             "FAIL  integrations/pi/skills/craft/SKILL.md :: frontmatter differs from skills/craft/SKILL.md's — every host must load the entry skill by the same name and description",

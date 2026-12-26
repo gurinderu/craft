@@ -392,6 +392,7 @@ fn deadnix_exact_path_attribution_and_backslash_normalization_prevent_false_reti
         fate: crate::rereview::Fate::Unverified,
         located: false,
         contradicts: None,
+        downgraded_from: None,
     }];
     state.gate = gate;
     crate::rereview::clear_unverified(&mut state, &profiles, &crate::rereview::Tracked::default());

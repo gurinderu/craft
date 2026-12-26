@@ -90,7 +90,10 @@ fn an_untouched_finding_is_carried_as_it_is() {
         json!([{"file": "src/lib.rs", "line": 1, "title": "X: f returns 1"}])
     );
     let (r1, link) = (link_of(&runs.path().join("r1")), link_of(&r2));
-    assert_eq!(row(&link, "X: f returns 1"), row(&r1, "X: f returns 1"));
+    let mut expected = row(&r1, "X: f returns 1").clone();
+    assert_eq!(expected["roundsOpen"], json!(1));
+    expected["roundsOpen"] = json!(2);
+    assert_eq!(row(&link, "X: f returns 1"), &expected);
     assert_contains_all(
         &report(&done),
         &[
@@ -417,4 +420,198 @@ fn a_red_gate_round_still_selects() {
     let done = submit(&r2, json!({"adjudicate-1": stands()}));
     assert_eq!(done["done"], json!(true), "{done}");
     assert_eq!(done["reReview"]["stillOpen"], json!(2), "{done}");
+}
+
+/// `roundsOpen: 2` persisted in round 2's `round.json` survives load into round 3 and triggers
+/// stagnation reporting only for Medium+ gating priors — a confirmed Low prior (here downgraded
+/// via `residualSeverity` and confirmed by red-team) never triggers stagnation.
+#[test]
+fn rounds_open_survives_load_into_round_three_stagnation_reporting_for_medium_plus_only() {
+    let (repo, runs) = (repo(), tempfile::tempdir().unwrap());
+    round_one(repo.path(), runs.path());
+
+    // Round 2: touch src/lib.rs so both High priors are adjudicated. Keep prior 0 at High,
+    // downgrade prior 1 to Low (confirmed by red-team returning defeated=false).
+    commit(repo.path(), "src/lib.rs", "pub fn f() -> u8 { 2 }\n");
+    let r2 = runs.path().join("r2");
+    step::start(&at(repo.path(), runs.path(), "r2")).unwrap();
+    let lower_to_low = json!({
+        "status": "still-open",
+        "currentLine": 1,
+        "note": "core fixed",
+        "invariant": "inv",
+        "attack": "minor edge",
+        "residualSeverity": "Low"
+    });
+    let s = submit(
+        &r2,
+        json!({
+            "scout-rust": scout("small", &["errors"]),
+            "adjudicate-0": stands(),
+            "adjudicate-1": lower_to_low,
+        }),
+    );
+    assert_eq!(ids(&s), ["red-team-1"]);
+    let s = submit(
+        &r2,
+        json!({"red-team-1": {"defeated": false, "attack": ""}}),
+    );
+    let done2 = drive(&r2, s, &[]);
+    assert!(!report(&done2).contains("Stagnation warning"));
+    let link2 = link_of(&r2);
+    assert_eq!(row(&link2, "X: f returns 1")["roundsOpen"], json!(2));
+    assert_eq!(
+        row(&link2, "Y: f has no error path")["roundsOpen"],
+        json!(2)
+    );
+    assert_eq!(
+        row(&link2, "Y: f has no error path")["severity"],
+        json!("Low")
+    );
+
+    // Round 3: both priors loaded from round 2's round.json stay open -> roundsOpen becomes 3.
+    commit(repo.path(), "src/lib.rs", "pub fn f() -> u8 { 3 }\n");
+    let r3 = runs.path().join("r3");
+    step::start(&at(repo.path(), runs.path(), "r3")).unwrap();
+    let s = submit(
+        &r3,
+        json!({
+            "scout-rust": scout("small", &["errors"]),
+            "adjudicate-0": stands(),
+            "adjudicate-1": stands(),
+        }),
+    );
+    let done3 = drive(&r3, s, &[]);
+    let r3_report = report(&done3);
+    assert_contains_all(
+        &r3_report,
+        &[
+            "Stagnation warning: 1 gating prior finding has stayed open for 3+ rounds",
+            "- Still open: **High** `src/lib.rs:1` — X: f returns 1 (open for 3 rounds)",
+            "- Still open: **Low** `src/lib.rs:1` — Y: f has no error path\n",
+        ],
+    );
+    assert!(
+        !r3_report.contains("Y: f has no error path (open for"),
+        "Low prior must not carry stagnation tag: {r3_report}"
+    );
+    let link3 = link_of(&r3);
+    assert_eq!(row(&link3, "X: f returns 1")["roundsOpen"], json!(3));
+    assert_eq!(
+        row(&link3, "Y: f has no error path")["roundsOpen"],
+        json!(3)
+    );
+}
+
+/// A red team that died, or answered with nothing to hold it, leaves its prior High with what is
+/// still broken; the next round reads that from the ledger and judges the prior again whatever its
+/// fixes touched, and a prior once judged is asked about again.
+#[test]
+fn a_prior_whose_red_team_settled_nothing_is_judged_again_not_asked_about() {
+    let (repo, runs) = (repo(), tempfile::tempdir().unwrap());
+    round_one(repo.path(), runs.path());
+    commit(repo.path(), "src/lib.rs", "pub fn f() -> u8 { 2 }\n");
+    let r2 = runs.path().join("r2");
+    step::start(&at(repo.path(), runs.path(), "r2")).unwrap();
+    let lower = |status: &str| {
+        json!({
+            "status": status, "currentLine": 1, "note": "", "invariant": "i",
+            "attack": "empty input still slips", "residualSeverity": "Low"
+        })
+    };
+    let mut s = submit(
+        &r2,
+        json!({
+            "scout-rust": scout("small", &["errors"]),
+            "adjudicate-0": lower("still-open"),
+            "adjudicate-1": lower("regressed"),
+        }),
+    );
+    assert_eq!(ids(&s), ["red-team-0", "red-team-1"]);
+    s = submit(
+        &r2,
+        json!({"red-team-0": Value::Null, "red-team-1": {"defeated": true, "attack": ""}}),
+    );
+    while ids(&s) == ["red-team-0"] {
+        s = submit(&r2, json!({"red-team-0": Value::Null}));
+    }
+    let done = drive(&r2, s, &[]);
+    assert_eq!(done["verdict"], json!("Block"), "{done}");
+    let link = link_of(&r2);
+    for (title, why) in [
+        (
+            "X: f returns 1",
+            "wrong — fix incomplete (severity lowering UNVERIFIED: its red team died): empty input still slips",
+        ),
+        (
+            "Y: f has no error path",
+            "wrong — REGRESSED after fix (severity lowering UNVERIFIED: its red team's answer was invalid): empty input still slips",
+        ),
+    ] {
+        let row = row(&link, title);
+        assert_eq!(
+            (&row["severity"], &row["why"]),
+            (&json!("High"), &json!(why))
+        );
+        assert_contains_all(&report(&done), &[&format!("  - Why: {why}\n")]);
+    }
+
+    // A fix elsewhere: both are judged at once, told what was still broken.
+    commit(repo.path(), "src/other.rs", ELSEWHERE);
+    let r3 = runs.path().join("r3");
+    let s = step::start(&at(repo.path(), runs.path(), "r3")).unwrap();
+    assert_eq!(ids(&s), ["scout-rust", "adjudicate-0", "adjudicate-1"]);
+    for task in s["tasks"].as_array().unwrap().iter().skip(1) {
+        assert_contains_all(
+            &prompt_of(task),
+            &["severity lowering UNVERIFIED", "empty input still slips"],
+        );
+    }
+    drive(&r3, s, &[]);
+    let link = link_of(&r3);
+    assert_eq!(
+        row(&link, "X: f returns 1")["why"],
+        json!("wrong — fix incomplete: empty input still slips")
+    );
+
+    // Judged, they are asked about again.
+    commit(repo.path(), "src/other.rs", "pub fn g() -> u8 { 8 }\n");
+    let s = step::start(&at(repo.path(), runs.path(), "r4")).unwrap();
+    assert_eq!(ids(&s), ["scout-rust", ASK]);
+}
+
+/// Run again on the same commit, a round does not take over the verdict of one that left a severity
+/// lowering unverified: the check that died is asked for again. Judged, the verdict stands.
+#[test]
+fn a_repeat_on_the_same_commit_judges_a_prior_whose_red_team_died() {
+    let (repo, runs) = (repo(), tempfile::tempdir().unwrap());
+    round_one(repo.path(), runs.path());
+    commit(repo.path(), "src/lib.rs", "pub fn f() -> u8 { 2 }\n");
+    let r2 = runs.path().join("r2");
+    step::start(&at(repo.path(), runs.path(), "r2")).unwrap();
+    let mut lower = stands();
+    lower["attack"] = json!("empty input still slips");
+    lower["residualSeverity"] = json!("Low");
+    let mut s = submit(
+        &r2,
+        json!({"scout-rust": scout("small", &["errors"]), "adjudicate-0": lower, "adjudicate-1": stands()}),
+    );
+    while ids(&s) == ["red-team-0"] {
+        s = submit(&r2, json!({"red-team-0": Value::Null}));
+    }
+    assert_eq!(drive(&r2, s, &[])["verdict"], json!("Block"));
+
+    let s = step::start(&at(repo.path(), runs.path(), "r3")).unwrap();
+    assert_eq!(s["done"], json!(false), "{s}");
+    assert_eq!(adjudicators(&s), 2, "{s}");
+    let done = drive(&runs.path().join("r3"), s, &[]);
+    assert_contains_all(
+        &report(&done),
+        &[
+            "round 2 left an open finding with no judgement that stands: no red team verified the lower severity its adjudicator gave, so the whole diff is read again",
+        ],
+    );
+
+    let s = step::start(&at(repo.path(), runs.path(), "r4")).unwrap();
+    assert_eq!(s["done"], json!(true), "{s}");
 }

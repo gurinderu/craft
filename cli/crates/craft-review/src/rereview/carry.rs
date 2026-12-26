@@ -44,12 +44,15 @@ pub fn ledger(chain: &Chain, settled: &[Value]) -> Vec<LedgerRow> {
             }),
             // An unverified one keeps what its author said of it: no round judged it since.
             Fate::Unverified if p.row.author_set_aside() => rows.push(p.row.clone()),
-            Fate::Pending | Fate::StillOpen | Fate::Regressed | Fate::Unverified => {
-                rows.push(LedgerRow {
-                    disposition: "open".into(),
-                    ..p.row.clone()
-                });
-            }
+            Fate::Unverified => rows.push(LedgerRow {
+                disposition: "open".into(),
+                ..p.row.clone()
+            }),
+            Fate::Pending | Fate::StillOpen | Fate::Regressed => rows.push(LedgerRow {
+                disposition: "open".into(),
+                rounds_open: p.row.rounds_open.max(1).saturating_add(1),
+                ..p.row.clone()
+            }),
             Fate::Retired => tombstones.push(LedgerRow {
                 disposition: "closed".into(),
                 why: format!("dismissed in round {}", chain.round),

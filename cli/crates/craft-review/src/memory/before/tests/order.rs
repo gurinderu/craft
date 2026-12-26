@@ -15,6 +15,7 @@ fn a_repeat_of_a_live_prior_is_left_to_be_folded_into_it() {
         fate: Fate::StillOpen,
         located: false,
         contradicts: None,
+        downgraded_from: None,
     });
     let (m, out) = before(
         t.path(),
@@ -45,6 +46,7 @@ fn a_live_repeat_takes_no_plan_from_a_later_finding() {
         fate: Fate::StillOpen,
         located: false,
         contradicts: None,
+        downgraded_from: None,
     });
     let (m, out) = before(
         t.path(),

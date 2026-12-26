@@ -42,6 +42,7 @@ fn a_lens_cover_under_a_rule_is_let_go_by_the_next_round() {
         fate: Fate::Covered,
         located: false,
         contradicts: None,
+        downgraded_from: None,
     });
     let mut next = Memory {
         decisions: vec![r],
