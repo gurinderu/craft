@@ -98,8 +98,8 @@ pub struct PriorFinding {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub contradicts: Option<Value>,
     /// Original `Critical`/`High` severity when the adjudicator applied a `residualSeverity`
-    /// downgrade below `High`, pending independent red-team verification. Cleared once red-team
-    /// settles; never written into [`LedgerRow`].
+    /// downgrade, pending independent red-team verification. Cleared once red-team settles; never
+    /// written into [`LedgerRow`].
     #[serde(
         rename = "downgradedFrom",
         default,

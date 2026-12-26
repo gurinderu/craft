@@ -9,7 +9,7 @@ use craft_kernel::verdict::Severity;
 use craft_store::js::JsStr;
 use serde_json::Value;
 
-use super::judge::{disarmed_high, field, residual_downgrade};
+use super::judge::{downgraded_high, field, residual_downgrade};
 use super::{Chain, Fate, PriorFinding};
 use crate::absorbed::base_why;
 use crate::agent::Model;
@@ -31,7 +31,7 @@ fn high(severity: &str) -> bool {
 }
 
 /// One red team per Critical or High prior whose adjudicator among `tasks` either answered a clean
-/// `resolved` (no attack of its own) or lowered its severity below `High` via `residualSeverity`,
+/// `resolved` (no attack of its own) or lowered its severity via `residualSeverity`,
 /// on `model`, the plan's lens model as the engine asks it (`adjudModel`). Built before the
 /// answers move the priors, so each names the line, original severity, and rationale its
 /// adjudicator was asked about.
@@ -55,8 +55,8 @@ pub fn tasks(
         let original_severity = p.downgraded_from.as_deref().unwrap_or(&p.row.severity);
         let clean_resolved =
             field(a, "status") == "resolved" && prompts::sanitize(field(a, "attack")).is_empty();
-        let disarmed = disarmed_high(original_severity, a).is_some();
-        if !(clean_resolved && high(original_severity) || disarmed) {
+        let downgraded = downgraded_high(original_severity, a).is_some();
+        if !(clean_resolved && high(original_severity) || downgraded) {
             continue;
         }
         let mut shown = p.row.clone();
@@ -78,7 +78,7 @@ pub fn tasks(
 }
 
 /// Applies a concrete red-team `attack` against a Critical/High prior whose adjudicator lowered
-/// its severity below `High` (`orig`). Returns `true` when red-team overturned the downgrade
+/// its severity (`orig`). Returns `true` when red-team overturned the downgrade
 /// (restoring `orig` or raising above the adjudicator's residual severity); returns `false` when
 /// red-team's own `residualSeverity` is no worse than what the adjudicator already confirmed.
 fn apply_downgraded_attack(p: &mut PriorFinding, orig: String, a: &Value, attack: &str) -> bool {
@@ -134,37 +134,39 @@ pub fn take(chain: &mut Chain, tasks: &[Task]) -> Vec<String> {
         } else {
             downgraded_ran += 1;
         }
-        let downgraded_from = p.downgraded_from.take();
         let at = format!("{}:{}", p.row.file, p.row.line);
         let Some(a) = answered(t) else {
             died += 1;
-            if let Some(orig) = downgraded_from {
+            if let Some(orig) = p.downgraded_from.as_deref() {
+                let lowered = std::mem::replace(&mut p.row.severity, orig.to_owned());
+                p.row.why = base_why(&p.row.why).to_owned();
                 notes.push(format!(
-                    "the red team for {at} died — severity downgrade from {orig} to {} stands on the adjudicator's own attack pass only",
-                    p.row.severity
+                    "the red team for {at} died — unverified severity downgrade from {orig} to {lowered} reverted; keeping {orig}"
                 ));
             } else {
                 notes.push(format!("the red team for {at} died — \"resolved\" stands on the adjudicator's own attack pass only"));
             }
             continue;
         };
-        if a.get("defeated") != Some(&Value::Bool(true)) {
+        if a.get("defeated") == Some(&Value::Bool(false)) {
+            p.downgraded_from = None;
             continue;
         }
         let attack = prompts::sanitize(field(a, "attack"));
-        if attack.is_empty() {
+        if a.get("defeated") != Some(&Value::Bool(true)) || attack.is_empty() {
             invalid += 1;
-            if let Some(orig) = downgraded_from {
+            if let Some(orig) = p.downgraded_from.as_deref() {
+                let lowered = std::mem::replace(&mut p.row.severity, orig.to_owned());
+                p.row.why = base_why(&p.row.why).to_owned();
                 notes.push(format!(
-                    "the red team for {at} claimed defeat with NO attack — invalid verdict discarded, keeping severity downgrade from {orig} to {}",
-                    p.row.severity
+                    "the red team for {at} claimed defeat with NO attack — invalid verdict discarded; unverified severity downgrade from {orig} to {lowered} reverted, keeping {orig}"
                 ));
             } else {
                 notes.push(format!("the red team for {at} claimed defeat with NO attack — invalid verdict discarded, keeping resolved"));
             }
             continue;
         }
-        if let Some(orig) = downgraded_from {
+        if let Some(orig) = p.downgraded_from.take() {
             if apply_downgraded_attack(p, orig, a, &attack) {
                 overturned += 1;
                 reopened.push(prior);
@@ -463,7 +465,7 @@ mod tests {
         let adj = vec![
             // High -> Low: must dispatch red-team with original High severity.
             adj_task(0, ans("still-open", "inv-0", "minor edge", Some("Low"))),
-            // Critical -> High stays blocking: must NOT dispatch red-team.
+            // Critical -> High: must dispatch red-team with original Critical severity.
             adj_task(1, ans("still-open", "inv-1", "still high", Some("High"))),
             // Medium -> Low was never Critical/High: must NOT dispatch red-team.
             adj_task(2, ans("still-open", "inv-2", "minor", Some("Low"))),
@@ -474,7 +476,7 @@ mod tests {
             adj_task(5, ans("resolved", "inv-5", "still broken", None)),
         ];
         let rt = tasks(&ctx, &chain, &adj, Model::Opus).unwrap();
-        assert_eq!(rt.len(), 1);
+        assert_eq!(rt.len(), 2);
         assert_eq!(rt[0].kind, TaskKind::RedTeam { prior: 0 });
         assert!(
             rt[0].prompt.contains("FINDING: [High] bug"),
@@ -486,9 +488,20 @@ mod tests {
             "{}",
             rt[0].prompt
         );
+        assert_eq!(rt[1].kind, TaskKind::RedTeam { prior: 1 });
+        assert!(
+            rt[1].prompt.contains("FINDING: [Critical] bug"),
+            "{}",
+            rt[1].prompt
+        );
+        assert!(
+            rt[1].prompt.contains("INVARIANT it violated: inv-1"),
+            "{}",
+            rt[1].prompt
+        );
 
-        // Even if called after judge() has already mutated p.row.severity to "Low",
-        // tasks() uses downgraded_from to show original "[High]" in the prompt.
+        // Even if called after judge() has already mutated p.row.severity to "Low"/"High",
+        // tasks() uses downgraded_from to show original "[High]"/"[Critical]" in the prompt.
         let mut after_judge = chain;
         judge(&mut after_judge, &adj);
         assert_eq!(after_judge.priors[0].row.severity, "Low");
@@ -496,13 +509,117 @@ mod tests {
             after_judge.priors[0].downgraded_from.as_deref(),
             Some("High")
         );
+        assert_eq!(after_judge.priors[1].row.severity, "High");
+        assert_eq!(
+            after_judge.priors[1].downgraded_from.as_deref(),
+            Some("Critical")
+        );
         let rt2 = tasks(&ctx, &after_judge, &adj, Model::Opus).unwrap();
-        assert_eq!(rt2.len(), 1);
+        assert_eq!(rt2.len(), 2);
         assert!(
             rt2[0].prompt.contains("FINDING: [High] bug"),
             "{}",
             rt2[0].prompt
         );
+        assert!(
+            rt2[1].prompt.contains("FINDING: [Critical] bug"),
+            "{}",
+            rt2[1].prompt
+        );
+    }
+
+    #[test]
+    fn critical_downgraded_to_high_runs_red_team_and_honors_verdict() {
+        let ctx = PromptContext::fixture("/r", "abc");
+        let adj_ans = json!({
+            "status": "still-open",
+            "currentLine": 5,
+            "note": "core fixed",
+            "invariant": "inv-crit",
+            "attack": "residual edge",
+            "residualSeverity": "High"
+        });
+
+        // defeated=true without residualSeverity restores Critical.
+        let mut c = chain_with(vec![high_prior(Fate::Pending, "Critical", None)]);
+        let adj = [adj_task(0, adj_ans.clone())];
+        let rt = tasks(&ctx, &c, &adj, Model::Opus).unwrap();
+        assert_eq!(rt.len(), 1);
+        assert!(rt[0].prompt.contains("FINDING: [Critical] bug"));
+        judge(&mut c, &adj);
+        assert_eq!(c.priors[0].row.severity, "High");
+        assert_eq!(c.priors[0].downgraded_from.as_deref(), Some("Critical"));
+        let notes = take(
+            &mut c,
+            &[attack_task(
+                0,
+                json!({"defeated": true, "attack": "critical path still exploitable"}),
+            )],
+        );
+        assert!(
+            notes
+                .iter()
+                .any(|n| n.contains("1 downgraded Critical/High prior(s) attacked — 1 overturned")),
+            "{notes:?}"
+        );
+        assert_eq!(c.priors[0].row.severity, "Critical");
+        assert_eq!(c.priors[0].downgraded_from, None);
+        assert_eq!(c.reopened, [0]);
+
+        // defeated=false keeps High and clears downgraded_from.
+        let mut c = chain_with(vec![high_prior(Fate::Pending, "Critical", None)]);
+        judge(&mut c, &[adj_task(0, adj_ans)]);
+        take(
+            &mut c,
+            &[attack_task(0, json!({"defeated": false, "attack": ""}))],
+        );
+        assert_eq!(c.priors[0].row.severity, "High");
+        assert_eq!(c.priors[0].downgraded_from, None);
+        assert!(c.reopened.is_empty());
+    }
+
+    #[test]
+    fn critical_downgraded_to_low_runs_red_team_and_honors_verdict() {
+        let adj_ans = json!({
+            "status": "still-open",
+            "currentLine": 5,
+            "note": "core fixed",
+            "invariant": "inv-crit",
+            "attack": "residual edge",
+            "residualSeverity": "Low"
+        });
+
+        // defeated=true with residualSeverity="High" raises Critical->Low up to High.
+        let mut c = chain_with(vec![high_prior(Fate::Pending, "Critical", None)]);
+        judge(&mut c, &[adj_task(0, adj_ans.clone())]);
+        assert_eq!(c.priors[0].downgraded_from.as_deref(), Some("Critical"));
+        assert_eq!(c.gating()[0]["severity"], json!("Critical"));
+        take(
+            &mut c,
+            &[attack_task(
+                0,
+                json!({"defeated": true, "attack": "still high impact", "residualSeverity": "High"}),
+            )],
+        );
+        assert_eq!(c.priors[0].row.severity, "High");
+        assert_eq!(c.priors[0].downgraded_from, None);
+        assert_eq!(c.reopened, [0]);
+
+        // defeated=false keeps Low and clears Block.
+        let mut state = state_with(chain_with(vec![high_prior(
+            Fate::Pending,
+            "Critical",
+            None,
+        )]));
+        judge(&mut state.chain, &[adj_task(0, adj_ans)]);
+        assert_eq!(report::verdict(&state), "Block");
+        take(
+            &mut state.chain,
+            &[attack_task(0, json!({"defeated": false, "attack": ""}))],
+        );
+        assert_eq!(state.chain.priors[0].row.severity, "Low");
+        assert_eq!(state.chain.priors[0].downgraded_from, None);
+        assert_eq!(report::verdict(&state), "Approve");
     }
 
     #[test]
@@ -630,7 +747,7 @@ mod tests {
     }
 
     #[test]
-    fn red_team_on_downgraded_high_preserves_adjudicator_on_weaker_died_or_invalid() {
+    fn red_team_on_downgraded_high_preserves_adjudicator_on_weaker_attack() {
         // Zero red-team tasks produces no summary note.
         assert!(take(&mut resolved_high(), &[]).is_empty());
 
@@ -656,12 +773,33 @@ mod tests {
                 "{notes:?}"
             );
         }
+    }
 
-        // Died, invalid empty attack, non-high downgraded_from ignored, and mixed summary.
+    #[test]
+    fn dead_or_invalid_red_team_reverts_downgrade_and_preserves_original_in_ledger_and_gating() {
+        let downgraded = |lowered: &str, orig: &str| {
+            let mut p = high_prior(Fate::StillOpen, lowered, Some(orig));
+            p.row.why = format!(
+                "core defect — fix incomplete (severity lowered from {orig} to {lowered}): minor"
+            );
+            p
+        };
+        let mut malformed = Task::new(
+            "red-team-3".into(),
+            "rt".into(),
+            "p".into(),
+            Model::Opus,
+            content::schema("attack").unwrap(),
+            TaskKind::RedTeam { prior: 3 },
+        );
+        malformed.state = TaskState::Answered;
+        malformed.answer = Some(json!({"attack": "missing defeated flag"}));
+
         let mut c = chain_with(vec![
             high_prior(Fate::Resolved, "High", None),
-            high_prior(Fate::StillOpen, "Low", Some("High")),
-            high_prior(Fate::StillOpen, "Low", Some("High")),
+            downgraded("Low", "High"),
+            downgraded("Low", "Critical"),
+            downgraded("Medium", "High"),
             high_prior(Fate::StillOpen, "Low", Some("Medium")),
         ]);
         let notes = take(
@@ -670,29 +808,58 @@ mod tests {
                 attack_task(0, json!({"defeated": false, "attack": ""})),
                 dead_attack_task(1),
                 attack_task(2, json!({"defeated": true, "attack": ""})),
-                attack_task(3, json!({"defeated": true, "attack": "ignored"})),
+                malformed,
+                attack_task(4, json!({"defeated": true, "attack": "ignored"})),
             ],
         );
         assert!(
-            notes.iter().any(|n| n.contains(
-                "severity downgrade from High to Low stands on the adjudicator's own attack pass only"
-            )),
-            "{notes:?}"
-        );
-        assert!(
-            notes
-                .iter()
-                .any(|n| n.contains("keeping severity downgrade from High to Low")),
+            notes.iter().any(|n| n
+                .contains("unverified severity downgrade from High to Low reverted; keeping High")),
             "{notes:?}"
         );
         assert!(
             notes.iter().any(|n| n.contains(
-                "3 resolved/downgraded Critical/High prior(s) attacked — 0 overturned, 1 red team(s) died, 1 invalid"
+                "unverified severity downgrade from Critical to Low reverted, keeping Critical"
             )),
             "{notes:?}"
         );
-        assert_eq!(c.priors[1].downgraded_from, None);
-        assert_eq!(c.priors[2].downgraded_from, None);
-        assert_eq!(c.priors[3].row.severity, "Low");
+        assert!(
+            notes.iter().any(|n| n.contains(
+                "4 resolved/downgraded Critical/High prior(s) attacked — 0 overturned, 1 red team(s) died, 2 invalid"
+            )),
+            "{notes:?}"
+        );
+
+        // Dead/invalid/malformed red-team keeps downgraded_from and restores original severity/why.
+        for (idx, expected) in [(1, "High"), (2, "Critical"), (3, "High")] {
+            assert_eq!(c.priors[idx].downgraded_from.as_deref(), Some(expected));
+            assert_eq!(c.priors[idx].row.severity, expected);
+            assert_eq!(c.priors[idx].row.why, "core defect");
+        }
+        assert_eq!(c.priors[4].row.severity, "Low");
+
+        // Chain::gating(), INCOMPLETE round.json (interrupted::finished_ledger), and finished
+        // carry::ledger all preserve original Critical/High severities.
+        let gating = c.gating();
+        let gating_sevs: Vec<&str> = gating
+            .iter()
+            .filter_map(|f| f["severity"].as_str())
+            .collect();
+        assert_eq!(gating_sevs, ["High", "Critical", "High", "Medium"]);
+
+        let inc_rows = crate::rereview::interrupted::finished_ledger(&c, &[], &[]);
+        for (idx, expected) in [(1, "High"), (2, "Critical"), (3, "High")] {
+            assert_eq!(inc_rows[idx].severity, expected);
+            assert_eq!(inc_rows[idx].why, "core defect");
+        }
+        let fin_rows = ledger(&c, &[]);
+        assert_eq!(
+            [
+                fin_rows[0].severity.as_str(),
+                fin_rows[1].severity.as_str(),
+                fin_rows[2].severity.as_str()
+            ],
+            ["High", "Critical", "High"]
+        );
     }
 }

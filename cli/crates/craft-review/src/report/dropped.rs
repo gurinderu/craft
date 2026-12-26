@@ -112,7 +112,13 @@ pub(super) fn outside(state: &crate::state::RunState) -> String {
         .iter()
         .filter(|p| standing_outside(state, p))
         .filter(|p| !p.row.file.is_empty() && !files.contains(&p.row.file))
-        .map(|p| unread_line(&Unread::of(&p.row)))
+        .map(|p| {
+            let mut u = Unread::of(&p.row);
+            if let Some(orig) = &p.downgraded_from {
+                u.severity.clone_from(orig);
+            }
+            unread_line(&u)
+        })
         .collect();
     if lines.is_empty() {
         return String::new();
@@ -270,5 +276,45 @@ mod tests {
         ] {
             assert!(!out.contains(excluded), "must exclude {excluded}: {out}");
         }
+    }
+
+    #[test]
+    fn outside_skips_in_diff_or_empty_files_and_uses_downgraded_from_severity() {
+        let mut s: RunState = serde_json::from_value(json!({
+            "version": STATE_VERSION,
+            "context": {"repo": "/r", "base": "origin/main", "spec": "", "craftRoot": null, "craftVersion": null, "reReview": "fixes"},
+            "diff": {"base": "origin/main", "mergeBase": "abc", "head": "def", "dirty": false, "files": ["src/in_diff.rs"], "stat": "", "log": ""},
+            "tracks": [], "light": false, "phase": "done", "tasks": [],
+            "rounds": {"round": 1, "pool": [], "yields": [], "expected": [], "returned": [], "failures": {}},
+            "findings": [], "settled": [], "notes": [], "notRun": []
+        }))
+        .unwrap();
+        let make =
+            |file: &str, title: &str, sev: &str, downgraded_from: Option<&str>| PriorFinding {
+                row: LedgerRow {
+                    file: file.into(),
+                    line: 1,
+                    severity: sev.into(),
+                    title: title.into(),
+                    ..LedgerRow::default()
+                },
+                fate: Fate::StillOpen,
+                located: false,
+                contradicts: None,
+                downgraded_from: downgraded_from.map(str::to_owned),
+            };
+        s.chain.priors = vec![
+            make("src/in_diff.rs", "inside-delta", "High", None),
+            make("", "no-file", "High", None),
+            make("src/outside.rs", "pending-down", "Low", Some("High")),
+        ];
+        let out = outside(&s);
+        assert!(
+            out.contains("- **High** `src/outside.rs:1` — pending-down\n"),
+            "{out}"
+        );
+        assert!(!out.contains("inside-delta"), "{out}");
+        assert!(!out.contains("no-file"), "{out}");
+        assert!(!out.contains("**Low**"), "{out}");
     }
 }

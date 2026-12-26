@@ -73,10 +73,10 @@ pub(super) fn residual_downgrade(current: &str, answer: &Value) -> Option<(Sever
     (new < old).then_some((old, new))
 }
 
-/// Whether an adjudicator `answer` applies a `residualSeverity` downgrade that drops a
-/// `Critical` or `High` prior below `High` (disarming a blocker and requiring independent
-/// red-team verification).
-pub(super) fn disarmed_high(current: &str, answer: &Value) -> Option<(Severity, Severity)> {
+/// Whether an adjudicator `answer` applies a `residualSeverity` downgrade to a `Critical` or
+/// `High` prior (requiring independent red-team verification — including `Critical -> High`,
+/// because `Critical` carries special memory/rule protections).
+pub(super) fn downgraded_high(current: &str, answer: &Value) -> Option<(Severity, Severity)> {
     let attack = prompts::sanitize(field(answer, "attack"));
     let applies = match field(answer, "status") {
         "resolved" if attack.is_empty() => false,
@@ -86,8 +86,7 @@ pub(super) fn disarmed_high(current: &str, answer: &Value) -> Option<(Severity, 
     if !applies {
         return None;
     }
-    residual_downgrade(current, answer)
-        .filter(|&(old, new)| old >= Severity::High && new < Severity::High)
+    residual_downgrade(current, answer).filter(|&(old, _)| old >= Severity::High)
 }
 
 /// The fate of a prior from its adjudicator's answer, `None` when it gave none, its rationale,
@@ -210,7 +209,6 @@ pub fn judge(chain: &mut Chain, tasks: &[Task]) -> Vec<String> {
         if let Some(new) = downgrade {
             if let Some(old) = Severity::parse(&p.row.severity)
                 && old >= Severity::High
-                && new < Severity::High
             {
                 p.downgraded_from = Some(old.as_str().to_owned());
             }
@@ -252,7 +250,7 @@ mod residual_severity_tests {
     use craft_kernel::verdict::Severity;
     use serde_json::json;
 
-    use super::{disarmed_high, fate_of, judge, residual_downgrade};
+    use super::{downgraded_high, fate_of, judge, residual_downgrade};
     use crate::absorbed::base_why;
     use crate::agent::Model;
     use crate::content;
@@ -405,7 +403,7 @@ mod residual_severity_tests {
     }
 
     #[test]
-    fn disarmed_high_detects_only_blockers_dropped_below_high() {
+    fn downgraded_high_detects_any_downgrade_of_critical_or_high() {
         let ans = |status: &str, attack: &str, sev: &str| {
             json!({
                 "status": status,
@@ -417,32 +415,40 @@ mod residual_severity_tests {
             })
         };
         assert_eq!(
-            disarmed_high("High", &ans("still-open", "edge", "Low")),
+            downgraded_high("High", &ans("still-open", "edge", "Low")),
             Some((Severity::High, Severity::Low))
         );
         assert_eq!(
-            disarmed_high("High", &ans("regressed", "edge", "Medium")),
+            downgraded_high("High", &ans("regressed", "edge", "Medium")),
             Some((Severity::High, Severity::Medium))
         );
         assert_eq!(
-            disarmed_high("Critical", &ans("still-open", "", "Medium")),
+            downgraded_high("Critical", &ans("still-open", "", "Medium")),
             Some((Severity::Critical, Severity::Medium))
+        );
+        // Critical -> High also strips Critical protections and requires red-team verification.
+        assert_eq!(
+            downgraded_high("Critical", &ans("still-open", "still bad", "High")),
+            Some((Severity::Critical, Severity::High))
+        );
+        assert_eq!(
+            downgraded_high("Critical", &ans("still-open", "minor", "Low")),
+            Some((Severity::Critical, Severity::Low))
         );
         // Resolved with an attack falls into still-open and applies residualSeverity, so it counts.
         assert_eq!(
-            disarmed_high("High", &ans("resolved", "edge", "Low")),
+            downgraded_high("High", &ans("resolved", "edge", "Low")),
             Some((Severity::High, Severity::Low))
         );
         // Clean resolved and cannot-tell never apply residualSeverity.
-        assert_eq!(disarmed_high("High", &ans("resolved", "", "Low")), None);
-        assert_eq!(disarmed_high("High", &ans("cannot-tell", "", "Low")), None);
-        // Critical -> High stays blocking (High), Medium -> Low was never Critical/High.
+        assert_eq!(downgraded_high("High", &ans("resolved", "", "Low")), None);
         assert_eq!(
-            disarmed_high("Critical", &ans("still-open", "still bad", "High")),
+            downgraded_high("High", &ans("cannot-tell", "", "Low")),
             None
         );
+        // Medium -> Low was never Critical/High.
         assert_eq!(
-            disarmed_high("Medium", &ans("still-open", "edge", "Low")),
+            downgraded_high("Medium", &ans("still-open", "edge", "Low")),
             None
         );
     }
@@ -611,81 +617,61 @@ mod residual_severity_tests {
     }
 
     #[test]
-    fn judge_sets_downgraded_from_only_for_critical_or_high_dropped_below_high() {
+    fn judge_sets_downgraded_from_for_any_critical_or_high_downgrade() {
+        let prior = |sev: &str, downgraded_from: Option<&str>| PriorFinding {
+            row: LedgerRow {
+                severity: sev.into(),
+                ..high_row()
+            },
+            fate: Fate::Pending,
+            located: false,
+            contradicts: None,
+            downgraded_from: downgraded_from.map(str::to_owned),
+        };
+        let ans = |residual: Option<&str>| {
+            let mut v = json!({
+                "status": "still-open",
+                "currentLine": 10,
+                "note": "n",
+                "invariant": "inv",
+                "attack": "residual"
+            });
+            if let Some(sev) = residual {
+                v["residualSeverity"] = json!(sev);
+            }
+            v
+        };
         let mut state = base_state(vec![
-            PriorFinding {
-                row: LedgerRow {
-                    severity: "Critical".into(),
-                    ..high_row()
-                },
-                fate: Fate::Pending,
-                located: false,
-                contradicts: None,
-                downgraded_from: None,
-            },
-            PriorFinding {
-                row: LedgerRow {
-                    severity: "Medium".into(),
-                    ..high_row()
-                },
-                fate: Fate::Pending,
-                located: false,
-                contradicts: None,
-                downgraded_from: None,
-            },
-            PriorFinding {
-                row: high_row(),
-                fate: Fate::Pending,
-                located: false,
-                contradicts: None,
-                downgraded_from: Some("High".into()),
-            },
+            prior("Critical", None),
+            prior("Critical", None),
+            prior("Medium", None),
+            prior("High", Some("High")),
         ]);
         judge(
             &mut state.chain,
             &[
-                // Critical -> High stays blocking: no downgraded_from.
-                adj_task(
-                    0,
-                    json!({
-                        "status": "still-open",
-                        "currentLine": 10,
-                        "note": "n",
-                        "invariant": "inv",
-                        "attack": "still high",
-                        "residualSeverity": "High"
-                    }),
-                ),
+                // Critical -> High and Critical -> Low both set downgraded_from = Some("Critical").
+                adj_task(0, ans(Some("High"))),
+                adj_task(1, ans(Some("Low"))),
                 // Medium -> Low was never Critical/High: no downgraded_from.
-                adj_task(
-                    1,
-                    json!({
-                        "status": "still-open",
-                        "currentLine": 10,
-                        "note": "n",
-                        "invariant": "inv",
-                        "attack": "minor",
-                        "residualSeverity": "Low"
-                    }),
-                ),
+                adj_task(2, ans(Some("Low"))),
                 // Stale downgraded_from cleared when re-judged without downgrade.
-                adj_task(
-                    2,
-                    json!({
-                        "status": "still-open",
-                        "currentLine": 10,
-                        "note": "n",
-                        "invariant": "inv",
-                        "attack": "still broken"
-                    }),
-                ),
+                adj_task(3, ans(None)),
             ],
         );
         assert_eq!(state.chain.priors[0].row.severity, "High");
-        assert_eq!(state.chain.priors[0].downgraded_from, None);
+        assert_eq!(
+            state.chain.priors[0].downgraded_from.as_deref(),
+            Some("Critical")
+        );
         assert_eq!(state.chain.priors[1].row.severity, "Low");
-        assert_eq!(state.chain.priors[1].downgraded_from, None);
-        assert_eq!(state.chain.priors[2].row.severity, "High");
+        assert_eq!(
+            state.chain.priors[1].downgraded_from.as_deref(),
+            Some("Critical")
+        );
+        assert_eq!(state.chain.priors[2].row.severity, "Low");
         assert_eq!(state.chain.priors[2].downgraded_from, None);
+        assert_eq!(state.chain.priors[3].row.severity, "High");
+        assert_eq!(state.chain.priors[3].downgraded_from, None);
     }
 }

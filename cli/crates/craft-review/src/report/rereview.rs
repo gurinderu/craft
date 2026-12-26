@@ -142,10 +142,11 @@ fn entry(p: &PriorFinding, untouched: bool) -> Option<String> {
     };
     let stagnant =
         stagnant_rounds(p).map_or_else(String::new, |n| format!(" (open for {n} rounds)"));
+    let severity = p.downgraded_from.as_deref().unwrap_or(&r.severity);
     let mut e = format!(
         "- {}: **{}** `{}:{}` — {}{}\n",
         what,
-        crate::plain::line(&r.severity),
+        crate::plain::line(severity),
         super::shown(&r.file),
         r.line,
         super::one_line(&r.title),
@@ -542,11 +543,6 @@ mod tests {
         );
         assert!(one.contains("craft:memory"), "{one}");
 
-        // Pending downgrade from High to Low still uses original High until red-team settles.
-        let mut pending = prior("pending-down", "Low", 2, Fate::StillOpen, "confirmed");
-        pending.downgraded_from = Some("High".into());
-        assert_eq!(stagnant_rounds(&pending), Some(3));
-
         // Two gating priors (rounds_open == 2 StillOpen, rounds_open == 3 Regressed) -> plural wording.
         let mut s = base_state();
         s.chain.priors = vec![
@@ -561,6 +557,67 @@ mod tests {
                 "Stagnation warning: 2 gating prior findings have stayed open for 3+ rounds"
             ),
             "{two}"
+        );
+    }
+
+    #[test]
+    fn pending_downgrade_renders_original_severity_in_report_section() {
+        let mut s: RunState = serde_json::from_value(serde_json::json!({
+            "version": crate::state::STATE_VERSION,
+            "context": {"repo": "/r", "base": "origin/main", "spec": "", "craftRoot": null, "craftVersion": null, "reReview": "fixes"},
+            "diff": {"base": "origin/main", "mergeBase": "abc", "head": "def", "dirty": false, "files": [], "stat": "", "log": ""},
+            "tracks": [], "light": false, "phase": "red-team", "tasks": [],
+            "rounds": {"round": 1, "pool": [], "yields": [], "expected": [], "returned": [], "failures": {}},
+            "findings": [], "settled": [], "notes": [], "notRun": []
+        }))
+        .unwrap();
+        s.chain.round = 3;
+        s.chain.prior = Some(crate::rereview::PriorRun {
+            dir: "/runs/r2".into(),
+            round: 2,
+            head: "abc".into(),
+            ..crate::rereview::PriorRun::default()
+        });
+        let pending = |title: &str, lowered: &str, orig: &str| PriorFinding {
+            row: LedgerRow {
+                file: "src/lib.rs".into(),
+                line: 1,
+                severity: lowered.into(),
+                tier: "confirmed".into(),
+                disposition: "open".into(),
+                title: title.into(),
+                why: "still broken".into(),
+                rounds_open: 2,
+                ..LedgerRow::default()
+            },
+            fate: Fate::StillOpen,
+            located: false,
+            contradicts: None,
+            downgraded_from: Some(orig.into()),
+        };
+        s.chain.priors = vec![
+            pending("pending-down", "Low", "High"),
+            pending("pending-crit", "High", "Critical"),
+        ];
+        let out = section(&s);
+        assert!(
+            out.contains(
+                "- Still open: **High** `src/lib.rs:1` — pending-down (open for 3 rounds)\n"
+            ),
+            "{out}"
+        );
+        assert!(
+            out.contains(
+                "- Still open: **Critical** `src/lib.rs:1` — pending-crit (open for 3 rounds)\n"
+            ),
+            "{out}"
+        );
+        assert!(!out.contains("**Low**"), "{out}");
+        assert!(
+            out.contains(
+                "Stagnation warning: 2 gating prior findings have stayed open for 3+ rounds"
+            ),
+            "{out}"
         );
     }
 }
