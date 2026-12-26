@@ -117,9 +117,10 @@ fn label(fate: Fate) -> Option<&'static str> {
 const STAGNATION_ROUNDS: u32 = 3;
 
 /// Whether the run's ledger counts this round among those its open priors stayed open for: not one
-/// that found nothing changed, nor one that ends INCOMPLETE.
+/// that ends INCOMPLETE. One that found nothing changed judges no prior, so it has none to count for
+/// ([`PriorFinding::gates`]).
 fn counts_itself(state: &RunState) -> bool {
-    state.chain.unchanged.is_none() && !super::incomplete(state, &super::verdict(state))
+    !super::incomplete(state, &super::verdict(state))
 }
 
 /// The number of rounds a gating prior at Medium or above has stayed open, as the run's ledger
@@ -568,8 +569,8 @@ mod tests {
         );
     }
 
-    /// A round that ends INCOMPLETE, or that found nothing changed, does not count itself: its
-    /// ledger leaves the count as it was, and the report says the ledger's.
+    /// A round that ends INCOMPLETE does not count itself: its ledger leaves the count as it was,
+    /// and the report says the ledger's.
     #[test]
     fn the_rounds_a_prior_stayed_open_are_those_its_ledger_counts() {
         let state = |rounds_open: u32| {
@@ -599,17 +600,12 @@ mod tests {
             s
         };
         let incomplete = |s: &mut RunState| s.not_run.push("a lens".into());
-        let unchanged = |s: &mut RunState| {
-            s.chain.unchanged = Some(crate::rereview::unchanged::Unchanged::default());
-        };
         let finished = |_: &mut RunState| {};
         for (what, end, rounds_open, said) in [
             ("finished", &finished as &dyn Fn(&mut RunState), 2, Some(3)),
             ("finished", &finished, 3, Some(4)),
             ("INCOMPLETE", &incomplete, 2, None),
             ("INCOMPLETE", &incomplete, 3, Some(3)),
-            ("unchanged", &unchanged, 2, None),
-            ("unchanged", &unchanged, 3, Some(3)),
         ] {
             let mut s = state(rounds_open);
             end(&mut s);
@@ -654,7 +650,7 @@ mod tests {
                 why: format!(
                     "still broken — fix incomplete (severity lowered from {orig} to {lowered}): edge"
                 ),
-                rounds_open: 2,
+                rounds_open: 3,
                 ..LedgerRow::default()
             },
             fate: Fate::StillOpen,
@@ -666,6 +662,7 @@ mod tests {
             pending("pending-down", "Low", "High"),
             pending("pending-crit", "High", "Critical"),
         ];
+        s.not_run.push("stopped on a limit".into());
         let out = section(&s);
         assert!(
             out.contains(

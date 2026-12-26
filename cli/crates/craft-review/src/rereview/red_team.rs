@@ -964,4 +964,45 @@ mod tests {
             }
         }
     }
+
+    /// A judge that lowers the severity and names no attack leaves what an earlier round found
+    /// still broken, so a red team that settles nothing has it to give back.
+    #[test]
+    fn a_lowering_with_no_attack_keeps_the_one_recorded_before_it() {
+        for (before, kept) in [
+            ("core defect", "core defect — fix incomplete@"),
+            (
+                "core defect — fix incomplete: empty (null) input",
+                "core defect — fix incomplete@: empty (null) input",
+            ),
+            (
+                "core defect — REGRESSED after fix (severity lowering UNVERIFIED: its red team died): x",
+                "core defect — REGRESSED after fix@: x",
+            ),
+            (
+                "core defect — fix incomplete (severity lowered from Critical to High): x",
+                "core defect — fix incomplete@: x",
+            ),
+            (
+                "core defect — UNVERIFIED (adjudicator could not tell): n",
+                "core defect — fix incomplete@",
+            ),
+        ] {
+            let mut c = chain_with(vec![high_prior(Fate::Pending, "High", None)]);
+            c.priors[0].row.why = before.into();
+            judge(
+                &mut c,
+                &[adj_task(0, judged_as("still-open", "", Some("Low")))],
+            );
+            assert_eq!(
+                c.priors[0].row.why,
+                kept.replace('@', " (severity lowered from High to Low)")
+            );
+            take(&mut c, &[dead_attack_task(0)]);
+            assert_eq!(
+                c.priors[0].row.why,
+                kept.replace('@', " (severity lowering UNVERIFIED: its red team died)")
+            );
+        }
+    }
 }

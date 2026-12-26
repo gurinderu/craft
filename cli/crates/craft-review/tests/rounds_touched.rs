@@ -579,3 +579,37 @@ fn a_prior_whose_red_team_settled_nothing_is_judged_again_not_asked_about() {
     let s = step::start(&at(repo.path(), runs.path(), "r4")).unwrap();
     assert_eq!(ids(&s), ["scout-rust", ASK]);
 }
+
+/// Run again on the same commit, a round does not take over the verdict of one that left a severity
+/// lowering unverified: the check that died is asked for again. Judged, the verdict stands.
+#[test]
+fn a_repeat_on_the_same_commit_judges_a_prior_whose_red_team_died() {
+    let (repo, runs) = (repo(), tempfile::tempdir().unwrap());
+    round_one(repo.path(), runs.path());
+    commit(repo.path(), "src/lib.rs", "pub fn f() -> u8 { 2 }\n");
+    let r2 = runs.path().join("r2");
+    step::start(&at(repo.path(), runs.path(), "r2")).unwrap();
+    let mut lower = stands();
+    lower["attack"] = json!("empty input still slips");
+    lower["residualSeverity"] = json!("Low");
+    let mut s = submit(
+        &r2,
+        json!({"scout-rust": scout("small", &["errors"]), "adjudicate-0": lower, "adjudicate-1": stands()}),
+    );
+    while ids(&s) == ["red-team-0"] {
+        s = submit(&r2, json!({"red-team-0": Value::Null}));
+    }
+    assert_eq!(drive(&r2, s, &[])["verdict"], json!("Block"));
+
+    let s = step::start(&at(repo.path(), runs.path(), "r3")).unwrap();
+    assert_eq!(s["done"], json!(false), "{s}");
+    assert_eq!(adjudicators(&s), 2, "{s}");
+    let done = drive(&runs.path().join("r3"), s, &[]);
+    assert_contains_all(
+        &report(&done),
+        &["round 2 left a severity lowering no red team verified, so the whole diff is read again"],
+    );
+
+    let s = step::start(&at(repo.path(), runs.path(), "r4")).unwrap();
+    assert_eq!(s["done"], json!(true), "{s}");
+}

@@ -6,7 +6,7 @@ use serde_json::Value;
 
 use super::{Chain, Fate, carry_check, touched};
 use crate::absorbed::{
-    DEFERRAL_RELEASED, RESOLVED, base_why, without_resolved, without_unverified_lowering,
+    DEFERRAL_RELEASED, RESOLVED, base_why, lower, without_resolved, without_unverified_lowering,
 };
 use crate::agent::Model;
 use crate::content::{self, ContentError};
@@ -134,11 +134,9 @@ fn fate_of(row: &LedgerRow, answer: Option<&Value>) -> (Fate, String, Option<Sev
             let downgrade = residual_downgrade(&row.severity, a);
             let why = match (attack.is_empty(), downgrade) {
                 (true, None) => without_unverified_lowering(without_resolved(&row.why)),
-                (true, Some((old, new))) => format!(
-                    "{base} — fix incomplete (severity lowered from {} to {})",
-                    old.as_str(),
-                    new.as_str()
-                ),
+                (true, Some((old, new))) => {
+                    lower(without_resolved(&row.why), old.as_str(), new.as_str())
+                }
                 (false, None) => format!("{base} — fix incomplete: {attack}"),
                 (false, Some((old, new))) => format!(
                     "{base} — fix incomplete (severity lowered from {} to {}): {attack}",

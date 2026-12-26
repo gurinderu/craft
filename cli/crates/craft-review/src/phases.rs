@@ -5,9 +5,9 @@
 //! the one pool goes through the floor, the roll-up and the dedup; the verifiers judge it; the
 //! project's memory sets aside what it answers, its match judge and then its rule judge asked when
 //! a pair needs them; the verdicts make one report. On a re-review a red team attacks each
-//! Critical or High prior resolved or lowered in severity before the lenses run. The profiles of a mixed diff share each
-//! phase (realm @nick/craft, node #421): one dedup and one verification over all their findings,
-//! one verdict.
+//! Critical or High prior resolved or lowered in severity before the lenses run. The profiles of a
+//! mixed diff share each phase (realm @nick/craft, node #421): one dedup and one verification over
+//! all their findings, one verdict.
 
 use std::path::Path;
 

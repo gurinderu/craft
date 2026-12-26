@@ -1,17 +1,18 @@
 //! A round with nothing new since the round it builds on, asked nothing the branch's rounds did not
 //! already read: the same commit, over the same range, as closely and by the same means, with the
-//! same records given, no gate handed to it that is not green, and since that round started no run
-//! on that commit ended by a red gate and no other finished there. It hands out no task — no lens,
-//! scout, adjudicator or judge —, gives that round's verdict, an Approve as a Warning since it read
-//! nothing (`report/reduced_cap.rs`), carries its findings as it left them, and files no link of its
-//! own, so the next round builds on that round, and its Approve, still. When any of that does not
-//! hold, the whole diff is read again and the reason names what (realm @nick/craft, node #1054).
+//! same records given, no severity lowering left that no red team verified, no gate handed to it that
+//! is not green, and since that round started no run on that commit ended by a red gate and no other
+//! finished there. It hands out no task — no lens, scout, adjudicator or judge —, gives that round's
+//! verdict, an Approve as a Warning since it read nothing (`report/reduced_cap.rs`), carries its
+//! findings as it left them, and files no link of its own, so the next round builds on that round,
+//! and its Approve, still. When any of that does not hold, the whole diff is read again and the
+//! reason names what (realm @nick/craft, node #1054).
 
 use std::path::Path;
 
 use serde::{Deserialize, Serialize};
 
-use super::{Chain, PriorRun};
+use super::{Chain, Fate, PriorFinding, PriorRun};
 use crate::chain::cover::Given;
 use crate::chain::{Covered, Depth};
 use crate::gate::{Gate, alone};
@@ -126,6 +127,15 @@ fn short_of(chain: &Chain, prior: &PriorRun, covered: &Covered) -> Option<String
     if prior.edited {
         return Some(format!(
             "round {n}'s findings were edited since it filed them"
+        ));
+    }
+    // One its author dismissed since is no check left to make.
+    let unverified = |p: &PriorFinding| {
+        p.fate == Fate::Pending && crate::absorbed::lowering_unverified(&p.row.why)
+    };
+    if chain.priors.iter().any(unverified) {
+        return Some(format!(
+            "round {n} left a severity lowering no red team verified"
         ));
     }
     if !beside(chain, covered) {

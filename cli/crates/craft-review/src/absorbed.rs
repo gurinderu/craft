@@ -22,8 +22,9 @@ const SUFFIXES: [&str; 5] = [
 const INCOMPLETE: &str = " — fix incomplete";
 const REGRESSED: &str = " — REGRESSED after fix";
 /// What opens the parenthesis after such a marker when the judge lowered the severity, and what
-/// takes its place once the lowering was taken back unverified ([`unverify_lowering`]): being part
-/// of the marker, both go with it at the next judgement ([`base_why`]).
+/// takes its place once the lowering was taken back unverified ([`unverify_lowering`]). Both are part
+/// of the marker and go with it when a judgement writes another ([`base_why`]); one that leaves the
+/// rationale as it stands takes the unverified one off ([`without_unverified_lowering`]).
 const LOWERED: &str = " (severity lowered from ";
 const LOWERING_UNVERIFIED: &str = " (severity lowering UNVERIFIED: ";
 
@@ -80,6 +81,23 @@ fn around<'a>(why: &'a str, open: &str) -> Option<(&'a str, &'a str)> {
         .find_map(|m| tail.strip_prefix(m)?.strip_prefix(open))?;
     let (_, after) = said.split_once(')')?;
     Some((why.get(..why.len() - said.len() - open.len())?, after))
+}
+
+/// `why` once its judge lowered the severity from `old` to `new` and named nothing that breaks it:
+/// what an earlier round found still broken stays after its marker, any parenthesis of an earlier
+/// lowering replaced. A rationale with no such marker is marked as a fix left incomplete.
+pub(crate) fn lower(why: &str, old: &str, new: &str) -> String {
+    let unlowered = [LOWERED, LOWERING_UNVERIFIED]
+        .iter()
+        .find_map(|open| around(why, open))
+        .map_or_else(|| why.to_owned(), |(head, rest)| format!("{head}{rest}"));
+    let base = base_why(&unlowered);
+    let tail = unlowered.get(base.len()..).unwrap_or("");
+    let (marker, rest) = [INCOMPLETE, REGRESSED]
+        .iter()
+        .find_map(|m| Some((*m, tail.strip_prefix(m)?)))
+        .unwrap_or((INCOMPLETE, ""));
+    format!("{base}{marker}{LOWERED}{old} to {new}){rest}")
 }
 
 /// `why` once the lowering of its severity its judge gave is taken back, no red team having
@@ -180,6 +198,12 @@ pub(crate) fn sites(why: &str) -> (Vec<String>, usize) {
     (sites, more)
 }
 
+/// Whether `why` carries, in its round marker, the mark of a lowering no red team verified. An attack
+/// that only quotes the mark does not count.
+pub(crate) fn lowering_unverified(why: &str) -> bool {
+    around(why, LOWERING_UNVERIFIED).is_some()
+}
+
 /// Whether `why` carries the mark of a round that left its prior open with no judge's word on the
 /// code: the judge did not run or could not tell, no red team verified the lower severity it gave,
 /// or the round reopened it after the judges ran.
@@ -187,13 +211,13 @@ pub(crate) fn unsettled(why: &str) -> bool {
     [
         " — UNVERIFIED (adjudicator could not tell)",
         " — still-open (adjudicator did not run",
-        LOWERING_UNVERIFIED,
         REOPENED,
         RULE_LET_GO,
         DEFERRAL_RELEASED,
     ]
     .iter()
     .any(|m| why.contains(m))
+        || lowering_unverified(why)
 }
 
 /// The rationale as a prompt gets it, the absorbed sites lifted off, as `withoutAbsorbed`.
@@ -280,5 +304,7 @@ mod tests {
         let bare = "base — fix incomplete (severity lowering UNVERIFIED: c)";
         assert_eq!(unverify_lowering("base", "c"), bare);
         assert_eq!(unverify_lowering(bare, "c"), bare, "one mark");
+        let quoted = "base — fix incomplete: it said (severity lowering UNVERIFIED: c)";
+        assert!(!unsettled(quoted), "an attack quoting the mark was judged");
     }
 }
