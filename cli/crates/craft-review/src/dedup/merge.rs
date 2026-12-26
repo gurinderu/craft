@@ -158,6 +158,9 @@ fn base_of<'a>(members: &[&'a Value]) -> Option<&'a Value> {
     by_rank.first().copied()
 }
 
+/// The marker [`merge`] appends to `why` when it folds one or more duplicate findings onto a base.
+pub(crate) const MERGED_BY: &str = " (same defect also reported by: ";
+
 /// One same-defect group merged onto its worst member, as `mergedGroup`.
 fn merged_group(members: &[&Value]) -> Value {
     let Some(base) = base_of(members) else {
@@ -228,7 +231,7 @@ fn merged_group(members: &[&Value]) -> Value {
         .map(|m| text(m, "source"))
         .collect();
     let why = format!(
-        "{} (same defect also reported by: {})",
+        "{}{MERGED_BY}{})",
         out.get("why").and_then(Value::as_str).unwrap_or(""),
         others.join(", ")
     );

@@ -53,13 +53,10 @@ fn lens_read_cleanly(run: &RunState, profiles: &[Profile], lens: &str, file: &st
 }
 
 /// Whether a raw `ToolDiag` matches a prior finding (matching `tool::distinct`: normalized `rule`
-/// when both carry one, normalized `title` when neither does, else normalized `title` with
-/// empty-title fail-closed).
+/// when both carry one, else normalized `title` with empty-title fail-closed).
 fn diag_matches_prior(diag: &ToolDiag, prior_rule: &str, prior_title: &str) -> bool {
     if !prior_rule.is_empty() && !diag.rule.is_empty() {
         diag.rule == prior_rule
-    } else if prior_rule.is_empty() && diag.rule.is_empty() {
-        diag.title == prior_title
     } else {
         prior_title.is_empty() || diag.title.is_empty() || diag.title == prior_title
     }
@@ -129,20 +126,24 @@ fn clearable_by_lens(
             .all(|lens| lens_read_cleanly(run, profiles, lens, &file))
 }
 
-/// Whether `p` in `run.chain` is a pure single-tool deterministic gate `Fate::Unverified` prior
-/// whose originating tool scanned `file` cleanly to completion without reporting a matching raw
-/// diagnostic (valid on both `ReScope::Fixes` and `ReScope::Rescan`). Merged multi-tool priors
-/// fail closed because `dedup::merge` keeps only the winning tool's `(toolRule, title)`.
+/// Whether `p` in `run.chain` is an unmerged pure single-tool deterministic gate
+/// `Fate::Unverified` prior whose originating tool scanned `file` cleanly to completion without
+/// reporting a matching raw diagnostic (valid on both `ReScope::Fixes` and `ReScope::Rescan`).
+/// Merged priors (multi-tool or same-tool via `dedup::merge`) fail closed because `dedup::merge`
+/// keeps only the winning member's `(toolRule, title)`.
 fn clearable_by_tool(run: &RunState, p: &PriorFinding, tracked: &Tracked) -> bool {
-    if p.fate != Fate::Unverified || p.row.author_set_aside() {
+    if p.fate != Fate::Unverified
+        || p.row.author_set_aside()
+        || p.row.sources.is_some()
+        || p.row.why.contains(crate::dedup::MERGED_BY)
+    {
         return false;
     }
     let finding = p.row.finding();
     if tracked.holds(&finding) {
         return false;
     }
-    let mut sources = tool::finding_lenses(&finding);
-    sources.dedup();
+    let sources = tool::finding_lenses(&finding);
     let [tool_name] = sources.as_slice() else {
         return false;
     };
@@ -165,8 +166,8 @@ fn clearable_by_tool(run: &RunState, p: &PriorFinding, tracked: &Tracked) -> boo
 ///   lens ran cleanly and unnarrowed over its file without re-reporting it.
 /// - Pure single-tool deterministic gate priors: on both `ReScope::Fixes` and `ReScope::Rescan`
 ///   when the originating deterministic gate tool scanned its file cleanly to completion and
-///   reported no matching raw diagnostic (captured before line filtering). Merged multi-tool
-///   priors fail closed.
+///   reported no matching raw diagnostic (captured before line filtering). Merged priors
+///   (multi-tool or same-tool) fail closed.
 ///
 /// Does nothing when required work failed (`!run.not_run.is_empty()`) or when started below the
 /// repository's top (`!run.context.top.is_empty()`), since a prior row's relative path may name

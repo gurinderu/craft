@@ -3,15 +3,13 @@
 //! added a `clippy` seed — and the pedantic and nursery pass, whose warnings there are
 //! `clippy-pedantic` seeds; each diagnostic placed from the package it was reported in.
 
-use std::path::Path;
-
 use serde_json::Value;
 
 use super::cause::cargo_why;
 use super::check::{Acc, Cx, Over, Seed};
 use super::devshell::Shell;
 use super::lock::Lockfiles;
-use super::whole_rust::meta::{relative, same};
+use super::whole_rust::meta::{relative, same, slashed};
 use super::{Status, ToolDiag, ToolScan};
 
 /// What one clippy run lints: a manifest, repository-relative, and the packages of its workspace
@@ -102,20 +100,30 @@ fn diags(out: &str) -> Vec<Diag> {
         .collect()
 }
 
-/// The changed file a diagnostic is at. rustc names it from the workspace root, the package's
-/// directory or one above it, so each is tried from the package up to the top; without a package
-/// named, the path as a changed file's own or its tail.
+/// The changed file a diagnostic is at. When `d.manifest` names a package, rustc names `d.file`
+/// from the package's directory or a workspace ancestor up to `cx.top`, resolved strictly by exact
+/// path (never suffix-aliasing into another package); without a manifest, falls back to
+/// [`Cx::changed`].
 fn place<'a>(cx: &'a Cx<'_>, d: &Diag) -> Option<&'a str> {
-    let package = Path::new(&d.manifest)
-        .parent()
-        .filter(|_| !d.manifest.is_empty());
-    let mut roots = package
-        .into_iter()
-        .flat_map(Path::ancestors)
-        .take_while(|a| a.starts_with(cx.top));
-    roots
-        .find_map(|root| cx.exact(&root.join(&d.file)))
-        .or_else(|| cx.changed(&d.file))
+    if d.manifest.is_empty() {
+        return cx.changed(&d.file);
+    }
+    let abs = cx.top.join(slashed(&d.manifest));
+    let file = slashed(&d.file);
+    for root in abs
+        .parent()?
+        .ancestors()
+        .take_while(|a| a.starts_with(cx.top))
+    {
+        let joined = root.join(&file);
+        if let Some(found) = cx.exact_changed(&joined.to_string_lossy()) {
+            return Some(found);
+        }
+        if joined.is_file() {
+            return None;
+        }
+    }
+    None
 }
 
 /// The extra lint levels of the pedantic pass.

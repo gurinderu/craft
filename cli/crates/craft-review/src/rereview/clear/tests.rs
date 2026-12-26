@@ -1326,7 +1326,39 @@ fn diag_matches_prior_mixed_rule_fallback_fails_closed_on_empty_titles() {
 }
 
 #[test]
-fn merged_multi_tool_priors_fail_closed_while_duplicate_single_tool_retires() {
+fn diag_matches_prior_ruleless_fails_closed_on_empty_diag_title() {
+    use crate::gate::{ToolDiag, ToolScan};
+
+    let profiles = Profile::all().unwrap();
+    let mut run = run_with(
+        vec![tool_prior(
+            "a.nix",
+            1,
+            "deadnix",
+            "",
+            "Unused lambda pattern: pkgs",
+        )],
+        vec![],
+    );
+    run.context.re_review = ReScope::Fixes;
+    run.gate = gate_with_scans(
+        "nix",
+        vec![ToolScan {
+            tool: "deadnix".into(),
+            files: vec!["a.nix".into()],
+            findings: vec![ToolDiag {
+                file: "a.nix".into(),
+                rule: String::new(),
+                title: String::new(),
+            }],
+        }],
+    );
+    clear_unverified(&mut run, &profiles, &Tracked::default());
+    assert_eq!(run.chain.priors[0].fate, Fate::Unverified);
+}
+
+#[test]
+fn merged_multi_tool_priors_fail_closed() {
     use crate::gate::ToolScan;
 
     let profiles = Profile::all().unwrap();
@@ -1354,19 +1386,22 @@ fn merged_multi_tool_priors_fail_closed_while_duplicate_single_tool_retires() {
         Value::from("clippy"),
     ]);
 
-    // Duplicate occurrences of the SAME single deterministic tool (`source: "clippy"` +
-    // `sources: ["clippy"]`) still retire cleanly when that tool scanned cleanly.
-    let mut dup_single = tool_prior(
+    // Unmerged single-tool prior (`sources: None`, no merge marker) still retires cleanly.
+    let unmerged_single = tool_prior(
         "src/lib.rs",
-        8,
+        9,
         "clippy",
         "clippy::needless_return",
         "unneeded return",
     );
-    dup_single.row.sources = Some(vec![Value::from("clippy")]);
 
     let mut run = run_with(
-        vec![statix_deadnix, semgrep_clippy, clippy_pedantic, dup_single],
+        vec![
+            statix_deadnix,
+            semgrep_clippy,
+            clippy_pedantic,
+            unmerged_single,
+        ],
         vec![],
     );
     run.context.re_review = ReScope::Fixes;
@@ -1414,6 +1449,83 @@ fn merged_multi_tool_priors_fail_closed_while_duplicate_single_tool_retires() {
         ],
         ..crate::gate::Gate::default()
     };
+
+    clear_unverified(&mut run, &profiles, &Tracked::default());
+    assert_eq!(run.chain.priors[0].fate, Fate::Unverified);
+    assert_eq!(run.chain.priors[1].fate, Fate::Unverified);
+    assert_eq!(run.chain.priors[2].fate, Fate::Unverified);
+    assert_eq!(run.chain.priors[3].fate, Fate::Cleared);
+}
+
+#[test]
+fn merged_same_tool_deadnix_prior_fails_closed() {
+    use crate::gate::{ToolDiag, ToolScan};
+
+    let profiles = Profile::all().unwrap();
+
+    // Real same-tool `dedup::merge` of two `deadnix` seeds on the same line: keeps only the first
+    // member's title while setting `sources: ["deadnix"]` and `MERGED_BY` in `why`. Even when the
+    // winning binding (`pkgs`) is fixed and `deadnix` only reports the merged-away binding (`self`)
+    // it MUST stay Unverified.
+    let (merged_pool, folded) = crate::dedup::merge(
+        &[
+            json!({
+                "file": "a.nix", "line": 1, "severity": "Low", "source": "deadnix",
+                "title": "Unused lambda pattern: pkgs",
+                "why": "deadnix reports it on a line this change added."
+            }),
+            json!({
+                "file": "a.nix", "line": 1, "severity": "Low", "source": "deadnix",
+                "title": "Unused lambda pattern: self",
+                "why": "deadnix reports it on a line this change added."
+            }),
+        ],
+        None,
+    );
+    assert_eq!(folded, 1);
+    assert_eq!(merged_pool.len(), 1);
+    let mut merged_row = LedgerRow::open(&merged_pool[0]);
+    merged_row.tier = "unverified".into();
+    let merged_deadnix = PriorFinding {
+        row: merged_row,
+        fate: Fate::Unverified,
+        located: false,
+        contradicts: None,
+    };
+
+    // Merged marker via `sources: Some([tool])` alone (even with empty `source` and plain `why`).
+    let mut sources_only_merged = tool_prior("a.nix", 2, "", "", "Unused lambda pattern: other");
+    sources_only_merged.row.sources = Some(vec![Value::from("deadnix")]);
+
+    // Merged marker via `MERGED_BY` in `why` alone (even with `sources: None`).
+    let mut why_only_merged = tool_prior("a.nix", 3, "deadnix", "", "Unused lambda pattern: pkgs");
+    why_only_merged.row.why = format!("deadnix reports it{}deadnix)", crate::dedup::MERGED_BY);
+
+    // Unmerged single-tool `deadnix` prior still retires cleanly when absent from the scan.
+    let unmerged_deadnix = tool_prior("a.nix", 4, "deadnix", "", "Unused lambda pattern: gone");
+
+    let mut run = run_with(
+        vec![
+            merged_deadnix,
+            sources_only_merged,
+            why_only_merged,
+            unmerged_deadnix,
+        ],
+        vec![],
+    );
+    run.context.re_review = ReScope::Fixes;
+    run.gate = gate_with_scans(
+        "nix",
+        vec![ToolScan {
+            tool: "deadnix".into(),
+            files: vec!["a.nix".into()],
+            findings: vec![ToolDiag {
+                file: "a.nix".into(),
+                rule: String::new(),
+                title: "unused lambda pattern: self".into(),
+            }],
+        }],
+    );
 
     clear_unverified(&mut run, &profiles, &Tracked::default());
     assert_eq!(run.chain.priors[0].fate, Fate::Unverified);

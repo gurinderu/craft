@@ -661,3 +661,115 @@ fn semgrep_normalizes_backslash_paths_and_refuses_unmatched_suffix_alias() {
         gate.tracks[0].tool_scans
     );
 }
+
+#[test]
+fn clippy_place_does_not_alias_untracked_package_onto_changed_package() {
+    let dir = tempfile::tempdir().unwrap();
+    let d = dir.path();
+    git(d, &["init", "-q", "-b", "main"]);
+    for pkg in ["", "a/", "b/"] {
+        std::fs::create_dir_all(d.join(format!("{pkg}src"))).unwrap();
+        std::fs::write(
+            d.join(format!("{pkg}Cargo.toml")),
+            "[package]\nname = \"p\"\nversion = \"0.1.0\"\nedition = \"2021\"\n",
+        )
+        .unwrap();
+        std::fs::write(
+            d.join(format!("{pkg}src/lib.rs")),
+            "pub fn f() -> u8 { 1 }\n",
+        )
+        .unwrap();
+    }
+    git(d, &["add", "."]);
+    git(d, &["commit", "-qm", "init"]);
+    // Touch root `src/lib.rs` and `a/src/lib.rs`, leaving `b/src/lib.rs` untouched.
+    std::fs::write(d.join("src/lib.rs"), "pub fn f() -> u8 { 2 }\n").unwrap();
+    std::fs::write(d.join("a/src/lib.rs"), "pub fn f() -> u8 { 2 }\n").unwrap();
+    git(d, &["add", "."]);
+    git(d, &["commit", "-qm", "edit root and a"]);
+
+    let top = crate::git::toplevel(d).unwrap();
+    let b_warn = serde_json::json!({
+        "reason": "compiler-message",
+        "manifest_path": top.join("b/Cargo.toml"),
+        "message": {
+            "level": "warning",
+            "code": {"code": "clippy::must_use_candidate"},
+            "message": "from package b",
+            "spans": [{"file_name": "src/lib.rs", "line_start": 1, "is_primary": true}]
+        }
+    });
+
+    // 1. Warning from `b/Cargo.toml` on `src/lib.rs` (not in track) MUST NOT suffix-alias onto
+    // `a/src/lib.rs` (which IS in track).
+    let (tools, run_dir) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    tool(
+        tools.path(),
+        "cargo",
+        &format!("printf '%s\\n' '{b_warn}'; exit 0"),
+    );
+    let (gate, seeds) = run(
+        d,
+        crate::git::Since::MergeBase("HEAD~1"),
+        &rust_track(&["a/src/lib.rs"]),
+        &setup(tools.path(), Duration::from_secs(30)),
+        run_dir.path(),
+    );
+    assert_eq!(gate.tracks[0].status, Status::Pass);
+    assert!(seeds.is_empty(), "{seeds:?}");
+    let cp = gate.tracks[0]
+        .tool_scans
+        .iter()
+        .find(|s| s.tool == "clippy")
+        .expect("clippy scan");
+    assert_eq!(cp.files, vec!["a/src/lib.rs"]);
+    assert!(cp.findings.is_empty(), "{:?}", cp.findings);
+
+    // 2. Warning from `b/Cargo.toml` on `src/lib.rs` (which exists on disk in `b/`) MUST NOT climb
+    // to repo root and alias onto root `src/lib.rs`.
+    let run_dir = tempfile::tempdir().unwrap();
+    let (gate, seeds) = run(
+        d,
+        crate::git::Since::MergeBase("HEAD~1"),
+        &rust_track(&["src/lib.rs"]),
+        &setup(tools.path(), Duration::from_secs(30)),
+        run_dir.path(),
+    );
+    assert_eq!(gate.tracks[0].status, Status::Pass);
+    assert!(seeds.is_empty(), "{seeds:?}");
+    let cp = gate.tracks[0]
+        .tool_scans
+        .iter()
+        .find(|s| s.tool == "clippy")
+        .expect("clippy scan");
+    assert_eq!(cp.files, vec!["src/lib.rs"]);
+    assert!(cp.findings.is_empty(), "{:?}", cp.findings);
+
+    // 3. Without a manifest (`manifest_path: ""`), `place` falls back to `Cx::changed`.
+    let no_manifest_warn = serde_json::json!({
+        "reason": "compiler-message",
+        "manifest_path": "",
+        "message": {
+            "level": "warning",
+            "code": {"code": "clippy::must_use_candidate"},
+            "message": "no manifest",
+            "spans": [{"file_name": "src/lib.rs", "line_start": 1, "is_primary": true}]
+        }
+    });
+    let (tools, run_dir) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    tool(
+        tools.path(),
+        "cargo",
+        &format!("printf '%s\\n' '{no_manifest_warn}'; exit 0"),
+    );
+    let (gate, seeds) = run(
+        d,
+        crate::git::Since::MergeBase("HEAD~1"),
+        &rust_track(&["a/src/lib.rs"]),
+        &setup(tools.path(), Duration::from_secs(30)),
+        run_dir.path(),
+    );
+    assert_eq!(gate.tracks[0].status, Status::Pass);
+    assert_eq!(seeds.len(), 1, "{seeds:?}");
+    assert_eq!(seeds[0]["file"], "a/src/lib.rs");
+}
