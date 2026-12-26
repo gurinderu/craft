@@ -73,6 +73,21 @@ pub(crate) fn may_be_must_fix(f: &Value) -> bool {
     claims(f).iter().any(must_fix)
 }
 
+/// The worst-first severity rank (per [`crate::dedup::sev_rank`]) that [`raise`] could produce for
+/// `f` if a verifier confirmed its strongest eligible must-fix claim, honoring the weak-assertion
+/// and `intent-unmet` missing-test holds (`Medium`, rank 2) vs unheld must-fix claims (`High`,
+/// rank 1).
+pub(crate) fn potential_severity_rank(f: &Value) -> usize {
+    let mut best = crate::dedup::sev_rank(f);
+    let held_weak = super::test_gap::is_weak(f);
+    let missing = super::test_gap::is_missing(f);
+    for claim in verifiable(f).iter().filter(|c| must_fix(c)) {
+        let held = held_weak || (missing && claim.level == INTENT_UNMET);
+        best = best.min(if held { 2 } else { 1 });
+    }
+    best
+}
+
 /// One claim per known level, worst first; at a level, one citing its rule wins.
 fn union(raw: &[Value]) -> Vec<Claim> {
     let mut by: Vec<Claim> = Vec::new();

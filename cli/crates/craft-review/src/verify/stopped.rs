@@ -11,7 +11,7 @@ use serde_json::Value;
 use super::outcome::{ROUTED_SKIP, judged};
 use super::{Route, awaits_escalation, panel, route_in};
 use crate::critic::Stage;
-use crate::harm::{raise_path_floor, raise_weak_floor};
+use crate::harm::apply_floors;
 use crate::rounds::Rounds;
 use crate::settle::{self, finalize_in, not_verified};
 use crate::state::{Phase, RunState, TaskKind, TaskState};
@@ -68,13 +68,14 @@ pub(crate) fn stood(run: &mut RunState) {
     run.settled = all;
 }
 
-/// A finding from a run stopped before verification: unverified, with [`ROUTED_SKIP`] stamped when
-/// this run's depth would have routed it past verification (after pre-verification severity floors)
-/// — matching what `Phase::Verify` stamps via [`judged`] so light-skipped Lows are not stranded by
-/// pre-verify or `--fresh` stops.
+/// A finding from a run stopped before verification: pre-verification severity floors applied so
+/// pre-dedup stops persist the same floored severity as `dedup::prepare`, marked unverified, with
+/// [`ROUTED_SKIP`] stamped when this run's depth would have routed it past verification — matching
+/// what `Phase::Verify` stamps via [`judged`] so light-skipped Lows are not stranded by pre-verify
+/// or `--fresh` stops.
 fn stood_unverified(f: &Value, why: &str, light: bool) -> Value {
-    let mut out = not_verified(f, why);
-    let floored = raise_weak_floor(&raise_path_floor(f));
+    let floored = apply_floors(f);
+    let mut out = not_verified(&floored, why);
     if route_in(&floored, light) == Route::Skip
         && let Some(o) = out.as_object_mut()
     {

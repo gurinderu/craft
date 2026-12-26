@@ -267,6 +267,45 @@ fn depth_routing_protects_unmarked_verifiable_priors_on_light_and_retires_on_ful
 }
 
 #[test]
+fn unfloored_path_floored_rows_are_protected_from_clear_and_lifted_by_take_unjudged() {
+    let profiles = Profile::all().unwrap();
+    let entries = vec![entry("rust", "reconciler", &["src/lib.rs"], true)];
+    let mut path_floored_low = unmarked_prior("src/lib.rs", "Low", "reconciler", Fate::Unverified);
+    path_floored_low
+        .row
+        .kept
+        .insert("deletionOrRecoveryPath".into(), json!(true));
+    path_floored_low
+        .row
+        .kept
+        .insert("harmLevel".into(), json!("operator-recovery"));
+    let mut path_floored_info =
+        unmarked_prior("src/lib.rs", "Info", "reconciler", Fate::Unverified);
+    path_floored_info
+        .row
+        .kept
+        .insert("deletionOrRecoveryPath".into(), json!(true));
+    path_floored_info
+        .row
+        .kept
+        .insert("harmLevel".into(), json!("outage"));
+    for light in [true, false] {
+        let mut run = run_with(
+            vec![path_floored_low.clone(), path_floored_info.clone()],
+            entries.clone(),
+        );
+        run.light = light;
+        clear_unverified(&mut run, &profiles, &Tracked::default());
+        assert_eq!(run.chain.priors[0].fate, Fate::Unverified);
+        assert_eq!(run.chain.priors[1].fate, Fate::Unverified);
+    }
+    let mut chain = run_with(vec![path_floored_low], entries).chain;
+    let (taken, _) = crate::rereview::take_unjudged(&mut chain, true);
+    assert_eq!(taken.len(), 1);
+    assert_eq!(taken[0]["severity"], json!("Medium"));
+}
+
+#[test]
 fn routed_skip_retires_after_finished_round_and_is_blocked_after_incomplete() {
     let profiles = Profile::all().unwrap();
     let entries = vec![
@@ -478,6 +517,85 @@ fn tracker_never_collapses_verifiable_finding_onto_less_verifiable_prior() {
     })];
     drop(absorb_tracked(&mut run_harm.chain, &mut outage_med));
     assert!(outage_med[0].get("ledgerDupOfUnverifiedPrior").is_none());
+}
+
+#[test]
+fn tracker_never_collapses_unheld_or_exempt_finding_onto_held_test_gap_prior() {
+    let entries = vec![entry("rust", "tests", &["src/lib.rs"], true)];
+
+    let mut weak_outage = unmarked_prior("src/lib.rs", "Medium", "tests", Fate::Unverified);
+    weak_outage.row.rule_id = "TST-001".into();
+    weak_outage
+        .row
+        .kept
+        .insert("testGap".into(), json!("weak-assertion"));
+    weak_outage.row.kept.insert("regression".into(), json!("r"));
+    weak_outage
+        .row
+        .kept
+        .insert("harmLevel".into(), json!("outage"));
+    let mut run_a = run_with(vec![weak_outage.clone()], entries.clone());
+    let mut missing_outage = vec![json!({
+        "file": "src/lib.rs", "line": 6, "ruleId": "TST-001", "title": "missing test",
+        "severity": "Medium", "tier": "unverified", "source": "tests",
+        "testGap": "missing", "harmLevel": "outage"
+    })];
+    drop(absorb_tracked(&mut run_a.chain, &mut missing_outage));
+    assert!(
+        missing_outage[0]
+            .get("ledgerDupOfUnverifiedPrior")
+            .is_none()
+    );
+
+    let mut missing_intent = unmarked_prior("src/lib.rs", "Medium", "tests", Fate::Unverified);
+    missing_intent.row.rule_id = "INT-001".into();
+    missing_intent
+        .row
+        .kept
+        .insert("testGap".into(), json!("missing"));
+    missing_intent
+        .row
+        .kept
+        .insert("harmLevel".into(), json!("intent-unmet"));
+    let mut run_b = run_with(vec![missing_intent], entries.clone());
+    let mut non_test_intent = vec![json!({
+        "file": "src/lib.rs", "line": 6, "ruleId": "INT-001", "title": "broken contract",
+        "severity": "Medium", "tier": "unverified", "source": "intent",
+        "harmLevel": "intent-unmet"
+    })];
+    drop(absorb_tracked(&mut run_b.chain, &mut non_test_intent));
+    assert!(
+        non_test_intent[0]
+            .get("ledgerDupOfUnverifiedPrior")
+            .is_none()
+    );
+
+    let mut weak_intent = weak_outage.clone();
+    weak_intent
+        .row
+        .kept
+        .insert("harmLevel".into(), json!("intent-unmet"));
+    let mut run_c = run_with(vec![weak_intent], entries.clone());
+    let mut missing_intent_f = vec![json!({
+        "file": "src/lib.rs", "line": 6, "ruleId": "TST-001", "title": "missing intent",
+        "severity": "Medium", "tier": "unverified", "source": "tests",
+        "testGap": "missing", "harmLevel": "intent-unmet"
+    })];
+    drop(absorb_tracked(&mut run_c.chain, &mut missing_intent_f));
+    assert!(
+        missing_intent_f[0]
+            .get("ledgerDupOfUnverifiedPrior")
+            .is_none()
+    );
+
+    let mut run_d = run_with(vec![weak_outage], entries);
+    let mut weak_security = vec![json!({
+        "file": "src/lib.rs", "line": 6, "ruleId": "TST-001", "title": "weak security test",
+        "severity": "Medium", "tier": "unverified", "source": "tests",
+        "testGap": "weak-assertion", "regression": "r", "harmLevel": "security"
+    })];
+    drop(absorb_tracked(&mut run_d.chain, &mut weak_security));
+    assert!(weak_security[0].get("ledgerDupOfUnverifiedPrior").is_none());
 }
 
 #[test]

@@ -14,6 +14,12 @@ pub(crate) use test_gap::{
     promised, raise_weak_floor, reach_is_regression, verifier_lines, weak_floor_note,
 };
 
+/// `f` with the pre-verification severity floors ([`raise_path_floor`] and [`raise_weak_floor`])
+/// applied, so routing and ledger persistence see the same raised severity as `dedup::prepare`.
+pub(crate) fn apply_floors(f: &Value) -> Value {
+    raise_weak_floor(&raise_path_floor(f))
+}
+
 use craft_kernel::verdict::{HarmLevel, Severity, TestGap, harm_ceiling};
 use craft_store::js::JsStr;
 use serde_json::{Map, Value};

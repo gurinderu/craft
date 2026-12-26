@@ -252,78 +252,48 @@ fn a_dropped_finding_is_not_superseded_by_an_unverified_or_refuted_finding() {
     }
 }
 
+fn unverified_dropped(file: &str, sev: &str, rule: &str, title: &str) -> LedgerRow {
+    let mut kept = serde_json::Map::new();
+    kept.insert(crate::verify::ROUTED_SKIP.into(), json!(true));
+    LedgerRow {
+        file: file.into(),
+        line: 1,
+        severity: sev.into(),
+        tier: "unverified".into(),
+        disposition: "open".into(),
+        source: "errors".into(),
+        rule_id: rule.into(),
+        title: title.into(),
+        kept,
+        ..LedgerRow::default()
+    }
+}
+
 #[test]
-fn dropped_unverified_rows_sync_routed_skip_and_supersede_on_escalation() {
-    let unverified_row = |file: &str, sev: &str, rule: &str, title: &str| {
-        let mut kept = serde_json::Map::new();
-        kept.insert(crate::verify::ROUTED_SKIP.into(), json!(true));
-        LedgerRow {
-            file: file.into(),
-            line: 1,
-            severity: sev.into(),
-            tier: "unverified".into(),
-            disposition: "open".into(),
-            source: "errors".into(),
-            rule_id: rule.into(),
-            title: title.into(),
-            kept,
-            ..LedgerRow::default()
-        }
-    };
+fn dropped_unverified_rows_sync_routed_skip_on_unverified_and_refuted_matches() {
     let chain = Chain {
         dropped: vec![
-            unverified_row("src/failed.rs", "Low", "SAF-001", "unsafe invariant"),
-            unverified_row("src/skipped.rs", "Low", "SAF-001", "still light skipped"),
-            unverified_row(
+            unverified_dropped("src/failed.rs", "Low", "SAF-001", "unsafe invariant"),
+            unverified_dropped("src/skipped.rs", "Low", "SAF-001", "still light skipped"),
+            unverified_dropped(
                 "src/refuted.rs",
                 "Low",
                 "SAF-001",
                 "refuted match keeps mark",
             ),
-            unverified_row("src/sev.rs", "Low", "ERR-003", "severity escalation"),
-            unverified_row(
-                "src/route.rs",
-                "Low",
-                "ERR-003",
-                "same sev route escalation",
-            ),
-            unverified_row(
-                "src/harm.rs",
-                "Medium",
-                "ERR-003",
-                "must-fix harm escalation",
-            ),
-            unverified_row("src/floor.rs", "Low", "REC-001", "path floor escalation"),
         ],
         ..Chain::default()
     };
     let settled = vec![
-        // 1. Unverified without `routedSkip` -> strips `routedSkip`.
         json!({"file": "src/failed.rs", "line": 1, "ruleId": "SAF-001", "title": "unsafe invariant",
                "severity": "Low", "tier": "unverified", "source": "errors"}),
-        // 2. Unverified WITH `routedSkip: true` -> preserves `routedSkip`.
         json!({"file": "src/skipped.rs", "line": 1, "ruleId": "SAF-001", "title": "still light skipped",
                "severity": "Low", "tier": "unverified", "source": "errors", "routedSkip": true}),
-        // 3. Refuted match (no `routedSkip`) -> preserves `routedSkip` on dropped row.
         json!({"file": "src/refuted.rs", "line": 1, "ruleId": "SAF-001", "title": "refuted match keeps mark",
                "severity": "Low", "tier": "refuted", "source": "errors"}),
-        // 4. Severity escalation (`Low` -> `High`) -> replaces dropped row.
-        json!({"file": "src/sev.rs", "line": 1, "ruleId": "ERR-003", "title": "severity escalation",
-               "severity": "High", "tier": "unverified", "source": "errors"}),
-        // 5. Same-severity verifiability escalation (plain Low -> failure-path `outage` Low).
-        json!({"file": "src/route.rs", "line": 1, "ruleId": "ERR-003", "title": "same sev route escalation",
-               "severity": "Low", "tier": "unverified", "source": "errors", "harmLevel": "outage"}),
-        // 6. Equal-severity must-fix harm escalation (`Medium` no harm -> `Medium` `outage`).
-        json!({"file": "src/harm.rs", "line": 1, "ruleId": "ERR-003", "title": "must-fix harm escalation",
-               "severity": "Medium", "tier": "unverified", "source": "errors", "harmLevel": "outage"}),
-        // 7. Pre-dedup path-floor escalation (`reconciler` Low with `deletionOrRecoveryPath` +
-        //    `operator-recovery`).
-        json!({"file": "src/floor.rs", "line": 1, "ruleId": "REC-001", "title": "path floor escalation",
-               "severity": "Low", "tier": "unverified", "source": "reconciler",
-               "deletionOrRecoveryPath": true, "harmLevel": "operator-recovery"}),
     ];
     let rows = super::finished_ledger(&chain, &settled, &[]);
-    assert_eq!(rows.len(), 7, "{rows:?}");
+    assert_eq!(rows.len(), 3, "{rows:?}");
     let at = |file: &str| rows.iter().find(|r| r.file == file).unwrap();
     assert!(
         !at("src/failed.rs")
@@ -338,10 +308,72 @@ fn dropped_unverified_rows_sync_routed_skip_and_supersede_on_escalation() {
         at("src/refuted.rs").kept.get(crate::verify::ROUTED_SKIP),
         Some(&json!(true))
     );
+}
+
+#[test]
+fn dropped_unverified_rows_supersede_on_severity_route_harm_and_floor_escalation() {
+    let mut weak_low = unverified_dropped("src/weak.rs", "Low", "TST-001", "weak floor escalation");
+    weak_low.source = "tests".into();
+    weak_low
+        .kept
+        .insert("testGap".into(), json!("weak-assertion"));
+    weak_low.kept.insert("regression".into(), json!("r"));
+    weak_low
+        .kept
+        .insert("harmLevel".into(), json!("self-healing"));
+    let chain = Chain {
+        dropped: vec![
+            unverified_dropped("src/sev.rs", "Low", "ERR-003", "severity escalation"),
+            unverified_dropped(
+                "src/route.rs",
+                "Low",
+                "ERR-003",
+                "same sev route escalation",
+            ),
+            unverified_dropped(
+                "src/metric.rs",
+                "Low",
+                "CMP-001",
+                "pure route_in escalation",
+            ),
+            unverified_dropped(
+                "src/harm.rs",
+                "Medium",
+                "ERR-003",
+                "must-fix harm escalation",
+            ),
+            unverified_dropped("src/floor.rs", "Low", "REC-001", "path floor escalation"),
+            weak_low,
+        ],
+        ..Chain::default()
+    };
+    let settled = vec![
+        json!({"file": "src/sev.rs", "line": 1, "ruleId": "ERR-003", "title": "severity escalation",
+               "severity": "High", "tier": "unverified", "source": "errors"}),
+        json!({"file": "src/route.rs", "line": 1, "ruleId": "ERR-003", "title": "same sev route escalation",
+               "severity": "Low", "tier": "unverified", "source": "errors", "harmLevel": "outage"}),
+        json!({"file": "src/metric.rs", "line": 1, "ruleId": "CMP-001", "title": "pure route_in escalation",
+               "severity": "Low", "tier": "unverified", "source": "errors", "metrics": {"loc": 200}}),
+        json!({"file": "src/harm.rs", "line": 1, "ruleId": "ERR-003", "title": "must-fix harm escalation",
+               "severity": "Medium", "tier": "unverified", "source": "errors", "harmLevel": "outage"}),
+        json!({"file": "src/floor.rs", "line": 1, "ruleId": "REC-001", "title": "path floor escalation",
+               "severity": "Low", "tier": "unverified", "source": "reconciler",
+               "deletionOrRecoveryPath": true, "harmLevel": "operator-recovery"}),
+        json!({"file": "src/weak.rs", "line": 1, "ruleId": "TST-001", "title": "weak floor escalation",
+               "severity": "Low", "tier": "unverified", "source": "tests",
+               "testGap": "weak-assertion", "regression": "r", "harmLevel": "operator-recovery"}),
+    ];
+    let rows = super::finished_ledger(&chain, &settled, &[]);
+    assert_eq!(rows.len(), 6, "{rows:?}");
+    let at = |file: &str| rows.iter().find(|r| r.file == file).unwrap();
     assert_eq!(at("src/sev.rs").severity, "High");
     assert_eq!(
         at("src/route.rs").kept.get("harmLevel"),
         Some(&json!("outage"))
+    );
+    assert_eq!(
+        at("src/metric.rs").kept.get("metrics"),
+        Some(&json!({"loc": 200}))
     );
     assert_eq!(
         at("src/harm.rs").kept.get("harmLevel"),
@@ -350,6 +382,10 @@ fn dropped_unverified_rows_sync_routed_skip_and_supersede_on_escalation() {
     assert_eq!(
         at("src/floor.rs").kept.get("deletionOrRecoveryPath"),
         Some(&json!(true))
+    );
+    assert_eq!(
+        at("src/weak.rs").kept.get("harmLevel"),
+        Some(&json!("operator-recovery"))
     );
 }
 

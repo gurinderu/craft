@@ -55,7 +55,7 @@ fn handed(p: &mut PriorFinding) -> Value {
     }
     p.row.kept.remove(crate::verify::ROUTED_SKIP);
     p.fate = Fate::Reverify;
-    f
+    crate::harm::apply_floors(&f)
 }
 
 /// Takes each prior carried unverified that a verifier is owed at this round's depth (`light`) out
@@ -65,7 +65,7 @@ pub(crate) fn take_unjudged(chain: &mut Chain, light: bool) -> (Vec<Value>, Opti
     let owed = |p: &&mut PriorFinding| {
         p.fate == Fate::Unverified
             && !p.row.author_set_aside()
-            && route_in(&p.row.finding(), light) != Route::Skip
+            && route_in(&crate::harm::apply_floors(&p.row.finding()), light) != Route::Skip
     };
     let out: Vec<Value> = chain.priors.iter_mut().filter(owed).map(handed).collect();
     let note = (!out.is_empty()).then(|| {

@@ -65,15 +65,19 @@ impl Tracked {
 }
 
 /// Whether `host` is at least as severe, at least as verifiable at both full and light depths
-/// (after pre-verification severity floors), and carries must-fix harm eligibility whenever
-/// `finding` does, so collapsing `finding` onto `host` can neither drop a verifiable defect via
-/// [`super::clear_unverified`], downgrade its severity or harm-raise eligibility, nor hide it from
-/// [`super::take_unjudged`].
+/// (after pre-verification severity floors), has at least as strong post-raise severity potential
+/// ([`crate::harm::raise::potential_severity_rank`]), and is exempt from test-strength hold
+/// whenever `finding` is, so collapsing `finding` onto `host` can neither drop a verifiable defect
+/// via [`super::clear_unverified`], downgrade its severity or harm-raise/hold eligibility, nor
+/// hide it from [`super::take_unjudged`].
 pub(super) fn route_covers(host: &Value, finding: &Value) -> bool {
-    let h = crate::harm::raise_weak_floor(&crate::harm::raise_path_floor(host));
-    let f = crate::harm::raise_weak_floor(&crate::harm::raise_path_floor(finding));
+    let h = crate::harm::apply_floors(host);
+    let f = crate::harm::apply_floors(finding);
     sev_rank(&h) <= sev_rank(&f)
-        && (!crate::harm::raise::may_be_must_fix(&f) || crate::harm::raise::may_be_must_fix(&h))
+        && crate::harm::raise::potential_severity_rank(&h)
+            <= crate::harm::raise::potential_severity_rank(&f)
+        && (!crate::harm::test_strength::exempt_from_hold(&f)
+            || crate::harm::test_strength::exempt_from_hold(&h))
         && [false, true].into_iter().all(|light| {
             crate::verify::route_in(&f, light) == crate::verify::Route::Skip
                 || crate::verify::route_in(&h, light) != crate::verify::Route::Skip

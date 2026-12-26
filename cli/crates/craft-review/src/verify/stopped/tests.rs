@@ -66,9 +66,9 @@ fn a_stop_mid_round_gives_a_shared_checks_findings_to_their_owners() {
 }
 
 #[test]
-fn stood_stamps_routed_skip_only_when_depth_skips_finding_after_floors() {
+fn stood_applies_floors_and_stamps_routed_skip_only_when_depth_skips_finding() {
     use crate::state::Phase;
-    use crate::verify::ROUTED_SKIP;
+    use crate::verify::{ROUTED_SKIP, Route, route_in};
 
     let findings = vec![
         json!({"file": "src/lib.rs", "line": 1, "ruleId": "SAF-001", "title": "saf low",
@@ -82,9 +82,40 @@ fn stood_stamps_routed_skip_only_when_depth_skips_finding_after_floors() {
                "severity": "Medium", "source": "errors", "why": "w"}),
     ];
 
-    // 1. Pre-verify stop (`Phase::Dedup`): at `light: true`, SAF-001 Low and plain Low get
-    // `routedSkip: true`, while path-floored reconciler Low and Medium do NOT; at `light: false`,
-    // only plain Low gets `routedSkip: true`.
+    // 1. Pre-dedup stop in `Phase::Lenses` (via `cut_short`): path-floored `REC-001` Low is
+    // persisted at floored `Medium`, has no `routedSkip`, and routes to `Route::Batch` (not Skip)
+    // so `take_unjudged` picks it up and `clear_unverified` cannot clear it.
+    let mut lenses_stop = stopped_with(&json!([
+        {"file": "/r/src/lib.rs", "line": 2, "ruleId": "REC-001", "title": "floored low",
+         "severity": "Low", "source": "reconciler", "why": "w",
+         "deletionOrRecoveryPath": true, "harmLevel": "operator-recovery"}
+    ]));
+    lenses_stop.light = true;
+    lenses_stop.tasks[0].kind = TaskKind::Lens {
+        profile: "rust".into(),
+        lens: "reconciler".into(),
+        round: 1,
+        slice: None,
+        with: vec![],
+    };
+    lenses_stop.tasks[0].answer = Some(json!({
+        "lens": "reconciler",
+        "findings": [{
+            "file": "/r/src/lib.rs", "line": 2, "ruleId": "REC-001", "title": "floored low",
+            "severity": "Low", "source": "reconciler", "why": "w",
+            "deletionOrRecoveryPath": true, "harmLevel": "operator-recovery"
+        }]
+    }));
+    stood(&mut lenses_stop);
+    assert_eq!(lenses_stop.settled.len(), 1);
+    assert_eq!(lenses_stop.settled[0]["severity"], json!("Medium"));
+    assert!(lenses_stop.settled[0].get(ROUTED_SKIP).is_none());
+    assert_ne!(route_in(&lenses_stop.settled[0], true), Route::Skip);
+    assert_ne!(route_in(&lenses_stop.settled[0], false), Route::Skip);
+
+    // 2. Pre-verify stop (`Phase::Dedup`): at `light: true`, SAF-001 Low and plain Low get
+    // `routedSkip: true`, while path-floored reconciler Low (raised to Medium!) and Medium do NOT;
+    // at `light: false`, only plain Low gets `routedSkip: true`.
     for (light, expected) in [
         (true, [true, false, true, false]),
         (false, [false, false, true, false]),
@@ -100,9 +131,10 @@ fn stood_stamps_routed_skip_only_when_depth_skips_finding_after_floors() {
             .map(|f| f.get(ROUTED_SKIP) == Some(&json!(true)))
             .collect();
         assert_eq!(flags, expected, "Dedup light={light}: {:?}", run.settled);
+        assert_eq!(run.settled[1]["severity"], json!("Medium"));
     }
 
-    // 2. `Phase::Verify` stop stamps `routedSkip: true` on skipped Lows via `judged`, and leaves
+    // 3. `Phase::Verify` stop stamps `routedSkip: true` on skipped Lows via `judged`, and leaves
     // open verifiable findings without `routedSkip`.
     let mut verify_stop = stopped_with(&json!([]));
     verify_stop.phase = Phase::Verify;
