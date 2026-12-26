@@ -10,13 +10,12 @@
 //! `open` nor written as a fake verified `closed` tombstone) and no longer printed as `Carried
 //! unverified`.
 //!
-//! A deterministic gate tool's prior is retired on any re-review, delta or whole, once that tool
-//! scanned its file cleanly to completion and reports the finding no more. A clippy run on one
-//! package may report on another's file, so every run of the tool due in the round must have
-//! finished clean, whatever package it was of ([`crate::gate::Track::unfinished`]). The tool judges
-//! the one diagnostic the row names, so a row that also stands for another finding — merged into it
-//! by the dedup, or absorbed into it by a later round — is never retired this way; its own
-//! diagnostic absorbed again is no other finding.
+//! A semgrep, statix or deadnix prior is retired on any re-review, delta or whole, once that tool
+//! scanned its file cleanly to completion and reports the finding no more. A clippy prior, plain or
+//! pedantic, never is: a clean clippy run does not prove it compiled the file. The tool judges the
+//! one diagnostic the row names, so a row that also stands for another finding — merged into it by
+//! the dedup, or absorbed into it by a later round — is never retired this way; its own diagnostic
+//! absorbed again is no other finding.
 //!
 //! Runs inside `phases/memory.rs:settle` right after [`super::absorb_tracked`] and before memory
 //! decisions/rules apply, so stale unverified priors are retired rather than wedged into
@@ -38,8 +37,7 @@ use crate::tool;
 use crate::verify::{self, Route};
 
 /// Deterministic gate tools that record clean per-file scans (`ToolScan`) before line filtering.
-const DETERMINISTIC_TOOLS: [&str; 5] =
-    ["clippy", "clippy-pedantic", "semgrep", "statix", "deadnix"];
+const DETERMINISTIC_TOOLS: [&str; 3] = ["semgrep", "statix", "deadnix"];
 
 /// Whether `lens` ran cleanly and unnarrowed over `file` in `run`: at least one entry of `lens`
 /// covers `file` (and its profile is known and actually reads `file` under `lens`, e.g. excluding
@@ -72,9 +70,9 @@ fn diag_matches_prior(diag: &ToolDiag, prior_rule: &str, prior_title: &str) -> b
     }
 }
 
-/// Whether `tool_name` recorded at least one clean `ToolScan` covering `file` in `run.gate.tracks`,
-/// left no due run unfinished, over whatever files, and none of its scans, over whatever files
-/// too, reported a raw diagnostic matching `(prior_rule, prior_title)` on `file`.
+/// Whether `tool_name` recorded at least one clean `ToolScan` covering `file` in `run.gate.tracks`
+/// and none of its scans, over whatever files, reported a raw diagnostic matching
+/// `(prior_rule, prior_title)` on `file`.
 fn tool_scanned_cleanly_without(
     run: &RunState,
     tool_name: &str,
@@ -89,9 +87,7 @@ fn tool_scanned_cleanly_without(
             .flat_map(|t| &t.tool_scans)
             .filter(|s| s.tool == tool_name)
     };
-    let mut unfinished = run.gate.tracks.iter().flat_map(|t| &t.unfinished);
-    !unfinished.any(|t| t == tool_name)
-        && scans().any(|s| s.files.iter().any(|f| f == file))
+    scans().any(|s| s.files.iter().any(|f| f == file))
         && !scans()
             .flat_map(|s| &s.findings)
             .any(|d| d.file == file && diag_matches_prior(d, prior_rule, prior_title))
@@ -137,8 +133,16 @@ fn clearable_by_lens(
 }
 
 /// The field of a ledger row all of whose absorbed sites are its own diagnostic reported again by
-/// its tool; without it a site may be anything, one under the row's own title too.
+/// its tool, holding how many they were ([`absorbed_count`]): without it, or once the row carries
+/// another number of them, as after a binary that does not know the field absorbed one more, a site
+/// may be anything, one under the row's own title too.
 pub(super) const OWN_REPEATS: &str = "ownRepeats";
+
+/// How many sites `why` absorbed, the ones it only counts included.
+pub(super) fn absorbed_count(why: &str) -> usize {
+    let (sites, more) = absorbed::sites(why);
+    sites.len().saturating_add(more)
+}
 
 /// Whether `row` stands for more findings than its own `(toolRule, title)` names: duplicates
 /// `dedup::merge` folded into it, of which it keeps the winning member's, or findings of a later
@@ -146,17 +150,16 @@ pub(super) const OWN_REPEATS: &str = "ownRepeats";
 /// `why`, the ones past the first few as a count — unless each of them was its own diagnostic
 /// ([`OWN_REPEATS`]).
 pub(super) fn stands_for_more(row: &LedgerRow) -> bool {
-    let (sites, more) = absorbed::sites(&row.why);
-    let absorbed = !sites.is_empty() || more > 0;
+    let absorbed = absorbed_count(&row.why);
     row.sources.is_some()
         || row.why.contains(crate::dedup::MERGED_BY)
-        || (absorbed && row.kept.get(OWN_REPEATS) != Some(&Value::Bool(true)))
+        || (absorbed > 0 && row.kept.get(OWN_REPEATS) != Some(&Value::from(absorbed)))
 }
 
 /// Whether `p` in `run.chain` is a `Fate::Unverified` prior of one deterministic gate tool,
 /// standing for its own finding alone ([`stands_for_more`]), whose tool scanned `file` cleanly to
-/// completion, with no due run of it unfinished, without reporting a matching raw diagnostic (valid
-/// on both `ReScope::Fixes` and `ReScope::Rescan`).
+/// completion without reporting a matching raw diagnostic (valid on both `ReScope::Fixes` and
+/// `ReScope::Rescan`).
 fn clearable_by_tool(run: &RunState, p: &PriorFinding, tracked: &Tracked) -> bool {
     if p.fate != Fate::Unverified || p.row.author_set_aside() || stands_for_more(&p.row) {
         return false;
@@ -180,21 +183,16 @@ fn clearable_by_tool(run: &RunState, p: &PriorFinding, tracked: &Tracked) -> boo
     if prior_rule.is_empty() && prior_title.is_empty() {
         return false;
     }
-    let clean =
-        |tool: &str| tool_scanned_cleanly_without(run, tool, &file, &prior_rule, &prior_title);
-    // Where both clippy passes report one lint at one line the gate keeps the first one's seed, so
-    // a `clippy` row may stand for the pedantic pass's report too.
-    clean(tool_name) && (tool_name != "clippy" || clean("clippy-pedantic"))
+    tool_scanned_cleanly_without(run, tool_name, &file, &prior_rule, &prior_title)
 }
 
 /// Retires each stale `Fate::Unverified` prior of `run`:
 /// - LLM-lens priors: strictly on a whole-branch rescan (`ReScope::Rescan`) when every originating
 ///   lens ran cleanly and unnarrowed over its file without re-reporting it.
-/// - Pure single-tool deterministic gate priors: on both `ReScope::Fixes` and `ReScope::Rescan`
-///   when the originating deterministic gate tool scanned its file cleanly to completion, left no
-///   due run unfinished and reported no matching raw diagnostic (captured before line filtering).
-///   A row another finding was merged or absorbed into stays: its own diagnostic gone says nothing
-///   of the other's.
+/// - Pure single-tool semgrep, statix and deadnix priors: on both `ReScope::Fixes` and
+///   `ReScope::Rescan` when the originating tool scanned its file cleanly to completion and
+///   reported no matching raw diagnostic (captured before line filtering). A row another finding
+///   was merged or absorbed into stays: its own diagnostic gone says nothing of the other's.
 ///
 /// Does nothing when required work failed (`!run.not_run.is_empty()`) or when started below the
 /// repository's top (`!run.context.top.is_empty()`), since a prior row's relative path may name

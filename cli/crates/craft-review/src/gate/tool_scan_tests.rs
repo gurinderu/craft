@@ -46,84 +46,6 @@ fn rust_track(files: &[&str]) -> Vec<Track> {
 }
 
 #[test]
-fn clippy_and_pedantic_capture_raw_warnings_on_untouched_lines_before_line_filtering() {
-    let (repo, tools, run_dir) = (
-        rust_repo(),
-        tempfile::tempdir().unwrap(),
-        tempfile::tempdir().unwrap(),
-    );
-    let warn_line_1 = r#"{"reason":"compiler-message","manifest_path":"Cargo.toml","message":{"level":"warning","code":{"code":"clippy::must_use_candidate"},"message":"this function could have a `#[must_use]` attribute","spans":[{"file_name":"src/lib.rs","line_start":1,"is_primary":true}]}}"#;
-    tool(
-        tools.path(),
-        "cargo",
-        &format!(
-            r#"case "$*" in
-*clippy::pedantic*) printf '%s\n' '{warn_line_1}'; exit 0 ;;
-*) exit 0 ;;
-esac"#
-        ),
-    );
-    let (gate, seeds) = run(
-        repo.path(),
-        crate::git::Since::MergeBase("HEAD~1"),
-        &rust_track(&["src/lib.rs"]),
-        &setup(tools.path(), Duration::from_secs(30)),
-        run_dir.path(),
-    );
-    let t = &gate.tracks[0];
-    assert_eq!(t.status, Status::Pass, "{t:?}");
-    // Line 1 was NOT touched in HEAD~1..HEAD, so no seed was emitted.
-    assert!(seeds.is_empty(), "{seeds:?}");
-    assert_eq!(
-        t.tool_scans,
-        vec![
-            ToolScan {
-                tool: "clippy".into(),
-                files: vec!["src/lib.rs".into()],
-                findings: vec![],
-            },
-            ToolScan {
-                tool: "clippy-pedantic".into(),
-                files: vec!["src/lib.rs".into()],
-                findings: vec![ToolDiag {
-                    file: "src/lib.rs".into(),
-                    rule: "must_use_candidate".into(),
-                    title: "this function could have a `#[must_use]` attribute".into(),
-                }],
-            },
-        ]
-    );
-}
-
-#[test]
-fn failed_or_nonzero_pedantic_records_no_tool_scan_even_when_track_passes() {
-    let (repo, tools, run_dir) = (
-        rust_repo(),
-        tempfile::tempdir().unwrap(),
-        tempfile::tempdir().unwrap(),
-    );
-    tool(
-        tools.path(),
-        "cargo",
-        r#"case "$*" in
-*clippy::pedantic*) exit 101 ;;
-*) exit 0 ;;
-esac"#,
-    );
-    let (gate, _) = run(
-        repo.path(),
-        crate::git::Since::MergeBase("HEAD~1"),
-        &rust_track(&["src/lib.rs"]),
-        &setup(tools.path(), Duration::from_secs(30)),
-        run_dir.path(),
-    );
-    let t = &gate.tracks[0];
-    assert_eq!(t.status, Status::Pass, "{t:?}");
-    assert_eq!(t.tool_scans.len(), 1, "{:?}", t.tool_scans);
-    assert_eq!(t.tool_scans[0].tool, "clippy");
-}
-
-#[test]
 fn semgrep_records_scan_only_when_clean_and_respects_paths_scanned_and_exit_code() {
     let repo = rust_repo();
     std::fs::create_dir_all(repo.path().join("semgrep")).unwrap();
@@ -291,62 +213,14 @@ fn statix_and_deadnix_capture_raw_untouched_line_diagnostics_and_skip_scans_on_f
 }
 
 #[test]
-fn capped_clippy_packages_get_no_tool_scan_while_uncapped_packages_do() {
-    let dir = tempfile::tempdir().unwrap();
-    let d = dir.path();
-    git(d, &["init", "-q", "-b", "main"]);
-    let mut files = Vec::new();
-    for i in 0..7 {
-        let sub = format!("crates/p{i}");
-        std::fs::create_dir_all(d.join(&sub).join("src")).unwrap();
-        std::fs::write(
-            d.join(&sub).join("Cargo.toml"),
-            format!("[package]\nname = \"p{i}\"\nversion = \"0.1.0\"\nedition = \"2021\"\n"),
-        )
-        .unwrap();
-        std::fs::write(d.join(&sub).join("src/lib.rs"), "pub fn f() -> u8 { 1 }\n").unwrap();
-        files.push(format!("{sub}/src/lib.rs"));
-    }
-    git(d, &["add", "."]);
-    git(d, &["commit", "-qm", "init"]);
-    for f in &files {
-        std::fs::write(d.join(f), "pub fn f() -> u8 { 2 }\n").unwrap();
-    }
-    git(d, &["add", "."]);
-    git(d, &["commit", "-qm", "edit all 7 crates"]);
-
-    let (tools, run_dir) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
-    tool(tools.path(), "cargo", "exit 0");
-    let refs: Vec<&str> = files.iter().map(String::as_str).collect();
-    let (gate, _) = run(
-        d,
-        crate::git::Since::MergeBase("HEAD~1"),
-        &rust_track(&refs),
-        &setup(tools.path(), Duration::from_secs(30)),
-        run_dir.path(),
-    );
-    let scanned: Vec<&str> = gate.tracks[0]
-        .tool_scans
-        .iter()
-        .filter(|s| s.tool == "clippy")
-        .flat_map(|s| s.files.iter().map(String::as_str))
-        .collect();
-    assert_eq!(scanned.len(), 6, "{scanned:?}");
-    assert!(
-        !scanned.contains(&"crates/p6/src/lib.rs"),
-        "capped 7th crate must not have a ToolScan: {scanned:?}"
-    );
-}
-
-#[test]
 fn gate_result_kept_round_trips_tool_scans_and_defaults_old_json_to_empty() {
     let scan = ToolScan {
-        tool: "clippy-pedantic".into(),
+        tool: "semgrep".into(),
         files: vec!["src/lib.rs".into()],
         findings: vec![ToolDiag {
             file: "src/lib.rs".into(),
-            rule: "needless_return".into(),
-            title: "unneeded `return` statement".into(),
+            rule: "rust.no-unwrap".into(),
+            title: "avoid unwrap".into(),
         }],
     };
     let kept = Kept {
@@ -374,7 +248,7 @@ fn gate_result_kept_round_trips_tool_scans_and_defaults_old_json_to_empty() {
 }
 
 #[test]
-fn cx_changed_prefers_exact_over_suffix_and_normalizes_backslashes() {
+fn exact_changed_normalizes_backslashes_and_never_aliases_a_nested_file() {
     use std::path::Path;
 
     use super::check::{Cx, Over};
@@ -412,23 +286,17 @@ fn cx_changed_prefers_exact_over_suffix_and_normalizes_backslashes() {
         ("/repo/root/./a/default.nix", Some("a/default.nix")),
         ("/repo/root2/src/lib.rs", None),
     ] {
-        assert_eq!(cx.exact_changed(input), expected, "exact {input}");
-        assert_eq!(cx.changed(input), expected, "changed {input}");
+        assert_eq!(cx.exact_changed(input), expected, "{input}");
     }
 
-    // When only nested files exist, `changed` still supports suffix fallback (for sub-workspace
-    // tools) while `exact_changed` never aliases a nested file.
+    // When only nested files exist, none of them is the one named.
     let nested_only = vec!["a/default.nix".to_owned(), "apps/src/lib.rs".to_owned()];
     let cx_nested = Cx {
         files: &nested_only,
         ..cx
     };
-    for (input, suffix_expected) in [
-        ("default.nix", Some("a/default.nix")),
-        (r"src\lib.rs", Some("apps/src/lib.rs")),
-    ] {
-        assert_eq!(cx_nested.changed(input), suffix_expected, "suffix {input}");
-        assert_eq!(cx_nested.exact_changed(input), None, "exact {input}");
+    for input in ["default.nix", r"src\lib.rs"] {
+        assert_eq!(cx_nested.exact_changed(input), None, "{input}");
     }
 }
 
@@ -662,113 +530,6 @@ fn semgrep_normalizes_backslash_paths_and_refuses_unmatched_suffix_alias() {
     );
 }
 
-#[test]
-fn clippy_place_does_not_alias_untracked_package_onto_changed_package() {
-    let dir = tempfile::tempdir().unwrap();
-    let d = dir.path();
-    git(d, &["init", "-q", "-b", "main"]);
-    for pkg in ["", "a/", "b/"] {
-        std::fs::create_dir_all(d.join(format!("{pkg}src"))).unwrap();
-        std::fs::write(
-            d.join(format!("{pkg}Cargo.toml")),
-            "[package]\nname = \"p\"\nversion = \"0.1.0\"\nedition = \"2021\"\n",
-        )
-        .unwrap();
-        std::fs::write(
-            d.join(format!("{pkg}src/lib.rs")),
-            "pub fn f() -> u8 { 1 }\n",
-        )
-        .unwrap();
-    }
-    git(d, &["add", "."]);
-    git(d, &["commit", "-qm", "init"]);
-    // Touch root `src/lib.rs` and `a/src/lib.rs`, leaving `b/src/lib.rs` untouched.
-    std::fs::write(d.join("src/lib.rs"), "pub fn f() -> u8 { 2 }\n").unwrap();
-    std::fs::write(d.join("a/src/lib.rs"), "pub fn f() -> u8 { 2 }\n").unwrap();
-    git(d, &["add", "."]);
-    git(d, &["commit", "-qm", "edit root and a"]);
-
-    let top = crate::git::toplevel(d).unwrap();
-    let b_warn = serde_json::json!({
-        "reason": "compiler-message",
-        "manifest_path": top.join("b/Cargo.toml"),
-        "message": {
-            "level": "warning",
-            "code": {"code": "clippy::must_use_candidate"},
-            "message": "from package b",
-            "spans": [{"file_name": "src/lib.rs", "line_start": 1, "is_primary": true}]
-        }
-    });
-
-    // 1. Warning from `b/Cargo.toml` on `src/lib.rs` (not in track) MUST NOT suffix-alias onto
-    // `a/src/lib.rs` (which IS in track).
-    let (tools, run_dir) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
-    tool(
-        tools.path(),
-        "cargo",
-        &format!("printf '%s\\n' '{b_warn}'; exit 0"),
-    );
-    let (gate, seeds) = run(
-        d,
-        crate::git::Since::MergeBase("HEAD~1"),
-        &rust_track(&["a/src/lib.rs"]),
-        &setup(tools.path(), Duration::from_secs(30)),
-        run_dir.path(),
-    );
-    assert_eq!(gate.tracks[0].status, Status::Pass);
-    assert!(seeds.is_empty(), "{seeds:?}");
-    let cp = gate.tracks[0]
-        .tool_scans
-        .iter()
-        .find(|s| s.tool == "clippy")
-        .expect("clippy scan");
-    assert_eq!(cp.files, vec!["a/src/lib.rs"]);
-    assert!(cp.findings.is_empty(), "{:?}", cp.findings);
-
-    // 2. Warning from `b/Cargo.toml` on `src/lib.rs` (which exists on disk in `b/`) MUST NOT climb
-    // to repo root and be reported on root `src/lib.rs`.
-    let run_dir = tempfile::tempdir().unwrap();
-    let (gate, seeds) = run(
-        d,
-        crate::git::Since::MergeBase("HEAD~1"),
-        &rust_track(&["src/lib.rs"]),
-        &setup(tools.path(), Duration::from_secs(30)),
-        run_dir.path(),
-    );
-    assert_eq!(gate.tracks[0].status, Status::Pass);
-    assert!(seeds.is_empty(), "{seeds:?}");
-    // Both `b/` and the top hold that name, so the top's file is not vouched for either.
-    assert_eq!(scan_of(&gate, "clippy").0, Vec::<String>::new());
-
-    // 3. Without a manifest (`manifest_path: ""`), `place` falls back to `Cx::changed`.
-    let no_manifest_warn = serde_json::json!({
-        "reason": "compiler-message",
-        "manifest_path": "",
-        "message": {
-            "level": "warning",
-            "code": {"code": "clippy::must_use_candidate"},
-            "message": "no manifest",
-            "spans": [{"file_name": "src/lib.rs", "line_start": 1, "is_primary": true}]
-        }
-    });
-    let (tools, run_dir) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
-    tool(
-        tools.path(),
-        "cargo",
-        &format!("printf '%s\\n' '{no_manifest_warn}'; exit 0"),
-    );
-    let (gate, seeds) = run(
-        d,
-        crate::git::Since::MergeBase("HEAD~1"),
-        &rust_track(&["a/src/lib.rs"]),
-        &setup(tools.path(), Duration::from_secs(30)),
-        run_dir.path(),
-    );
-    assert_eq!(gate.tracks[0].status, Status::Pass);
-    assert_eq!(seeds.len(), 1, "{seeds:?}");
-    assert_eq!(seeds[0]["file"], "a/src/lib.rs");
-}
-
 /// The files `tool` vouched for over `gate`'s tracks, and the diagnostics it kept.
 fn scan_of(gate: &super::Gate, tool: &str) -> (Vec<String>, Vec<ToolDiag>) {
     let scans = || {
@@ -781,238 +542,6 @@ fn scan_of(gate: &super::Gate, tool: &str) -> (Vec<String>, Vec<ToolDiag>) {
         scans().flat_map(|s| s.files.clone()).collect(),
         scans().flat_map(|s| s.findings.clone()).collect(),
     )
-}
-
-/// The diagnostic that vouches for nothing in `file`: a warning the gate could not place.
-fn unplaced(file: &str) -> ToolDiag {
-    ToolDiag {
-        file: file.into(),
-        rule: String::new(),
-        title: String::new(),
-    }
-}
-
-/// The diagnostic of [`clippy_on`]'s warning, placed at `file`.
-fn placed(file: &str) -> ToolDiag {
-    ToolDiag {
-        file: file.into(),
-        rule: "x".into(),
-        title: "m".into(),
-    }
-}
-
-/// The gate over `changed`, each added in the last commit beside `others`, both `(path, text)`,
-/// clippy warning at line 1 of `file_name` in the package at `manifest`: the files it vouched for,
-/// the diagnostics it kept and the files it seeded.
-fn clippy_on(
-    others: &[(&str, &str)],
-    changed: &[&str],
-    (manifest, file_name): (&str, &str),
-) -> (Vec<String>, Vec<ToolDiag>, Vec<String>) {
-    let dir = tempfile::tempdir().unwrap();
-    clippy_in(dir.path(), others, changed, (manifest, file_name))
-}
-
-/// [`clippy_on`] in a repository made at `d`.
-fn clippy_in(
-    d: &std::path::Path,
-    others: &[(&str, &str)],
-    changed: &[&str],
-    (manifest, file_name): (&str, &str),
-) -> (Vec<String>, Vec<ToolDiag>, Vec<String>) {
-    let write = |p: &str, text: &str| {
-        std::fs::create_dir_all(d.join(p).parent().unwrap()).unwrap();
-        std::fs::write(d.join(p), text).unwrap();
-    };
-    git(d, &["init", "-q", "-b", "main"]);
-    for (p, text) in others {
-        write(p, text);
-    }
-    git(d, &["add", "."]);
-    git(d, &["commit", "-qm", "init"]);
-    for p in changed {
-        write(p, "pub fn f() {}\n");
-    }
-    git(d, &["add", "."]);
-    git(d, &["commit", "-qm", "feat: files"]);
-    let top = crate::git::toplevel(d).unwrap();
-    // Only the run over that package prints it.
-    let of = format!("*{manifest}*pedantic*) ;; *{manifest}*");
-    let manifest = if manifest.is_empty() {
-        String::new()
-    } else {
-        top.join(manifest).display().to_string()
-    };
-    let file_name = file_name.replace("$TOP", &top.display().to_string());
-    let warn = serde_json::json!({"reason": "compiler-message", "manifest_path": manifest,
-        "message": {"level": "warning", "code": {"code": "clippy::x"}, "message": "m",
-        "spans": [{"file_name": file_name, "line_start": 1, "is_primary": true}]}});
-    let (tools, run_dir) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
-    tool(
-        tools.path(),
-        "cargo",
-        &format!("case \"$*\" in {of}) printf '%s\\n' '{warn}' ;; esac"),
-    );
-    let (gate, seeds) = run(
-        d,
-        crate::git::Since::MergeBase("HEAD~1"),
-        &rust_track(changed),
-        &setup(tools.path(), Duration::from_secs(30)),
-        run_dir.path(),
-    );
-    assert_eq!(gate.tracks[0].status, Status::Pass, "{gate:?}");
-    let (files, findings) = scan_of(&gate, "clippy");
-    let seeded = seeds
-        .iter()
-        .map(|s| s["file"].as_str().unwrap().to_owned())
-        .collect();
-    (files, findings, seeded)
-}
-
-const PACKAGE: &str = "[package]\nname = \"p\"\n";
-const FOO_WORKSPACE: &str = "[workspace]\nmembers = [\"foo\"]\n";
-
-/// cargo names a member's file from the workspace root, whatever the package holds of its own under
-/// the same name.
-#[test]
-fn a_members_warning_is_placed_from_its_workspaces_root_past_a_nested_same_named_directory() {
-    for ws in ["", "ws/"] {
-        let at = |p: &str| format!("{ws}{p}");
-        let (root, manifest) = (at("Cargo.toml"), at("foo/Cargo.toml"));
-        let (lib, nested) = (at("foo/src/lib.rs"), at("foo/foo/src/lib.rs"));
-        // The nested file changed beside the real one, unchanged, and absent.
-        for (kept, changed) in [
-            (None, vec![lib.as_str(), &nested]),
-            (Some(nested.as_str()), vec![lib.as_str()]),
-            (None, vec![lib.as_str()]),
-        ] {
-            let mut others = vec![(root.as_str(), FOO_WORKSPACE), (&manifest, PACKAGE)];
-            others.extend(kept.map(|n| (n, "pub fn n() {}\n")));
-            let (files, findings, seeded) =
-                clippy_on(&others, &changed, (&manifest, "foo/src/lib.rs"));
-            assert_eq!(seeded, [lib.as_str()], "{ws:?} {changed:?}");
-            assert_eq!(findings, [placed(&lib)], "{ws:?} {changed:?}");
-            assert_eq!(files, changed, "{ws:?} {changed:?}");
-        }
-    }
-}
-
-/// A checkout that is itself a member of a workspace above it: the name starts above its top.
-#[test]
-fn a_warning_named_from_a_workspace_above_the_checkout_is_placed_in_it() {
-    let (lib, nested) = ("src/lib.rs", "foo/src/lib.rs");
-    for changed in [vec![lib, nested], vec![lib]] {
-        let outer = tempfile::tempdir().unwrap();
-        std::fs::write(outer.path().join("Cargo.toml"), FOO_WORKSPACE).unwrap();
-        let top = outer.path().join("foo");
-        std::fs::create_dir(&top).unwrap();
-        let others = [("Cargo.toml", PACKAGE)];
-        let (files, findings, seeded) =
-            clippy_in(&top, &others, &changed, ("Cargo.toml", "foo/src/lib.rs"));
-        assert_eq!(seeded, [lib], "{changed:?}");
-        assert_eq!(findings, [placed(lib)], "{changed:?}");
-        assert_eq!(files, changed);
-    }
-}
-
-/// rustc prints a `#[path]` module's place as its attribute spells it, `.` and `..` included.
-#[test]
-fn a_warning_named_through_dot_components_is_placed_at_the_file_it_names() {
-    let others = [
-        ("Cargo.toml", FOO_WORKSPACE),
-        ("foo/Cargo.toml", PACKAGE),
-        ("foo/src/sub/mod.rs", ""),
-    ];
-    for name in [
-        "foo/src/./m.rs",
-        "./foo/src/m.rs",
-        "foo/src/sub/../m.rs",
-        "foo/src/sub/../../src/./m.rs",
-        "$TOP/foo/src/../src/m.rs",
-    ] {
-        let (files, findings, seeded) =
-            clippy_on(&others, &["foo/src/m.rs"], ("foo/Cargo.toml", name));
-        assert_eq!(seeded, ["foo/src/m.rs"], "{name}");
-        assert_eq!(findings, [placed("foo/src/m.rs")], "{name}");
-        assert_eq!(files, ["foo/src/m.rs"], "{name}");
-    }
-}
-
-/// Where the workspace is not known — here the package names it itself — a name two directories
-/// hold is no place, and neither file is vouched for; a third file of the package still is.
-#[test]
-fn a_warning_two_directories_could_hold_vouches_for_neither_file() {
-    let own = "[package]\nname = \"p\"\nworkspace = \"../..\"\n";
-    let others = [
-        ("Cargo.toml", "[workspace]\nmembers = [\"mid/p\"]\n"),
-        ("mid/Cargo.toml", "[workspace]\n"),
-        ("mid/p/Cargo.toml", own),
-    ];
-    let (lib, nested, third) = (
-        "mid/p/src/lib.rs",
-        "mid/p/mid/p/src/lib.rs",
-        "mid/p/src/a.rs",
-    );
-    let warn = ("mid/p/Cargo.toml", "mid/p/src/lib.rs");
-    let (files, findings, seeded) = clippy_on(&others, &[lib, nested, third], warn);
-    assert_eq!(seeded, Vec::<String>::new());
-    assert_eq!(files, [third]);
-    assert_eq!(findings, [unplaced(nested), unplaced(lib)]);
-
-    // Held by one directory alone, it is that file.
-    let (files, findings, seeded) = clippy_on(&others, &[lib, third], warn);
-    assert_eq!(seeded, [lib]);
-    assert_eq!(files, [lib, third]);
-    assert_eq!(findings, [placed(lib)]);
-}
-
-/// Two standalone packages, one inside the other: the inner's run names its file from the inner's
-/// own directory, where the outer has a file of the same name.
-#[test]
-fn a_nested_standalone_packages_warning_is_placed_in_that_package() {
-    let others = [("Cargo.toml", PACKAGE), ("in/Cargo.toml", PACKAGE)];
-    let (top, inner) = ("src/lib.rs", "in/src/lib.rs");
-    let (files, findings, seeded) =
-        clippy_on(&others, &[inner, top], ("in/Cargo.toml", "src/lib.rs"));
-    assert_eq!(seeded, [inner]);
-    assert_eq!(files, [inner, top]);
-    assert_eq!(findings, [placed(inner)]);
-}
-
-/// A warning no file on disk answers to, or cargo named no package of, could be in any of them; one
-/// at a file outside the checkout is in none.
-#[test]
-fn a_warning_that_cannot_be_placed_vouches_for_no_file() {
-    let others = [("Cargo.toml", FOO_WORKSPACE), ("foo/Cargo.toml", PACKAGE)];
-    let lib = "foo/src/lib.rs";
-    for (manifest, name, seeds) in [
-        ("foo/Cargo.toml", "src/gone.rs", 0),
-        ("foo/Cargo.toml", "<generated>", 0),
-        ("", "src/lib.rs", 1),
-    ] {
-        let (files, findings, seeded) = clippy_on(&others, &[lib], (manifest, name));
-        assert_eq!(seeded.len(), seeds, "{manifest:?} {name}");
-        assert_eq!(files, Vec::<String>::new(), "{manifest:?} {name}");
-        assert_eq!(findings, [unplaced(lib)], "{manifest:?} {name}");
-    }
-    let outside = "/rustc/0/library/core/src/lib.rs";
-    let (files, findings, seeded) = clippy_on(&others, &[lib], ("foo/Cargo.toml", outside));
-    assert_eq!((seeded.len(), findings.len()), (0, 0));
-    assert_eq!(files, [lib]);
-}
-
-/// Two standalone packages, `b` compiling a file of `a` through `#[path]`: what `b`'s run says of
-/// that file is kept beside `a`'s clean scan of it.
-#[test]
-fn a_warning_on_another_packages_file_is_kept_by_the_run_that_reported_it() {
-    let others = [("a/Cargo.toml", PACKAGE), ("b/Cargo.toml", PACKAGE)];
-    let (files, findings, _) = clippy_on(
-        &others,
-        &["a/src/x.rs", "b/src/lib.rs"],
-        ("b/Cargo.toml", "$TOP/b/src/../../a/src/x.rs"),
-    );
-    assert_eq!(files, ["a/src/x.rs", "b/src/lib.rs"]);
-    assert!(findings.contains(&placed("a/src/x.rs")), "{findings:?}");
 }
 
 /// The Nix gate's scans over changed `a.nix`, `statix` and `deadnix` running these scripts, and

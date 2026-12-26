@@ -2,7 +2,7 @@
 //! metadata --no-deps`), read as the gate reads paths — separators made one, git's `/` and a Windows
 //! cargo's `\` alike — and the JSON found past whatever a dev shell's `shellHook` printed.
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use serde_json::Value;
 
@@ -22,40 +22,6 @@ pub(in crate::gate) fn root_of(top: &Path, manifest: &str) -> Option<String> {
         .map(|d| d.join("Cargo.toml"))
         .find(|m| table(m).is_some_and(|t| t.contains_key("workspace")))?;
     Some(root.strip_prefix(top).ok()?.display().to_string())
-}
-
-/// The root of the workspace the package at the absolute `manifest` is in, found as cargo finds it:
-/// the nearest directory at or above the package's, past the checkout's top too, whose manifest
-/// declares `[workspace]` and does not exclude the package; the package's own where none does.
-/// `None` where that walk meets a manifest that is not TOML, or a package naming its workspace
-/// itself (`package.workspace`).
-pub(in crate::gate) fn workspace_dir(manifest: &Path) -> Option<PathBuf> {
-    let own = manifest.parent()?;
-    for dir in own.ancestors() {
-        let at = dir.join("Cargo.toml");
-        if !at.is_file() {
-            continue;
-        }
-        let t = table(&at)?;
-        if let Some(ws) = t.get("workspace") {
-            let lists = |key: &str| {
-                let of = ws.get(key).and_then(toml::Value::as_array);
-                of.into_iter()
-                    .flatten()
-                    .filter_map(toml::Value::as_str)
-                    .any(|p| manifest.starts_with(dir.join(p)))
-            };
-            if lists("members") || !lists("exclude") {
-                return Some(dir.to_owned());
-            }
-        } else if t
-            .get("package")
-            .is_some_and(|p| p.get("workspace").is_some())
-        {
-            return None;
-        }
-    }
-    Some(own.to_owned())
 }
 
 /// Whether `manifest` is a workspace's virtual root: a `[workspace]` with no `[package]`.

@@ -1,22 +1,18 @@
 //! clippy as the Rust gate runs it: one run per changed package with the project's own lint
 //! levels — a compile error or a lint the project denies is red, a warning on a line the change
 //! added a `clippy` seed — and the pedantic and nursery pass, whose warnings there are
-//! `clippy-pedantic` seeds; each diagnostic placed from the package it was reported in, and one that
-//! could be at two files at neither, so no scan vouches for them. A run may report on another
-//! package's file, so a due one that did not finish clean leaves its pass's name on the track
-//! ([`super::Track::unfinished`]), and none of that pass's scans retires a finding.
+//! `clippy-pedantic` seeds; each diagnostic placed from the package it was reported in.
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
-use craft_store::git::lexical;
 use serde_json::Value;
 
+use super::Status;
 use super::cause::cargo_why;
 use super::check::{Acc, Cx, Over, Seed};
 use super::devshell::Shell;
 use super::lock::Lockfiles;
-use super::whole_rust::meta::{relative, same, slashed, workspace_dir};
-use super::{Status, ToolDiag, ToolScan};
+use super::whole_rust::meta::relative;
 
 /// What one clippy run lints: a manifest, repository-relative, and the packages of its workspace
 /// it names (`-p`, each), or its whole workspace (`--workspace`); naming none, the manifest's own
@@ -106,64 +102,21 @@ fn diags(out: &str) -> Vec<Diag> {
         .collect()
 }
 
-/// Where a diagnostic is.
-enum Place<'a> {
-    /// At this changed file.
-    Changed(&'a str),
-    /// At a file the change did not touch.
-    Elsewhere,
-    /// Nobody can say: at any of these changed files.
-    Unsure(Vec<&'a str>),
+/// The changed file a diagnostic is at. rustc names it from the workspace root, the package's
+/// directory or one above it, so each is tried from the package up to the top; without a package
+/// named, the path as a changed file's own or its tail.
+fn place<'a>(cx: &'a Cx<'_>, d: &Diag) -> Option<&'a str> {
+    let package = Path::new(&d.manifest)
+        .parent()
+        .filter(|_| !d.manifest.is_empty());
+    let mut roots = package
+        .into_iter()
+        .flat_map(Path::ancestors)
+        .take_while(|a| a.starts_with(cx.top));
+    roots
+        .find_map(|root| cx.exact(&root.join(&d.file)))
+        .or_else(|| cx.changed(&d.file))
 }
-
-/// The place of a diagnostic that may be at any of the changed files.
-fn anywhere<'a>(cx: &'a Cx<'_>) -> Place<'a> {
-    Place::Unsure(cx.files.iter().map(String::as_str).collect())
-}
-
-/// Where `d`, printed by the run on `package`, is. cargo runs rustc in the root of the run's
-/// workspace, so `d.file` is named from there, or absolutely for a package outside it: the file is
-/// looked for, by its exact path with `.` and `..` resolved (rustc leaves them in the place of a
-/// `#[path]` module), in the directory of the package `d` was reported in and each above it, past
-/// the checkout's top too. A name several of them hold is the one in the workspace's root, known
-/// when the run's package and `d`'s have the same ([`workspace_dir`]), and otherwise
-/// [`Place::Unsure`], as is a relative name none holds. With no package named, [`Cx::changed`] by
-/// the path's tail.
-fn place<'a>(cx: &'a Cx<'_>, package: &Package, d: &Diag) -> Place<'a> {
-    if d.manifest.is_empty() {
-        return cx.changed(&d.file).map_or(Place::Elsewhere, Place::Changed);
-    }
-    let manifest = cx.top.join(slashed(&d.manifest));
-    let file = slashed(&d.file);
-    let mut held: Vec<PathBuf> = manifest
-        .ancestors()
-        .skip(1)
-        .map(|a| lexical(&a.join(&file)))
-        .filter(|p| p.is_file())
-        .collect();
-    held.dedup();
-    if let [_, _, ..] = held.as_slice()
-        && let Some(root) = workspace_dir(&manifest)
-        && workspace_dir(&cx.top.join(slashed(&package.manifest))).as_ref() == Some(&root)
-        && let at = lexical(&root.join(&file))
-        && held.contains(&at)
-    {
-        held = vec![at];
-    }
-    let changed = |p: &PathBuf| cx.exact_changed(&p.to_string_lossy());
-    match held.as_slice() {
-        [] if Path::new(&file).is_absolute() => Place::Elsewhere,
-        [] => anywhere(cx),
-        [one] => changed(one).map_or(Place::Elsewhere, Place::Changed),
-        several => Place::Unsure(several.iter().filter_map(changed).collect()),
-    }
-}
-
-/// What the gate's own clippy run is named as a tool, in its seeds and its scans.
-pub(super) const PLAIN_PASS: &str = "clippy";
-
-/// What the pedantic and nursery pass is named as a tool.
-pub(super) const PEDANTIC_PASS: &str = "clippy-pedantic";
 
 /// The extra lint levels of the pedantic pass.
 const PEDANTIC: [&str; 5] = ["--", "-W", "clippy::pedantic", "-W", "clippy::nursery"];
@@ -233,11 +186,13 @@ fn clippy(
         return Err(NoClippy::Unbuilt);
     }
     let all = diags(&out);
-    let tool = if pedantic { PEDANTIC_PASS } else { PLAIN_PASS };
+    let tool = if pedantic {
+        "clippy-pedantic"
+    } else {
+        "clippy"
+    };
     for d in all.iter().filter(|d| d.level == "warning") {
-        if let Place::Changed(file) = place(cx, package, d)
-            && cx.lines.touches(file, d.line)
-        {
+        if let Some(file) = place(cx, d).filter(|f| cx.lines.touches(f, d.line)) {
             acc.seed(
                 cx,
                 &Seed {
@@ -255,82 +210,13 @@ fn clippy(
     Ok((ok, all, err, label))
 }
 
-/// The changed `.rs` files in `cx.files` held by `package`: those whose nearest `Cargo.toml`
-/// matches one of `package.selects`.
-fn package_files(cx: &Cx<'_>, package: &Package) -> Vec<String> {
-    cx.files
-        .iter()
-        .filter(|f| f.ends_with(".rs"))
-        .filter(|f| {
-            super::rust::file_manifest(cx.top, f)
-                .is_some_and(|m| package.selects.iter().any(|s| same(s, &m)))
-        })
-        .cloned()
-        .collect()
-}
-
-/// Records what a clippy run that finished clean scanned: `package`'s changed `.rs` files, and
-/// every raw warning on a changed file before `cx.lines.touches` line filtering, one of another
-/// package's too. A file a warning may be at but could not be placed in is not vouched for: it is
-/// left out of the scan's files, and carries an unnamed diagnostic, which no other run's clean scan
-/// of it outweighs.
-fn record_scan(cx: &Cx<'_>, acc: &mut Acc, package: &Package, tool: &str, all: &[Diag]) {
-    let mut files = package_files(cx, package);
-    let mut findings = Vec::new();
-    let mut keep = |file: &str, code: &str, message: &str| {
-        let diag = ToolDiag {
-            file: file.to_owned(),
-            rule: crate::tool::rule_key_of(code),
-            title: crate::tool::title_key_of(message),
-        };
-        if !findings.contains(&diag) {
-            findings.push(diag);
-        }
-    };
-    for d in all.iter().filter(|d| d.level == "warning") {
-        // With no package named, a file its path is the tail of may not be the one meant.
-        let at = if d.manifest.is_empty() {
-            anywhere(cx)
-        } else {
-            place(cx, package, d)
-        };
-        match at {
-            Place::Elsewhere => {}
-            Place::Changed(file) => keep(file, &d.code, &d.message),
-            Place::Unsure(may) => {
-                files.retain(|f| !may.contains(&f.as_str()));
-                for f in may {
-                    keep(f, "", "");
-                }
-            }
-        }
-    }
-    if files.is_empty() && findings.is_empty() {
-        return;
-    }
-    acc.tool_scans.push(ToolScan {
-        tool: tool.to_owned(),
-        files,
-        findings,
-    });
-}
-
 /// The pedantic and nursery pass on `package` in `shell`, its warnings seeds: whether it ran.
-/// Records a `ToolScan` when it exited cleanly, and otherwise, run or not, leaves the pass
-/// unfinished.
 pub(super) fn pedantic(cx: &Cx<'_>, acc: &mut Acc, package: &Package, shell: Shell) -> bool {
-    let ran = clippy(cx, acc, (package, shell), true);
-    if let Ok((true, all, _, _)) = &ran {
-        record_scan(cx, acc, package, PEDANTIC_PASS, all);
-    } else {
-        acc.left_unfinished(PEDANTIC_PASS);
-    }
-    ran.is_ok()
+    clippy(cx, acc, (package, shell), true).is_ok()
 }
 
 /// The gate's clippy run on `package` in `shell`: red on a compile error or a lint the project
-/// denies, its warnings seeds. Records a `ToolScan` only when it passes; any other outcome is for
-/// the caller to leave unfinished.
+/// denies, its warnings seeds.
 pub(super) fn gate_check(cx: &Cx<'_>, acc: &mut Acc, package: &Package, shell: Shell) -> Status {
     let manifest = &package.manifest;
     let (ok, all, err, label) = match clippy(cx, acc, (package, shell), false) {
@@ -390,7 +276,6 @@ pub(super) fn gate_check(cx: &Cx<'_>, acc: &mut Acc, package: &Package, shell: S
         }
         return Status::Unknown;
     }
-    record_scan(cx, acc, package, PLAIN_PASS, &all);
     acc.parts.push(format!("{label}: pass"));
     Status::Pass
 }

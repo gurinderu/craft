@@ -88,9 +88,9 @@ pub(super) fn route_covers(host: &Value, finding: &Value) -> bool {
         })
 }
 
-/// Records `f` on `p`'s rationale, and by [`clear::OWN_REPEATS`] whether every finding recorded
-/// there so far is `p`'s own diagnostic reported again by its tool, which the site's text alone does
-/// not say: one of the same tool and rule standing for nothing else, or, neither naming a rule,
+/// Records `f` on `p`'s rationale, and by [`clear::OWN_REPEATS`], the number of sites it then
+/// carries, that every finding recorded there so far is `p`'s own diagnostic reported again by its
+/// tool, which the site's text alone does not say: one of the same tool and rule standing for nothing else, or, neither naming a rule,
 /// under the same title, as [`crate::tool::distinct`] then holds of any `f` repeating `p`.
 fn record(p: &mut PriorFinding, f: &Value) {
     let host = p.row.finding();
@@ -101,9 +101,10 @@ fn record(p: &mut PriorFinding, f: &Value) {
         && crate::tool::rule_key(&host) == crate::tool::rule_key(f);
     p.row.why = absorbed::absorb_into(&p.row.why, f);
     if own {
+        let count = clear::absorbed_count(&p.row.why);
         p.row
             .kept
-            .insert(clear::OWN_REPEATS.into(), Value::Bool(true));
+            .insert(clear::OWN_REPEATS.into(), Value::from(count));
     } else {
         p.row.kept.remove(clear::OWN_REPEATS);
     }

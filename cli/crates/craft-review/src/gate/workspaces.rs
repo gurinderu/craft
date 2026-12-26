@@ -8,7 +8,7 @@
 //! one whose members cargo could not list keeps a run per package, named. At most [`RUNS_MAX`] runs lint a change; the packages of the rest are named and leave the track unknown.
 
 use super::check::{Acc, Cx};
-use super::clippy::{PEDANTIC_PASS, PLAIN_PASS, Package};
+use super::clippy::Package;
 use super::devshell::Shell;
 use super::whole_rust::meta::{same, virtual_root};
 use super::whole_rust::unlinted::{held_by, named};
@@ -57,7 +57,7 @@ pub(super) fn by_workspace(
 }
 
 /// Keeps the first [`RUNS_MAX`] of a change's `runs`, naming the packages of the rest, which it
-/// returns: no lint run covers them, so both clippy passes are left unfinished.
+/// returns: no lint run covers them.
 pub(super) fn capped(acc: &mut Acc, runs: &mut Vec<Package>) -> Vec<String> {
     let Some(cut) = runs.get(RUNS_MAX..) else {
         return Vec::new();
@@ -72,8 +72,6 @@ pub(super) fn capped(acc: &mut Acc, runs: &mut Vec<Package>) -> Vec<String> {
         total - rest.len(),
         rest.join(", ")
     ));
-    acc.left_unfinished(PLAIN_PASS);
-    acc.left_unfinished(PEDANTIC_PASS);
     runs.truncate(RUNS_MAX);
     rest
 }

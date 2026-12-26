@@ -46,6 +46,29 @@ impl Cx<'_> {
         }
     }
 
+    /// The changed file a tool's path names: the same path, or one ending in it (a tool reporting
+    /// from a workspace below the top level), or the same absolute path; `None` for another file.
+    pub(super) fn changed(&self, path: &str) -> Option<&str> {
+        let top = self.top.display().to_string();
+        let rel = path
+            .strip_prefix(&top)
+            .map_or(path, |p| p.trim_start_matches('/'));
+        let rel = rel.strip_prefix("./").unwrap_or(rel);
+        self.files
+            .iter()
+            .find(|f| *f == rel || f.ends_with(&format!("/{rel}")))
+            .map(String::as_str)
+    }
+
+    /// The changed file at the absolute `path`, `None` for another file.
+    pub(super) fn exact(&self, path: &Path) -> Option<&str> {
+        let rel = path.strip_prefix(self.top).ok()?;
+        self.files
+            .iter()
+            .find(|f| Path::new(f) == rel)
+            .map(String::as_str)
+    }
+
     /// Normalizes a tool-reported path to a `/`-separated repo-relative string: replaces `\` with
     /// `/`, strips `self.top` when absolute, and strips a leading `./`.
     fn normalize_rel(&self, path: &str) -> String {
@@ -67,18 +90,6 @@ impl Cx<'_> {
             .iter()
             .find(|f| f.as_str() == rel)
             .map(String::as_str)
-    }
-
-    /// The changed file a tool's path names: exact match first, then one ending in `/{rel}` (a
-    /// tool reporting from a workspace below the top level); `None` for another file.
-    pub(super) fn changed(&self, path: &str) -> Option<&str> {
-        self.exact_changed(path).or_else(|| {
-            let rel = self.normalize_rel(path);
-            self.files
-                .iter()
-                .find(|f| f.ends_with(&format!("/{rel}")))
-                .map(String::as_str)
-        })
     }
 
     /// The changed files of this profile that end in `suffix` and are still on disk.
@@ -133,8 +144,6 @@ pub(super) struct Acc {
     pub linted: Vec<String>,
     /// Clean deterministic tool scans over repo-relative files with raw pre-line-filter diagnostics.
     pub tool_scans: Vec<ToolScan>,
-    /// The clippy passes a due run of which did not finish clean ([`super::Track::unfinished`]).
-    pub unfinished: Vec<String>,
 }
 
 impl Acc {
@@ -275,13 +284,6 @@ impl Acc {
         self.tool_scans.extend(beside.tool_scans);
     }
 
-    /// Keeps that a due run of `tool` did not finish clean ([`Self::unfinished`]).
-    pub(super) fn left_unfinished(&mut self, tool: &str) {
-        if !self.unfinished.iter().any(|t| t == tool) {
-            self.unfinished.push(tool.to_owned());
-        }
-    }
-
     /// The track it came to and its seeds.
     pub(super) fn into_track(self, profile: &str) -> (Track, Vec<Value>) {
         let track = Track {
@@ -296,7 +298,6 @@ impl Acc {
             seeds: self.seeds.len(),
             dev_shell: self.dev_shell,
             tool_scans: self.tool_scans,
-            unfinished: self.unfinished,
         };
         (track, self.seeds)
     }
