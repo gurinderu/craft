@@ -101,6 +101,9 @@ pub(crate) mod tests;
 mod tool_scan_tests;
 #[cfg(test)]
 pub(crate) mod unanswered_tests;
+#[cfg(test)]
+#[cfg(unix)]
+mod unfinished_tests;
 pub mod unknown;
 #[cfg(test)]
 #[cfg(unix)]
@@ -245,6 +248,14 @@ pub struct Track {
     /// and `gate-result.json`, deserializing to empty (fail-closed: retires nothing).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub tool_scans: Vec<ToolScan>,
+    /// The tools of `tool_scans` a run of which was due on this profile's change and did not finish
+    /// clean, or did not start: such a run may be the one that reports on a file another run
+    /// scanned, so none of the tool's scans vouches for its file. clippy's two passes alone, the
+    /// only tools run more than once over files each other's runs may report on; a whole scope's
+    /// gate, by which nothing is retired, does not name the packages it gives no run here. Absent
+    /// in older states, which hold no scan to retire by.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub unfinished: Vec<String>,
 }
 
 /// A run's gate: each profile's that has one, in the tracks' order. Optional, so a state written

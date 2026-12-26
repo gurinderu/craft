@@ -133,6 +133,8 @@ pub(super) struct Acc {
     pub linted: Vec<String>,
     /// Clean deterministic tool scans over repo-relative files with raw pre-line-filter diagnostics.
     pub tool_scans: Vec<ToolScan>,
+    /// The clippy passes a due run of which did not finish clean ([`super::Track::unfinished`]).
+    pub unfinished: Vec<String>,
 }
 
 impl Acc {
@@ -273,6 +275,13 @@ impl Acc {
         self.tool_scans.extend(beside.tool_scans);
     }
 
+    /// Keeps that a due run of `tool` did not finish clean ([`Self::unfinished`]).
+    pub(super) fn left_unfinished(&mut self, tool: &str) {
+        if !self.unfinished.iter().any(|t| t == tool) {
+            self.unfinished.push(tool.to_owned());
+        }
+    }
+
     /// The track it came to and its seeds.
     pub(super) fn into_track(self, profile: &str) -> (Track, Vec<Value>) {
         let track = Track {
@@ -287,6 +296,7 @@ impl Acc {
             seeds: self.seeds.len(),
             dev_shell: self.dev_shell,
             tool_scans: self.tool_scans,
+            unfinished: self.unfinished,
         };
         (track, self.seeds)
     }

@@ -11,10 +11,12 @@
 //! unverified`.
 //!
 //! A deterministic gate tool's prior is retired on any re-review, delta or whole, once that tool
-//! scanned its file cleanly to completion and reports the finding no more. The tool judges the one
-//! diagnostic the row names, so a row that also stands for another finding — merged into it by the
-//! dedup, or absorbed into it by a later round — is never retired this way; its own diagnostic
-//! absorbed again is no other finding.
+//! scanned its file cleanly to completion and reports the finding no more. A clippy run on one
+//! package may report on another's file, so every run of the tool due in the round must have
+//! finished clean, whatever package it was of ([`crate::gate::Track::unfinished`]). The tool judges
+//! the one diagnostic the row names, so a row that also stands for another finding — merged into it
+//! by the dedup, or absorbed into it by a later round — is never retired this way; its own
+//! diagnostic absorbed again is no other finding.
 //!
 //! Runs inside `phases/memory.rs:settle` right after [`super::absorb_tracked`] and before memory
 //! decisions/rules apply, so stale unverified priors are retired rather than wedged into
@@ -70,9 +72,9 @@ fn diag_matches_prior(diag: &ToolDiag, prior_rule: &str, prior_title: &str) -> b
     }
 }
 
-/// Whether `tool_name` recorded at least one clean `ToolScan` covering `file` in `run.gate.tracks`
-/// and none of its scans, over whatever files, reported a raw diagnostic matching
-/// `(prior_rule, prior_title)` on `file`.
+/// Whether `tool_name` recorded at least one clean `ToolScan` covering `file` in `run.gate.tracks`,
+/// left no due run unfinished, over whatever files, and none of its scans, over whatever files
+/// too, reported a raw diagnostic matching `(prior_rule, prior_title)` on `file`.
 fn tool_scanned_cleanly_without(
     run: &RunState,
     tool_name: &str,
@@ -87,7 +89,9 @@ fn tool_scanned_cleanly_without(
             .flat_map(|t| &t.tool_scans)
             .filter(|s| s.tool == tool_name)
     };
-    scans().any(|s| s.files.iter().any(|f| f == file))
+    let mut unfinished = run.gate.tracks.iter().flat_map(|t| &t.unfinished);
+    !unfinished.any(|t| t == tool_name)
+        && scans().any(|s| s.files.iter().any(|f| f == file))
         && !scans()
             .flat_map(|s| &s.findings)
             .any(|d| d.file == file && diag_matches_prior(d, prior_rule, prior_title))
@@ -151,8 +155,8 @@ pub(super) fn stands_for_more(row: &LedgerRow) -> bool {
 
 /// Whether `p` in `run.chain` is a `Fate::Unverified` prior of one deterministic gate tool,
 /// standing for its own finding alone ([`stands_for_more`]), whose tool scanned `file` cleanly to
-/// completion without reporting a matching raw diagnostic (valid on both `ReScope::Fixes` and
-/// `ReScope::Rescan`).
+/// completion, with no due run of it unfinished, without reporting a matching raw diagnostic (valid
+/// on both `ReScope::Fixes` and `ReScope::Rescan`).
 fn clearable_by_tool(run: &RunState, p: &PriorFinding, tracked: &Tracked) -> bool {
     if p.fate != Fate::Unverified || p.row.author_set_aside() || stands_for_more(&p.row) {
         return false;
@@ -187,9 +191,10 @@ fn clearable_by_tool(run: &RunState, p: &PriorFinding, tracked: &Tracked) -> boo
 /// - LLM-lens priors: strictly on a whole-branch rescan (`ReScope::Rescan`) when every originating
 ///   lens ran cleanly and unnarrowed over its file without re-reporting it.
 /// - Pure single-tool deterministic gate priors: on both `ReScope::Fixes` and `ReScope::Rescan`
-///   when the originating deterministic gate tool scanned its file cleanly to completion and
-///   reported no matching raw diagnostic (captured before line filtering). A row another finding was
-///   merged or absorbed into stays: its own diagnostic gone says nothing of the other's.
+///   when the originating deterministic gate tool scanned its file cleanly to completion, left no
+///   due run unfinished and reported no matching raw diagnostic (captured before line filtering).
+///   A row another finding was merged or absorbed into stays: its own diagnostic gone says nothing
+///   of the other's.
 ///
 /// Does nothing when required work failed (`!run.not_run.is_empty()`) or when started below the
 /// repository's top (`!run.context.top.is_empty()`), since a prior row's relative path may name

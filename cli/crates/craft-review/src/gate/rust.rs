@@ -13,7 +13,7 @@ use std::path::Path;
 use super::Status;
 use super::check::{Acc, Cx, Over};
 use super::ci;
-use super::clippy::{Package, gate_check, pedantic};
+use super::clippy::{PEDANTIC_PASS, PLAIN_PASS, Package, gate_check, pedantic};
 use super::devshell::{Shell, shell};
 use super::semgrep::semgrep;
 use super::whole_rust;
@@ -91,12 +91,15 @@ fn checks(cx: &Cx<'_>, acc: &mut Acc) -> Vec<String> {
         // No build ran: CI may stand for it when the dev shell itself could not build, never on
         // timeout, spent budget, or cancellation.
         acc.unbuilt = unbuilt;
+        acc.left_unfinished(PLAIN_PASS);
         acc.check(Status::Unknown);
     } else {
         for m in &manifests {
             let s = gate_check(cx, acc, m, shell);
             if s == Status::Pass {
                 acc.linted.extend(m.selects.iter().cloned());
+            } else {
+                acc.left_unfinished(PLAIN_PASS);
             }
             acc.check(s);
         }
@@ -113,6 +116,8 @@ fn checks(cx: &Cx<'_>, acc: &mut Acc) -> Vec<String> {
             "the pedantic and nursery pass (`-- -W clippy::pedantic -W clippy::nursery`) on {ran} package(s): {} seed(s)",
             acc.seeds.len() - before
         ));
+    } else if !manifests.is_empty() {
+        acc.left_unfinished(PEDANTIC_PASS);
     }
     // A package of a whole scope no clippy run linted to its end leaves no pass, and is named.
     if cx.over != Over::Change && acc.status != Some(Status::Fail) {

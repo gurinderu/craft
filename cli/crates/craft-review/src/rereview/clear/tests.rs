@@ -1795,3 +1795,34 @@ fn a_clippy_row_retires_only_when_the_pedantic_pass_is_clean_of_it_too() {
         assert_eq!(run.chain.priors[0].fate, fate, "{scans:?}");
     }
 }
+
+/// Each pass's name on any track refuses the rows its scans would retire; another tool's does not.
+#[test]
+fn a_tool_with_an_unfinished_run_retires_none_of_its_rows() {
+    for (unfinished, clippy, pedantic) in [
+        ("clippy", Fate::Unverified, Fate::Cleared),
+        ("clippy-pedantic", Fate::Unverified, Fate::Unverified),
+        ("semgrep", Fate::Cleared, Fate::Cleared),
+    ] {
+        let priors = ["clippy", "clippy-pedantic"]
+            .map(|t| tool_prior("src/lib.rs", 10, t, "clippy::a", "msg"))
+            .to_vec();
+        let mut run = run_with(priors, vec![]);
+        run.context.re_review = ReScope::Fixes;
+        run.gate = gate_with_scans(
+            "rust",
+            vec![crate::gate::ToolScan {
+                tool: "clippy".into(),
+                files: vec!["src/lib.rs".into()],
+                findings: vec![],
+            }],
+        );
+        run.gate.tracks.push(crate::gate::Track {
+            unfinished: vec![unfinished.into()],
+            ..crate::gate::Track::default()
+        });
+        clear_unverified(&mut run, &Profile::all().unwrap(), &Tracked::default());
+        let fates: Vec<Fate> = run.chain.priors.iter().map(|p| p.fate).collect();
+        assert_eq!(fates, [clippy, pedantic], "{unfinished}");
+    }
+}

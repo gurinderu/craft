@@ -2,7 +2,9 @@
 //! levels — a compile error or a lint the project denies is red, a warning on a line the change
 //! added a `clippy` seed — and the pedantic and nursery pass, whose warnings there are
 //! `clippy-pedantic` seeds; each diagnostic placed from the package it was reported in, and one that
-//! could be at two files at neither, so no scan vouches for them.
+//! could be at two files at neither, so no scan vouches for them. A run may report on another
+//! package's file, so a due one that did not finish clean leaves its pass's name on the track
+//! ([`super::Track::unfinished`]), and none of that pass's scans retires a finding.
 
 use std::path::{Path, PathBuf};
 
@@ -157,6 +159,12 @@ fn place<'a>(cx: &'a Cx<'_>, package: &Package, d: &Diag) -> Place<'a> {
     }
 }
 
+/// What the gate's own clippy run is named as a tool, in its seeds and its scans.
+pub(super) const PLAIN_PASS: &str = "clippy";
+
+/// What the pedantic and nursery pass is named as a tool.
+pub(super) const PEDANTIC_PASS: &str = "clippy-pedantic";
+
 /// The extra lint levels of the pedantic pass.
 const PEDANTIC: [&str; 5] = ["--", "-W", "clippy::pedantic", "-W", "clippy::nursery"];
 
@@ -225,11 +233,7 @@ fn clippy(
         return Err(NoClippy::Unbuilt);
     }
     let all = diags(&out);
-    let tool = if pedantic {
-        "clippy-pedantic"
-    } else {
-        "clippy"
-    };
+    let tool = if pedantic { PEDANTIC_PASS } else { PLAIN_PASS };
     for d in all.iter().filter(|d| d.level == "warning") {
         if let Place::Changed(file) = place(cx, package, d)
             && cx.lines.touches(file, d.line)
@@ -265,10 +269,11 @@ fn package_files(cx: &Cx<'_>, package: &Package) -> Vec<String> {
         .collect()
 }
 
-/// Records a clean clippy scan of `package`'s changed `.rs` files, capturing every raw warning on a
-/// changed file before `cx.lines.touches` line filtering, one of another package's too. A file a
-/// warning may be at but could not be placed in is not vouched for: it is left out of the scan's
-/// files, and carries an unnamed diagnostic, which no other run's clean scan of it outweighs.
+/// Records what a clippy run that finished clean scanned: `package`'s changed `.rs` files, and
+/// every raw warning on a changed file before `cx.lines.touches` line filtering, one of another
+/// package's too. A file a warning may be at but could not be placed in is not vouched for: it is
+/// left out of the scan's files, and carries an unnamed diagnostic, which no other run's clean scan
+/// of it outweighs.
 fn record_scan(cx: &Cx<'_>, acc: &mut Acc, package: &Package, tool: &str, all: &[Diag]) {
     let mut files = package_files(cx, package);
     let mut findings = Vec::new();
@@ -311,21 +316,21 @@ fn record_scan(cx: &Cx<'_>, acc: &mut Acc, package: &Package, tool: &str, all: &
 }
 
 /// The pedantic and nursery pass on `package` in `shell`, its warnings seeds: whether it ran.
-/// Records a `ToolScan` only when the pass exited cleanly (`ok`).
+/// Records a `ToolScan` when it exited cleanly, and otherwise, run or not, leaves the pass
+/// unfinished.
 pub(super) fn pedantic(cx: &Cx<'_>, acc: &mut Acc, package: &Package, shell: Shell) -> bool {
-    match clippy(cx, acc, (package, shell), true) {
-        Ok((ok, all, _, _)) => {
-            if ok {
-                record_scan(cx, acc, package, "clippy-pedantic", &all);
-            }
-            true
-        }
-        Err(_) => false,
+    let ran = clippy(cx, acc, (package, shell), true);
+    if let Ok((true, all, _, _)) = &ran {
+        record_scan(cx, acc, package, PEDANTIC_PASS, all);
+    } else {
+        acc.left_unfinished(PEDANTIC_PASS);
     }
+    ran.is_ok()
 }
 
 /// The gate's clippy run on `package` in `shell`: red on a compile error or a lint the project
-/// denies, its warnings seeds.
+/// denies, its warnings seeds. Records a `ToolScan` only when it passes; any other outcome is for
+/// the caller to leave unfinished.
 pub(super) fn gate_check(cx: &Cx<'_>, acc: &mut Acc, package: &Package, shell: Shell) -> Status {
     let manifest = &package.manifest;
     let (ok, all, err, label) = match clippy(cx, acc, (package, shell), false) {
@@ -385,7 +390,7 @@ pub(super) fn gate_check(cx: &Cx<'_>, acc: &mut Acc, package: &Package, shell: S
         }
         return Status::Unknown;
     }
-    record_scan(cx, acc, package, "clippy", &all);
+    record_scan(cx, acc, package, PLAIN_PASS, &all);
     acc.parts.push(format!("{label}: pass"));
     Status::Pass
 }
