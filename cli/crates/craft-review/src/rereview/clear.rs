@@ -10,6 +10,11 @@
 //! `open` nor written as a fake verified `closed` tombstone) and no longer printed as `Carried
 //! unverified`.
 //!
+//! A deterministic gate tool's prior is retired on any re-review, delta or whole, once that tool
+//! scanned its file cleanly to completion and reports the finding no more. The tool judges the one
+//! diagnostic the row names, so a row that also stands for another finding — merged into it by the
+//! dedup, or absorbed into it by a later round — is never retired this way.
+//!
 //! Runs inside `phases/memory.rs:settle` right after [`super::absorb_tracked`] and before memory
 //! decisions/rules apply, so stale unverified priors are retired rather than wedged into
 //! `Fate::SetAside`. If the run later turns `INCOMPLETE` or stops on a limit, [`restore_cleared`]
@@ -18,6 +23,7 @@
 use serde_json::Value;
 
 use super::{Chain, Fate, PriorFinding, Tracked};
+use crate::absorbed;
 use crate::anchor;
 use crate::gate::ToolDiag;
 use crate::profile::Profile;
@@ -63,8 +69,8 @@ fn diag_matches_prior(diag: &ToolDiag, prior_rule: &str, prior_title: &str) -> b
 }
 
 /// Whether `tool_name` recorded at least one clean `ToolScan` covering `file` in `run.gate.tracks`
-/// and none of those scans reported a raw diagnostic matching `(prior_rule, prior_title)` on
-/// `file`.
+/// and none of its scans, over whatever files, reported a raw diagnostic matching
+/// `(prior_rule, prior_title)` on `file`.
 fn tool_scanned_cleanly_without(
     run: &RunState,
     tool_name: &str,
@@ -72,19 +78,17 @@ fn tool_scanned_cleanly_without(
     prior_rule: &str,
     prior_title: &str,
 ) -> bool {
-    let mut scans = run
-        .gate
-        .tracks
-        .iter()
-        .flat_map(|t| &t.tool_scans)
-        .filter(|s| s.tool == tool_name && s.files.iter().any(|f| f == file))
-        .peekable();
-    scans.peek().is_some()
-        && scans.all(|s| {
-            !s.findings
-                .iter()
-                .any(|d| d.file == file && diag_matches_prior(d, prior_rule, prior_title))
-        })
+    let scans = || {
+        run.gate
+            .tracks
+            .iter()
+            .flat_map(|t| &t.tool_scans)
+            .filter(|s| s.tool == tool_name)
+    };
+    scans().any(|s| s.files.iter().any(|f| f == file))
+        && !scans()
+            .flat_map(|s| &s.findings)
+            .any(|d| d.file == file && diag_matches_prior(d, prior_rule, prior_title))
 }
 
 /// Whether `p` in `run.chain` is a stale unverified LLM-lens prior that may be cleared on a
@@ -126,17 +130,25 @@ fn clearable_by_lens(
             .all(|lens| lens_read_cleanly(run, profiles, lens, &file))
 }
 
-/// Whether `p` in `run.chain` is an unmerged pure single-tool deterministic gate
-/// `Fate::Unverified` prior whose originating tool scanned `file` cleanly to completion without
-/// reporting a matching raw diagnostic (valid on both `ReScope::Fixes` and `ReScope::Rescan`).
-/// Merged priors (multi-tool or same-tool via `dedup::merge`) fail closed because `dedup::merge`
-/// keeps only the winning member's `(toolRule, title)`.
-fn clearable_by_tool(run: &RunState, p: &PriorFinding, tracked: &Tracked) -> bool {
-    if p.fate != Fate::Unverified
-        || p.row.author_set_aside()
-        || p.row.sources.is_some()
+/// Whether `p`'s row stands for more findings than its own `(toolRule, title)` names: duplicates
+/// `dedup::merge` folded into it, of which it keeps the winning member's, or findings of a later
+/// round [`super::absorb_tracked`] absorbed into it, kept only as a `file:line: title` in its
+/// `why`, the ones past the first few as a count. An absorbed site under the row's own title counts
+/// too: it may be a merge itself, which the site does not say.
+fn stands_for_more(p: &PriorFinding) -> bool {
+    let (sites, more) = absorbed::sites(&p.row.why);
+    p.row.sources.is_some()
         || p.row.why.contains(crate::dedup::MERGED_BY)
-    {
+        || !sites.is_empty()
+        || more > 0
+}
+
+/// Whether `p` in `run.chain` is a `Fate::Unverified` prior of one deterministic gate tool,
+/// standing for its own finding alone ([`stands_for_more`]), whose tool scanned `file` cleanly to
+/// completion without reporting a matching raw diagnostic (valid on both `ReScope::Fixes` and
+/// `ReScope::Rescan`).
+fn clearable_by_tool(run: &RunState, p: &PriorFinding, tracked: &Tracked) -> bool {
+    if p.fate != Fate::Unverified || p.row.author_set_aside() || stands_for_more(p) {
         return false;
     }
     let finding = p.row.finding();
@@ -166,8 +178,8 @@ fn clearable_by_tool(run: &RunState, p: &PriorFinding, tracked: &Tracked) -> boo
 ///   lens ran cleanly and unnarrowed over its file without re-reporting it.
 /// - Pure single-tool deterministic gate priors: on both `ReScope::Fixes` and `ReScope::Rescan`
 ///   when the originating deterministic gate tool scanned its file cleanly to completion and
-///   reported no matching raw diagnostic (captured before line filtering). Merged priors
-///   (multi-tool or same-tool) fail closed.
+///   reported no matching raw diagnostic (captured before line filtering). A row another finding was
+///   merged or absorbed into stays: its own diagnostic gone says nothing of the other's.
 ///
 /// Does nothing when required work failed (`!run.not_run.is_empty()`) or when started below the
 /// repository's top (`!run.context.top.is_empty()`), since a prior row's relative path may name

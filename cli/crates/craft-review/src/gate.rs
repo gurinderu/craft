@@ -199,9 +199,10 @@ pub struct ToolDiag {
     pub title: String,
 }
 
-/// A deterministic gate tool's clean scan of `files`, carrying every raw diagnostic it reported on
-/// those files before line filtering. Recorded only when the tool ran cleanly to completion on
-/// those files.
+/// One run of a deterministic gate tool: the `files` it scanned cleanly to completion, and every raw
+/// diagnostic it reported on a changed file before line filtering — of `files` or not, since a
+/// package's run may report on another package's file. One with neither rule nor title is a
+/// diagnostic the gate could not place, which may be at that file.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ToolScan {

@@ -1,7 +1,10 @@
 //! clippy as the Rust gate runs it: one run per changed package with the project's own lint
 //! levels — a compile error or a lint the project denies is red, a warning on a line the change
 //! added a `clippy` seed — and the pedantic and nursery pass, whose warnings there are
-//! `clippy-pedantic` seeds; each diagnostic placed from the package it was reported in.
+//! `clippy-pedantic` seeds; each diagnostic placed from the package it was reported in, and one that could be at two
+//! files at neither, so no scan vouches for them.
+
+use std::path::{Component, Path, PathBuf};
 
 use serde_json::Value;
 
@@ -9,7 +12,7 @@ use super::cause::cargo_why;
 use super::check::{Acc, Cx, Over, Seed};
 use super::devshell::Shell;
 use super::lock::Lockfiles;
-use super::whole_rust::meta::{relative, same, slashed};
+use super::whole_rust::meta::{relative, same, slashed, workspace_dir};
 use super::{Status, ToolDiag, ToolScan};
 
 /// What one clippy run lints: a manifest, repository-relative, and the packages of its workspace
@@ -100,30 +103,71 @@ fn diags(out: &str) -> Vec<Diag> {
         .collect()
 }
 
-/// The changed file a diagnostic is at. When `d.manifest` names a package, rustc names `d.file`
-/// from the package's directory or a workspace ancestor up to `cx.top`, resolved strictly by exact
-/// path (never suffix-aliasing into another package); without a manifest, falls back to
-/// [`Cx::changed`].
-fn place<'a>(cx: &'a Cx<'_>, d: &Diag) -> Option<&'a str> {
+/// Where a diagnostic is.
+enum Place<'a> {
+    /// At this changed file.
+    Changed(&'a str),
+    /// At a file the change did not touch.
+    Elsewhere,
+    /// Nobody can say: at any of these changed files.
+    Unsure(Vec<&'a str>),
+}
+
+/// `path` with its `.` and `..` components resolved by name: rustc prints the place of a `#[path]`
+/// module with them left in.
+fn lexical(path: &Path) -> PathBuf {
+    let mut out = PathBuf::new();
+    // `components` itself passes over a `.`, but for a leading one, which no joined path has.
+    for c in path.components() {
+        if c == Component::ParentDir {
+            out.pop();
+        } else {
+            out.push(c);
+        }
+    }
+    out
+}
+
+/// The place of a diagnostic that may be at any of the changed files.
+fn anywhere<'a>(cx: &'a Cx<'_>) -> Place<'a> {
+    Place::Unsure(cx.files.iter().map(String::as_str).collect())
+}
+
+/// Where `d`, printed by the run on `package`, is. cargo runs rustc in the root of the run's
+/// workspace, so `d.file` is named from there, or absolutely for a package outside it: the file is
+/// looked for, by its exact path, in each directory from the one of the package `d` was reported in
+/// up to the top. A name several of them hold is the one in the workspace's root, known when the
+/// run's package and `d`'s have the same ([`workspace_dir`]), and otherwise [`Place::Unsure`], as is
+/// a relative name none holds. With no package named, [`Cx::changed`] by the path's tail.
+fn place<'a>(cx: &'a Cx<'_>, package: &Package, d: &Diag) -> Place<'a> {
     if d.manifest.is_empty() {
-        return cx.changed(&d.file);
+        return cx.changed(&d.file).map_or(Place::Elsewhere, Place::Changed);
     }
-    let abs = cx.top.join(slashed(&d.manifest));
+    let manifest = cx.top.join(slashed(&d.manifest));
     let file = slashed(&d.file);
-    for root in abs
-        .parent()?
+    let mut held: Vec<PathBuf> = manifest
         .ancestors()
+        .skip(1)
         .take_while(|a| a.starts_with(cx.top))
+        .map(|a| lexical(&a.join(&file)))
+        .filter(|p| p.is_file())
+        .collect();
+    held.dedup();
+    if let [_, _, ..] = held.as_slice()
+        && let Some(root) = workspace_dir(&manifest)
+        && workspace_dir(&cx.top.join(slashed(&package.manifest))).as_ref() == Some(&root)
+        && let at = lexical(&root.join(&file))
+        && held.contains(&at)
     {
-        let joined = root.join(&file);
-        if let Some(found) = cx.exact_changed(&joined.to_string_lossy()) {
-            return Some(found);
-        }
-        if joined.is_file() {
-            return None;
-        }
+        held = vec![at];
     }
-    None
+    let changed = |p: &PathBuf| cx.exact_changed(&p.to_string_lossy());
+    match held.as_slice() {
+        [] if Path::new(&file).is_absolute() => Place::Elsewhere,
+        [] => anywhere(cx),
+        [one] => changed(one).map_or(Place::Elsewhere, Place::Changed),
+        several => Place::Unsure(several.iter().filter_map(changed).collect()),
+    }
 }
 
 /// The extra lint levels of the pedantic pass.
@@ -200,7 +244,9 @@ fn clippy(
         "clippy"
     };
     for d in all.iter().filter(|d| d.level == "warning") {
-        if let Some(file) = place(cx, d).filter(|f| cx.lines.touches(f, d.line)) {
+        if let Place::Changed(file) = place(cx, package, d)
+            && cx.lines.touches(file, d.line)
+        {
             acc.seed(
                 cx,
                 &Seed {
@@ -232,27 +278,43 @@ fn package_files(cx: &Cx<'_>, package: &Package) -> Vec<String> {
         .collect()
 }
 
-/// Records a clean clippy scan of `package`'s changed `.rs` files, capturing every raw warning on
-/// those files before `cx.lines.touches` line filtering.
+/// Records a clean clippy scan of `package`'s changed `.rs` files, capturing every raw warning on a
+/// changed file before `cx.lines.touches` line filtering, one of another package's too. A file a
+/// warning may be at but could not be placed in is not vouched for: it is left out of the scan's
+/// files, and carries an unnamed diagnostic, which no other run's clean scan of it outweighs.
 fn record_scan(cx: &Cx<'_>, acc: &mut Acc, package: &Package, tool: &str, all: &[Diag]) {
-    let files = package_files(cx, package);
-    if files.is_empty() {
-        return;
-    }
+    let mut files = package_files(cx, package);
     let mut findings = Vec::new();
+    let mut keep = |file: &str, code: &str, message: &str| {
+        let diag = ToolDiag {
+            file: file.to_owned(),
+            rule: crate::tool::rule_key_of(code),
+            title: crate::tool::title_key_of(message),
+        };
+        if !findings.contains(&diag) {
+            findings.push(diag);
+        }
+    };
     for d in all.iter().filter(|d| d.level == "warning") {
-        if let Some(file) = place(cx, d)
-            && files.iter().any(|f| f == file)
-        {
-            let diag = ToolDiag {
-                file: file.to_owned(),
-                rule: crate::tool::rule_key_of(&d.code),
-                title: crate::tool::title_key_of(&d.message),
-            };
-            if !findings.contains(&diag) {
-                findings.push(diag);
+        // With no package named, a file its path is the tail of may not be the one meant.
+        let at = if d.manifest.is_empty() {
+            anywhere(cx)
+        } else {
+            place(cx, package, d)
+        };
+        match at {
+            Place::Elsewhere => {}
+            Place::Changed(file) => keep(file, &d.code, &d.message),
+            Place::Unsure(may) => {
+                files.retain(|f| !may.contains(&f.as_str()));
+                for f in may {
+                    keep(f, "", "");
+                }
             }
         }
+    }
+    if files.is_empty() && findings.is_empty() {
+        return;
     }
     acc.tool_scans.push(ToolScan {
         tool: tool.to_owned(),

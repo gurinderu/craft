@@ -96,6 +96,7 @@ pub(super) fn semgrep(cx: &Cx<'_>, acc: &mut Acc) {
 
 /// Records a clean semgrep scan when `v` had no errors and covered at least one file: intersects
 /// `files` with `paths.scanned` when present, else uses `files` only when exit was clean (`ok`).
+/// A result naming no changed file leaves unsaid which it is about, so nothing is recorded.
 fn record_scan(cx: &Cx<'_>, acc: &mut Acc, v: &Value, files: &[&str], ok: bool, results: &[Value]) {
     let scanned: Vec<String> = match v.pointer("/paths/scanned").and_then(Value::as_array) {
         Some(paths) => {
@@ -113,19 +114,19 @@ fn record_scan(cx: &Cx<'_>, acc: &mut Acc, v: &Value, files: &[&str], ok: bool, 
         None if ok => files.iter().map(|f| (*f).to_owned()).collect(),
         None => Vec::new(),
     };
-    if scanned.is_empty() {
+    let path_of = |r: &Value| cx.exact_changed(r.get("path").and_then(Value::as_str).unwrap_or(""));
+    if scanned.is_empty() || results.iter().any(|r| path_of(r).is_none()) {
         return;
     }
     let mut findings = Vec::new();
     for r in results {
-        let path = r.get("path").and_then(Value::as_str).unwrap_or("");
         let rule = r.get("check_id").and_then(Value::as_str).unwrap_or("");
         let message = r
             .get("extra")
             .and_then(|e| e.get("message"))
             .and_then(Value::as_str)
             .unwrap_or("");
-        if let Some(file) = cx.exact_changed(path)
+        if let Some(file) = path_of(r)
             && scanned.iter().any(|f| f == file)
         {
             let diag = ToolDiag {

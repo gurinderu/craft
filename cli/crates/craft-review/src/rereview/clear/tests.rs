@@ -1533,3 +1533,146 @@ fn merged_same_tool_deadnix_prior_fails_closed() {
     assert_eq!(run.chain.priors[2].fate, Fate::Unverified);
     assert_eq!(run.chain.priors[3].fate, Fate::Cleared);
 }
+
+/// A gate tool's fresh unverified seed on `a.nix`, under the rule id statix and deadnix share.
+fn nix_seed(line: i64, tool: &str, rule: &str, title: &str) -> Value {
+    let mut f = json!({
+        "file": "a.nix", "line": line, "severity": "Low", "tier": "unverified", "source": tool,
+        "ruleId": "MNT-001", "title": title, "why": "seeded by the gate"
+    });
+    if !rule.is_empty() {
+        f["toolRule"] = json!(rule);
+    }
+    f
+}
+
+/// The round after `run`'s: its ledger with `settled`, saved as JSON and read back as the priors.
+fn next_round(run: &RunState, settled: &[Value]) -> RunState {
+    let saved = serde_json::to_string(&ledger(&run.chain, settled)).unwrap();
+    let rows: Vec<LedgerRow> = serde_json::from_str(&saved).unwrap();
+    let priors = rows
+        .into_iter()
+        .map(|row| PriorFinding {
+            row,
+            fate: Fate::Unverified,
+            located: false,
+            contradicts: None,
+        })
+        .collect();
+    let mut next = run_with(priors, vec![]);
+    next.context.re_review = ReScope::Fixes;
+    next
+}
+
+/// Clean scans of `a.nix` by both Nix linters, `live` still reported by its tool.
+fn nix_gate(live: Option<&Value>) -> crate::gate::Gate {
+    let scan = |tool: &str| crate::gate::ToolScan {
+        tool: tool.into(),
+        files: vec!["a.nix".into()],
+        findings: live
+            .filter(|f| f["source"] == tool)
+            .map(|f| crate::gate::ToolDiag {
+                file: "a.nix".into(),
+                rule: crate::tool::rule_key(f),
+                title: crate::tool::title_key(f),
+            })
+            .into_iter()
+            .collect(),
+    };
+    gate_with_scans("nix", vec![scan("statix"), scan("deadnix")])
+}
+
+/// Round 1 leaves `host` unverified, round 2 absorbs `fresh` into its row, round 3 finds the
+/// host's own diagnostic gone while `live` is still reported: the row's fate there.
+fn fate_after_absorbing(host: &Value, fresh: &Value, live: Option<&Value>) -> Fate {
+    let first = run_with(vec![], vec![]);
+    let mut second = next_round(&first, std::slice::from_ref(host));
+    let mut settled = vec![fresh.clone()];
+    let (_, tracked) = absorb_tracked(&mut second.chain, &mut settled);
+    assert!(tracked.holds(fresh), "absorbed: {fresh}");
+    let mut third = next_round(&second, &settled);
+    assert_eq!(third.chain.priors.len(), 1, "one row for both");
+    third.gate = nix_gate(live);
+    clear_unverified(&mut third, &Profile::all().unwrap(), &Tracked::default());
+    third.chain.priors[0].fate
+}
+
+/// The row's own diagnostic is gone, but another tool's was absorbed into it, and only a text on
+/// the row says so.
+#[test]
+fn a_row_another_finding_was_absorbed_into_never_retires_with_its_own_diagnostic() {
+    let binding = nix_seed(1, "deadnix", "", "Unused lambda pattern: pkgs");
+    let lint = nix_seed(20, "statix", "W04", "Assignment instead of inherit from");
+    for (host, fresh) in [(&binding, &lint), (&lint, &binding)] {
+        assert_eq!(
+            fate_after_absorbing(host, fresh, Some(fresh)),
+            Fate::Unverified,
+            "{host}"
+        );
+    }
+
+    // Neither absorbed: the same row retires once its diagnostic is gone.
+    for own in [&binding, &lint] {
+        let mut run = next_round(&run_with(vec![], vec![]), std::slice::from_ref(own));
+        run.gate = nix_gate(None);
+        clear_unverified(&mut run, &Profile::all().unwrap(), &Tracked::default());
+        assert_eq!(run.chain.priors[0].fate, Fate::Cleared, "{own}");
+    }
+}
+
+/// The site names one title, so a merge absorbed under the host's own title hides the other.
+#[test]
+fn a_merge_absorbed_under_the_rows_own_title_keeps_the_row() {
+    let pkgs = nix_seed(1, "deadnix", "", "Unused lambda pattern: pkgs");
+    let own = nix_seed(1, "deadnix", "", "Unused lambda pattern: self");
+    let (merged, folded) = crate::dedup::merge(&[pkgs.clone(), own.clone()], None);
+    assert_eq!((folded, &merged[0]["title"]), (1, &pkgs["title"]));
+    assert_eq!(
+        fate_after_absorbing(&pkgs, &merged[0], Some(&own)),
+        Fate::Unverified
+    );
+}
+
+/// The reports past the named sites are only counted, and count as much.
+#[test]
+fn a_row_that_only_counts_its_absorbed_reports_never_retires() {
+    let mut p = tool_prior("a.nix", 1, "deadnix", "", "Unused lambda pattern: pkgs");
+    p.row.why = "tool diagnostic — (+2 more report(s) at this site)".into();
+    let mut run = run_with(vec![p], vec![]);
+    run.context.re_review = ReScope::Fixes;
+    run.gate = nix_gate(None);
+    clear_unverified(&mut run, &Profile::all().unwrap(), &Tracked::default());
+    assert_eq!(run.chain.priors[0].fate, Fate::Unverified);
+}
+
+/// One run of the tool vouches for the file while another, over another package, still reports the
+/// finding there, or a diagnostic it could not place.
+#[test]
+fn a_diagnostic_of_a_run_that_did_not_vouch_for_the_file_keeps_the_row() {
+    let diag = |file: &str, rule: &str, title: &str| crate::gate::ToolDiag {
+        file: file.into(),
+        rule: rule.into(),
+        title: title.into(),
+    };
+    for (live, fate) in [
+        (diag("src/lib.rs", "a", "msg"), Fate::Unverified),
+        (diag("src/lib.rs", "", ""), Fate::Unverified),
+        (diag("src/lib.rs", "b", "msg"), Fate::Cleared),
+        (diag("src/other.rs", "a", "msg"), Fate::Cleared),
+    ] {
+        let scan = |files: &[&str], findings: Vec<crate::gate::ToolDiag>| crate::gate::ToolScan {
+            tool: "clippy".into(),
+            files: files.iter().map(|f| (*f).to_owned()).collect(),
+            findings,
+        };
+        let prior = tool_prior("src/lib.rs", 10, "clippy", "clippy::a", "msg");
+        let mut run = run_with(vec![prior], vec![]);
+        run.context.re_review = ReScope::Fixes;
+        run.gate = gate_with_scans(
+            "rust",
+            vec![scan(&["src/lib.rs"], vec![]), scan(&[], vec![live.clone()])],
+        );
+        clear_unverified(&mut run, &Profile::all().unwrap(), &Tracked::default());
+        assert_eq!(run.chain.priors[0].fate, fate, "{live:?}");
+    }
+}

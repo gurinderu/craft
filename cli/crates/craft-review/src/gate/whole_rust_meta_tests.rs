@@ -7,7 +7,7 @@ use std::path::Path;
 use std::time::Duration;
 
 use super::tests::setup;
-use super::whole_rust::meta::{object, relative, same, slashed};
+use super::whole_rust::meta::{object, relative, same, slashed, workspace_dir};
 use super::whole_rust_tests::{cargo, clippy_runs, crates, files, members_as, workspace};
 use super::{Gate, Status, run_whole};
 use crate::state::Track;
@@ -131,4 +131,48 @@ fn a_red_run_stays_red_beside_a_package_another_run_left_unlinted() {
         "a red track's verdict is its red: {t:?}"
     );
     assert_eq!(gate.exit().map(|e| e.verdict), Some("Block".to_owned()));
+}
+
+/// The cases as cargo 1.100 was seen to root them, by the names its rustc printed.
+#[test]
+fn a_packages_workspace_root_is_found_as_cargo_finds_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let d = dir.path();
+    let package = "[package]\nname = \"p\"\n";
+    for (at, text) in [
+        (
+            "",
+            "[workspace]\nmembers = [\"both\"]\nexclude = [\"out\", \"both\"]\n",
+        ),
+        ("in/deep", package),
+        ("out", package),
+        ("both", package),
+        ("own", "[workspace]\n[package]\nname = \"p\"\n"),
+        ("own/sub", package),
+        ("named", "[package]\nname = \"p\"\nworkspace = \"..\"\n"),
+        ("named/sub", package),
+        ("broken", "[package\n"),
+        ("broken/sub", package),
+    ] {
+        std::fs::create_dir_all(d.join(at)).unwrap();
+        std::fs::write(d.join(at).join("Cargo.toml"), text).unwrap();
+    }
+    for (of, root) in [
+        ("in/deep", Some("")),
+        // Excluded: its own root.
+        ("out", Some("out")),
+        // Listed and excluded: a member.
+        ("both", Some("")),
+        ("own", Some("own")),
+        ("own/sub", Some("own")),
+        ("named", None),
+        ("named/sub", None),
+        ("broken/sub", None),
+    ] {
+        assert_eq!(
+            workspace_dir(&d.join(of).join("Cargo.toml")),
+            root.map(|r| d.join(r)),
+            "{of}"
+        );
+    }
 }

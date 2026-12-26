@@ -52,6 +52,10 @@ pub(super) fn statix(cx: &Cx<'_>, acc: &mut Acc, file: &str) -> bool {
             let mut findings = Vec::new();
             if let Some(report) = &v {
                 seed_statix(cx, acc, file, report, &mut findings);
+                // A file it could not parse is no clean scan.
+                if items(report, "report").any(|r| lint_code(r) == 0) {
+                    return true;
+                }
             }
             acc.tool_scans.push(ToolScan {
                 tool: "statix".to_owned(),
@@ -67,10 +71,15 @@ pub(super) fn statix(cx: &Cx<'_>, acc: &mut Acc, file: &str) -> bool {
     }
 }
 
+/// The code of a lint in statix's report: 0 for a syntax error, no lint of its own.
+fn lint_code(r: &Value) -> u64 {
+    r.get("code").and_then(Value::as_u64).unwrap_or(0)
+}
+
 /// statix's report `v` on `file` as seeds and raw pre-line-filter diagnostics.
 fn seed_statix(cx: &Cx<'_>, acc: &mut Acc, file: &str, v: &Value, findings: &mut Vec<ToolDiag>) {
     for r in items(v, "report") {
-        let code = r.get("code").and_then(Value::as_u64).unwrap_or(0);
+        let code = lint_code(r);
         let kind = if r.get("severity").and_then(Value::as_str) == Some("Error") {
             'E'
         } else {
@@ -122,11 +131,16 @@ pub(super) fn deadnix(cx: &Cx<'_>, acc: &mut Acc, files: &[&str]) -> bool {
     };
     let unread: Vec<String> = reports.iter().filter_map(unread).collect();
     let mut findings = Vec::new();
+    let mut placed = true;
     for report in &reports {
-        seed_deadnix(cx, acc, report, &mut findings);
+        placed &= seed_deadnix(cx, acc, report, &mut findings);
     }
     if unread.is_empty() {
         acc.parts.push(format!("{DEADNIX}: local"));
+        // A report on none of the files it was given leaves unsaid which of them it is about.
+        if !placed {
+            return true;
+        }
         acc.tool_scans.push(ToolScan {
             tool: "deadnix".to_owned(),
             files: files.iter().map(|f| (*f).to_owned()).collect(),
@@ -143,14 +157,15 @@ pub(super) fn deadnix(cx: &Cx<'_>, acc: &mut Acc, files: &[&str]) -> bool {
     false
 }
 
-/// deadnix's report `v` on one changed file as seeds and raw pre-line-filter diagnostics.
-fn seed_deadnix(cx: &Cx<'_>, acc: &mut Acc, v: &Value, findings: &mut Vec<ToolDiag>) {
+/// deadnix's report `v` on one changed file as seeds and raw pre-line-filter diagnostics;
+/// false when it names no changed file.
+fn seed_deadnix(cx: &Cx<'_>, acc: &mut Acc, v: &Value, findings: &mut Vec<ToolDiag>) -> bool {
     let Some(file) = v
         .get("file")
         .and_then(Value::as_str)
         .and_then(|f| cx.exact_changed(f))
     else {
-        return;
+        return false;
     };
     for r in items(v, "results") {
         let title = r.get("message").and_then(Value::as_str).unwrap_or("");
@@ -173,4 +188,5 @@ fn seed_deadnix(cx: &Cx<'_>, acc: &mut Acc, v: &Value, findings: &mut Vec<ToolDi
         };
         seed(cx, acc, &s);
     }
+    true
 }
