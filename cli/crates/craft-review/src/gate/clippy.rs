@@ -1,10 +1,11 @@
 //! clippy as the Rust gate runs it: one run per changed package with the project's own lint
 //! levels — a compile error or a lint the project denies is red, a warning on a line the change
 //! added a `clippy` seed — and the pedantic and nursery pass, whose warnings there are
-//! `clippy-pedantic` seeds; each warning placed from the package it was reported in, one whose file
-//! is found nowhere noted.
+//! `clippy-pedantic` seeds; each warning placed on the file it names from the root of the
+//! workspace, one whose file cannot be told noted.
 
-use std::path::Path;
+use std::cell::LazyCell;
+use std::path::{Path, PathBuf};
 
 use craft_store::git::lexical;
 use serde_json::Value;
@@ -14,7 +15,7 @@ use super::cause::cargo_why;
 use super::check::{Acc, Cx, Over, Seed};
 use super::devshell::Shell;
 use super::lock::Lockfiles;
-use super::whole_rust::meta::{relative, slashed};
+use super::whole_rust::meta::{located, relative, slashed};
 
 /// What one clippy run lints: a manifest, repository-relative, and the packages of its workspace
 /// it names (`-p`, each), or its whole workspace (`--workspace`); naming none, the manifest's own
@@ -105,15 +106,21 @@ fn diags(out: &str) -> Vec<Diag> {
         .collect()
 }
 
-/// The file a diagnostic names is in no directory it could be named from.
-struct Nowhere;
+/// Which file a diagnostic names cannot be told.
+struct Untold;
 
 /// The changed file a diagnostic is at, `None` for another file. rustc names it from the root of
-/// the workspace, the package's directory or one above it, the checkout's top included, a
-/// `#[path]` module's `..` left in: the nearest of them that holds the file decides, and an
-/// absolute name decides itself. Without a package named, the path as a changed file's own or its
-/// tail.
-fn place<'a>(cx: &'a Cx<'_>, d: &Diag) -> Result<Option<&'a str>, Nowhere> {
+/// the workspace the run lints, the package's directory or one above it, past the checkout's top
+/// too, a `#[path]` module's `..` left in, so a file is looked for by the name as it stands: with
+/// its `..` collapsed it may be another's. The one file the name gives there decides; where it
+/// gives several, as `Cargo.toml` does under a member with a manifest of its own, the one under
+/// `root`, asked for only then, and none is guessed without it. An absolute name decides itself.
+/// Without a package named, the path as a changed file's own or its tail.
+fn place<'a, 'r>(
+    cx: &'a Cx<'_>,
+    d: &Diag,
+    root: impl FnOnce() -> Option<&'r Path>,
+) -> Result<Option<&'a str>, Untold> {
     if d.manifest.is_empty() {
         return Ok(cx.changed(&d.file));
     }
@@ -122,11 +129,22 @@ fn place<'a>(cx: &'a Cx<'_>, d: &Diag) -> Result<Option<&'a str>, Nowhere> {
         return Ok(cx.exact(&lexical(Path::new(&file))));
     }
     let manifest = cx.top.join(slashed(&d.manifest));
-    let mut named = manifest
-        .ancestors()
-        .skip(1)
-        .map(|a| lexical(&a.join(&file)));
-    let at = named.find(|p| p.is_file()).ok_or(Nowhere)?;
+    let mut held: Vec<PathBuf> = Vec::new();
+    for dir in manifest.ancestors().skip(1) {
+        let named = dir.join(&file);
+        let at = lexical(&named);
+        if named.is_file() && !held.contains(&at) {
+            held.push(at);
+        }
+    }
+    let at = match held.as_slice() {
+        [] => return Err(Untold),
+        [one] => one.clone(),
+        several => root()
+            .map(|r| lexical(&r.join(&file)))
+            .filter(|at| several.contains(at))
+            .ok_or(Untold)?,
+    };
     Ok(cx.exact(&at))
 }
 
@@ -156,7 +174,7 @@ impl Unplaced {
         let more = if files.len() > 2 { ", …" } else { "" };
         files.truncate(2);
         acc.notes.push(format!(
-            "clippy: {} warning(s) not checked against the reviewed lines, their file found neither in their package's directory nor in one above it: {}{more}",
+            "clippy: {} warning(s) not checked against the reviewed lines, the file each names not told: no directory from its package's upward holds it, or several do and cargo named no workspace root among them: {}{more}",
             self.0.len(),
             files.join(", ")
         ));
@@ -237,8 +255,9 @@ fn clippy(
     } else {
         "clippy"
     };
+    let root = LazyCell::new(|| located(cx, &package.manifest, shell));
     for d in all.iter().filter(|d| d.level == "warning") {
-        let Ok(at) = place(cx, d) else {
+        let Ok(at) = place(cx, d, || root.as_deref()) else {
             unplaced.add(d);
             continue;
         };

@@ -1,6 +1,6 @@
 //! Which file a clippy warning is placed at, a stand-in cargo printing the names rustc was seen to
 //! print: from the root of the workspace, above the checkout too, the `..` of a `#[path]` module
-//! left in, or absolute.
+//! left in, or absolute. A name several directories hold: `gate/clippy_root_tests.rs`.
 
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -13,7 +13,7 @@ use crate::state::Track;
 
 /// A checkout in a directory of its own, `sub` of the one returned, whose last commit adds
 /// `changed`, one line each; `unchanged` were there before.
-fn checkout(unchanged: &[&str], changed: &[&str]) -> (tempfile::TempDir, PathBuf) {
+pub(super) fn checkout(unchanged: &[&str], changed: &[&str]) -> (tempfile::TempDir, PathBuf) {
     let dir = tempfile::tempdir().unwrap();
     let d = dir.path().join("sub");
     let write = |files: &[&str]| {
@@ -40,21 +40,32 @@ fn checkout(unchanged: &[&str], changed: &[&str]) -> (tempfile::TempDir, PathBuf
 }
 
 /// The warning `message` on line 1 of `file`, reported in the package of `manifest`.
-fn warning(manifest: &str, file: &str, message: &str) -> Value {
+pub(super) fn warning(manifest: &str, file: &str, message: &str) -> Value {
     json!({"reason": "compiler-message", "manifest_path": manifest,
         "message": {"level": "warning", "code": {"code": "clippy::x"}, "message": message,
         "spans": [{"file_name": file, "line_start": 1, "is_primary": true}]}})
 }
 
-/// The files the gate seeded and its Rust track's notes on unplaced warnings, over `changed` of the
-/// checkout at `top`, every clippy run, the pedantic one too, printing each of `warnings`.
-fn placed(top: &Path, changed: &[&str], warnings: &[Value]) -> (Vec<String>, Vec<String>) {
+/// The files the gate seeded and its Rust track's notes on unplaced warnings.
+pub(super) type Placed = (Vec<String>, Vec<String>);
+
+/// What the gate came to, over `changed` of the checkout at `top`, every clippy run, the pedantic
+/// one too, printing each of `warnings`, and any other cargo call running `other`; and those calls,
+/// one line each.
+pub(super) fn asked(
+    top: &Path,
+    changed: &[&str],
+    warnings: &[Value],
+    other: &str,
+) -> (Placed, Vec<String>) {
     let tools = tempfile::tempdir().unwrap();
     let out: Vec<String> = warnings.iter().map(|w| format!("{w}\n")).collect();
     let printed = tools.path().join("printed");
     std::fs::write(&printed, out.concat()).unwrap();
+    let calls = tools.path().join("calls");
     let script = format!(
-        "[ \"$1\" = clippy ] || exit 1\nwhile IFS= read -r l; do printf '%s\\n' \"$l\"; done < '{}'",
+        "if [ \"$1\" != clippy ]; then\necho \"$*\" >> '{}'\n{other}\nexit\nfi\nwhile IFS= read -r l; do printf '%s\\n' \"$l\"; done < '{}'",
+        calls.display(),
         printed.display()
     );
     tool(tools.path(), "cargo", &script);
@@ -76,20 +87,31 @@ fn placed(top: &Path, changed: &[&str], warnings: &[Value]) -> (Vec<String>, Vec
     at.sort();
     at.dedup();
     let notes = track.notes.into_iter();
-    (at, notes.filter(|n| n.contains("warning(s)")).collect())
+    let calls = std::fs::read_to_string(calls).unwrap_or_default();
+    (
+        (at, notes.filter(|n| n.contains("warning(s)")).collect()),
+        calls.lines().map(str::to_owned).collect(),
+    )
+}
+
+/// [`asked`] where one directory at most holds each name, so cargo is asked nothing more.
+fn placed(top: &Path, changed: &[&str], warnings: &[Value]) -> Placed {
+    let (placed, calls) = asked(top, changed, warnings, "exit 1");
+    assert!(calls.is_empty(), "{calls:?}");
+    placed
 }
 
 /// [`placed`] of one warning at `file` reported in the package `manifest` of the checkout.
-fn one(top: &Path, changed: &[&str], (manifest, file): (&str, &str)) -> (Vec<String>, Vec<String>) {
+fn one(top: &Path, changed: &[&str], (manifest, file): (&str, &str)) -> Placed {
     let manifest = top.join(manifest).display().to_string();
     placed(top, changed, &[warning(&manifest, file, "m")])
 }
 
-fn at(file: &str) -> (Vec<String>, Vec<String>) {
+pub(super) fn at(file: &str) -> Placed {
     (vec![file.to_owned()], Vec::new())
 }
 
-const NOWHERE: (Vec<String>, Vec<String>) = (Vec::new(), Vec::new());
+pub(super) const NOWHERE: Placed = (Vec::new(), Vec::new());
 
 #[test]
 fn a_file_named_from_a_workspace_root_above_the_checkout_is_placed() {
@@ -122,15 +144,6 @@ fn a_warning_in_an_unchanged_file_is_not_put_on_a_changed_one_of_the_same_tail()
     let unchanged = ["Cargo.toml", "src/lib.rs", "crates/a/Cargo.toml"];
     let (_dir, top) = checkout(&unchanged, &changed);
     let found = one(&top, &changed, ("Cargo.toml", "src/lib.rs"));
-    assert_eq!(found, NOWHERE);
-}
-
-#[test]
-fn the_nearest_directory_holding_the_file_decides_though_one_above_holds_a_changed_one() {
-    let changed = ["src/lib.rs"];
-    let unchanged = ["Cargo.toml", "crates/a/Cargo.toml", "crates/a/src/lib.rs"];
-    let (_dir, top) = checkout(&unchanged, &changed);
-    let found = one(&top, &changed, ("crates/a/Cargo.toml", "src/lib.rs"));
     assert_eq!(found, NOWHERE);
 }
 
