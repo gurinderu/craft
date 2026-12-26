@@ -653,6 +653,25 @@ fn route_covers_rejects_unnamed_weak_strict_maint_intent_and_panel_downgrades() 
 }
 
 #[test]
+fn route_covers_enforces_tool_verifier_and_regression_reachability_parity() {
+    use crate::rereview::absorb::route_covers;
+
+    let tool_high = json!({"severity": "High", "source": "clippy", "toolRule": "clippy::unwrap_used",
+        "ruleId": "SAF-001", "harmLevel": "outage"});
+    let lens_high =
+        json!({"severity": "High", "source": "errors", "ruleId": "SAF-001", "harmLevel": "outage"});
+    assert!(!route_covers(&lens_high, &tool_high));
+    assert!(!route_covers(&tool_high, &lens_high));
+    assert!(route_covers(&tool_high, &tool_high));
+    let missing_no_reg = json!({"severity": "Medium", "source": "tests", "testGap": "missing",
+        "harmLevel": "operator-recovery"});
+    let missing_with_reg = json!({"severity": "Medium", "source": "tests", "testGap": "missing",
+        "regression": "drops record", "harmLevel": "operator-recovery"});
+    assert!(!route_covers(&missing_no_reg, &missing_with_reg));
+    assert!(route_covers(&missing_with_reg, &missing_no_reg));
+}
+
+#[test]
 fn finish_restores_cleared_priors_when_run_ends_incomplete() {
     let dir = crate::gate::tests::private_tmp::tempdir().unwrap();
     let mut run = run_with(

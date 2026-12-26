@@ -76,14 +76,14 @@ pub(crate) fn may_be_must_fix(f: &Value) -> bool {
 /// Worst-first severity rank produced by [`panel_harm`] + `finalize_in` for an unverified `v`
 /// (with `claims = verifiable(v)`) under `strict` mode when verifiers confirm `vote` (`None` = no
 /// harm confirmed; `Some((level, blocks_intent))` = majority confirms `level` with `blocks_intent`
-/// set from `narrowEdgeCase`/`behaviourIntended`). Mirrors `panel_harm`'s claim-membership filter
-/// (`claims.any(|c| c.level == level)`): an unlisted `level` yields no raise.
+/// set from `narrowEdgeCase`/`behaviourIntended`). Mirrors `panel_harm`'s `"none"` and
+/// claim-membership filters: `"none"` or an unlisted `level` yields no raise.
 fn outcome_rank(v: &Value, claims: &[Claim], vote: Option<(&str, bool)>, strict: bool) -> usize {
     let base = || crate::dedup::sev_rank(&super::cap_and_hold(v, strict));
     let Some((level, blocks_intent)) = vote else {
         return base();
     };
-    if !claims.iter().any(|c| c.level == level) {
+    if level == NO_LEVEL || !claims.iter().any(|c| c.level == level) {
         return base();
     }
     let vote_rank = level_rank(level);
@@ -95,13 +95,16 @@ fn outcome_rank(v: &Value, claims: &[Claim], vote: Option<(&str, bool)>, strict:
         })
 }
 
-/// Whether `host` dominates `f` across every unraised and verified single-level outcome that
-/// [`panel_harm`] + `finalize_in` can produce, under both `strict = false` and `strict = true`.
+/// Whether `host` dominates `f` across every unraised, single-level, and split-level multi-vote
+/// outcome that [`panel_harm`] + `finalize_in` can produce, under both `strict = false` and
+/// `strict = true`.
 ///
 /// A judged `host` (`Tier::of(host) != Tier::Unverified`) will not be re-verified or raised again,
 /// so its outcome on every branch is its stored severity rank; an unverified `host` is compared
-/// directly against `f` across `None` and every `(level, blocks_intent)` over the union of
-/// `verifiable(host)` and `verifiable(f)`.
+/// directly against `f` across `None`, every `(level, blocks_intent)` over the union of
+/// `verifiable(host)` and `verifiable(f)` (excluding [`NO_LEVEL`]), and split-level pairs where an
+/// extra higher claim on `host` not in `f` backs a lower-ceiling/held claim on `host` while being
+/// dropped on `f`.
 pub fn claims_cover(host: &Value, f: &Value) -> bool {
     let f_claims = verifiable(f);
     if crate::report::Tier::of(host) != crate::report::Tier::Unverified {
@@ -118,11 +121,28 @@ pub fn claims_cover(host: &Value, f: &Value) -> bool {
         .iter()
         .chain(&f_claims)
         .map(|c| c.level.as_str())
+        .filter(|&l| l != NO_LEVEL)
         .collect();
     levels.sort_unstable();
     levels.dedup();
     [false, true].into_iter().all(|strict| {
-        outcome_rank(host, &h_claims, None, strict) <= outcome_rank(f, &f_claims, None, strict)
+        let f_base = outcome_rank(f, &f_claims, None, strict);
+        let split_safe = h_claims
+            .iter()
+            .filter(|extra| {
+                extra.level != NO_LEVEL && !f_claims.iter().any(|c| c.level == extra.level)
+            })
+            .all(|extra| {
+                let er = level_rank(&extra.level);
+                h_claims
+                    .iter()
+                    .filter(|low| er <= level_rank(&low.level))
+                    .all(|low| {
+                        outcome_rank(host, &h_claims, Some((&low.level, false)), strict) <= f_base
+                    })
+            });
+        split_safe
+            && outcome_rank(host, &h_claims, None, strict) <= f_base
             && levels.iter().all(|&level| {
                 [false, true].into_iter().all(|blocks_intent| {
                     let vote = Some((level, blocks_intent));

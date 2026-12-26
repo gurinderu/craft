@@ -36,6 +36,50 @@ fn claims_cover_enforces_exact_panel_harm_membership_and_extra_lower_claims() {
     assert!(!claims_cover(&high_self, &high_text));
     assert!(!claims_cover(&high_op_text, &high_text));
     assert!(claims_cover(&high_outage, &high_op_text));
+
+    // 4. `NO_LEVEL` (`"none"`) votes are discarded by `panel_harm`, so an extra `"none"` claim on
+    // `host` cannot cap `host` below `f`.
+    let high_outage_none = json!({"severity": "High", "source": "errors", "harmLevel": "outage",
+        "harmClaims": [{"harmLevel": "outage"}, {"harmLevel": "none"}]});
+    assert!(claims_cover(&high_outage_none, &high_outage));
+    let none_claims = super::verifiable(&high_outage_none);
+    assert_eq!(
+        super::outcome_rank(
+            &high_outage_none,
+            &none_claims,
+            Some(("none", false)),
+            false
+        ),
+        1
+    );
+
+    // 5. Split-level 2-vote deciding pairs: extra higher claim on `host` not in `f` paired with a
+    // shared lower-ceiling/held claim confirms the lower claim on `host` while returning `None` on `f`.
+    let missing_split_host = json!({"severity": "High", "source": "tests", "testGap": "missing",
+        "harmLevel": "data-loss",
+        "harmClaims": [{"harmLevel": "data-loss"}, {"harmLevel": "outage"}, {"harmLevel": "intent-unmet"}]});
+    let missing_split_f = json!({"severity": "High", "source": "tests", "testGap": "missing",
+        "harmLevel": "data-loss",
+        "harmClaims": [{"harmLevel": "data-loss"}, {"harmLevel": "intent-unmet"}]});
+    assert!(!claims_cover(&missing_split_host, &missing_split_f));
+    let high_split_host = json!({"severity": "High", "source": "errors", "harmLevel": "data-loss",
+        "harmClaims": [{"harmLevel": "data-loss"}, {"harmLevel": "outage"}, {"harmLevel": "operator-recovery"}]});
+    let high_split_f = json!({"severity": "High", "source": "errors", "harmLevel": "outage",
+        "harmClaims": [{"harmLevel": "outage"}, {"harmLevel": "operator-recovery"}]});
+    assert!(!claims_cover(&high_split_host, &high_split_f));
+
+    // 6. Isolate `blocks_intent = true` in `claims_cover`: both pass every `blocks_intent = false`
+    // vote, differing ONLY on `Some(("intent-unmet", true))` where `host` falls through to
+    // `operator-recovery` (Medium) while `f` falls through to cited `repo-rule` (High).
+    let intent_op = json!({"severity": "High", "source": "errors", "harmLevel": "intent-unmet",
+        "harmClaims": [{"harmLevel": "intent-unmet"}, {"harmLevel": "operator-recovery"}]});
+    let intent_rule_op = json!({"severity": "High", "source": "errors", "harmLevel": "intent-unmet",
+    "harmClaims": [
+        {"harmLevel": "intent-unmet"},
+        {"harmLevel": "repo-rule", "repoRule": {"file": "AGENTS.md", "text": "r"}},
+        {"harmLevel": "operator-recovery"}
+    ]});
+    assert!(!claims_cover(&intent_op, &intent_rule_op));
 }
 
 #[test]

@@ -519,6 +519,77 @@ fn keep_dropped_preserves_both_rows_when_dropped_and_refind_are_incomparable() {
 }
 
 #[test]
+fn keep_dropped_strips_routed_skip_on_eviction_and_guards_suppressed_refinds() {
+    // 1. Unskipped full-depth verifiable Low evicted by light-skipped `routedSkip: true` re-find
+    // inherits unjudged status (`routedSkip` stripped on `src/d.rs`), while a sibling light-skipped
+    // dropped row (`src/d2.rs`, WITH `routedSkip: true`) evicted by a stronger light-skipped re-find
+    // preserves `routedSkip: true`.
+    let mut unskipped = unverified_dropped("src/d.rs", "Low", "SAF-001", "unwrap on empty");
+    unskipped.kept.remove(crate::verify::ROUTED_SKIP);
+    let skipped_d = unverified_dropped("src/d2.rs", "Low", "SAF-001", "other skipped low");
+    let light_skipped_stronger = json!({"file": "src/d.rs", "line": 1, "ruleId": "SAF-001",
+        "title": "unwrap on empty", "severity": "Low", "tier": "unverified",
+        "source": "errors", "harmLevel": "outage", "routedSkip": true});
+    let light_skipped_sibling = json!({"file": "src/d2.rs", "line": 1, "ruleId": "SAF-001",
+        "title": "other skipped low", "severity": "Low", "tier": "unverified",
+        "source": "errors", "harmLevel": "outage", "routedSkip": true});
+    let rows = super::finished_ledger(
+        &Chain {
+            dropped: vec![unskipped, skipped_d],
+            ..Chain::default()
+        },
+        &[light_skipped_stronger, light_skipped_sibling],
+        &[],
+    );
+    assert_eq!(rows.len(), 2, "{rows:?}");
+    let d1_row = rows.iter().find(|r| r.file == "src/d.rs").unwrap();
+    let d2_row = rows.iter().find(|r| r.file == "src/d2.rs").unwrap();
+    assert_eq!(d1_row.kept.get("harmLevel"), Some(&json!("outage")));
+    assert!(!d1_row.kept.contains_key(crate::verify::ROUTED_SKIP));
+    assert_eq!(d2_row.kept.get("harmLevel"), Some(&json!("outage")));
+    assert_eq!(
+        d2_row.kept.get(crate::verify::ROUTED_SKIP),
+        Some(&json!(true))
+    );
+
+    // 2. Eviction must not fire when `f` itself is suppressed by another dropped row `d2`.
+    let mut d1 = unverified_dropped("src/e.rs", "Low", "ERR-003", "retry drops error");
+    d1.symbol = "fn alpha".into();
+    let d2 = LedgerRow {
+        file: "src/e.rs".into(),
+        line: 50,
+        symbol: "fn beta".into(),
+        severity: "High".into(),
+        tier: "confirmed".into(),
+        disposition: "open".into(),
+        source: "errors".into(),
+        rule_id: "ERR-003".into(),
+        title: "retry drops error".into(),
+        ..LedgerRow::default()
+    };
+    let med_no_sym = json!({"file": "src/e.rs", "line": 1, "ruleId": "ERR-003",
+        "title": "retry drops error", "severity": "Medium", "tier": "unverified", "source": "errors"});
+    let rows = super::finished_ledger(
+        &Chain {
+            dropped: vec![d1, d2],
+            ..Chain::default()
+        },
+        &[med_no_sym],
+        &[],
+    );
+    assert_eq!(
+        rows.len(),
+        2,
+        "d1 must not be dropped when f is suppressed by d2: {rows:?}"
+    );
+    assert!(rows.iter().any(|r| r.symbol == "fn alpha"));
+    assert!(
+        rows.iter()
+            .any(|r| r.symbol == "fn beta" && r.tier == "confirmed")
+    );
+}
+
+#[test]
 fn file_saved_ignores_not_found_and_reports_corrupt_state_as_unlinked() {
     let empty = tempfile::tempdir().unwrap();
     assert_eq!(super::file_saved(empty.path()), None);

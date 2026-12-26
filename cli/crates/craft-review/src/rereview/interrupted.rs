@@ -109,13 +109,43 @@ pub(crate) fn finished_ledger(chain: &Chain, settled: &[Value], aside: &[Value])
     ledger(chain, settled, aside, false)
 }
 
+/// Whether a settled unverified finding `f` will actually survive into the incomplete ledger
+/// (not suppressed by any preserved `Fate::Reverify` prior or any non-superseded dropped row that
+/// covers `f`), so it is safe to evict a strictly weaker unverified dropped row in its favor.
+fn survives_into_ledger(
+    f: &Value,
+    chain: &Chain,
+    preserved: &[usize],
+    settled: &[Value],
+    aside: &[Value],
+) -> bool {
+    Tier::of(f) == Tier::Unverified
+        && f.get(LEDGER_DUP) != Some(&Value::Bool(true))
+        && !preserved
+            .iter()
+            .filter_map(|&i| chain.priors.get(i))
+            .any(|p| found_again(f, &p.row.finding()))
+        && !chain.dropped.iter().any(|other| {
+            let oh = other.finding();
+            !superseded(settled, aside, &oh)
+                && found_again(f, &oh)
+                && super::absorb::route_covers(&oh, f)
+        })
+}
+
 /// Whether a dropped open row `d` stays in an incomplete round's ledger: kept unless superseded by
-/// a verified finding or memory record, or unless `d` itself is `unverified` and an unverified
-/// re-find in `settled` strictly dominates `d` (`!route_covers(&host, f) && route_covers(f,
-/// &host)`). Mutually incomparable pairs keep both rows so neither's distinct blocking, raise, or
-/// verifier-kind guarantees are lost. Confirmed, suspected, and reopened skipped rows are never
-/// evicted by an unverified re-find.
-fn keep_dropped(d: &LedgerRow, settled: &[Value], aside: &[Value]) -> bool {
+/// a verified finding or memory record, or unless `d` itself is `unverified` and a surviving
+/// unverified re-find in `settled` strictly dominates `d` (`!route_covers(&host, f) &&
+/// route_covers(f, &host)`). Mutually incomparable pairs keep both rows so neither's distinct
+/// blocking, raise, or verifier-kind guarantees are lost. Confirmed, suspected, and reopened
+/// skipped rows are never evicted by an unverified re-find.
+fn keep_dropped(
+    d: &LedgerRow,
+    chain: &Chain,
+    preserved: &[usize],
+    settled: &[Value],
+    aside: &[Value],
+) -> bool {
     let host = d.finding();
     if superseded(settled, aside, &host) {
         return false;
@@ -124,8 +154,7 @@ fn keep_dropped(d: &LedgerRow, settled: &[Value], aside: &[Value]) -> bool {
         return true;
     }
     !settled.iter().any(|f| {
-        Tier::of(f) == Tier::Unverified
-            && f.get(LEDGER_DUP) != Some(&Value::Bool(true))
+        survives_into_ledger(f, chain, preserved, settled, aside)
             && found_again(f, &host)
             && !super::absorb::route_covers(&host, f)
             && super::absorb::route_covers(f, &host)
@@ -163,11 +192,10 @@ fn ledger(chain: &Chain, settled: &[Value], aside: &[Value], verifying: bool) ->
         .filter(|(_, p)| keep_reverify(p, settled, aside, verifying))
         .map(|(i, _)| i)
         .collect();
-    let kept_dropped: Vec<&LedgerRow> = chain
+    let (kept_dropped, evicted_dropped): (Vec<&LedgerRow>, Vec<&LedgerRow>) = chain
         .dropped
         .iter()
-        .filter(|d| keep_dropped(d, settled, aside))
-        .collect();
+        .partition(|d| keep_dropped(d, chain, &preserved, settled, aside));
     let mut rows: Vec<LedgerRow> = settled
         .iter()
         .filter(|f| Tier::of(f) != Tier::Refuted)
@@ -183,7 +211,18 @@ fn ledger(chain: &Chain, settled: &[Value], aside: &[Value], verifying: bool) ->
                         found_again(f, &host) && super::absorb::route_covers(&host, f)
                     }))
         })
-        .map(LedgerRow::open)
+        .map(|f| {
+            let mut row = LedgerRow::open(f);
+            // If `f` evicted an unjudged dropped row lacking `routedSkip: true`, strip any
+            // light-round `routedSkip: true` from `f` so a later light rescan cannot drop it.
+            if evicted_dropped.iter().any(|d| {
+                found_again(f, &d.finding())
+                    && d.kept.get(crate::verify::ROUTED_SKIP) != Some(&Value::Bool(true))
+            }) {
+                row.kept.remove(crate::verify::ROUTED_SKIP);
+            }
+            row
+        })
         .collect();
     for (i, p) in chain.priors.iter().enumerate() {
         match p.fate {
