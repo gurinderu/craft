@@ -126,6 +126,18 @@ pub(crate) fn route_in(f: &Value, light: bool) -> Route {
     }
 }
 
+/// Strength of the verification panel `f` receives at `light`: `0` = skipped, `1` = batched,
+/// `2` = single individual verifier (including metric High/Critical), `3` = 2-vote authoritative
+/// High/Critical panel.
+pub fn panel_rank(f: &Value, light: bool) -> u8 {
+    match route_in(f, light) {
+        Route::Skip => 0,
+        Route::Batch => 1,
+        Route::Individual if is_high(f) => 3,
+        Route::Individual => 2,
+    }
+}
+
 /// The note a run carries when some findings were routed past verification, as the engine's log
 /// says it.
 pub(crate) fn skipped_note(run: &RunState) -> Option<String> {

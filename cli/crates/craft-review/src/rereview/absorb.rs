@@ -64,23 +64,25 @@ impl Tracked {
     }
 }
 
-/// Whether `host` is at least as severe, at least as verifiable at both full and light depths
-/// (after pre-verification severity floors), has at least as strong post-raise severity potential
-/// ([`crate::harm::raise::potential_severity_rank`]), and is exempt from test-strength hold
-/// whenever `finding` is, so collapsing `finding` onto `host` can neither drop a verifiable defect
-/// via [`super::clear_unverified`], downgrade its severity or harm-raise/hold eligibility, nor
-/// hide it from [`super::take_unjudged`].
+/// Whether `host` (at its stored severity — never re-inflated by pre-verification floors) is at
+/// least as strong as `finding` (after pre-verification floors) in stored severity, post-verify
+/// finalized severity potential across strict/non-strict and intent-blocked/allowed outcomes
+/// ([`crate::harm::raise::potential_severity_rank`]), test-strength-hold immunity, and
+/// verification panel strength ([`crate::verify::panel_rank`]) at both full and light depths.
 pub(super) fn route_covers(host: &Value, finding: &Value) -> bool {
-    let h = crate::harm::apply_floors(host);
     let f = crate::harm::apply_floors(finding);
-    sev_rank(&h) <= sev_rank(&f)
-        && crate::harm::raise::potential_severity_rank(&h)
-            <= crate::harm::raise::potential_severity_rank(&f)
+    sev_rank(host) <= sev_rank(&f)
+        && [false, true].into_iter().all(|strict| {
+            [false, true].into_iter().all(|allow_intent| {
+                crate::harm::raise::potential_severity_rank(host, strict, allow_intent)
+                    <= crate::harm::raise::potential_severity_rank(&f, strict, allow_intent)
+            })
+        })
         && (!crate::harm::test_strength::exempt_from_hold(&f)
-            || crate::harm::test_strength::exempt_from_hold(&h))
+            || crate::harm::test_strength::exempt_from_hold(host))
+        && (!crate::harm::is_weak(host) || crate::harm::is_weak(&f))
         && [false, true].into_iter().all(|light| {
-            crate::verify::route_in(&f, light) == crate::verify::Route::Skip
-                || crate::verify::route_in(&h, light) != crate::verify::Route::Skip
+            crate::verify::panel_rank(host, light) >= crate::verify::panel_rank(&f, light)
         })
 }
 

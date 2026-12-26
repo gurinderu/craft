@@ -390,6 +390,67 @@ fn dropped_unverified_rows_supersede_on_severity_route_harm_and_floor_escalation
 }
 
 #[test]
+fn dropped_unfloored_or_demoted_low_does_not_suppress_floored_medium_refind() {
+    let mut kept = serde_json::Map::new();
+    kept.insert("deletionOrRecoveryPath".into(), json!(true));
+    kept.insert("harmLevel".into(), json!("operator-recovery"));
+
+    // 1. Legacy unfloored `unverified` Low dropped row is replaced by newly floored Medium `f`.
+    let legacy_unverified = LedgerRow {
+        file: "src/lib.rs".into(),
+        line: 2,
+        severity: "Low".into(),
+        tier: "unverified".into(),
+        disposition: "open".into(),
+        source: "reconciler".into(),
+        rule_id: "REC-001".into(),
+        title: "floored low".into(),
+        kept: kept.clone(),
+        ..LedgerRow::default()
+    };
+    let floored_med = json!({
+        "file": "src/lib.rs", "line": 2, "ruleId": "REC-001", "title": "floored low",
+        "severity": "Medium", "tier": "unverified", "source": "reconciler",
+        "deletionOrRecoveryPath": true, "harmLevel": "operator-recovery"
+    });
+    let chain = Chain {
+        dropped: vec![legacy_unverified],
+        ..Chain::default()
+    };
+    let rows = super::finished_ledger(&chain, std::slice::from_ref(&floored_med), &[]);
+    assert_eq!(rows.len(), 1, "{rows:?}");
+    assert_eq!(rows[0].severity, "Medium");
+
+    // 2. Confirmed reach-demoted Low dropped row stays confirmed AND keeps floored Medium `f`.
+    let demoted_confirmed = LedgerRow {
+        file: "src/lib.rs".into(),
+        line: 2,
+        severity: "Low".into(),
+        tier: "confirmed".into(),
+        disposition: "open".into(),
+        source: "reconciler".into(),
+        rule_id: "REC-001".into(),
+        title: "floored low".into(),
+        kept,
+        ..LedgerRow::default()
+    };
+    let chain = Chain {
+        dropped: vec![demoted_confirmed],
+        ..Chain::default()
+    };
+    let rows = super::finished_ledger(&chain, &[floored_med], &[]);
+    assert_eq!(rows.len(), 2, "{rows:?}");
+    assert!(
+        rows.iter()
+            .any(|r| r.tier == "confirmed" && r.severity == "Low")
+    );
+    assert!(
+        rows.iter()
+            .any(|r| r.tier == "unverified" && r.severity == "Medium")
+    );
+}
+
+#[test]
 fn file_saved_ignores_not_found_and_reports_corrupt_state_as_unlinked() {
     let empty = tempfile::tempdir().unwrap();
     assert_eq!(super::file_saved(empty.path()), None);

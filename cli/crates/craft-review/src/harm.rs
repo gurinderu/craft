@@ -10,13 +10,14 @@ pub(crate) mod test_strength;
 pub(crate) use floor::{floor_note, raise_path_floor};
 #[cfg(test)]
 pub(crate) use test_gap::PROMISE_FLOOR;
+pub use test_gap::is_weak;
 pub(crate) use test_gap::{
     promised, raise_weak_floor, reach_is_regression, verifier_lines, weak_floor_note,
 };
 
 /// `f` with the pre-verification severity floors ([`raise_path_floor`] and [`raise_weak_floor`])
 /// applied, so routing and ledger persistence see the same raised severity as `dedup::prepare`.
-pub(crate) fn apply_floors(f: &Value) -> Value {
+pub fn apply_floors(f: &Value) -> Value {
     raise_weak_floor(&raise_path_floor(f))
 }
 

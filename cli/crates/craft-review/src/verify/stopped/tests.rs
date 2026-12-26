@@ -82,14 +82,11 @@ fn stood_applies_floors_and_stamps_routed_skip_only_when_depth_skips_finding() {
                "severity": "Medium", "source": "errors", "why": "w"}),
     ];
 
-    // 1. Pre-dedup stop in `Phase::Lenses` (via `cut_short`): path-floored `REC-001` Low is
-    // persisted at floored `Medium`, has no `routedSkip`, and routes to `Route::Batch` (not Skip)
-    // so `take_unjudged` picks it up and `clear_unverified` cannot clear it.
-    let mut lenses_stop = stopped_with(&json!([
-        {"file": "/r/src/lib.rs", "line": 2, "ruleId": "REC-001", "title": "floored low",
-         "severity": "Low", "source": "reconciler", "why": "w",
-         "deletionOrRecoveryPath": true, "harmLevel": "operator-recovery"}
-    ]));
+    // 1. Pre-dedup stop in `Phase::Lenses` (via `cut_short`): BOTH path-floored `REC-001` Low and
+    // weak-assertion `TST-001` Low are persisted at floored `Medium`, have no `routedSkip`, and
+    // route to `Route::Batch` (not Skip) so `take_unjudged` picks them up and `clear_unverified`
+    // cannot clear them.
+    let mut lenses_stop = stopped_with(&json!([]));
     lenses_stop.light = true;
     lenses_stop.tasks[0].kind = TaskKind::Lens {
         profile: "rust".into(),
@@ -106,12 +103,38 @@ fn stood_applies_floors_and_stamps_routed_skip_only_when_depth_skips_finding() {
             "deletionOrRecoveryPath": true, "harmLevel": "operator-recovery"
         }]
     }));
+    let mut tests_task = Task::new(
+        "lens-rust-tests-r1".into(),
+        "lens:rust:tests r1".into(),
+        String::new(),
+        Model::Opus,
+        json!({}),
+        TaskKind::Lens {
+            profile: "rust".into(),
+            lens: "tests".into(),
+            round: 1,
+            slice: None,
+            with: vec![],
+        },
+    );
+    tests_task.state = TaskState::Answered;
+    tests_task.answer = Some(json!({
+        "lens": "tests",
+        "findings": [{
+            "file": "/r/src/lib.rs", "line": 5, "ruleId": "TST-001", "title": "weak floored low",
+            "severity": "Low", "source": "tests", "why": "w",
+            "testGap": "weak-assertion", "regression": "r", "harmLevel": "operator-recovery"
+        }]
+    }));
+    lenses_stop.tasks.push(tests_task);
     stood(&mut lenses_stop);
-    assert_eq!(lenses_stop.settled.len(), 1);
-    assert_eq!(lenses_stop.settled[0]["severity"], json!("Medium"));
-    assert!(lenses_stop.settled[0].get(ROUTED_SKIP).is_none());
-    assert_ne!(route_in(&lenses_stop.settled[0], true), Route::Skip);
-    assert_ne!(route_in(&lenses_stop.settled[0], false), Route::Skip);
+    assert_eq!(lenses_stop.settled.len(), 2);
+    for f in &lenses_stop.settled {
+        assert_eq!(f["severity"], json!("Medium"), "{f}");
+        assert!(f.get(ROUTED_SKIP).is_none(), "{f}");
+        assert_ne!(route_in(f, true), Route::Skip, "{f}");
+        assert_ne!(route_in(f, false), Route::Skip, "{f}");
+    }
 
     // 2. Pre-verify stop (`Phase::Dedup`): at `light: true`, SAF-001 Low and plain Low get
     // `routedSkip: true`, while path-floored reconciler Low (raised to Medium!) and Medium do NOT;

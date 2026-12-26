@@ -50,7 +50,7 @@ pub(super) fn unnamed(f: &Value) -> bool {
 }
 
 /// Whether `f` is the tests lens's weak assertion naming the regression it lets through.
-pub(crate) fn is_weak(f: &Value) -> bool {
+pub fn is_weak(f: &Value) -> bool {
     gap(f) == Some(WEAK) && regression(f).is_some()
 }
 

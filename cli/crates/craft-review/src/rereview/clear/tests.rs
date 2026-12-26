@@ -599,6 +599,58 @@ fn tracker_never_collapses_unheld_or_exempt_finding_onto_held_test_gap_prior() {
 }
 
 #[test]
+fn route_covers_rejects_unnamed_weak_strict_cap_intent_and_panel_downgrades() {
+    use crate::rereview::absorb::route_covers;
+
+    // 1. Unnamed weak-assertion host (`harm::cap` caps to Low) must not cover unheld must-fix Low.
+    let unnamed_sec = json!({"severity": "Low", "source": "tests", "ruleId": "SAF-004",
+        "testGap": "weak-assertion", "harmLevel": "security"});
+    let real_sec = json!({"severity": "Low", "source": "security", "ruleId": "SAF-004",
+        "harmLevel": "security"});
+    assert!(!route_covers(&unnamed_sec, &real_sec));
+
+    // 2. Both `exempt_from_hold == true` (`security`), isolating `potential_severity_rank`'s
+    // weak-assertion cap (`Medium` vs `High`).
+    let weak_sec = json!({"severity": "Medium", "source": "tests", "testGap": "weak-assertion",
+        "regression": "r", "harmLevel": "security"});
+    let missing_sec = json!({"severity": "Medium", "source": "tests", "testGap": "missing",
+        "harmLevel": "security"});
+    assert!(!route_covers(&weak_sec, &missing_sec));
+
+    // 3. Cross-strict `harm::cap`: strict maintainability (`none`) vs non-strict (`operator-recovery`),
+    // and non-maintainability (`none`) vs strict maintainability (`none`).
+    let strict_maint =
+        json!({"severity": "Medium", "source": "maintainability", "harmLevel": "none"});
+    let non_strict_med =
+        json!({"severity": "Medium", "source": "correctness", "harmLevel": "operator-recovery"});
+    let non_maint_none =
+        json!({"severity": "Medium", "source": "correctness", "harmLevel": "none"});
+    assert!(!route_covers(&strict_maint, &non_strict_med));
+    assert!(!route_covers(&non_maint_none, &strict_maint));
+
+    // 4. Blockable `intent-unmet` must not cover unblockable `outage`.
+    let intent_med = json!({"severity": "Medium", "source": "errors", "harmLevel": "intent-unmet"});
+    let outage_med = json!({"severity": "Medium", "source": "errors", "harmLevel": "outage"});
+    assert!(!route_covers(&intent_med, &outage_med));
+
+    // 5. `tests` weak-assertion host must not cover non-test Medium with equal harm/severity.
+    let weak_op = json!({"severity": "Medium", "source": "tests", "testGap": "weak-assertion",
+        "regression": "r", "harmLevel": "operator-recovery"});
+    assert!(!route_covers(&weak_op, &non_strict_med));
+
+    // 6. Verification panel strength: Batch must not cover Individual, metric High must not cover
+    // non-metric High (2-vote authoritative panel).
+    let batch_low =
+        json!({"severity": "Low", "source": "errors", "ruleId": "ERR-003", "harmLevel": "outage"});
+    let indiv_low =
+        json!({"severity": "Low", "source": "errors", "ruleId": "SAF-001", "harmLevel": "outage"});
+    assert!(!route_covers(&batch_low, &indiv_low));
+    let metric_high = json!({"severity": "High", "source": "complexity", "metrics": {"loc": 500}});
+    let panel_high = json!({"severity": "High", "source": "errors"});
+    assert!(!route_covers(&metric_high, &panel_high));
+}
+
+#[test]
 fn finish_restores_cleared_priors_when_run_ends_incomplete() {
     let dir = crate::gate::tests::private_tmp::tempdir().unwrap();
     let mut run = run_with(

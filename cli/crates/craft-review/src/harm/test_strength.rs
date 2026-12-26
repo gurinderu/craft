@@ -79,7 +79,7 @@ fn names_kept_harm(f: &Value) -> bool {
 }
 
 /// Whether `f` is exempt from [`hold`] (either a missing test or naming a security/data-loss harm).
-pub(crate) fn exempt_from_hold(f: &Value) -> bool {
+pub fn exempt_from_hold(f: &Value) -> bool {
     names_kept_harm(f) || is_missing(f)
 }
 

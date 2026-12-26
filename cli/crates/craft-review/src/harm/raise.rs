@@ -73,17 +73,24 @@ pub(crate) fn may_be_must_fix(f: &Value) -> bool {
     claims(f).iter().any(must_fix)
 }
 
-/// The worst-first severity rank (per [`crate::dedup::sev_rank`]) that [`raise`] could produce for
-/// `f` if a verifier confirmed its strongest eligible must-fix claim, honoring the weak-assertion
-/// and `intent-unmet` missing-test holds (`Medium`, rank 2) vs unheld must-fix claims (`High`,
-/// rank 1).
-pub(crate) fn potential_severity_rank(f: &Value) -> usize {
-    let mut best = crate::dedup::sev_rank(f);
-    let held_weak = super::test_gap::is_weak(f);
-    let missing = super::test_gap::is_missing(f);
-    for claim in verifiable(f).iter().filter(|c| must_fix(c)) {
-        let held = held_weak || (missing && claim.level == INTENT_UNMET);
-        best = best.min(if held { 2 } else { 1 });
+/// The worst-first severity rank (per [`crate::dedup::sev_rank`]) that `finalize_in` could produce
+/// for `f` if a verifier confirmed its strongest eligible claim (or no claim), under `strict` mode
+/// and with `intent-unmet` either permitted (`allow_intent = true`) or blocked by
+/// `narrowEdgeCase`/`behaviourIntended` (`allow_intent = false`).
+pub fn potential_severity_rank(f: &Value, strict: bool, allow_intent: bool) -> usize {
+    let cap_rank = |v: &Value| {
+        if strict && crate::strict::is_maintainability(v) {
+            crate::dedup::sev_rank(v)
+        } else {
+            crate::dedup::sev_rank(&super::cap(v))
+        }
+    };
+    let mut best = cap_rank(f);
+    for claim in verifiable(f)
+        .iter()
+        .filter(|c| allow_intent || c.level != INTENT_UNMET)
+    {
+        best = best.min(cap_rank(&raise(f, &claim.level)));
     }
     best
 }
