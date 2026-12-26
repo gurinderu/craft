@@ -7,8 +7,9 @@
 //! finding that round left open is adjudicated again, or carried open as it stands when those
 //! commits plainly could not have touched it ([`touched`]); a lens finding repeating a still-live
 //! prior is absorbed into it rather than reported twice; a Critical or High prior adjudicated
-//! resolved is attacked by a red team before the lenses run; and its ledger carries every live
-//! finding, the author's settled ones and the tombstones of resolved ones to the next round.
+//! resolved, or lowered in severity, is attacked by a red team before the lenses run; and its
+//! ledger carries every live finding, the author's settled ones and the tombstones of resolved ones
+//! to the next round.
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -98,8 +99,9 @@ pub struct PriorFinding {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub contradicts: Option<Value>,
     /// Original `Critical`/`High` severity when the adjudicator applied a `residualSeverity`
-    /// downgrade, pending independent red-team verification. Cleared once red-team settles; never
-    /// written into [`LedgerRow`].
+    /// downgrade, pending independent red-team verification. Cleared once red-team settles it or
+    /// gives no valid answer, the row then holding this severity again
+    /// ([`Self::revert_downgrade`]); never written into [`LedgerRow`].
     #[serde(
         rename = "downgradedFrom",
         default,
@@ -116,6 +118,25 @@ impl PriorFinding {
         matches!(self.fate, Fate::StillOpen | Fate::Regressed)
             && self.row.tier != "unverified"
             && !reverify::reopened_unverified(self.fate, &self.row.tier)
+    }
+
+    /// Takes back the lower severity its adjudicator gave, which no red team verified for `cause`:
+    /// the row holds the original one again, its rationale what is still broken and that the
+    /// lowering is unverified. Returns the original and the lowered severity; `None`, and nothing
+    /// changed, when no downgrade is pending.
+    pub(crate) fn revert_downgrade(&mut self, cause: &str) -> Option<(String, String)> {
+        let original = self.downgraded_from.take()?;
+        self.row.why = crate::absorbed::unverify_lowering(&self.row.why, cause);
+        let lowered = std::mem::replace(&mut self.row.severity, original.clone());
+        Some((original, lowered))
+    }
+
+    /// The prior as a round that ended before its red team settled a pending downgrade leaves and
+    /// reports it ([`Self::revert_downgrade`]); any other as it is.
+    pub(crate) fn at_stop(&self) -> Self {
+        let mut p = self.clone();
+        p.revert_downgrade("the round ended before its red team settled it");
+        p
     }
 }
 

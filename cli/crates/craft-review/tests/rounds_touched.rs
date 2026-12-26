@@ -502,3 +502,80 @@ fn rounds_open_survives_load_into_round_three_stagnation_reporting_for_medium_pl
         json!(3)
     );
 }
+
+/// A red team that died, or answered with nothing to hold it, leaves its prior High with what is
+/// still broken; the next round reads that from the ledger and judges the prior again whatever its
+/// fixes touched, and a prior once judged is asked about again.
+#[test]
+fn a_prior_whose_red_team_settled_nothing_is_judged_again_not_asked_about() {
+    let (repo, runs) = (repo(), tempfile::tempdir().unwrap());
+    round_one(repo.path(), runs.path());
+    commit(repo.path(), "src/lib.rs", "pub fn f() -> u8 { 2 }\n");
+    let r2 = runs.path().join("r2");
+    step::start(&at(repo.path(), runs.path(), "r2")).unwrap();
+    let lower = |status: &str| {
+        json!({
+            "status": status, "currentLine": 1, "note": "", "invariant": "i",
+            "attack": "empty input still slips", "residualSeverity": "Low"
+        })
+    };
+    let mut s = submit(
+        &r2,
+        json!({
+            "scout-rust": scout("small", &["errors"]),
+            "adjudicate-0": lower("still-open"),
+            "adjudicate-1": lower("regressed"),
+        }),
+    );
+    assert_eq!(ids(&s), ["red-team-0", "red-team-1"]);
+    s = submit(
+        &r2,
+        json!({"red-team-0": Value::Null, "red-team-1": {"defeated": true, "attack": ""}}),
+    );
+    while ids(&s) == ["red-team-0"] {
+        s = submit(&r2, json!({"red-team-0": Value::Null}));
+    }
+    let done = drive(&r2, s, &[]);
+    assert_eq!(done["verdict"], json!("Block"), "{done}");
+    let link = link_of(&r2);
+    for (title, why) in [
+        (
+            "X: f returns 1",
+            "wrong — fix incomplete (severity lowering UNVERIFIED: its red team died): empty input still slips",
+        ),
+        (
+            "Y: f has no error path",
+            "wrong — REGRESSED after fix (severity lowering UNVERIFIED: its red team's answer was invalid): empty input still slips",
+        ),
+    ] {
+        let row = row(&link, title);
+        assert_eq!(
+            (&row["severity"], &row["why"]),
+            (&json!("High"), &json!(why))
+        );
+        assert_contains_all(&report(&done), &[&format!("  - Why: {why}\n")]);
+    }
+
+    // A fix elsewhere: both are judged at once, told what was still broken.
+    commit(repo.path(), "src/other.rs", ELSEWHERE);
+    let r3 = runs.path().join("r3");
+    let s = step::start(&at(repo.path(), runs.path(), "r3")).unwrap();
+    assert_eq!(ids(&s), ["scout-rust", "adjudicate-0", "adjudicate-1"]);
+    for task in s["tasks"].as_array().unwrap().iter().skip(1) {
+        assert_contains_all(
+            &prompt_of(task),
+            &["severity lowering UNVERIFIED", "empty input still slips"],
+        );
+    }
+    drive(&r3, s, &[]);
+    let link = link_of(&r3);
+    assert_eq!(
+        row(&link, "X: f returns 1")["why"],
+        json!("wrong — fix incomplete: empty input still slips")
+    );
+
+    // Judged, they are asked about again.
+    commit(repo.path(), "src/other.rs", "pub fn g() -> u8 { 8 }\n");
+    let s = step::start(&at(repo.path(), runs.path(), "r4")).unwrap();
+    assert_eq!(ids(&s), ["scout-rust", ASK]);
+}

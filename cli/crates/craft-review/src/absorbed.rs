@@ -11,12 +11,21 @@ use crate::prompts::sanitize;
 
 /// The markers a re-review appends to a prior's rationale, the latest one replacing the last.
 const SUFFIXES: [&str; 5] = [
-    " — fix incomplete",
-    " — REGRESSED after fix",
+    INCOMPLETE,
+    REGRESSED,
     " — UNVERIFIED (adjudicator could not tell)",
     " — still-open (adjudicator did not run",
     RESOLVED,
 ];
+
+/// The markers of a prior judged still broken, before what breaks it.
+const INCOMPLETE: &str = " — fix incomplete";
+const REGRESSED: &str = " — REGRESSED after fix";
+/// What opens the parenthesis after such a marker when the judge lowered the severity, and what
+/// takes its place once the lowering was taken back unverified ([`unverify_lowering`]): being part
+/// of the marker, both go with it at the next judgement ([`base_why`]).
+const LOWERED: &str = " (severity lowered from ";
+const LOWERING_UNVERIFIED: &str = " (severity lowering UNVERIFIED: ";
 
 /// The mark before the adjudicator's note on a prior it judged resolved (realm @nick/craft, node
 /// #982).
@@ -60,6 +69,35 @@ pub fn base_why(why: &str) -> &str {
     let why = reopened.and_then(|at| why.get(..at)).unwrap_or(why);
     let cut = SUFFIXES.iter().filter_map(|m| why.rfind(m)).max();
     cut.and_then(|at| why.get(..at)).unwrap_or(why)
+}
+
+/// `why` before and after the parenthesis `open` starts right after its round marker; `None` when
+/// the marker carries no such one.
+fn around<'a>(why: &'a str, open: &str) -> Option<(&'a str, &'a str)> {
+    let tail = why.get(base_why(why).len()..)?;
+    let said = [INCOMPLETE, REGRESSED]
+        .iter()
+        .find_map(|m| tail.strip_prefix(m)?.strip_prefix(open))?;
+    let (_, after) = said.split_once(')')?;
+    Some((why.get(..why.len() - said.len() - open.len())?, after))
+}
+
+/// `why` once the lowering of its severity its judge gave is taken back, no red team having
+/// verified it for `cause`: the marker and what is still broken stay, and the mark in the
+/// lowering's place leaves the prior [`unsettled`]. A rationale naming no lowering is marked as a
+/// fix left incomplete.
+pub(crate) fn unverify_lowering(why: &str, cause: &str) -> String {
+    match around(why, LOWERED) {
+        Some((head, rest)) => format!("{head}{LOWERING_UNVERIFIED}{cause}){rest}"),
+        None => format!("{}{INCOMPLETE}{LOWERING_UNVERIFIED}{cause})", base_why(why)),
+    }
+}
+
+/// `why` without the mark of an earlier round's unverified lowering, for a judge that has now
+/// answered on the code and left the rationale as it stands.
+pub(crate) fn without_unverified_lowering(why: &str) -> String {
+    around(why, LOWERING_UNVERIFIED)
+        .map_or_else(|| why.to_owned(), |(head, rest)| format!("{head}{rest}"))
 }
 
 /// `text` sanitized and capped at `max` characters, as `clampField`.
@@ -143,11 +181,13 @@ pub(crate) fn sites(why: &str) -> (Vec<String>, usize) {
 }
 
 /// Whether `why` carries the mark of a round that left its prior open with no judge's word on the
-/// code: the judge did not run or could not tell, or the round reopened it after the judges ran.
+/// code: the judge did not run or could not tell, no red team verified the lower severity it gave,
+/// or the round reopened it after the judges ran.
 pub(crate) fn unsettled(why: &str) -> bool {
     [
         " — UNVERIFIED (adjudicator could not tell)",
         " — still-open (adjudicator did not run",
+        LOWERING_UNVERIFIED,
         REOPENED,
         RULE_LET_GO,
         DEFERRAL_RELEASED,
@@ -214,5 +254,31 @@ mod tests {
             "{block}"
         );
         assert_eq!(prompt_block("plain"), "");
+    }
+
+    #[test]
+    fn an_unverified_lowering_takes_the_place_of_the_lowering_it_names_and_nothing_else() {
+        let why =
+            "base — REGRESSED after fix (severity lowered from High to Low): empty (null) input";
+        let marked = unverify_lowering(why, "c");
+        assert_eq!(
+            marked,
+            "base — REGRESSED after fix (severity lowering UNVERIFIED: c): empty (null) input"
+        );
+        assert!(unsettled(&marked) && !unsettled(why));
+        let absorbed = absorb_into(&marked, &at(1));
+        assert_eq!(
+            absorbed,
+            "base — also reported at a.rs:1: t1 — REGRESSED after fix (severity lowering UNVERIFIED: c): empty (null) input"
+        );
+        assert_eq!(base_why(&absorbed), "base — also reported at a.rs:1: t1");
+        assert_eq!(
+            without_unverified_lowering(&marked),
+            "base — REGRESSED after fix: empty (null) input"
+        );
+        assert_eq!(without_unverified_lowering(why), why);
+        let bare = "base — fix incomplete (severity lowering UNVERIFIED: c)";
+        assert_eq!(unverify_lowering("base", "c"), bare);
+        assert_eq!(unverify_lowering(bare, "c"), bare, "one mark");
     }
 }

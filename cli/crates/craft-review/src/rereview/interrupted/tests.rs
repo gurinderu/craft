@@ -34,7 +34,10 @@ fn an_incomplete_round_restores_pending_downgraded_from_severity_and_why() {
     let rows = ledger(&chain, &[], &[], false);
     assert_eq!(rows.len(), 1);
     assert_eq!(rows[0].severity, "High");
-    assert_eq!(rows[0].why, "core defect");
+    assert_eq!(
+        rows[0].why,
+        "core defect — fix incomplete (severity lowering UNVERIFIED: the round ended before its red team settled it): edge"
+    );
 }
 
 /// A round that did not finish closes nothing: a prior its adjudicator judged resolved stays open

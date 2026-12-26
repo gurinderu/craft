@@ -531,7 +531,20 @@ fn adjudicator_residual_severity_downgrade_of_high_runs_red_team_and_honors_verd
     for row in incomplete_link["ledger"].as_array().unwrap() {
         assert_eq!(row["severity"], json!("High"), "{incomplete_link}");
         assert!(row.get("downgradedFrom").is_none(), "{incomplete_link}");
+        assert_eq!(
+            row["why"],
+            json!(
+                "wrong — fix incomplete (severity lowering UNVERIFIED: the round ended before its red team settled it): minor edge"
+            )
+        );
     }
+    let said = std::fs::read_to_string(stopped["report"].as_str().unwrap()).unwrap();
+    assert_contains_all(
+        &said,
+        &[
+            "- Still open: **High** `src/lib.rs:1` — X: f returns 1\n  - Why: wrong — fix incomplete (severity lowering UNVERIFIED: the round ended before its red team settled it): minor edge\n",
+        ],
+    );
 
     let resume = Said {
         resume: true,

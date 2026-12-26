@@ -550,7 +550,10 @@ rule in `shadow/memory.rs`: the report's "Would narrow (shadow)" and the record'
 `tests/read_shadow.rs`)
 (on a re-review of fix commits each open prior whose file changed is adjudicated at once and one cheap agent says which
 of the others the commits could have touched, only one it plainly calls untouched carried open with no adjudicator,
-`cli/crates/craft-review/src/rereview/touched.rs`; a red team attacks each resolved Critical or High prior first;
+`cli/crates/craft-review/src/rereview/touched.rs`; a red team attacks each Critical or High prior
+its adjudicator resolved or lowered in severity first, `rereview/red_team.rs` — when it dies or answers invalidly, a
+resolved prior stays resolved with a note, and a lowered one gets its severity back, marked unverified, and is adjudicated
+again next round;
 the reviewed repository's own reviewing agents run as extra lenses beside the first round — named, or discovered on a light
 pass among the session project's `.claude/agents`; on a large or security-sensitive plan a completeness critic names roster
 lenses that should have run, which then run and whose findings are verified as a pass of their own; with `--unit-scope`,

@@ -5,7 +5,7 @@
 //! the one pool goes through the floor, the roll-up and the dedup; the verifiers judge it; the
 //! project's memory sets aside what it answers, its match judge and then its rule judge asked when
 //! a pair needs them; the verdicts make one report. On a re-review a red team attacks each
-//! resolved Critical or High prior before the lenses run. The profiles of a mixed diff share each
+//! Critical or High prior resolved or lowered in severity before the lenses run. The profiles of a mixed diff share each
 //! phase (realm @nick/craft, node #421): one dedup and one verification over all their findings,
 //! one verdict.
 
@@ -615,7 +615,7 @@ pub(crate) fn finish(dir: &Path, run: &mut RunState) -> Result<(), Error> {
     let abandoned = crate::gate::mutants::abandon(&mut run.gate.mutants);
     run.notes.extend(abandoned);
     let verdict = report::verdict(run);
-    let incomplete = run.gate.exit().is_none() && verdict.contains("INCOMPLETE");
+    let incomplete = report::incomplete(run, &verdict);
     if incomplete {
         rereview::restore_cleared(&mut run.chain);
     }

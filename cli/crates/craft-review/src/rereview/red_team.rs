@@ -1,9 +1,12 @@
 //! The red team on a prior Critical or High finding its adjudicator called resolved, as the
 //! adjudicate track of `integrations/shared/review-adjudicate-priors.mjs` sends it (`shouldRedTeam`,
-//! `classifyRedTeam` in `integrations/shared/review-adjudicate.mjs`): an independent agent that never sees the
-//! adjudicator's verdict attacks the fix under the invariant it named. A concrete attack reopens
-//! the finding; a dead red team, or one claiming defeat with no attack, leaves it resolved on the
-//! adjudicator's own attack pass, and says so.
+//! `classifyRedTeam` in `integrations/shared/review-adjudicate.mjs`), or still broken at a lower
+//! severity (`residualSeverity`): an independent agent that never sees the adjudicator's verdict
+//! attacks the fix under the invariant it named. A concrete attack reopens a resolved finding, and
+//! raises a lowered one unless it shows nothing worse than the adjudicator did. A red team that died, or whose answer is invalid — no verdict, or defeat with no attack —
+//! leaves a resolved finding resolved on the adjudicator's own attack pass; a lowered one gets its
+//! original severity back, with what is still broken and a mark that sends it to an adjudicator
+//! again next round. Both are said in the notes.
 
 use craft_kernel::verdict::Severity;
 use craft_store::js::JsStr;
@@ -109,8 +112,9 @@ fn apply_downgraded_attack(p: &mut PriorFinding, orig: String, a: &Value, attack
 
 /// Takes the red teams' answers among `tasks` into the chain's priors: a concrete attack reopens a
 /// resolved prior still open, or overturns an adjudicator's `residualSeverity` downgrade of a
-/// Critical/High prior when red-team proves a worse defect than the downgraded severity. Returns
-/// the notes of what the red teams did.
+/// Critical/High prior when red-team proves a worse defect than the downgraded severity. A dead or
+/// invalid red team takes such a downgrade back ([`PriorFinding::revert_downgrade`]) and leaves a
+/// resolved prior resolved. Returns the notes of what the red teams did.
 pub fn take(chain: &mut Chain, tasks: &[Task]) -> Vec<String> {
     let mut notes = Vec::new();
     let [mut overturned, mut died, mut invalid] = [0; 3];
@@ -137,9 +141,7 @@ pub fn take(chain: &mut Chain, tasks: &[Task]) -> Vec<String> {
         let at = format!("{}:{}", p.row.file, p.row.line);
         let Some(a) = answered(t) else {
             died += 1;
-            if let Some(orig) = p.downgraded_from.as_deref() {
-                let lowered = std::mem::replace(&mut p.row.severity, orig.to_owned());
-                p.row.why = base_why(&p.row.why).to_owned();
+            if let Some((orig, lowered)) = p.revert_downgrade("its red team died") {
                 notes.push(format!(
                     "the red team for {at} died — unverified severity downgrade from {orig} to {lowered} reverted; keeping {orig}"
                 ));
@@ -155,14 +157,19 @@ pub fn take(chain: &mut Chain, tasks: &[Task]) -> Vec<String> {
         let attack = prompts::sanitize(field(a, "attack"));
         if a.get("defeated") != Some(&Value::Bool(true)) || attack.is_empty() {
             invalid += 1;
-            if let Some(orig) = p.downgraded_from.as_deref() {
-                let lowered = std::mem::replace(&mut p.row.severity, orig.to_owned());
-                p.row.why = base_why(&p.row.why).to_owned();
+            let how = if a.get("defeated") == Some(&Value::Bool(true)) {
+                "claimed defeat with NO attack"
+            } else {
+                "did not say whether it defeated the fix"
+            };
+            if let Some((orig, lowered)) = p.revert_downgrade("its red team's answer was invalid") {
                 notes.push(format!(
-                    "the red team for {at} claimed defeat with NO attack — invalid verdict discarded; unverified severity downgrade from {orig} to {lowered} reverted, keeping {orig}"
+                    "the red team for {at} {how} — invalid verdict discarded; unverified severity downgrade from {orig} to {lowered} reverted, keeping {orig}"
                 ));
             } else {
-                notes.push(format!("the red team for {at} claimed defeat with NO attack — invalid verdict discarded, keeping resolved"));
+                notes.push(format!(
+                    "the red team for {at} {how} — invalid verdict discarded, keeping resolved"
+                ));
             }
             continue;
         }
@@ -214,7 +221,7 @@ mod tests {
     use serde_json::json;
 
     use super::{take, tasks};
-    use crate::absorbed::base_why;
+    use crate::absorbed::{base_why, unsettled};
     use crate::agent::Model;
     use crate::content;
     use crate::ledger::LedgerRow;
@@ -830,11 +837,19 @@ mod tests {
             "{notes:?}"
         );
 
-        // Dead/invalid/malformed red-team keeps downgraded_from and restores original severity/why.
-        for (idx, expected) in [(1, "High"), (2, "Critical"), (3, "High")] {
-            assert_eq!(c.priors[idx].downgraded_from.as_deref(), Some(expected));
+        // Dead/invalid/malformed red-team restores the original severity and keeps the attack.
+        let reverted = [
+            (1, "High", "its red team died"),
+            (2, "Critical", "its red team's answer was invalid"),
+            (3, "High", "its red team's answer was invalid"),
+        ];
+        let why = |cause: &str| {
+            format!("core defect — fix incomplete (severity lowering UNVERIFIED: {cause}): minor")
+        };
+        for (idx, expected, cause) in reverted {
+            assert_eq!(c.priors[idx].downgraded_from, None);
             assert_eq!(c.priors[idx].row.severity, expected);
-            assert_eq!(c.priors[idx].row.why, "core defect");
+            assert_eq!(c.priors[idx].row.why, why(cause));
         }
         assert_eq!(c.priors[4].row.severity, "Low");
 
@@ -848,9 +863,9 @@ mod tests {
         assert_eq!(gating_sevs, ["High", "Critical", "High", "Medium"]);
 
         let inc_rows = crate::rereview::interrupted::finished_ledger(&c, &[], &[]);
-        for (idx, expected) in [(1, "High"), (2, "Critical"), (3, "High")] {
+        for (idx, expected, cause) in reverted {
             assert_eq!(inc_rows[idx].severity, expected);
-            assert_eq!(inc_rows[idx].why, "core defect");
+            assert_eq!(inc_rows[idx].why, why(cause));
         }
         let fin_rows = ledger(&c, &[]);
         assert_eq!(
@@ -861,5 +876,92 @@ mod tests {
             ],
             ["High", "Critical", "High"]
         );
+    }
+
+    /// An adjudicator's answer of `status` with `attack`, lowering the severity to `residual`.
+    fn judged_as(status: &str, attack: &str, residual: Option<&str>) -> serde_json::Value {
+        let mut a = json!({
+            "status": status, "currentLine": 5, "note": "", "invariant": "inv", "attack": attack
+        });
+        if let Some(r) = residual {
+            a["residualSeverity"] = json!(r);
+        }
+        a
+    }
+
+    /// What is still broken outlives a red team that settled nothing, under the original severity
+    /// and a mark no cheap "untouched" answer carries past; the next judgement of the code cuts it.
+    #[test]
+    fn an_unverified_lowering_keeps_the_attack_and_its_mark_until_the_next_judgement() {
+        let mut no_verdict = attack_task(0, json!({"defeated": false, "attack": ""}));
+        no_verdict.answer = Some(json!({"attack": "a verdict is missing"}));
+        let no_attack = attack_task(0, json!({"defeated": true, "attack": ""}));
+        let invalid = "its red team's answer was invalid";
+        for (status, fate, marker) in [
+            ("still-open", Fate::StillOpen, "fix incomplete"),
+            ("regressed", Fate::Regressed, "REGRESSED after fix"),
+        ] {
+            for (task, cause, said) in [
+                (dead_attack_task(0), "its red team died", "died — "),
+                (no_attack.clone(), invalid, "claimed defeat with NO attack"),
+                (no_verdict.clone(), invalid, "did not say whether"),
+            ] {
+                let mut c = chain_with(vec![high_prior(Fate::Pending, "High", None)]);
+                judge(
+                    &mut c,
+                    &[adj_task(0, judged_as(status, "empty input", Some("Low")))],
+                );
+                let notes = take(&mut c, &[task]);
+                assert!(notes[0].contains(said), "{notes:?}");
+                assert_eq!(
+                    notes[0].contains("claimed defeat"),
+                    said.contains("claimed defeat"),
+                    "{notes:?}"
+                );
+                let p = c.priors[0].clone();
+                assert_eq!((p.fate, p.row.severity.as_str()), (fate, "High"));
+                assert_eq!(p.downgraded_from, None);
+                assert_eq!(
+                    p.row.why,
+                    format!(
+                        "core defect — {marker} (severity lowering UNVERIFIED: {cause}): empty input"
+                    )
+                );
+                let row = ledger(&c, &[]).remove(0);
+                assert_eq!(row.why, p.row.why, "the ledger keeps the mark");
+                assert!(unsettled(&row.why), "{}", row.why);
+                assert_eq!(base_why(&row.why), "core defect");
+
+                // The next round's judgement, of a prior as that ledger hands it over.
+                let next = |answer: serde_json::Value| {
+                    let mut c = chain_with(vec![PriorFinding {
+                        row: row.clone(),
+                        ..high_prior(Fate::Pending, "High", None)
+                    }]);
+                    judge(&mut c, &[adj_task(0, answer)]);
+                    c
+                };
+                let c = next(judged_as("still-open", "", None));
+                assert_eq!(
+                    c.priors[0].row.why,
+                    format!("core defect — {marker}: empty input"),
+                    "judged: the attack stays, the mark goes"
+                );
+                let c = next(judged_as("regressed", "null input", None));
+                assert_eq!(
+                    c.priors[0].row.why,
+                    "core defect — REGRESSED after fix: null input"
+                );
+                // Lowered again, its red team dead again: one mark, not two.
+                let mut c = next(judged_as(status, "null input", Some("Low")));
+                take(&mut c, &[dead_attack_task(0)]);
+                assert_eq!(
+                    c.priors[0].row.why,
+                    format!(
+                        "core defect — {marker} (severity lowering UNVERIFIED: its red team died): null input"
+                    )
+                );
+            }
+        }
     }
 }
