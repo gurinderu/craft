@@ -142,7 +142,7 @@ fn a_string_names_a_skill_as_an_agent_body_does_by_its_prefix_or_backticked_in_a
         named_in_string("the domain skills (`specs`)", &all),
         ["specs"]
     );
-    assert_eq!(named_in_string("`see \\`specs\\` first`", &all), ["specs"]);
+    assert_eq!(named_in_js("`see \\`specs\\` first`", &all), ["specs"]);
     assert!(named_in_string("the craft:rust-webs skill", &all).is_empty());
 }
 
@@ -186,7 +186,7 @@ fn host_wrappers_keeps_only_direct_subdirs_with_skill_md() {
 }
 
 #[test]
-fn bare_slugs_catches_hyphenated_slash_lists_and_labeled_entries_without_prose_false_positives() {
+fn bare_slugs_catches_hyphenated_delimited_lists_and_labeled_entries() {
     let all = skills(&[
         "debugging",
         "nix-dev-env",
@@ -246,6 +246,10 @@ fn bare_slugs_catches_hyphenated_slash_lists_and_labeled_entries_without_prose_f
         ("Use debugging\nand\nspecs.", &["debugging", "specs"]),
         ("Nix: nix-review and/or nixos", &["nix-review", "nixos"]),
         ("Nix: nix-review, and/or nixos", &["nix-review", "nixos"]),
+        ("Nix: nix-review OR nixos", &["nix-review", "nixos"]),
+        ("Use debugging + specs", &["debugging", "specs"]),
+        ("Nix: nix-review + nixos", &["nix-review", "nixos"]),
+        ("fix_pointer = nixos + specs", &["nixos", "specs"]),
         ("Nix: nix-review | nixos", &["nix-review", "nixos"]),
         ("(Nix: nix-review, and\nspecs.)", &["nix-review", "specs"]),
         ("rust-testing/debugging", &["rust-testing", "debugging"]),
@@ -300,6 +304,9 @@ fn bare_slugs_ignores_prose_extensions_quoted_prose_and_unpaired_or_duplicate_li
         "const msg = \"debugging, step by step\";",
         "{ note: \"specs. See README.\" }",
         "const help = \"debugging\nMore details\";",
+        "const s = \"note: 'specs\";",
+        "Nix: \"nixos",
+        "Nix: 'nixos\"",
         "const raw = \"Nix: nixos\\nNext\";",
         "my-rust-web rust-web-extra rust_web rust-webs xrust-web",
         "NixOS/home-manager NixOS/HM option",
@@ -336,17 +343,32 @@ fn js_delimiter_unescaping_applies_only_to_js_host_scripts_and_preserves_escaped
     ] {
         assert_eq!(named_in_js(input, &all), want, "{input}");
     }
-    // Decoded/raw Rust strings and Markdown must NOT be JS-unescaped a second time:
+    // Decoded/raw Rust strings and Markdown must NOT be JS-unescaped, and JS must decode only once:
     assert_eq!(
         named_in_string(r"Nix: nixos\nNext", &all),
         Vec::<String>::new()
     );
-    // Relative `<skill>/SKILL.md` embeds (such as `skill_file!("nixos/SKILL.md")`) are caught,
-    // while non-skill `<other>/SKILL.md` paths are ignored:
+    assert_eq!(named_in_string(r"\`specs\`", &all), Vec::<String>::new());
+    assert_eq!(named_in_js(r#""\\`specs\\`""#, &all), Vec::<String>::new());
+    // Relative `<skill>/SKILL.md` embeds at start-of-string and mid-string are caught, while
+    // non-skill or boundary-violating paths are ignored:
+    assert_eq!(named_in_string("nixos/SKILL.md", &all), ["nixos"]);
     assert_eq!(
         named_in_string("other/SKILL.md and nixos/SKILL.md", &all),
         ["nixos"]
     );
+    for clean in [
+        "my_nixos/SKILL.md",
+        "v1.nixos/SKILL.md",
+        "Xnixos/SKILL.md",
+        "nixos/SKILL.mdx",
+    ] {
+        assert_eq!(
+            named_in_string(clean, &all),
+            Vec::<String>::new(),
+            "{clean}"
+        );
+    }
 }
 
 #[test]

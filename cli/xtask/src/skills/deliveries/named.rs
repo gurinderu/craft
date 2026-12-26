@@ -76,11 +76,11 @@ static SKILL_MD_PATH: LazyLock<Option<Regex>> =
 /// or double quotes so separate quoted/backticked spans cannot bridge across a comma.
 const LIST_TOKEN: &str = r#"(?:`(?:(?:craft|craft-review|craft-developer):)?[A-Za-z0-9_.-]+`|'(?:(?:craft|craft-review|craft-developer):)?[A-Za-z0-9_.-]+'|"(?:(?:craft|craft-review|craft-developer):)?[A-Za-z0-9_.-]+"|(?:(?:craft|craft-review|craft-developer):)?[A-Za-z0-9_.-]+)"#;
 
-/// Separator between tokens in a skill list: `/`, `|`, `,`, `, and/or`/`and`/`or`, or bare
-/// `and/or`/`and`/`or` (with optional horizontal spaces and line wraps).
-const LIST_SEP: &str = r"(?:[ \t]*[/|][ \t\r\n]*|[ \t]*,[ \t\r\n]*(?:(?:and/or|and|or)[ \t\r\n]+)?|[ \t\r\n]+(?:and/or|and|or)[ \t\r\n]+)";
+/// Separator between tokens in a skill list: `/`, `|`, `+`, `,`, `, and/or`/`and`/`or`, or bare
+/// `and/or`/`and`/`or` (case-insensitive, with optional horizontal spaces and line wraps).
+const LIST_SEP: &str = r"(?:[ \t]*[/|+][ \t\r\n]*|[ \t]*,[ \t\r\n]*(?:(?i:and/or|and|or)[ \t\r\n]+)?|[ \t\r\n]+(?i:and/or|and|or)[ \t\r\n]+)";
 
-/// A `/`, `|`, `,`, or `and`/`or`-separated skill list of two or more tokens.
+/// A `/`, `|`, `+`, `,`, or `and`/`or`-separated skill list of two or more tokens.
 static SKILL_LIST: LazyLock<Option<Regex>> =
     LazyLock::new(|| Regex::new(&format!(r"{LIST_TOKEN}(?:{LIST_SEP}{LIST_TOKEN})+")).ok());
 
@@ -411,31 +411,33 @@ fn is_labeled_entry(bytes: &[u8], i: usize, len: usize) -> bool {
     }
     let labeled = j > 0 && matches!(bytes.get(j - 1), Some(b':' | b'='));
     let k = skip_hws_right(bytes, i + len);
-    let end_delim = match open_quote {
-        Some(q) => bytes.get(k) == Some(&q),
-        None => matches!(
-            bytes.get(k),
-            None | Some(
-                b';' | b')'
-                    | b','
-                    | b'.'
-                    | b'+'
-                    | b'|'
-                    | b'\''
-                    | b'"'
-                    | b'`'
-                    | b']'
-                    | b'}'
-                    | b'\n'
-                    | b'\r'
+    let end_delim = open_quote.map_or_else(
+        || {
+            matches!(
+                bytes.get(k),
+                None | Some(
+                    b';' | b')'
+                        | b','
+                        | b'.'
+                        | b'+'
+                        | b'|'
+                        | b'\''
+                        | b'"'
+                        | b'`'
+                        | b']'
+                        | b'}'
+                        | b'\n'
+                        | b'\r'
+                )
             )
-        ),
-    };
+        },
+        |q| bytes.get(k) == Some(&q),
+    );
     labeled && end_delim
 }
 
-/// Extracts maximal chains of tokens separated by `/`, `|`, `,`, or `and`/`or`/`and/or` (with
-/// optional whitespace/line-wraps, optional plugin prefixes, and paired quotes/backticks),
+/// Extracts maximal chains of tokens separated by `/`, `|`, `+`, `,`, or `and`/`or`/`and/or`
+/// (with optional whitespace/line-wraps, optional plugin prefixes, and paired quotes/backticks),
 /// trimming sentence-ending `.` from each token while keeping file extensions like `.md` intact,
 /// and emits every known skill from any chain holding at least two distinct skills.
 fn bare_skill_lists(text: &str, skills: &[String], out: &mut Vec<String>) {
@@ -469,7 +471,7 @@ fn bare_skill_lists(text: &str, skills: &[String], out: &mut Vec<String>) {
 
 /// Bare lowercase skill slugs named outside paths/backticks/prefixes:
 /// - any hyphenated skill slug (`s.contains('-')`) on word boundaries (not followed by `.<alnum>`),
-/// - any skill slug in a `/`, `|`, `,`, or `and`/`or`-separated skill list with at least two
+/// - any skill slug in a `/`, `|`, `+`, `,`, or `and`/`or`-separated skill list with at least two
 ///   distinct known skills,
 /// - any single-word skill slug as a labeled list entry (`Nix: nixos;`, `Nix: 'nixos'`,
 ///   `fix_pointer = "specs"`).
@@ -523,12 +525,11 @@ pub(super) fn may_reference_js(text: &str, skills: &[String]) -> bool {
 
 /// The skills a string names: each directory by path, each skill of `skills` its prose names in
 /// any case as the prompts read one ("the rust-review skill") or as [`access::named_skills`] reads
-/// an agent body (`craft:<name>`, a backticked `<name>`, its backticks escaped as a template
-/// literal writes them or not), relative `<skill>/SKILL.md` paths, and bare word-bounded skill
-/// slugs ([`bare_slugs`]); a word naming no skill ("the owning skill") is prose.
+/// an agent body (`craft:<name>`, a backticked `<name>`), relative `<skill>/SKILL.md` paths, and
+/// bare word-bounded skill slugs ([`bare_slugs`]); a word naming no skill ("the owning skill") is
+/// prose. Does not decode JS string escapes — raw JS/TS source uses [`named_in_js`].
 pub fn named_in_string(text: &str, skills: &[String]) -> Vec<String> {
-    // A JavaScript template literal writes a backtick escaped, which its string holds as a bare one.
-    let lower = text.to_ascii_lowercase().replace("\\`", "`");
+    let lower = text.to_ascii_lowercase();
     let prose = mentioned(text).into_iter().filter(|n| skills.contains(n));
     joined(
         joined(

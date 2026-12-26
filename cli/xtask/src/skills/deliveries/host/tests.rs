@@ -1,6 +1,6 @@
 use std::path::Path;
 
-use super::super::named::named_in_string;
+use super::super::named::named_in_js;
 use super::{ROOTS, Script, scripts};
 use crate::scratch::{dir, put};
 
@@ -103,7 +103,7 @@ fn this_checkout_s_host_scripts_name_the_review_s_skills_and_no_built_engine_is_
         found
             .iter()
             .filter(|s| s.file == file)
-            .flat_map(|s| named_in_string(&s.text, &skills))
+            .flat_map(|s| named_in_js(&s.text, &skills))
             .collect()
     };
     assert_eq!(

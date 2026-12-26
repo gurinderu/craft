@@ -451,10 +451,15 @@ fn bare_developer_slugs_in_prompts_and_relative_cross_skill_links_and_nested_com
         "export const A = 'codebase-onboarding';\n",
         "export const B = 'nix-review, specs.';\n",
         "export const C = { Nix: 'nixos' };\n",
-        "export const D = \"fix_pointer = debugging\\nNext\";\n",
     );
     assert!(!crate::skills::access::may_name(host_src));
     put(p, host_bare, host_src);
+    // Separate host script whose only skill reference requires JS delimiter unescaping so
+    // `may_reference_js` filtering in `host::scripts` is pinned independently.
+    let host_escaped = "integrations/pi/escaped_js_planted.mjs";
+    let host_escaped_src = "export const D = \"fix_pointer = debugging\\nNext\";\n";
+    assert!(!crate::skills::access::may_name(host_escaped_src));
+    put(p, host_escaped, host_escaped_src);
     append(
         p,
         "integrations/claude-code/agents/rust-miri.md",
@@ -516,9 +521,11 @@ fn bare_developer_slugs_in_prompts_and_relative_cross_skill_links_and_nested_com
             format!(
                 "FAIL  {host_bare} (shipped host code) :: names the skill `codebase-onboarding`, {tail}"
             ),
-            format!("FAIL  {host_bare} (shipped host code) :: names the skill `debugging`, {tail}"),
             format!("FAIL  {host_bare} (shipped host code) :: names the skill `nixos`, {tail}"),
             format!("FAIL  {host_bare} (shipped host code) :: names the skill `specs`, {tail}"),
+            format!(
+                "FAIL  {host_escaped} (shipped host code) :: names the skill `debugging`, {tail}"
+            ),
             format!("FAIL  skills/nix-review/SKILL.md :: names the skill `rust-web`, {tail}"),
             format!("FAIL  skills/nix-review/sub/guide.md :: names the skill `nixos`, {tail}"),
             format!("FAIL  skills/nix-review/sub/guide.md :: names the skill `rust-ml`, {tail}"),
