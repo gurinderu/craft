@@ -27,9 +27,9 @@ finding maps to a catalog rule (novel issues are fine and encouraged — report 
 | **ERR-001** | CRITICAL | Recoverable failure handled with `panic!`/`unwrap` instead of `Result` | `rust-errors` |
 | **ERR-002** | CRITICAL | `let _ = result;` silently dropping a `#[must_use]` / error value | `rust-errors` |
 | **ERR-003** | MEDIUM | Library returns `Box<dyn Error>` / `anyhow::Error` instead of a typed error | `rust-errors` |
-| **OWN-001** | LOW⁶ | `.clone()` added to silence the borrow checker without understanding why | `rust-ownership` |
-| **OWN-002** | LOW⁶ | Takes `String` where `&str`/`impl AsRef<str>` suffices; `Vec<T>` where `&[T]` suffices | `rust-ownership` |
-| **OWN-003** | LOW⁶ | Explicit lifetimes where elision applies | `rust-ownership` |
+| **OWN-001** | LOW⁶ | `.clone()` added to silence the borrow checker without understanding why | ownership & borrowing |
+| **OWN-002** | LOW⁶ | Takes `String` where `&str`/`impl AsRef<str>` suffices; `Vec<T>` where `&[T]` suffices | ownership & borrowing |
+| **OWN-003** | LOW⁶ | Explicit lifetimes where elision applies | ownership & borrowing |
 | **CON-001** | HIGH | Blocking call (`thread::sleep`, blocking I/O, `std::fs`) inside an `async` fn | `rust-concurrency` |
 | **CON-002** | LOW⁶ | Unbounded channel without justification (prefer bounded back-pressure) | `rust-concurrency` |
 | **CON-003** | HIGH | Lock held across an `.await` | `rust-concurrency` |
@@ -40,7 +40,7 @@ finding maps to a catalog rule (novel issues are fine and encouraged — report 
 | **PER-003** | LOW⁵ | N+1 queries / repeated work in a loop | `rust-performance` |
 | **PER-004** | LOW⁴ | `collect()` into a `Vec` only to iterate it once, take its `len()` or call `contains` — iterate the iterator, `.count()`, `.any()`; not when the collect ends a borrow before a mutation, the `Vec` is read twice, or its `len` is taken and then it is iterated | `rust-performance` |
 | **PER-005** | LOW⁴ | Returns an owned `Vec`/`String` its callers only iterate or read, where `impl Iterator<Item = …>` or a borrow (`&str`, `&[T]`) would do — weighing that `impl Iterator` cannot be returned from a dyn-compatible trait method, needs `+ '_` before edition 2024, and takes `len`/indexing/reuse from callers; not on a `pub` item of a library crate that already exists on the base (a signature change to a released item: the compat lens) — a `pub` item the diff adds is unreleased and in scope | `rust-performance` |
-| **PER-006** | LOW⁴ | Parameter typed `&[String]` or another borrowed collection of owned strings (`&[Vec<String>]`), forcing callers that hold `&str`s to allocate, where `&[&str]` or `impl IntoIterator<Item = impl AsRef<str>>` serves them; a `&String`/`&Vec<T>` parameter is clippy `ptr_arg` and an owned `String` parameter OWN-002; not on a `pub` item of a library crate that already exists on the base (a signature change to a released item: the compat lens) — a `pub` item the diff adds is unreleased and in scope | `rust-performance`, `rust-ownership` |
+| **PER-006** | LOW⁴ | Parameter typed `&[String]` or another borrowed collection of owned strings (`&[Vec<String>]`), forcing callers that hold `&str`s to allocate, where `&[&str]` or `impl IntoIterator<Item = impl AsRef<str>>` serves them; a `&String`/`&Vec<T>` parameter is clippy `ptr_arg` and an owned `String` parameter OWN-002; not on a `pub` item of a library crate that already exists on the base (a signature change to a released item: the compat lens) — a `pub` item the diff adds is unreleased and in scope | `rust-performance`, ownership & borrowing |
 | **PER-007** | LOW⁴ | Lookup key built into a `String` (`format!`, `to_string`, concatenation) only for a `get`/`contains_key` — a `String` key takes a `&str` lookup; a `(String, String)` key cannot be looked up by `(&str, &str)` through `Borrow`: build the key once outside the loop, split into nested maps looked up by `&str`, or use `hashbrown`'s `Equivalent` | `rust-performance` |
 | **API-001** | MEDIUM | Function > ~50 lines or nesting > 4 levels | `refactoring`, `rust-idioms` |
 | **API-002** | MEDIUM | Wildcard `_ =>` on a business enum (hides new variants) | `rust-idioms` |
@@ -56,7 +56,7 @@ finding maps to a catalog rule (novel issues are fine and encouraged — report 
 | **INV-002** | HIGH | Scope-boundary crossing (tenant/project/network/address-range) leaves a scoped reference dangling — carried over without re-validating or re-deriving it against the new scope | `rust-architecture` |
 | **INV-003** | MEDIUM | Raw value used where a documented derived/`effective_*` quantity is required | `rust-architecture` |
 | **INV-004** | HIGH | One field mutated/scrubbed but a sibling field the same invariant governs left stale/inconsistent | `rust-architecture` |
-| **INV-005** | HIGH | Enforcement asymmetry — an invariant guarded at one site but not at its mirror (client↔server, send↔receive, offered↔accepted, one-param↔all-params). The asymmetry is the finding; no crash required. A guard present in the last released tag and gone at HEAD is a regression — say so | `rust-architecture`, `rust-web` |
+| **INV-005** | HIGH | Enforcement asymmetry — an invariant guarded at one site but not at its mirror (client↔server, send↔receive, offered↔accepted, one-param↔all-params). The asymmetry is the finding; no crash required. A guard present in the last released tag and gone at HEAD is a regression — say so | `rust-architecture`, HTTP/API boundaries |
 | **REC-001** | HIGH | create and update/apply paths diverge on desired state (fields/metadata dropped on one arm) | `distributed-races` (R7) |
 | **REC-002** | HIGH | progress / observed-generation / Ready recorded despite a secondary step that can fail — partial failure strands state | `distributed-races` (R8) |
 | **REC-003** | HIGH | child/external resource created with no cleanup on delete/disable (missing owner-reference or finalizer) | `distributed-races` (R9) |

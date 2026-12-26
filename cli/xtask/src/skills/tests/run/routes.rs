@@ -65,6 +65,7 @@ fn an_entry_body_that_routes_to_a_skill_tool_or_command_its_host_does_not_ship_f
             "FAIL  integrations/opencode/skills/craft/SKILL.md :: routes to the skill `nix-reviews`, which this host does not load",
             "FAIL  integrations/opencode/skills/craft/SKILL.md :: routes to the skill `retros`, which this host does not load",
             "FAIL  integrations/opencode/skills/craft/SKILL.md :: routes to the tool `reviews`, which integrations/opencode/plugin/tools.ts does not register",
+            "FAIL  integrations/pi/skills/craft/SKILL.md :: names the skill `retros`, which no delivery marks — a skill the review loads by name is marked review or both in skills/deliveries.json",
             "FAIL  integrations/pi/skills/craft/SKILL.md :: routes to `skills/retros`, which is no skill",
             "FAIL  integrations/pi/skills/craft/SKILL.md :: routes to the command `/skill:craft-reviews`, which this host does not load",
             "FAIL  integrations/pi/skills/craft/SKILL.md :: routes to the skill `memory`, which this host does not load",

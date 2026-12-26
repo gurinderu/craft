@@ -11,9 +11,10 @@ use std::sync::LazyLock;
 use regex::Regex;
 use tree_sitter::{Node, Parser, Tree};
 
-use super::super::access::may_name;
+use super::named::may_reference;
 
 mod modules;
+mod unescape;
 use modules::{test_files, under_any};
 
 /// The workspace directories whose crates make up the binary.
@@ -22,7 +23,7 @@ pub const ROOTS: [&str; 2] = ["cli/bin", "cli/crates"];
 /// A `cfg` attribute, spaces removed, with what it holds.
 static CFG: LazyLock<Option<Regex>> = LazyLock::new(|| Regex::new(r"^#!?\[cfg\((.*)\)\]$").ok());
 
-/// One string literal, as written, with the file it is in, relative to the checkout.
+/// One decoded string literal, with the file it is in, relative to the checkout.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Literal {
     pub file: String,
@@ -57,8 +58,8 @@ fn top_level(terms: &str) -> impl Iterator<Item = &str> {
     })
 }
 
-/// Every string literal of the binary's non-test code that may name a skill ([`may_name`]), by file and in source order.
-pub fn literals(root: &Path) -> Result<Vec<Literal>, String> {
+/// Every string literal of the binary's non-test code that may name a skill ([`may_reference`]), by file and in source order.
+pub fn literals(root: &Path, skills: &[String]) -> Result<Vec<Literal>, String> {
     // A root spelled with `..` would never equal a declaration's target, which `normal` resolves.
     let root = &root
         .canonicalize()
@@ -75,7 +76,7 @@ pub fn literals(root: &Path) -> Result<Vec<Literal>, String> {
     let only_tests = test_files(&texts);
     let mut out = Vec::new();
     for (file, text) in &texts {
-        if !may_name(text) || under_any(file, &only_tests) {
+        if under_any(file, &only_tests) {
             continue;
         }
         let rel = file
@@ -86,10 +87,15 @@ pub fn literals(root: &Path) -> Result<Vec<Literal>, String> {
         let tree = parse(text).ok_or_else(|| format!("{rel}: cannot be parsed"))?;
         let mut found = Vec::new();
         strings(tree.root_node(), text, &mut found);
-        out.extend(found.into_iter().filter(|s| may_name(s)).map(|s| Literal {
-            file: rel.clone(),
-            text: s,
-        }));
+        out.extend(
+            found
+                .into_iter()
+                .filter(|s| may_reference(s, skills))
+                .map(|s| Literal {
+                    file: rel.clone(),
+                    text: s,
+                }),
+        );
     }
     Ok(out)
 }
@@ -137,7 +143,44 @@ fn parse(text: &str) -> Option<Tree> {
     parser
         .set_language(&tree_sitter_rust::LANGUAGE.into())
         .ok()?;
-    parser.parse(text, None)
+    // tree-sitter-rust's escape_sequence regex omits `_` inside `\u{...}`; replace `_` with `'0'`
+    // in a same-byte-length parse copy so string literals parse cleanly while `strings` still
+    // slices and decodes the original `text`.
+    let normalized = normalize_unicode_underscores(text);
+    parser.parse(&normalized, None)
+}
+
+fn normalize_unicode_underscores(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let bytes = text.as_bytes();
+    let mut i = 0;
+    while let Some(rel) = text.get(i..).and_then(|rest| rest.find("\\u{")) {
+        let start = i + rel + 3;
+        if let Some(head) = text.get(i..start) {
+            out.push_str(head);
+        }
+        let mut j = start;
+        while bytes
+            .get(j)
+            .is_some_and(|b| b.is_ascii_hexdigit() || *b == b'_')
+        {
+            j += 1;
+        }
+        if bytes.get(j) == Some(&b'}')
+            && let Some(body) = bytes.get(start..j)
+        {
+            for &b in body {
+                out.push(if b == b'_' { '0' } else { char::from(b) });
+            }
+            i = j;
+        } else {
+            i = start;
+        }
+    }
+    if let Some(tail) = text.get(i..) {
+        out.push_str(tail);
+    }
+    out
 }
 
 /// Every string literal under `node`, an item under a test-only attribute left out, and all of them when an inner
@@ -158,7 +201,8 @@ fn strings(node: Node<'_>, src: &str, out: &mut Vec<String>) {
             "attribute_item" => skip |= test_only(text(child)),
             "line_comment" | "block_comment" => {}
             _ if std::mem::take(&mut skip) => {}
-            "string_literal" | "raw_string_literal" => out.push(text(child).to_owned()),
+            "string_literal" => out.push(unescape::quoted(text(child))),
+            "raw_string_literal" => out.push(unescape::raw(text(child))),
             _ => strings(child, src, out),
         }
     }

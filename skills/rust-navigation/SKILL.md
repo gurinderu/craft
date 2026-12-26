@@ -10,8 +10,8 @@ description: >-
 *uses* this", "who *implements* this trait", and "who *calls* this", use the `LSP` tool — it
 resolves through types, modules, generics, and re-exports that a text search gets wrong.
 
-This is the **Rust tool** for navigation; the *method* for understanding an unfamiliar repo
-(map → seams → trace one flow → confirm by building) is `codebase-onboarding`, which calls this.
+This is the **Rust tool** for navigation — use it alongside a structured codebase walkthrough
+(map → seams → trace one flow → confirm by building) when exploring an unfamiliar repo.
 
 ## Positions are 1-based, so locate first, then operate
 
@@ -76,7 +76,9 @@ the site.
 
 ## Boundary
 
-- The onboarding *method* (where to start, trace one flow) → `codebase-onboarding`.
+- This skill covers symbol-level LSP navigation, not whole-repo onboarding methodology (mapping
+  entry points and tracing end-to-end flows).
 - Acting on a `findReferences` set safely → `refactoring`.
 - Static vs dynamic vs enum dispatch once you've found the impls → `rust-traits`.
-- Finding the *commit* that introduced a behavior (not the symbol) → `debugging` (`git bisect`).
+- Finding the *commit* that introduced a behavior (rather than locating a symbol) is a
+  root-cause debugging task (`git bisect`).
