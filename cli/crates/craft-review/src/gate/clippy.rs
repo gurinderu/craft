@@ -1,10 +1,12 @@
 //! clippy as the Rust gate runs it: one run per changed package with the project's own lint
 //! levels — a compile error or a lint the project denies is red, a warning on a line the change
 //! added a `clippy` seed — and the pedantic and nursery pass, whose warnings there are
-//! `clippy-pedantic` seeds; each diagnostic placed from the package it was reported in.
+//! `clippy-pedantic` seeds; each warning placed from the package it was reported in, one whose file
+//! is found nowhere noted.
 
 use std::path::Path;
 
+use craft_store::git::lexical;
 use serde_json::Value;
 
 use super::Status;
@@ -12,7 +14,7 @@ use super::cause::cargo_why;
 use super::check::{Acc, Cx, Over, Seed};
 use super::devshell::Shell;
 use super::lock::Lockfiles;
-use super::whole_rust::meta::relative;
+use super::whole_rust::meta::{relative, slashed};
 
 /// What one clippy run lints: a manifest, repository-relative, and the packages of its workspace
 /// it names (`-p`, each), or its whole workspace (`--workspace`); naming none, the manifest's own
@@ -63,6 +65,7 @@ const MISMATCH: &str = "E0514";
 const ERRORS_MAX: usize = 5;
 
 /// One diagnostic of clippy's JSON output: its level, lint, message and primary place.
+#[derive(Clone, PartialEq, Eq)]
 struct Diag {
     level: String,
     code: String,
@@ -102,20 +105,62 @@ fn diags(out: &str) -> Vec<Diag> {
         .collect()
 }
 
-/// The changed file a diagnostic is at. rustc names it from the workspace root, the package's
-/// directory or one above it, so each is tried from the package up to the top; without a package
-/// named, the path as a changed file's own or its tail.
-fn place<'a>(cx: &'a Cx<'_>, d: &Diag) -> Option<&'a str> {
-    let package = Path::new(&d.manifest)
-        .parent()
-        .filter(|_| !d.manifest.is_empty());
-    let mut roots = package
-        .into_iter()
-        .flat_map(Path::ancestors)
-        .take_while(|a| a.starts_with(cx.top));
-    roots
-        .find_map(|root| cx.exact(&root.join(&d.file)))
-        .or_else(|| cx.changed(&d.file))
+/// The file a diagnostic names is in no directory it could be named from.
+struct Nowhere;
+
+/// The changed file a diagnostic is at, `None` for another file. rustc names it from the root of
+/// the workspace, the package's directory or one above it, the checkout's top included, a
+/// `#[path]` module's `..` left in: the nearest of them that holds the file decides, and an
+/// absolute name decides itself. Without a package named, the path as a changed file's own or its
+/// tail.
+fn place<'a>(cx: &'a Cx<'_>, d: &Diag) -> Result<Option<&'a str>, Nowhere> {
+    if d.manifest.is_empty() {
+        return Ok(cx.changed(&d.file));
+    }
+    let file = slashed(&d.file);
+    if Path::new(&file).has_root() {
+        return Ok(cx.exact(&lexical(Path::new(&file))));
+    }
+    let manifest = cx.top.join(slashed(&d.manifest));
+    let mut named = manifest
+        .ancestors()
+        .skip(1)
+        .map(|a| lexical(&a.join(&file)));
+    let at = named.find(|p| p.is_file()).ok_or(Nowhere)?;
+    Ok(cx.exact(&at))
+}
+
+/// The warnings of a gate's clippy runs that could not be placed, each once: `--all-targets` and
+/// the pedantic pass print one again.
+#[derive(Default)]
+pub(super) struct Unplaced(Vec<Diag>);
+
+impl Unplaced {
+    fn add(&mut self, d: &Diag) {
+        if !self.0.contains(d) {
+            self.0.push(d.clone());
+        }
+    }
+
+    /// Notes how many there are and the first files they name; nothing when there are none.
+    pub(super) fn note(&self, acc: &mut Acc) {
+        let mut files: Vec<&str> = Vec::new();
+        for d in &self.0 {
+            if !files.contains(&d.file.as_str()) {
+                files.push(&d.file);
+            }
+        }
+        if files.is_empty() {
+            return;
+        }
+        let more = if files.len() > 2 { ", …" } else { "" };
+        files.truncate(2);
+        acc.notes.push(format!(
+            "clippy: {} warning(s) not checked against the reviewed lines, their file found neither in their package's directory nor in one above it: {}{more}",
+            self.0.len(),
+            files.join(", ")
+        ));
+    }
 }
 
 /// The extra lint levels of the pedantic pass.
@@ -148,10 +193,11 @@ enum NoClippy {
 
 /// One clippy run on `manifest`, in `shell`, the pedantic pass when `pedantic`, each warning on a
 /// line the change added a seed: whether it exited clean, its diagnostics, its stderr and its
-/// label; [`NoClippy`] when it gave none to read.
+/// label; [`NoClippy`] when it gave none to read. A warning that cannot be placed goes to
+/// `unplaced`.
 fn clippy(
     cx: &Cx<'_>,
-    acc: &mut Acc,
+    (acc, unplaced): (&mut Acc, &mut Unplaced),
     (package, shell): (&Package, Shell),
     pedantic: bool,
 ) -> Result<(bool, Vec<Diag>, String, String), NoClippy> {
@@ -192,7 +238,11 @@ fn clippy(
         "clippy"
     };
     for d in all.iter().filter(|d| d.level == "warning") {
-        if let Some(file) = place(cx, d).filter(|f| cx.lines.touches(f, d.line)) {
+        let Ok(at) = place(cx, d) else {
+            unplaced.add(d);
+            continue;
+        };
+        if let Some(file) = at.filter(|f| cx.lines.touches(f, d.line)) {
             acc.seed(
                 cx,
                 &Seed {
@@ -211,15 +261,25 @@ fn clippy(
 }
 
 /// The pedantic and nursery pass on `package` in `shell`, its warnings seeds: whether it ran.
-pub(super) fn pedantic(cx: &Cx<'_>, acc: &mut Acc, package: &Package, shell: Shell) -> bool {
-    clippy(cx, acc, (package, shell), true).is_ok()
+pub(super) fn pedantic(
+    cx: &Cx<'_>,
+    (acc, unplaced): (&mut Acc, &mut Unplaced),
+    package: &Package,
+    shell: Shell,
+) -> bool {
+    clippy(cx, (acc, unplaced), (package, shell), true).is_ok()
 }
 
 /// The gate's clippy run on `package` in `shell`: red on a compile error or a lint the project
 /// denies, its warnings seeds.
-pub(super) fn gate_check(cx: &Cx<'_>, acc: &mut Acc, package: &Package, shell: Shell) -> Status {
+pub(super) fn gate_check(
+    cx: &Cx<'_>,
+    (acc, unplaced): (&mut Acc, &mut Unplaced),
+    package: &Package,
+    shell: Shell,
+) -> Status {
     let manifest = &package.manifest;
-    let (ok, all, err, label) = match clippy(cx, acc, (package, shell), false) {
+    let (ok, all, err, label) = match clippy(cx, (acc, unplaced), (package, shell), false) {
         Ok(ran) => ran,
         Err(why) => {
             if why == NoClippy::Unbuilt {
