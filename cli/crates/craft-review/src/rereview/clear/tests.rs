@@ -960,7 +960,21 @@ fn tool_prior(file: &str, line: i64, tool: &str, rule: &str, title: &str) -> Pri
     }
 }
 
-fn gate_with_scans(profile: &str, scans: Vec<crate::gate::ToolScan>) -> crate::gate::Gate {
+/// A gate whose tools scanned as `scans` say, the pedantic pass beside a clippy one clean over the
+/// same files.
+fn gate_with_scans(profile: &str, mut scans: Vec<crate::gate::ToolScan>) -> crate::gate::Gate {
+    if let Some(plain) = scans.iter().find(|s| s.tool == "clippy") {
+        scans.push(crate::gate::ToolScan {
+            tool: "clippy-pedantic".into(),
+            files: plain.files.clone(),
+            findings: vec![],
+        });
+    }
+    gate_of(profile, scans)
+}
+
+/// A gate whose tools scanned as `scans` say and no other did.
+fn gate_of(profile: &str, scans: Vec<crate::gate::ToolScan>) -> crate::gate::Gate {
     crate::gate::Gate {
         tracks: vec![crate::gate::Track {
             profile: profile.into(),
@@ -1037,7 +1051,7 @@ fn deterministic_tool_prior_retires_on_fixes_and_rescan_when_clean_and_stays_whe
     // track.status == Pass) -> stays Unverified!
     let mut no_pedantic_scan = run_with(vec![pedantic()], vec![]);
     no_pedantic_scan.context.re_review = ReScope::Fixes;
-    no_pedantic_scan.gate = gate_with_scans(
+    no_pedantic_scan.gate = gate_of(
         "rust",
         vec![ToolScan {
             tool: "clippy".into(),
@@ -1564,37 +1578,39 @@ fn next_round(run: &RunState, settled: &[Value]) -> RunState {
     next
 }
 
-/// Clean scans of `a.nix` by both Nix linters, `live` still reported by its tool.
-fn nix_gate(live: Option<&Value>) -> crate::gate::Gate {
+/// Clean scans of `a.nix` by both Nix linters, each of `live` still reported by its tool.
+fn nix_gate(live: &[&Value]) -> crate::gate::Gate {
     let scan = |tool: &str| crate::gate::ToolScan {
         tool: tool.into(),
         files: vec!["a.nix".into()],
         findings: live
+            .iter()
             .filter(|f| f["source"] == tool)
             .map(|f| crate::gate::ToolDiag {
                 file: "a.nix".into(),
                 rule: crate::tool::rule_key(f),
                 title: crate::tool::title_key(f),
             })
-            .into_iter()
             .collect(),
     };
     gate_with_scans("nix", vec![scan("statix"), scan("deadnix")])
 }
 
-/// Round 1 leaves `host` unverified, round 2 absorbs `fresh` into its row, round 3 finds the
-/// host's own diagnostic gone while `live` is still reported: the row's fate there.
-fn fate_after_absorbing(host: &Value, fresh: &Value, live: Option<&Value>) -> Fate {
+/// Round 1 leaves `host` unverified, a round per `fresh` absorbs it into the host's row, and the
+/// last one finds only `live` still reported: the row's fate there.
+fn fate_after_absorbing(host: &Value, fresh: &[&Value], live: &[&Value]) -> Fate {
     let first = run_with(vec![], vec![]);
-    let mut second = next_round(&first, std::slice::from_ref(host));
-    let mut settled = vec![fresh.clone()];
-    let (_, tracked) = absorb_tracked(&mut second.chain, &mut settled);
-    assert!(tracked.holds(fresh), "absorbed: {fresh}");
-    let mut third = next_round(&second, &settled);
-    assert_eq!(third.chain.priors.len(), 1, "one row for both");
-    third.gate = nix_gate(live);
-    clear_unverified(&mut third, &Profile::all().unwrap(), &Tracked::default());
-    third.chain.priors[0].fate
+    let mut run = next_round(&first, std::slice::from_ref(host));
+    for f in fresh {
+        let mut settled = vec![(*f).clone()];
+        let (_, tracked) = absorb_tracked(&mut run.chain, &mut settled);
+        assert!(tracked.holds(f), "absorbed: {f}");
+        run = next_round(&run, &settled);
+        assert_eq!(run.chain.priors.len(), 1, "one row for all");
+    }
+    run.gate = nix_gate(live);
+    clear_unverified(&mut run, &Profile::all().unwrap(), &Tracked::default());
+    run.chain.priors[0].fate
 }
 
 /// The row's own diagnostic is gone, but another tool's was absorbed into it, and only a text on
@@ -1605,19 +1621,82 @@ fn a_row_another_finding_was_absorbed_into_never_retires_with_its_own_diagnostic
     let lint = nix_seed(20, "statix", "W04", "Assignment instead of inherit from");
     for (host, fresh) in [(&binding, &lint), (&lint, &binding)] {
         assert_eq!(
-            fate_after_absorbing(host, fresh, Some(fresh)),
+            fate_after_absorbing(host, &[fresh], &[fresh]),
             Fate::Unverified,
             "{host}"
         );
     }
 
-    // Neither absorbed: the same row retires once its diagnostic is gone.
+    // Nothing absorbed: the same row retires once its diagnostic is gone.
     for own in [&binding, &lint] {
-        let mut run = next_round(&run_with(vec![], vec![]), std::slice::from_ref(own));
-        run.gate = nix_gate(None);
-        clear_unverified(&mut run, &Profile::all().unwrap(), &Tracked::default());
-        assert_eq!(run.chain.priors[0].fate, Fate::Cleared, "{own}");
+        assert_eq!(fate_after_absorbing(own, &[], &[]), Fate::Cleared, "{own}");
     }
+}
+
+/// The tool reporting the row's own diagnostic again, wherever an edit above moved it, adds nothing
+/// the scan does not judge; one report of another finding, before it or after, does.
+#[test]
+fn a_row_only_its_own_diagnostic_was_absorbed_into_retires_with_it() {
+    let binding = nix_seed(1, "deadnix", "", "Unused lambda pattern: pkgs");
+    let lint = nix_seed(20, "statix", "W04", "Assignment instead of inherit from");
+    for (own, other) in [(&binding, &lint), (&lint, &binding)] {
+        let mut moved = own.clone();
+        moved["line"] = json!(7);
+        for (fresh, live, fate) in [
+            (vec![own], vec![], Fate::Cleared),
+            (vec![&moved, own, &moved], vec![], Fate::Cleared),
+            (vec![&moved], vec![&moved], Fate::Unverified),
+            (vec![&moved, other], vec![other], Fate::Unverified),
+            (vec![other, &moved], vec![other], Fate::Unverified),
+        ] {
+            assert_eq!(
+                fate_after_absorbing(own, &fresh, &live),
+                fate,
+                "{own}: {fresh:?}"
+            );
+        }
+        // Named by its title alone, it may be another rule's.
+        let mut unnamed = lint.clone();
+        unnamed.as_object_mut().unwrap().remove("toolRule");
+        assert_eq!(
+            fate_after_absorbing(&lint, &[&unnamed], &[]),
+            Fate::Unverified
+        );
+    }
+}
+
+/// Another tool's report under the row's rule is not the row's own, nor is a lens's finding a
+/// tool's; the mark goes once anything else is absorbed.
+#[test]
+fn only_a_tools_own_repeat_is_marked_as_one() {
+    use super::super::clear::OWN_REPEATS;
+    let seed = |tool: &str| {
+        let mut f = nix_seed(1, tool, "clippy::a", "msg");
+        f["ruleId"] = json!("");
+        f
+    };
+    let marked = |host: &Value, fresh: &[Value]| {
+        let mut run = next_round(&run_with(vec![], vec![]), std::slice::from_ref(host));
+        for f in fresh {
+            let (_, tracked) = absorb_tracked(&mut run.chain, &mut vec![f.clone()]);
+            assert!(tracked.holds(f), "absorbed: {f}");
+        }
+        run.chain.priors[0].row.kept.contains_key(OWN_REPEATS)
+    };
+    let (plain, pedantic) = (seed("clippy"), seed("clippy-pedantic"));
+    assert!(marked(&plain, std::slice::from_ref(&plain)));
+    assert!(!marked(&pedantic, std::slice::from_ref(&plain)));
+    assert!(!marked(&plain, &[plain.clone(), pedantic]));
+    // One that carries another finding of its own.
+    let mut carrying = plain.clone();
+    carrying["why"] = json!(crate::absorbed::absorb_into(
+        "w",
+        &nix_seed(20, "semgrep", "r", "other")
+    ));
+    assert!(!marked(&plain, &[carrying]));
+    let mut lens = seed("errors");
+    lens.as_object_mut().unwrap().remove("toolRule");
+    assert!(!marked(&lens, std::slice::from_ref(&lens)));
 }
 
 /// The site names one title, so a merge absorbed under the host's own title hides the other.
@@ -1627,10 +1706,13 @@ fn a_merge_absorbed_under_the_rows_own_title_keeps_the_row() {
     let own = nix_seed(1, "deadnix", "", "Unused lambda pattern: self");
     let (merged, folded) = crate::dedup::merge(&[pkgs.clone(), own.clone()], None);
     assert_eq!((folded, &merged[0]["title"]), (1, &pkgs["title"]));
-    assert_eq!(
-        fate_after_absorbing(&pkgs, &merged[0], Some(&own)),
-        Fate::Unverified
-    );
+    // After the row's own repeat at the merge's line too, whose site then reads the same.
+    for fresh in [vec![&merged[0]], vec![&pkgs, &merged[0]]] {
+        assert_eq!(
+            fate_after_absorbing(&pkgs, &fresh, &[&own]),
+            Fate::Unverified
+        );
+    }
 }
 
 /// The reports past the named sites are only counted, and count as much.
@@ -1640,7 +1722,7 @@ fn a_row_that_only_counts_its_absorbed_reports_never_retires() {
     p.row.why = "tool diagnostic — (+2 more report(s) at this site)".into();
     let mut run = run_with(vec![p], vec![]);
     run.context.re_review = ReScope::Fixes;
-    run.gate = nix_gate(None);
+    run.gate = nix_gate(&[]);
     clear_unverified(&mut run, &Profile::all().unwrap(), &Tracked::default());
     assert_eq!(run.chain.priors[0].fate, Fate::Unverified);
 }
@@ -1674,5 +1756,42 @@ fn a_diagnostic_of_a_run_that_did_not_vouch_for_the_file_keeps_the_row() {
         );
         clear_unverified(&mut run, &Profile::all().unwrap(), &Tracked::default());
         assert_eq!(run.chain.priors[0].fate, fate, "{live:?}");
+    }
+}
+
+/// The gate keeps one seed where both clippy passes report one lint at one line, under the first
+/// one's name: the row is gone only when both say so.
+#[test]
+fn a_clippy_row_retires_only_when_the_pedantic_pass_is_clean_of_it_too() {
+    let scan = |tool: &str, rule: Option<&str>| crate::gate::ToolScan {
+        tool: tool.into(),
+        files: vec!["src/lib.rs".into()],
+        findings: rule
+            .map(|r| crate::gate::ToolDiag {
+                file: "src/lib.rs".into(),
+                rule: r.into(),
+                title: "msg".into(),
+            })
+            .into_iter()
+            .collect(),
+    };
+    let plain = || scan("clippy", None);
+    for (scans, fate) in [
+        (
+            vec![plain(), scan("clippy-pedantic", Some("a"))],
+            Fate::Unverified,
+        ),
+        (vec![plain()], Fate::Unverified),
+        (
+            vec![plain(), scan("clippy-pedantic", Some("b"))],
+            Fate::Cleared,
+        ),
+    ] {
+        let prior = tool_prior("src/lib.rs", 10, "clippy", "clippy::a", "msg");
+        let mut run = run_with(vec![prior], vec![]);
+        run.context.re_review = ReScope::Fixes;
+        run.gate = gate_of("rust", scans.clone());
+        clear_unverified(&mut run, &Profile::all().unwrap(), &Tracked::default());
+        assert_eq!(run.chain.priors[0].fate, fate, "{scans:?}");
     }
 }

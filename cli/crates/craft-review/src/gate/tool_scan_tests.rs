@@ -810,7 +810,16 @@ fn clippy_on(
     (manifest, file_name): (&str, &str),
 ) -> (Vec<String>, Vec<ToolDiag>, Vec<String>) {
     let dir = tempfile::tempdir().unwrap();
-    let d = dir.path();
+    clippy_in(dir.path(), others, changed, (manifest, file_name))
+}
+
+/// [`clippy_on`] in a repository made at `d`.
+fn clippy_in(
+    d: &std::path::Path,
+    others: &[(&str, &str)],
+    changed: &[&str],
+    (manifest, file_name): (&str, &str),
+) -> (Vec<String>, Vec<ToolDiag>, Vec<String>) {
     let write = |p: &str, text: &str| {
         std::fs::create_dir_all(d.join(p).parent().unwrap()).unwrap();
         std::fs::write(d.join(p), text).unwrap();
@@ -885,6 +894,24 @@ fn a_members_warning_is_placed_from_its_workspaces_root_past_a_nested_same_named
             assert_eq!(findings, [placed(&lib)], "{ws:?} {changed:?}");
             assert_eq!(files, changed, "{ws:?} {changed:?}");
         }
+    }
+}
+
+/// A checkout that is itself a member of a workspace above it: the name starts above its top.
+#[test]
+fn a_warning_named_from_a_workspace_above_the_checkout_is_placed_in_it() {
+    let (lib, nested) = ("src/lib.rs", "foo/src/lib.rs");
+    for changed in [vec![lib, nested], vec![lib]] {
+        let outer = tempfile::tempdir().unwrap();
+        std::fs::write(outer.path().join("Cargo.toml"), FOO_WORKSPACE).unwrap();
+        let top = outer.path().join("foo");
+        std::fs::create_dir(&top).unwrap();
+        let others = [("Cargo.toml", PACKAGE)];
+        let (files, findings, seeded) =
+            clippy_in(&top, &others, &changed, ("Cargo.toml", "foo/src/lib.rs"));
+        assert_eq!(seeded, [lib], "{changed:?}");
+        assert_eq!(findings, [placed(lib)], "{changed:?}");
+        assert_eq!(files, changed);
     }
 }
 

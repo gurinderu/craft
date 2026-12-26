@@ -200,8 +200,8 @@ pub struct ToolDiag {
 }
 
 /// One run of a deterministic gate tool: the `files` it scanned cleanly to completion, and every raw
-/// diagnostic it reported on a changed file before line filtering — of `files` or not, since a
-/// package's run may report on another package's file. One with neither rule nor title is a
+/// diagnostic it reported on them before line filtering, clippy's on any other changed file too,
+/// since a package's run may report on another package's file. One with neither rule nor title is a
 /// diagnostic the gate could not place, which may be at that file.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]

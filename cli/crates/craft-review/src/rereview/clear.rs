@@ -13,7 +13,8 @@
 //! A deterministic gate tool's prior is retired on any re-review, delta or whole, once that tool
 //! scanned its file cleanly to completion and reports the finding no more. The tool judges the one
 //! diagnostic the row names, so a row that also stands for another finding — merged into it by the
-//! dedup, or absorbed into it by a later round — is never retired this way.
+//! dedup, or absorbed into it by a later round — is never retired this way; its own diagnostic
+//! absorbed again is no other finding.
 //!
 //! Runs inside `phases/memory.rs:settle` right after [`super::absorb_tracked`] and before memory
 //! decisions/rules apply, so stale unverified priors are retired rather than wedged into
@@ -26,6 +27,7 @@ use super::{Chain, Fate, PriorFinding, Tracked};
 use crate::absorbed;
 use crate::anchor;
 use crate::gate::ToolDiag;
+use crate::ledger::LedgerRow;
 use crate::profile::Profile;
 use crate::prompts::ReScope;
 use crate::read;
@@ -130,17 +132,21 @@ fn clearable_by_lens(
             .all(|lens| lens_read_cleanly(run, profiles, lens, &file))
 }
 
-/// Whether `p`'s row stands for more findings than its own `(toolRule, title)` names: duplicates
+/// The field of a ledger row all of whose absorbed sites are its own diagnostic reported again by
+/// its tool; without it a site may be anything, one under the row's own title too.
+pub(super) const OWN_REPEATS: &str = "ownRepeats";
+
+/// Whether `row` stands for more findings than its own `(toolRule, title)` names: duplicates
 /// `dedup::merge` folded into it, of which it keeps the winning member's, or findings of a later
 /// round [`super::absorb_tracked`] absorbed into it, kept only as a `file:line: title` in its
-/// `why`, the ones past the first few as a count. An absorbed site under the row's own title counts
-/// too: it may be a merge itself, which the site does not say.
-fn stands_for_more(p: &PriorFinding) -> bool {
-    let (sites, more) = absorbed::sites(&p.row.why);
-    p.row.sources.is_some()
-        || p.row.why.contains(crate::dedup::MERGED_BY)
-        || !sites.is_empty()
-        || more > 0
+/// `why`, the ones past the first few as a count — unless each of them was its own diagnostic
+/// ([`OWN_REPEATS`]).
+pub(super) fn stands_for_more(row: &LedgerRow) -> bool {
+    let (sites, more) = absorbed::sites(&row.why);
+    let absorbed = !sites.is_empty() || more > 0;
+    row.sources.is_some()
+        || row.why.contains(crate::dedup::MERGED_BY)
+        || (absorbed && row.kept.get(OWN_REPEATS) != Some(&Value::Bool(true)))
 }
 
 /// Whether `p` in `run.chain` is a `Fate::Unverified` prior of one deterministic gate tool,
@@ -148,7 +154,7 @@ fn stands_for_more(p: &PriorFinding) -> bool {
 /// completion without reporting a matching raw diagnostic (valid on both `ReScope::Fixes` and
 /// `ReScope::Rescan`).
 fn clearable_by_tool(run: &RunState, p: &PriorFinding, tracked: &Tracked) -> bool {
-    if p.fate != Fate::Unverified || p.row.author_set_aside() || stands_for_more(p) {
+    if p.fate != Fate::Unverified || p.row.author_set_aside() || stands_for_more(&p.row) {
         return false;
     }
     let finding = p.row.finding();
@@ -170,7 +176,11 @@ fn clearable_by_tool(run: &RunState, p: &PriorFinding, tracked: &Tracked) -> boo
     if prior_rule.is_empty() && prior_title.is_empty() {
         return false;
     }
-    tool_scanned_cleanly_without(run, tool_name, &file, &prior_rule, &prior_title)
+    let clean =
+        |tool: &str| tool_scanned_cleanly_without(run, tool, &file, &prior_rule, &prior_title);
+    // Where both clippy passes report one lint at one line the gate keeps the first one's seed, so
+    // a `clippy` row may stand for the pedantic pass's report too.
+    clean(tool_name) && (tool_name != "clippy" || clean("clippy-pedantic"))
 }
 
 /// Retires each stale `Fate::Unverified` prior of `run`:

@@ -1,11 +1,12 @@
 //! clippy as the Rust gate runs it: one run per changed package with the project's own lint
 //! levels — a compile error or a lint the project denies is red, a warning on a line the change
 //! added a `clippy` seed — and the pedantic and nursery pass, whose warnings there are
-//! `clippy-pedantic` seeds; each diagnostic placed from the package it was reported in, and one that could be at two
-//! files at neither, so no scan vouches for them.
+//! `clippy-pedantic` seeds; each diagnostic placed from the package it was reported in, and one that
+//! could be at two files at neither, so no scan vouches for them.
 
-use std::path::{Component, Path, PathBuf};
+use std::path::{Path, PathBuf};
 
+use craft_store::git::lexical;
 use serde_json::Value;
 
 use super::cause::cargo_why;
@@ -113,21 +114,6 @@ enum Place<'a> {
     Unsure(Vec<&'a str>),
 }
 
-/// `path` with its `.` and `..` components resolved by name: rustc prints the place of a `#[path]`
-/// module with them left in.
-fn lexical(path: &Path) -> PathBuf {
-    let mut out = PathBuf::new();
-    // `components` itself passes over a `.`, but for a leading one, which no joined path has.
-    for c in path.components() {
-        if c == Component::ParentDir {
-            out.pop();
-        } else {
-            out.push(c);
-        }
-    }
-    out
-}
-
 /// The place of a diagnostic that may be at any of the changed files.
 fn anywhere<'a>(cx: &'a Cx<'_>) -> Place<'a> {
     Place::Unsure(cx.files.iter().map(String::as_str).collect())
@@ -135,10 +121,12 @@ fn anywhere<'a>(cx: &'a Cx<'_>) -> Place<'a> {
 
 /// Where `d`, printed by the run on `package`, is. cargo runs rustc in the root of the run's
 /// workspace, so `d.file` is named from there, or absolutely for a package outside it: the file is
-/// looked for, by its exact path, in each directory from the one of the package `d` was reported in
-/// up to the top. A name several of them hold is the one in the workspace's root, known when the
-/// run's package and `d`'s have the same ([`workspace_dir`]), and otherwise [`Place::Unsure`], as is
-/// a relative name none holds. With no package named, [`Cx::changed`] by the path's tail.
+/// looked for, by its exact path with `.` and `..` resolved (rustc leaves them in the place of a
+/// `#[path]` module), in the directory of the package `d` was reported in and each above it, past
+/// the checkout's top too. A name several of them hold is the one in the workspace's root, known
+/// when the run's package and `d`'s have the same ([`workspace_dir`]), and otherwise
+/// [`Place::Unsure`], as is a relative name none holds. With no package named, [`Cx::changed`] by
+/// the path's tail.
 fn place<'a>(cx: &'a Cx<'_>, package: &Package, d: &Diag) -> Place<'a> {
     if d.manifest.is_empty() {
         return cx.changed(&d.file).map_or(Place::Elsewhere, Place::Changed);
@@ -148,7 +136,6 @@ fn place<'a>(cx: &'a Cx<'_>, package: &Package, d: &Diag) -> Place<'a> {
     let mut held: Vec<PathBuf> = manifest
         .ancestors()
         .skip(1)
-        .take_while(|a| a.starts_with(cx.top))
         .map(|a| lexical(&a.join(&file)))
         .filter(|p| p.is_file())
         .collect();
