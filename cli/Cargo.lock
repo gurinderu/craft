@@ -403,7 +403,7 @@ dependencies = [
 
 [[package]]
 name = "craft"
-version = "0.71.0"
+version = "0.71.1"
 dependencies = [
  "anyhow",
  "clap",
@@ -429,7 +429,7 @@ dependencies = [
 
 [[package]]
 name = "craft-agent"
-version = "0.71.0"
+version = "0.71.1"
 dependencies = [
  "craft-kernel",
  "getrandom 0.3.4",
@@ -444,7 +444,7 @@ dependencies = [
 
 [[package]]
 name = "craft-audit"
-version = "0.71.0"
+version = "0.71.1"
 dependencies = [
  "craft-review",
  "craft-step",
@@ -459,7 +459,7 @@ dependencies = [
 
 [[package]]
 name = "craft-engine-map"
-version = "0.71.0"
+version = "0.71.1"
 dependencies = [
  "proptest",
  "regex",
@@ -471,14 +471,14 @@ dependencies = [
 
 [[package]]
 name = "craft-kernel"
-version = "0.71.0"
+version = "0.71.1"
 dependencies = [
  "proptest",
 ]
 
 [[package]]
 name = "craft-review"
-version = "0.71.0"
+version = "0.71.1"
 dependencies = [
  "craft-kernel",
  "craft-step",
@@ -501,7 +501,7 @@ dependencies = [
 
 [[package]]
 name = "craft-step"
-version = "0.71.0"
+version = "0.71.1"
 dependencies = [
  "craft-store",
  "jsonschema",
@@ -514,7 +514,7 @@ dependencies = [
 
 [[package]]
 name = "craft-store"
-version = "0.71.0"
+version = "0.71.1"
 dependencies = [
  "getrandom 0.3.4",
  "nix 0.31.3",
@@ -530,7 +530,7 @@ dependencies = [
 
 [[package]]
 name = "craft-triage"
-version = "0.71.0"
+version = "0.71.1"
 dependencies = [
  "craft-review",
  "craft-step",
@@ -543,7 +543,7 @@ dependencies = [
 
 [[package]]
 name = "craft-tui"
-version = "0.71.0"
+version = "0.71.1"
 dependencies = [
  "craft-store",
  "crossterm",
@@ -2948,7 +2948,7 @@ checksum = "3ad82d2a33cdc9674dc7465672f271e096168fcdbe0f799d9e6db8c5892679dc"
 
 [[package]]
 name = "xtask"
-version = "0.71.0"
+version = "0.71.1"
 dependencies = [
  "craft-review",
  "craft-step",
