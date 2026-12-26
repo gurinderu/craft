@@ -142,6 +142,10 @@ fn re_review(run: &RunState) -> Value {
     // What the round did with a chain it did not simply continue, only where there is something
     // to say, so a plain round's record keeps its shape (realm @nick/craft, node #982).
     if let Some(obj) = out.as_object_mut() {
+        let cleared = c.cleared();
+        if cleared > 0 {
+            obj.insert("cleared".into(), json!(cleared));
+        }
         if let Some(n) = &c.not_carried {
             obj.insert("notCarried".into(), json!(n));
         }

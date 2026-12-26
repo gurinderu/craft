@@ -8,6 +8,12 @@ use super::{Route, culls, is_high, panel, returned, route_in};
 use crate::settle::{self, Tier, finalize_in, not_verified, tier_from_votes};
 use crate::state::{RunState, Task, TaskKind, TaskState, finding_profile};
 
+/// The field stamped on a finding that verification deliberately routed to [`Route::Skip`]
+/// (never owed a verifier by its round), preserved in [`crate::ledger::LedgerRow::kept`] so a
+/// later light rescan can distinguish a light-skipped Low from an unjudged finding left by an
+/// incomplete round whose verifier died or stopped.
+pub const ROUTED_SKIP: &str = "routedSkip";
+
 /// The note a skipped finding carries, as `routedUnverified` words it.
 fn skipped(f: &Value, light: bool) -> Value {
     let sev = f.get("severity").and_then(Value::as_str);
@@ -22,7 +28,11 @@ fn skipped(f: &Value, light: bool) -> Value {
             sev.unwrap_or("undefined")
         )
     };
-    not_verified(f, &why)
+    let mut out = not_verified(f, &why);
+    if let Some(o) = out.as_object_mut() {
+        o.insert(ROUTED_SKIP.into(), Value::Bool(true));
+    }
+    out
 }
 
 /// A Critical or High panel opens with the deciding pair and is settled on it when the two agree;
@@ -154,7 +164,7 @@ pub(super) fn judged(run: &RunState) -> Vec<Option<Value>> {
 
 /// Settles the pool into `run.settled`, notes each verifier that gave no valid answer, and adds
 /// what did not run to `run.not_run`.
-pub(crate) fn settle_run(run: &mut RunState) {
+pub fn settle_run(run: &mut RunState) {
     let out = judged(run);
     let failed: Vec<String> = run
         .tasks

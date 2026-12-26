@@ -1,0 +1,941 @@
+use serde_json::{Value, json};
+
+use super::{clear_unverified, restore_cleared};
+use crate::coverage::Exit;
+use crate::ledger::LedgerRow;
+use crate::profile::Profile;
+use crate::prompts::ReScope;
+use crate::read::{ReadEntry, ReadFile};
+use crate::rereview::{
+    Fate, PriorFinding, PriorRun, Tracked, absorb_tracked, ledger, unchanged::Unchanged,
+};
+use crate::state::{RunState, STATE_VERSION};
+
+const AGENTS: &str = "crates/k8s-contracts/AGENTS.md";
+
+fn run_with(priors: Vec<PriorFinding>, entries: Vec<ReadEntry>) -> RunState {
+    let mut s: RunState = serde_json::from_value(json!({
+        "version": STATE_VERSION,
+        "context": {
+            "repo": "/repo", "base": "origin/main", "spec": "",
+            "craftRoot": null, "craftVersion": null, "reReview": "rescan"
+        },
+        "diff": {"base": "origin/main", "mergeBase": "mb", "head": "h2", "dirty": false, "files": [AGENTS], "stat": "", "log": ""},
+        "tracks": [], "light": false, "phase": "done", "tasks": [],
+        "rounds": {"round": 1, "pool": [], "yields": [], "expected": [], "returned": [], "failures": {}},
+        "findings": [], "settled": [], "notes": [], "notRun": []
+    }))
+    .unwrap();
+    s.chain.round = 2;
+    s.chain.prior = Some(PriorRun {
+        dir: "/r1".into(),
+        round: 1,
+        head: "h1".into(),
+        ..PriorRun::default()
+    });
+    s.chain.priors = priors;
+    s.read.entries = entries;
+    s
+}
+
+fn prior(file: &str, severity: &str, source: &str, fate: Fate) -> PriorFinding {
+    let mut kept = serde_json::Map::new();
+    kept.insert(crate::verify::ROUTED_SKIP.into(), json!(true));
+    PriorFinding {
+        row: LedgerRow {
+            file: file.into(),
+            line: 6,
+            severity: severity.into(),
+            tier: "unverified".into(),
+            disposition: "open".into(),
+            source: source.into(),
+            rule_id: "INT-001".into(),
+            title: "stale doc".into(),
+            why: "old".into(),
+            kept,
+            ..LedgerRow::default()
+        },
+        fate,
+        located: false,
+        contradicts: None,
+    }
+}
+
+fn unmarked_prior(file: &str, severity: &str, source: &str, fate: Fate) -> PriorFinding {
+    let mut p = prior(file, severity, source, fate);
+    p.row.kept.remove(crate::verify::ROUTED_SKIP);
+    p
+}
+
+fn entry(profile: &str, lens: &str, files: &[&str], complete: bool) -> ReadEntry {
+    ReadEntry {
+        profile: profile.into(),
+        lens: lens.into(),
+        task: format!("lens-{profile}-{lens}-r1"),
+        round: 1,
+        files: files
+            .iter()
+            .map(|p| ReadFile {
+                path: (*p).into(),
+                ..ReadFile::default()
+            })
+            .collect(),
+        complete,
+        ..ReadEntry::default()
+    }
+}
+
+#[test]
+fn clears_stale_unverified_low_when_originating_lens_read_file_cleanly() {
+    let profiles = Profile::all().unwrap();
+    let mut run = run_with(
+        vec![prior(AGENTS, "Low", "intent", Fate::Unverified)],
+        vec![entry("general", "intent", &[AGENTS], true)],
+    );
+
+    clear_unverified(&mut run, &profiles, &Tracked::default());
+
+    assert_eq!(run.chain.priors[0].fate, Fate::Cleared);
+    assert_eq!(run.chain.cleared(), 1);
+    assert_eq!(run.chain.tally(), [0, 0, 0, 0, 0, 0]);
+    assert!(ledger(&run.chain, &[]).is_empty());
+    // An incomplete round conservatively keeps even a Cleared prior open.
+    let incomplete = crate::rereview::interrupted::finished_ledger(&run.chain, &[], &[]);
+    assert_eq!(incomplete.len(), 1);
+    assert_eq!(incomplete[0].disposition, "open");
+    // restore_cleared reverts Cleared -> Unverified without touching other fates.
+    run.chain
+        .priors
+        .push(prior("src/lib.rs", "Medium", "errors", Fate::StillOpen));
+    restore_cleared(&mut run.chain);
+    assert_eq!(run.chain.priors[0].fate, Fate::Unverified);
+    assert_eq!(run.chain.priors[1].fate, Fate::StillOpen);
+    assert_eq!(run.chain.cleared(), 0);
+}
+
+#[test]
+fn does_not_clear_on_incomplete_narrowed_unknown_profile_hole_wrong_lens_or_wrong_file() {
+    let profiles = Profile::all().unwrap();
+
+    // Incomplete entry alone.
+    let mut run = run_with(
+        vec![prior(AGENTS, "Low", "intent", Fate::Unverified)],
+        vec![entry("general", "intent", &[AGENTS], false)],
+    );
+    clear_unverified(&mut run, &profiles, &Tracked::default());
+    assert_eq!(run.chain.priors[0].fate, Fate::Unverified);
+
+    // Round 1 complete, round 2 incomplete -> must NOT clear (tests `all` vs `any`).
+    let mut run = run_with(
+        vec![prior(AGENTS, "Low", "intent", Fate::Unverified)],
+        vec![
+            entry("general", "intent", &[AGENTS], true),
+            entry("general", "intent", &[AGENTS], false),
+        ],
+    );
+    clear_unverified(&mut run, &profiles, &Tracked::default());
+    assert_eq!(run.chain.priors[0].fate, Fate::Unverified);
+
+    // Narrowed entry (`!e.since.is_empty()`) alone or mixed with an unnarrowed entry -> must NOT clear.
+    let mut narrowed = entry("general", "intent", &[AGENTS], true);
+    narrowed.since = "abc123".into();
+    let mut run = run_with(
+        vec![prior(AGENTS, "Low", "intent", Fate::Unverified)],
+        vec![narrowed.clone()],
+    );
+    clear_unverified(&mut run, &profiles, &Tracked::default());
+    assert_eq!(run.chain.priors[0].fate, Fate::Unverified);
+
+    let mut run = run_with(
+        vec![prior(AGENTS, "Low", "intent", Fate::Unverified)],
+        vec![entry("general", "intent", &[AGENTS], true), narrowed],
+    );
+    clear_unverified(&mut run, &profiles, &Tracked::default());
+    assert_eq!(run.chain.priors[0].fate, Fate::Unverified);
+
+    // Entry whose dispatch left a hole (`run.rounds.left_hole`) -> must NOT clear.
+    let mut run = run_with(
+        vec![prior(AGENTS, "Low", "intent", Fate::Unverified)],
+        vec![entry("general", "intent", &[AGENTS], true)],
+    );
+    run.rounds.expected = vec!["general:intent".into()];
+    clear_unverified(&mut run, &profiles, &Tracked::default());
+    assert_eq!(run.chain.priors[0].fate, Fate::Unverified);
+
+    // Unknown profile -> fail closed (must NOT clear).
+    let mut run = run_with(
+        vec![prior(AGENTS, "Low", "intent", Fate::Unverified)],
+        vec![entry("unknown-profile", "intent", &[AGENTS], true)],
+    );
+    clear_unverified(&mut run, &profiles, &Tracked::default());
+    assert_eq!(run.chain.priors[0].fate, Fate::Unverified);
+
+    // Different lens ran cleanly over the same file.
+    let mut run = run_with(
+        vec![prior(AGENTS, "Low", "intent", Fate::Unverified)],
+        vec![entry("general", "security", &[AGENTS], true)],
+    );
+    clear_unverified(&mut run, &profiles, &Tracked::default());
+    assert_eq!(run.chain.priors[0].fate, Fate::Unverified);
+
+    // Same lens ran cleanly, but over a different file.
+    let mut run = run_with(
+        vec![prior(AGENTS, "Low", "intent", Fate::Unverified)],
+        vec![entry("general", "intent", &["README.md"], true)],
+    );
+    clear_unverified(&mut run, &profiles, &Tracked::default());
+    assert_eq!(run.chain.priors[0].fate, Fate::Unverified);
+
+    // Per-file `general:correctness` does not read prose (`AGENTS.md`), even if listed in files.
+    let mut run = run_with(
+        vec![prior(AGENTS, "Low", "correctness", Fate::Unverified)],
+        vec![entry("general", "correctness", &[AGENTS, "a.py"], true)],
+    );
+    clear_unverified(&mut run, &profiles, &Tracked::default());
+    assert_eq!(run.chain.priors[0].fate, Fate::Unverified);
+}
+
+#[test]
+fn depth_routing_protects_unmarked_verifiable_priors_on_light_and_retires_on_full_rescan() {
+    let profiles = Profile::all().unwrap();
+    let entries = vec![
+        entry("general", "intent", &[AGENTS], true),
+        entry("rust", "errors", &["src/lib.rs"], true),
+        entry("rust", "tests", &["src/lib.rs"], true),
+    ];
+
+    let mut saf_low = unmarked_prior("src/lib.rs", "Low", "errors", Fate::Unverified);
+    saf_low.row.rule_id = "SAF-001".into();
+
+    let mut fp_low = unmarked_prior("src/lib.rs", "Low", "errors", Fate::Unverified);
+    fp_low.row.kept.insert("harmLevel".into(), json!("outage"));
+
+    let mut metric_low = unmarked_prior("src/lib.rs", "Low", "errors", Fate::Unverified);
+    metric_low
+        .row
+        .kept
+        .insert("metrics".into(), json!({"loc": 200}));
+
+    // A plain Low without `routedSkip` (e.g. from a pre-verify stop or a harm-capped Medium)
+    // retires cleanly on both light and full rescans (never wedged).
+    let plain_low = unmarked_prior(AGENTS, "Low", "intent", Fate::Unverified);
+
+    // 1. Light rescan protects unmarked full-depth verifiable Lows while clearing plain Low.
+    let mut light_run = run_with(
+        vec![
+            saf_low.clone(),
+            fp_low.clone(),
+            metric_low.clone(),
+            plain_low.clone(),
+        ],
+        entries.clone(),
+    );
+    light_run.light = true;
+    clear_unverified(&mut light_run, &profiles, &Tracked::default());
+    assert_eq!(light_run.chain.priors[0].fate, Fate::Unverified);
+    assert_eq!(light_run.chain.priors[1].fate, Fate::Unverified);
+    assert_eq!(light_run.chain.priors[2].fate, Fate::Unverified);
+    assert_eq!(light_run.chain.priors[3].fate, Fate::Cleared);
+
+    // 2. Clean FULL rescan after a finished round retires even unmarked full-depth verifiable Lows
+    // once their originating lens re-reads cleanly without reporting them (never wedged).
+    let mut full_run = run_with(
+        vec![saf_low, fp_low, metric_low, plain_low],
+        entries.clone(),
+    );
+    clear_unverified(&mut full_run, &profiles, &Tracked::default());
+    assert_eq!(full_run.chain.priors[0].fate, Fate::Cleared);
+    assert_eq!(full_run.chain.priors[1].fate, Fate::Cleared);
+    assert_eq!(full_run.chain.priors[2].fate, Fate::Cleared);
+    assert_eq!(full_run.chain.priors[3].fate, Fate::Cleared);
+
+    // 3. Medium and promised weak-assertion Low are NEVER cleared even if stamped `routedSkip`.
+    let medium = prior("src/lib.rs", "Medium", "errors", Fate::Unverified);
+    let mut promised_low = prior("src/lib.rs", "Low", "tests", Fate::Unverified);
+    promised_low
+        .row
+        .kept
+        .insert("testGap".into(), json!("weak-assertion"));
+    promised_low
+        .row
+        .kept
+        .insert("regression".into(), json!("allows bypass"));
+    let mut run = run_with(vec![medium, promised_low], entries);
+    clear_unverified(&mut run, &profiles, &Tracked::default());
+    assert_eq!(run.chain.priors[0].fate, Fate::Unverified);
+    assert_eq!(run.chain.priors[1].fate, Fate::Unverified);
+}
+
+#[test]
+fn unfloored_path_floored_rows_are_protected_from_clear_and_lifted_by_take_unjudged() {
+    let profiles = Profile::all().unwrap();
+    let entries = vec![entry("rust", "reconciler", &["src/lib.rs"], true)];
+    let mut path_floored_low = unmarked_prior("src/lib.rs", "Low", "reconciler", Fate::Unverified);
+    path_floored_low
+        .row
+        .kept
+        .insert("deletionOrRecoveryPath".into(), json!(true));
+    path_floored_low
+        .row
+        .kept
+        .insert("harmLevel".into(), json!("operator-recovery"));
+    let mut path_floored_info =
+        unmarked_prior("src/lib.rs", "Info", "reconciler", Fate::Unverified);
+    path_floored_info
+        .row
+        .kept
+        .insert("deletionOrRecoveryPath".into(), json!(true));
+    path_floored_info
+        .row
+        .kept
+        .insert("harmLevel".into(), json!("outage"));
+    for light in [true, false] {
+        let mut run = run_with(
+            vec![path_floored_low.clone(), path_floored_info.clone()],
+            entries.clone(),
+        );
+        run.light = light;
+        clear_unverified(&mut run, &profiles, &Tracked::default());
+        assert_eq!(run.chain.priors[0].fate, Fate::Unverified);
+        assert_eq!(run.chain.priors[1].fate, Fate::Unverified);
+    }
+    let mut chain = run_with(vec![path_floored_low], entries).chain;
+    let (taken, _) = crate::rereview::take_unjudged(&mut chain, true);
+    assert_eq!(taken.len(), 1);
+    assert_eq!(taken[0]["severity"], json!("Medium"));
+}
+
+#[test]
+fn routed_skip_retires_after_finished_round_and_is_blocked_after_incomplete() {
+    let profiles = Profile::all().unwrap();
+    let entries = vec![
+        entry("general", "intent", &[AGENTS], true),
+        entry("rust", "errors", &["src/lib.rs"], true),
+    ];
+
+    let mut saf_skipped = prior("src/lib.rs", "Low", "errors", Fate::Unverified);
+    saf_skipped.row.rule_id = "SAF-001".into();
+    let mut fp_skipped = prior("src/lib.rs", "Low", "errors", Fate::Unverified);
+    fp_skipped
+        .row
+        .kept
+        .insert("harmLevel".into(), json!("outage"));
+    let mut metric_skipped = prior("src/lib.rs", "Low", "errors", Fate::Unverified);
+    metric_skipped
+        .row
+        .kept
+        .insert("metrics".into(), json!({"loc": 200}));
+
+    // After a FINISHED light round (`routedSkip: true`), both light and full rescans clear them.
+    for light in [true, false] {
+        let mut run = run_with(
+            vec![
+                saf_skipped.clone(),
+                fp_skipped.clone(),
+                metric_skipped.clone(),
+            ],
+            entries.clone(),
+        );
+        run.light = light;
+        clear_unverified(&mut run, &profiles, &Tracked::default());
+        assert_eq!(run.chain.priors[0].fate, Fate::Cleared);
+        assert_eq!(run.chain.priors[1].fate, Fate::Cleared);
+        assert_eq!(run.chain.priors[2].fate, Fate::Cleared);
+    }
+
+    // After INCOMPLETE prior (`prior.incomplete`): NEVER drops full-depth verifiable Lows (neither
+    // unmarked nor stamped `routedSkip`), on either light or full rescans, while plain Low retires
+    // whether stamped `routedSkip` or left unmarked.
+    let mut saf_unmarked = unmarked_prior("src/lib.rs", "Low", "errors", Fate::Unverified);
+    saf_unmarked.row.rule_id = "SAF-001".into();
+    let plain_skipped = prior(AGENTS, "Low", "intent", Fate::Unverified);
+    let plain_unmarked = unmarked_prior(AGENTS, "Low", "intent", Fate::Unverified);
+    for light in [true, false] {
+        let mut after_inc = run_with(
+            vec![
+                saf_unmarked.clone(),
+                saf_skipped.clone(),
+                plain_skipped.clone(),
+                plain_unmarked.clone(),
+            ],
+            entries.clone(),
+        );
+        after_inc.light = light;
+        after_inc.chain.prior.as_mut().unwrap().incomplete = true;
+        clear_unverified(&mut after_inc, &profiles, &Tracked::default());
+        assert_eq!(after_inc.chain.priors[0].fate, Fate::Unverified);
+        assert_eq!(after_inc.chain.priors[1].fate, Fate::Unverified);
+        assert_eq!(after_inc.chain.priors[2].fate, Fate::Cleared);
+        assert_eq!(after_inc.chain.priors[3].fate, Fate::Cleared);
+    }
+}
+
+#[test]
+fn take_unjudged_and_absorb_tracked_maintain_routed_skip() {
+    let profiles = Profile::all().unwrap();
+    let entries = vec![entry("rust", "errors", &["src/lib.rs"], true)];
+
+    // 1. `take_unjudged` strips `routedSkip` from both handed finding and `row.kept`.
+    let mut saf_skipped = prior("src/lib.rs", "Low", "errors", Fate::Unverified);
+    saf_skipped.row.rule_id = "SAF-001".into();
+    let mut chain = run_with(vec![saf_skipped.clone()], entries.clone()).chain;
+    let (taken, _) = crate::rereview::take_unjudged(&mut chain, false);
+    assert_eq!(taken.len(), 1);
+    assert!(taken[0].get(crate::verify::ROUTED_SKIP).is_none());
+    assert!(
+        !chain.priors[0]
+            .row
+            .kept
+            .contains_key(crate::verify::ROUTED_SKIP)
+    );
+
+    // 2. `absorb_tracked` strips `routedSkip` when tracking a non-skipped unverified finding (so a
+    // subsequent light rescan cannot drop it), while preserving `routedSkip` when skipped.
+    let mut run_failed = run_with(vec![saf_skipped.clone()], entries.clone());
+    run_failed.light = true;
+    let mut failed_finding = vec![json!({
+        "file": "src/lib.rs", "line": 6, "ruleId": "SAF-001", "title": "stale doc",
+        "severity": "Low", "tier": "unverified", "source": "errors"
+    })];
+    drop(absorb_tracked(&mut run_failed.chain, &mut failed_finding));
+    assert!(
+        !run_failed.chain.priors[0]
+            .row
+            .kept
+            .contains_key(crate::verify::ROUTED_SKIP)
+    );
+    clear_unverified(&mut run_failed, &profiles, &Tracked::default());
+    assert_eq!(run_failed.chain.priors[0].fate, Fate::Unverified);
+
+    let mut run_still_skipped = run_with(vec![saf_skipped], entries);
+    let mut skipped_finding = vec![json!({
+        "file": "src/lib.rs", "line": 6, "ruleId": "SAF-001", "title": "stale doc",
+        "severity": "Low", "tier": "unverified", "source": "errors", "routedSkip": true
+    })];
+    drop(absorb_tracked(
+        &mut run_still_skipped.chain,
+        &mut skipped_finding,
+    ));
+    assert_eq!(
+        run_still_skipped.chain.priors[0]
+            .row
+            .kept
+            .get(crate::verify::ROUTED_SKIP),
+        Some(&json!(true))
+    );
+}
+
+#[test]
+fn tracker_never_collapses_verifiable_finding_onto_less_verifiable_prior() {
+    let profiles = Profile::all().unwrap();
+    let entries = vec![entry("rust", "errors", &["src/lib.rs"], true)];
+
+    // 1. Plain Low prior (line 10) + failure-path outage Low prior (line 50) sharing `(src/lib.rs,
+    // ERR-003)`: re-reported outage Low at line 20 (closer to line 10!) MUST track onto the
+    // verifiable outage Low prior (index 1) and strip its `routedSkip`, NOT onto the plain Low!
+    let mut plain = prior("src/lib.rs", "Low", "errors", Fate::Unverified);
+    plain.row.line = 10;
+    plain.row.rule_id = "ERR-003".into();
+    plain.row.title = "plain error remark".into();
+    plain
+        .row
+        .kept
+        .insert(crate::verify::ROUTED_SKIP.into(), json!(true));
+    let mut outage = prior("src/lib.rs", "Low", "errors", Fate::Unverified);
+    outage.row.line = 50;
+    outage.row.rule_id = "ERR-003".into();
+    outage.row.title = "outage error path".into();
+    outage.row.kept.insert("harmLevel".into(), json!("outage"));
+    outage
+        .row
+        .kept
+        .insert(crate::verify::ROUTED_SKIP.into(), json!(true));
+
+    let mut run = run_with(vec![plain.clone(), outage.clone()], entries.clone());
+    let mut settled = vec![json!({
+        "file": "src/lib.rs", "line": 20, "ruleId": "ERR-003", "title": "outage error path still broken",
+        "severity": "Low", "tier": "unverified", "source": "errors", "harmLevel": "outage"
+    })];
+    drop(absorb_tracked(&mut run.chain, &mut settled));
+    assert!(run.chain.priors[1].row.why.contains("still broken"));
+    assert!(!run.chain.priors[0].row.why.contains("still broken"));
+    assert!(
+        !run.chain.priors[1]
+            .row
+            .kept
+            .contains_key(crate::verify::ROUTED_SKIP)
+    );
+    assert_eq!(settled[0]["ledgerDupOfUnverifiedPrior"], json!(true));
+
+    // 2. When only a plain Low prior exists, a failed-verifier High finding at the same
+    // `(file, ruleId)` keeps its OWN row (`LEDGER_DUP` absent) rather than collapsing onto it.
+    let mut run_high = run_with(vec![plain], entries.clone());
+    let mut high_failed = vec![json!({
+        "file": "src/lib.rs", "line": 10, "ruleId": "ERR-003", "title": "real high bug",
+        "severity": "High", "tier": "unverified", "source": "errors"
+    })];
+    let (_, tracked) = absorb_tracked(&mut run_high.chain, &mut high_failed);
+    assert!(high_failed[0].get("ledgerDupOfUnverifiedPrior").is_none());
+    clear_unverified(&mut run_high, &profiles, &tracked);
+    let rows = ledger(&run_high.chain, &high_failed);
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0].severity, "High");
+
+    // 3. A failed-verifier High finding does NOT collapse onto a full-only verifiable Low prior
+    // (`outage`) OR onto a Medium unverified prior (`sev_rank` check).
+    let mut run_light_v = run_with(vec![outage], entries.clone());
+    let mut high_over_outage = vec![json!({
+        "file": "src/lib.rs", "line": 50, "ruleId": "ERR-003", "title": "escalated to high",
+        "severity": "High", "tier": "unverified", "source": "errors"
+    })];
+    drop(absorb_tracked(
+        &mut run_light_v.chain,
+        &mut high_over_outage,
+    ));
+    assert!(
+        high_over_outage[0]
+            .get("ledgerDupOfUnverifiedPrior")
+            .is_none()
+    );
+
+    let mut med = unmarked_prior("src/lib.rs", "Medium", "errors", Fate::Unverified);
+    med.row.rule_id = "ERR-003".into();
+    let mut run_med = run_with(vec![med.clone()], entries.clone());
+    let mut high_over_med = vec![json!({
+        "file": "src/lib.rs", "line": 80, "ruleId": "ERR-003", "title": "high bug",
+        "severity": "High", "tier": "unverified", "source": "errors"
+    })];
+    drop(absorb_tracked(&mut run_med.chain, &mut high_over_med));
+    assert!(high_over_med[0].get("ledgerDupOfUnverifiedPrior").is_none());
+
+    // 4. Equal-severity must-fix harm escalation (`Medium` without `harmLevel` vs `Medium` with
+    // `harmLevel: "outage"`) does NOT collapse onto the non-must-fix prior.
+    let mut run_harm = run_with(vec![med], entries);
+    let mut outage_med = vec![json!({
+        "file": "src/lib.rs", "line": 80, "ruleId": "ERR-003", "title": "medium outage",
+        "severity": "Medium", "tier": "unverified", "source": "errors", "harmLevel": "outage"
+    })];
+    drop(absorb_tracked(&mut run_harm.chain, &mut outage_med));
+    assert!(outage_med[0].get("ledgerDupOfUnverifiedPrior").is_none());
+}
+
+#[test]
+fn tracker_never_collapses_unheld_or_exempt_finding_onto_held_test_gap_prior() {
+    let entries = vec![entry("rust", "tests", &["src/lib.rs"], true)];
+
+    let mut weak_outage = unmarked_prior("src/lib.rs", "Medium", "tests", Fate::Unverified);
+    weak_outage.row.rule_id = "TST-001".into();
+    weak_outage
+        .row
+        .kept
+        .insert("testGap".into(), json!("weak-assertion"));
+    weak_outage.row.kept.insert("regression".into(), json!("r"));
+    weak_outage
+        .row
+        .kept
+        .insert("harmLevel".into(), json!("outage"));
+    let mut run_a = run_with(vec![weak_outage.clone()], entries.clone());
+    let mut missing_outage = vec![json!({
+        "file": "src/lib.rs", "line": 6, "ruleId": "TST-001", "title": "missing test",
+        "severity": "Medium", "tier": "unverified", "source": "tests",
+        "testGap": "missing", "harmLevel": "outage"
+    })];
+    drop(absorb_tracked(&mut run_a.chain, &mut missing_outage));
+    assert!(
+        missing_outage[0]
+            .get("ledgerDupOfUnverifiedPrior")
+            .is_none()
+    );
+
+    let mut missing_intent = unmarked_prior("src/lib.rs", "Medium", "tests", Fate::Unverified);
+    missing_intent.row.rule_id = "INT-001".into();
+    missing_intent
+        .row
+        .kept
+        .insert("testGap".into(), json!("missing"));
+    missing_intent
+        .row
+        .kept
+        .insert("harmLevel".into(), json!("intent-unmet"));
+    let mut run_b = run_with(vec![missing_intent], entries.clone());
+    let mut non_test_intent = vec![json!({
+        "file": "src/lib.rs", "line": 6, "ruleId": "INT-001", "title": "broken contract",
+        "severity": "Medium", "tier": "unverified", "source": "intent",
+        "harmLevel": "intent-unmet"
+    })];
+    drop(absorb_tracked(&mut run_b.chain, &mut non_test_intent));
+    assert!(
+        non_test_intent[0]
+            .get("ledgerDupOfUnverifiedPrior")
+            .is_none()
+    );
+
+    let mut weak_intent = weak_outage.clone();
+    weak_intent
+        .row
+        .kept
+        .insert("harmLevel".into(), json!("intent-unmet"));
+    let mut run_c = run_with(vec![weak_intent], entries.clone());
+    let mut missing_intent_f = vec![json!({
+        "file": "src/lib.rs", "line": 6, "ruleId": "TST-001", "title": "missing intent",
+        "severity": "Medium", "tier": "unverified", "source": "tests",
+        "testGap": "missing", "harmLevel": "intent-unmet"
+    })];
+    drop(absorb_tracked(&mut run_c.chain, &mut missing_intent_f));
+    assert!(
+        missing_intent_f[0]
+            .get("ledgerDupOfUnverifiedPrior")
+            .is_none()
+    );
+
+    let mut run_d = run_with(vec![weak_outage], entries);
+    let mut weak_security = vec![json!({
+        "file": "src/lib.rs", "line": 6, "ruleId": "TST-001", "title": "weak security test",
+        "severity": "Medium", "tier": "unverified", "source": "tests",
+        "testGap": "weak-assertion", "regression": "r", "harmLevel": "security"
+    })];
+    drop(absorb_tracked(&mut run_d.chain, &mut weak_security));
+    assert!(weak_security[0].get("ledgerDupOfUnverifiedPrior").is_none());
+}
+
+#[test]
+fn route_covers_rejects_unnamed_weak_strict_maint_intent_and_panel_downgrades() {
+    use crate::rereview::absorb::route_covers;
+
+    // 1. Unnamed weak-assertion host (`harm::cap` caps to Low) must not cover unheld must-fix Low.
+    let unnamed_sec = json!({"severity": "Low", "source": "tests", "ruleId": "SAF-004",
+        "testGap": "weak-assertion", "harmLevel": "security"});
+    let real_sec = json!({"severity": "Low", "source": "security", "ruleId": "SAF-004",
+        "harmLevel": "security"});
+    assert!(!route_covers(&unnamed_sec, &real_sec));
+
+    // 2. Cross-strict `harm::cap` AND strict-mode maintainability blocking (`Medium` blocks in strict).
+    let strict_maint =
+        json!({"severity": "Medium", "source": "maintainability", "harmLevel": "none"});
+    let maint_op = json!({"severity": "Medium", "source": "maintainability", "harmLevel": "operator-recovery"});
+    let non_strict_med =
+        json!({"severity": "Medium", "source": "correctness", "harmLevel": "operator-recovery"});
+    let non_maint_none =
+        json!({"severity": "Medium", "source": "correctness", "harmLevel": "none"});
+    assert!(!route_covers(&strict_maint, &non_strict_med));
+    assert!(!route_covers(&non_maint_none, &strict_maint));
+    assert!(!route_covers(&non_strict_med, &strict_maint));
+    assert!(!route_covers(&non_strict_med, &maint_op));
+
+    // 3. Blockable `intent-unmet` must not cover unblockable `outage`.
+    let intent_med = json!({"severity": "Medium", "source": "errors", "harmLevel": "intent-unmet"});
+    let outage_med = json!({"severity": "Medium", "source": "errors", "harmLevel": "outage"});
+    assert!(!route_covers(&intent_med, &outage_med));
+
+    // 4. `tests` weak-assertion host must not cover non-test Medium with equal harm/severity.
+    let weak_op = json!({"severity": "Medium", "source": "tests", "testGap": "weak-assertion",
+        "regression": "r", "harmLevel": "operator-recovery"});
+    assert!(!route_covers(&weak_op, &non_strict_med));
+
+    // 5. Verification panel strength and symmetric metric verifier matching: Batch must not cover
+    // Individual, and metric vs non-metric findings never cover each other in either direction.
+    let batch_low =
+        json!({"severity": "Low", "source": "errors", "ruleId": "ERR-003", "harmLevel": "outage"});
+    let indiv_low =
+        json!({"severity": "Low", "source": "errors", "ruleId": "SAF-001", "harmLevel": "outage"});
+    assert!(!route_covers(&batch_low, &indiv_low));
+    let metric_high = json!({"severity": "High", "source": "complexity", "metrics": {"loc": 500}});
+    let panel_high = json!({"severity": "High", "source": "errors"});
+    let metric_med = json!({"severity": "Medium", "source": "complexity", "metrics": {"loc": 200}});
+    let metric_low = json!({"severity": "Low", "source": "complexity", "metrics": {"loc": 100}});
+    let saf_low = json!({"severity": "Low", "source": "errors", "ruleId": "SAF-001"});
+    assert!(!route_covers(&metric_high, &panel_high));
+    assert!(!route_covers(&panel_high, &metric_high));
+    assert!(!route_covers(&metric_med, &non_strict_med));
+    assert!(!route_covers(&metric_low, &saf_low));
+    assert!(!route_covers(&saf_low, &metric_low));
+    assert!(route_covers(&metric_high, &metric_high));
+}
+
+#[test]
+fn route_covers_enforces_tool_verifier_and_regression_reachability_parity() {
+    use crate::rereview::absorb::route_covers;
+
+    let tool_high = json!({"severity": "High", "source": "clippy", "toolRule": "clippy::unwrap_used",
+        "ruleId": "SAF-001", "harmLevel": "outage"});
+    let merged_tool_lens = json!({"severity": "High", "source": "errors",
+        "sources": ["errors", "clippy"], "ruleId": "SAF-001", "harmLevel": "outage"});
+    let lens_high =
+        json!({"severity": "High", "source": "errors", "ruleId": "SAF-001", "harmLevel": "outage"});
+    assert!(!route_covers(&lens_high, &tool_high));
+    assert!(!route_covers(&tool_high, &lens_high));
+    assert!(!route_covers(&merged_tool_lens, &tool_high));
+    assert!(!route_covers(&tool_high, &merged_tool_lens));
+    assert!(route_covers(&tool_high, &tool_high));
+    assert!(route_covers(&merged_tool_lens, &merged_tool_lens));
+    let missing_no_reg = json!({"severity": "Medium", "source": "tests", "testGap": "missing",
+        "harmLevel": "operator-recovery"});
+    let missing_with_reg = json!({"severity": "Medium", "source": "tests", "testGap": "missing",
+        "regression": "drops record", "harmLevel": "operator-recovery"});
+    assert!(!route_covers(&missing_no_reg, &missing_with_reg));
+    assert!(route_covers(&missing_with_reg, &missing_no_reg));
+}
+
+#[test]
+fn finish_restores_cleared_priors_when_run_ends_incomplete() {
+    let dir = crate::gate::tests::private_tmp::tempdir().unwrap();
+    let mut run = run_with(
+        vec![prior(AGENTS, "Low", "intent", Fate::Cleared)],
+        vec![entry("general", "intent", &[AGENTS], true)],
+    );
+    run.not_run.push("post-settle failure".into());
+    crate::phases::finish(dir.path(), &mut run).unwrap();
+    assert_eq!(run.chain.priors[0].fate, Fate::Unverified);
+    assert_eq!(run.chain.cleared(), 0);
+    assert_eq!(run.chain.ledger.len(), 1);
+    assert_eq!(run.chain.ledger[0].disposition, "open");
+    let step = crate::finished::step(dir.path(), &run, run.verdict.as_deref().unwrap());
+    assert!(step["reReview"].get("cleared").is_none(), "{step}");
+    assert_eq!(step["reReview"]["unverified"], json!(1), "{step}");
+}
+
+#[test]
+fn sibling_priors_with_same_file_and_rule_stay_kept_and_tracker_prefers_closest_line() {
+    let profiles = Profile::all().unwrap();
+    let entries = vec![entry("general", "intent", &[AGENTS], true)];
+
+    let mut p0 = prior(AGENTS, "Low", "intent", Fate::Unverified);
+    p0.row.line = 10;
+    p0.row.title = "fixed doc claim".into();
+    let mut p1 = prior(AGENTS, "Low", "intent", Fate::Unverified);
+    p1.row.line = 50;
+    p1.row.title = "unfixed doc claim".into();
+    let mut other_rule = prior(AGENTS, "Low", "intent", Fate::Unverified);
+    other_rule.row.line = 80;
+    other_rule.row.rule_id = "INT-002".into();
+
+    // Lens re-reports line 50 -> tracker attaches to P1 (closest line!), and BOTH P0 and P1 stay
+    // kept because `(AGENTS, INT-001)` is still reported, while `INT-002` is cleared.
+    let mut run = run_with(
+        vec![p0.clone(), p1.clone(), other_rule.clone()],
+        entries.clone(),
+    );
+    let mut settled = vec![json!({
+        "file": AGENTS, "line": 50, "ruleId": "INT-001", "title": "unfixed doc claim",
+        "severity": "Low", "tier": "unverified", "source": "intent"
+    })];
+    let (_, tracked) = absorb_tracked(&mut run.chain, &mut settled);
+    assert!(
+        run.chain.priors[1].row.why.contains("unfixed doc claim"),
+        "closest-line prior P1 should receive the absorbed repeat: {:?}",
+        run.chain.priors
+    );
+    assert!(!run.chain.priors[0].row.why.contains("unfixed doc claim"));
+    clear_unverified(&mut run, &profiles, &tracked);
+    assert_eq!(run.chain.priors[0].fate, Fate::Unverified);
+    assert_eq!(run.chain.priors[1].fate, Fate::Unverified);
+    assert_eq!(run.chain.priors[2].fate, Fate::Cleared);
+
+    // When a reworded title and line shift make `f` attach to P0 (line 12 closer to 10 than 50),
+    // P1 is STILL not dropped because `(AGENTS, INT-001)` is held via `ledger::repeats`.
+    let mut run = run_with(vec![p0, p1, other_rule], entries);
+    let mut settled = vec![json!({
+        "file": AGENTS, "line": 12, "ruleId": "INT-001", "title": "still unfixed doc claim",
+        "severity": "Low", "tier": "unverified", "source": "intent"
+    })];
+    let (_, tracked) = absorb_tracked(&mut run.chain, &mut settled);
+    assert!(
+        run.chain.priors[0]
+            .row
+            .why
+            .contains("still unfixed doc claim")
+    );
+    assert!(
+        !run.chain.priors[1]
+            .row
+            .why
+            .contains("still unfixed doc claim")
+    );
+    clear_unverified(&mut run, &profiles, &tracked);
+    assert_eq!(run.chain.priors[0].fate, Fate::Unverified);
+    assert_eq!(run.chain.priors[1].fate, Fate::Unverified);
+    assert_eq!(run.chain.priors[2].fate, Fate::Cleared);
+}
+
+#[test]
+fn ruleless_overlapping_siblings_prefer_exact_title_and_never_drop_unfixed_sibling() {
+    let profiles = Profile::all().unwrap();
+    let entries = vec![entry("general", "intent", &[AGENTS], true)];
+
+    // Ruleless overlapping siblings (`ruleId: ""`): P0 line 10 "missing context on read error"
+    // (fixed), P1 line 50 "missing context on write error" (unfixed, shifted to line 14).
+    // (a) Exact title match attaches to P1 (not P0 despite closer line) and keeps both overlapping
+    // siblings while clearing an unrelated ruleless sibling `r_other`.
+    let mut r0 = prior(AGENTS, "Low", "intent", Fate::Unverified);
+    r0.row.rule_id = String::new();
+    r0.row.line = 10;
+    r0.row.title = "missing context on read error".into();
+    let mut r1 = prior(AGENTS, "Low", "intent", Fate::Unverified);
+    r1.row.rule_id = String::new();
+    r1.row.line = 50;
+    r1.row.title = "missing context on write error".into();
+    let mut r_other = prior(AGENTS, "Low", "intent", Fate::Unverified);
+    r_other.row.rule_id = String::new();
+    r_other.row.line = 80;
+    r_other.row.title = "delta epsilon zeta".into();
+    let mut run = run_with(
+        vec![r0.clone(), r1.clone(), r_other.clone()],
+        entries.clone(),
+    );
+    let mut settled = vec![json!({
+        "file": AGENTS, "line": 14, "ruleId": "", "title": "missing context on write error",
+        "severity": "Low", "tier": "unverified", "source": "intent"
+    })];
+    let (_, tracked) = absorb_tracked(&mut run.chain, &mut settled);
+    assert!(
+        run.chain.priors[1]
+            .row
+            .why
+            .contains("missing context on write error")
+    );
+    assert!(
+        !run.chain.priors[0]
+            .row
+            .why
+            .contains("missing context on write error")
+    );
+    clear_unverified(&mut run, &profiles, &tracked);
+    assert_eq!(run.chain.priors[0].fate, Fate::Unverified);
+    assert_eq!(run.chain.priors[1].fate, Fate::Unverified);
+    assert_eq!(run.chain.priors[2].fate, Fate::Cleared);
+
+    // (b) Reworded title matching both ruleless siblings attaches to P0 (closer line), yet P1 is
+    // STILL kept via `ledger::repeats`, while unrelated `r_other` is cleared.
+    let mut run = run_with(vec![r0, r1, r_other], entries);
+    let mut settled = vec![json!({
+        "file": AGENTS, "line": 14, "ruleId": "", "title": "missing context on error path",
+        "severity": "Low", "tier": "unverified", "source": "intent"
+    })];
+    let (_, tracked) = absorb_tracked(&mut run.chain, &mut settled);
+    assert!(
+        run.chain.priors[0]
+            .row
+            .why
+            .contains("missing context on error path")
+    );
+    clear_unverified(&mut run, &profiles, &tracked);
+    assert_eq!(run.chain.priors[0].fate, Fate::Unverified);
+    assert_eq!(run.chain.priors[1].fate, Fate::Unverified);
+    assert_eq!(run.chain.priors[2].fate, Fate::Cleared);
+}
+
+#[test]
+fn does_not_clear_set_aside_non_unverified_tool_sourceless_pathless_or_partial_multilens() {
+    let profiles = Profile::all().unwrap();
+    let entries = vec![
+        entry("general", "intent", &[AGENTS], true),
+        entry("rust", "errors", &["src/lib.rs"], true),
+    ];
+
+    // Author-set-aside unverified prior (`rejected`) -> untouched.
+    let mut rejected = prior(AGENTS, "Low", "intent", Fate::Unverified);
+    rejected.row.disposition = "rejected".into();
+    let mut run = run_with(vec![rejected], entries.clone());
+    clear_unverified(&mut run, &profiles, &Tracked::default());
+    assert_eq!(run.chain.priors[0].fate, Fate::Unverified);
+
+    // Non-Unverified fate (`StillOpen`) -> untouched.
+    let mut run = run_with(
+        vec![prior(AGENTS, "Low", "intent", Fate::StillOpen)],
+        entries.clone(),
+    );
+    clear_unverified(&mut run, &profiles, &Tracked::default());
+    assert_eq!(run.chain.priors[0].fate, Fate::StillOpen);
+
+    // Tool-sourced prior (even if a lens is also in `sources`) -> untouched.
+    let mut tool_prior = prior("src/lib.rs", "Low", "errors", Fate::Unverified);
+    tool_prior.row.sources = Some(vec![Value::from("clippy"), Value::from("errors")]);
+    let mut run = run_with(vec![tool_prior], entries.clone());
+    clear_unverified(&mut run, &profiles, &Tracked::default());
+    assert_eq!(run.chain.priors[0].fate, Fate::Unverified);
+
+    // Empty file path or empty source -> untouched.
+    let mut run = run_with(
+        vec![
+            prior("", "Low", "intent", Fate::Unverified),
+            prior(AGENTS, "Low", "", Fate::Unverified),
+        ],
+        entries.clone(),
+    );
+    clear_unverified(&mut run, &profiles, &Tracked::default());
+    assert_eq!(run.chain.priors[0].fate, Fate::Unverified);
+    assert_eq!(run.chain.priors[1].fate, Fate::Unverified);
+
+    // Multi-lens unverified Low: only cleared when ALL originating lenses read cleanly.
+    let mut multi = prior("src/lib.rs", "Low", "errors", Fate::Unverified);
+    multi.row.sources = Some(vec![Value::from("errors"), Value::from("intent")]);
+    let mut run = run_with(vec![multi], entries);
+    clear_unverified(&mut run, &profiles, &Tracked::default());
+    assert_eq!(run.chain.priors[0].fate, Fate::Unverified);
+    run.read
+        .entries
+        .push(entry("rust", "intent", &["src/lib.rs"], true));
+    clear_unverified(&mut run, &profiles, &Tracked::default());
+    assert_eq!(run.chain.priors[0].fate, Fate::Cleared);
+}
+
+#[test]
+fn does_not_clear_on_non_rescan_unchained_unchanged_exited_or_subdirectory_runs() {
+    let profiles = Profile::all().unwrap();
+    let entries = vec![entry("general", "intent", &[AGENTS], true)];
+
+    for scope in [ReScope::First, ReScope::Fixes] {
+        let mut non_rescan = run_with(
+            vec![prior(AGENTS, "Low", "intent", Fate::Unverified)],
+            entries.clone(),
+        );
+        non_rescan.context.re_review = scope;
+        clear_unverified(&mut non_rescan, &profiles, &Tracked::default());
+        assert_eq!(non_rescan.chain.priors[0].fate, Fate::Unverified);
+    }
+
+    let mut unchained = run_with(
+        vec![prior(AGENTS, "Low", "intent", Fate::Unverified)],
+        entries.clone(),
+    );
+    unchained.chain.prior = None;
+    clear_unverified(&mut unchained, &profiles, &Tracked::default());
+    assert_eq!(unchained.chain.priors[0].fate, Fate::Unverified);
+
+    let mut unchanged = run_with(
+        vec![prior(AGENTS, "Low", "intent", Fate::Unverified)],
+        entries.clone(),
+    );
+    unchanged.chain.unchanged = Some(Unchanged::default());
+    clear_unverified(&mut unchanged, &profiles, &Tracked::default());
+    assert_eq!(unchanged.chain.priors[0].fate, Fate::Unverified);
+
+    let mut exited = run_with(
+        vec![prior(AGENTS, "Low", "intent", Fate::Unverified)],
+        entries.clone(),
+    );
+    exited.exit = Some(Exit {
+        verdict: "Warning".into(),
+        line: "w".into(),
+        not_run: None,
+        listed: None,
+    });
+    clear_unverified(&mut exited, &profiles, &Tracked::default());
+    assert_eq!(exited.chain.priors[0].fate, Fate::Unverified);
+
+    let mut subdir = run_with(
+        vec![prior(AGENTS, "Low", "intent", Fate::Unverified)],
+        entries.clone(),
+    );
+    subdir.context.top = "/repo".into();
+    clear_unverified(&mut subdir, &profiles, &Tracked::default());
+    assert_eq!(subdir.chain.priors[0].fate, Fate::Unverified);
+
+    let mut incomplete = run_with(
+        vec![prior(AGENTS, "Low", "intent", Fate::Unverified)],
+        entries,
+    );
+    incomplete.not_run.push("lens errors failed".into());
+    clear_unverified(&mut incomplete, &profiles, &Tracked::default());
+    assert_eq!(incomplete.chain.priors[0].fate, Fate::Unverified);
+}

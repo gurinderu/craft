@@ -93,8 +93,8 @@ fn round_line(state: &RunState) -> String {
     line
 }
 
-fn label(fate: Fate) -> &'static str {
-    match fate {
+fn label(fate: Fate) -> Option<&'static str> {
+    Some(match fate {
         Fate::Resolved => "Resolved",
         Fate::Pending | Fate::StillOpen => "Still open",
         Fate::Regressed => "Regressed",
@@ -107,17 +107,18 @@ fn label(fate: Fate) -> &'static str {
         Fate::Reverify => {
             "Reopened, never verified (its record set it aside before any verifier judged it): verified anew as this round's finding"
         }
-    }
+        Fate::Cleared => return None,
+    })
 }
 
-fn entry(p: &PriorFinding, untouched: bool) -> String {
+fn entry(p: &PriorFinding, untouched: bool) -> Option<String> {
     let r = &p.row;
     let what = if untouched && p.fate == Fate::StillOpen {
         "Still open (not judged again: no fix commit touched it)"
     } else if p.fate == Fate::Reverify && r.tier == "unverified" {
         "Never judged by the verifiers of the INCOMPLETE round that found it: verified anew as this round's finding"
     } else {
-        label(p.fate)
+        label(p.fate)?
     };
     let mut e = format!(
         "- {}: **{}** `{}:{}` — {}\n",
@@ -132,7 +133,7 @@ fn entry(p: &PriorFinding, untouched: bool) -> String {
     } else if let Some(note) = resolved_note(&r.why) {
         e.push_str(&format!("  - Adjudicator: {}\n", super::one_line(note)));
     }
-    e
+    Some(e)
 }
 
 /// The report's re-review section: the round, and each prior finding with its fate; the still
@@ -163,10 +164,25 @@ pub(crate) fn section(state: &RunState) -> String {
             "{quiet} of the still-open ones {was} carried without an adjudicator, as the prior round left {it}: no fix commit touched the file or, by the agent asked, the finding.\n\n",
         ));
     }
-    for (i, p) in c.priors.iter().enumerate() {
-        out.push_str(&entry(p, c.untouched.contains(&i)));
+    let cleared = c.cleared();
+    if cleared > 0 {
+        let (was, their) = if cleared == 1 {
+            ("was", "its")
+        } else {
+            ("were", "their")
+        };
+        out.push_str(&format!(
+            "{cleared} unverified prior finding(s) {was} not re-reported when {their} lens re-read cleanly and {was} dropped from the ledger.\n\n",
+        ));
     }
-    if !c.priors.is_empty() {
+    let mut listed = false;
+    for (i, p) in c.priors.iter().enumerate() {
+        if let Some(e) = entry(p, c.untouched.contains(&i)) {
+            out.push_str(&e);
+            listed = true;
+        }
+    }
+    if listed {
         out.push('\n');
     }
     // Kept by the INCOMPLETE link this round builds on, or past the restart marker it stepped over
@@ -202,7 +218,7 @@ mod tests {
             located: false,
             contradicts: None,
         };
-        let e = entry(&p, false);
+        let e = entry(&p, false).unwrap();
         assert!(
             e.ends_with(
                 "**Medium** `\\u001b]0;pwned\\u0007src/lib.rs\\u001b[2J:3` — a bug\n  - Why: it breaks\n"
@@ -255,7 +271,7 @@ mod tests {
             located: false,
             contradicts: None,
         };
-        let e = entry(&p, false);
+        let e = entry(&p, false).unwrap();
         assert!(e.contains("**High ## Fake**"), "{e:?}");
         assert!(!e.contains('\u{1b}'), "{e:?}");
     }
@@ -324,5 +340,84 @@ mod tests {
             line,
             "round 1, a first review (fresh ## Forged); PR #9 ## Branch"
         );
+    }
+
+    #[test]
+    fn cleared_unverified_priors_are_noted_without_being_listed_as_carried_unverified() {
+        let mut s: RunState = serde_json::from_value(serde_json::json!({
+            "version": crate::state::STATE_VERSION,
+            "context": {"repo": "/r", "base": "origin/main", "spec": "", "craftRoot": null, "craftVersion": null, "reReview": "rescan"},
+            "diff": {"base": "origin/main", "mergeBase": "abc", "head": "def", "dirty": false, "files": [], "stat": "", "log": ""},
+            "tracks": [], "light": false, "phase": "done", "tasks": [],
+            "rounds": {"round": 1, "pool": [], "yields": [], "expected": [], "returned": [], "failures": {}},
+            "findings": [], "settled": [], "notes": [], "notRun": []
+        }))
+        .unwrap();
+        s.chain.round = 2;
+        s.chain.prior = Some(crate::rereview::PriorRun {
+            dir: "/runs/r1".into(),
+            round: 1,
+            head: "abc".into(),
+            ..crate::rereview::PriorRun::default()
+        });
+        let cleared = |title: &str| PriorFinding {
+            row: LedgerRow {
+                file: "AGENTS.md".into(),
+                line: 6,
+                severity: "Low".into(),
+                tier: "unverified".into(),
+                disposition: "open".into(),
+                title: title.into(),
+                ..LedgerRow::default()
+            },
+            fate: Fate::Cleared,
+            located: false,
+            contradicts: None,
+        };
+
+        // Zero cleared: no cleared sentence.
+        assert!(!section(&s).contains("dropped from the ledger"));
+
+        // One cleared alone: singular wording, no bullet, no triple newline.
+        s.chain.priors = vec![cleared("one")];
+        let one = section(&s);
+        assert!(
+            one.contains("1 unverified prior finding(s) was not re-reported when its lens re-read cleanly and was dropped from the ledger.\n\n"),
+            "{one}"
+        );
+        assert!(
+            !one.contains("Carried unverified") && !one.contains("\n\n\n"),
+            "{one}"
+        );
+
+        // Two cleared beside one still-open: plural wording, still-open bullet ends with blank line.
+        s.chain.priors.push(cleared("two"));
+        s.chain.priors.push(PriorFinding {
+            row: LedgerRow {
+                file: "src/lib.rs".into(),
+                line: 1,
+                severity: "High".into(),
+                tier: "confirmed".into(),
+                disposition: "open".into(),
+                title: "open bug".into(),
+                why: "still broken".into(),
+                ..LedgerRow::default()
+            },
+            fate: Fate::StillOpen,
+            located: false,
+            contradicts: None,
+        });
+        let two = section(&s);
+        assert!(
+            two.contains("2 unverified prior finding(s) were not re-reported when their lens re-read cleanly and were dropped from the ledger.\n\n"),
+            "{two}"
+        );
+        assert!(
+            two.contains(
+                "- Still open: **High** `src/lib.rs:1` — open bug\n  - Why: still broken\n\n"
+            ),
+            "{two}"
+        );
+        assert!(!two.contains("Carried unverified"), "{two}");
     }
 }

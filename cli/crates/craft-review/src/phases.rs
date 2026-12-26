@@ -616,6 +616,16 @@ pub(crate) fn finish(dir: &Path, run: &mut RunState) -> Result<(), Error> {
     run.notes.extend(abandoned);
     let verdict = report::verdict(run);
     let incomplete = run.gate.exit().is_none() && verdict.contains("INCOMPLETE");
+    if incomplete {
+        rereview::restore_cleared(&mut run.chain);
+    }
+    // What the lenses read, filed for the next round, and what a narrowing round would have
+    // skipped of it (realm @nick/craft, node #89); none for a run that ended before any lens.
+    let read = run.exit.is_none().then(|| {
+        let (read, note) = crate::read::filed(run);
+        craft_step::take::note(&mut run.degraded, &note.into_iter().collect::<Vec<_>>());
+        read
+    });
     run.chain.ledger = if run.chain.unchanged.is_some() {
         rereview::unchanged::ledger(&run.chain)
     } else if incomplete {
@@ -624,13 +634,6 @@ pub(crate) fn finish(dir: &Path, run: &mut RunState) -> Result<(), Error> {
         rereview::ledger(&run.chain, &run.settled)
     };
     run.chain.ledger.extend(run.memory.ledger_rows());
-    // What the lenses read, filed for the next round, and what a narrowing round would have
-    // skipped of it (realm @nick/craft, node #89); none for a run that ended before any lens.
-    let read = run.exit.is_none().then(|| {
-        let (read, note) = crate::read::filed(run);
-        craft_step::take::note(&mut run.degraded, &note.into_iter().collect::<Vec<_>>());
-        read
-    });
     if let Some(r) = &read {
         crate::read::shadow::judge(dir, run, r);
     }

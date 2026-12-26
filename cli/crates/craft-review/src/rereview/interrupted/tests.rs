@@ -193,11 +193,12 @@ fn a_dropped_finding_is_not_superseded_by_an_unverified_or_refuted_finding() {
         "title": "missing bounds check", "tier": "unverified"
     });
     let rows = ledger(&chain, &[unverified], &[], false);
-    assert!(
-        rows.iter()
-            .any(|r| r.title == "missing bounds check" && r.tier == "confirmed"),
-        "unverified finding must not downgrade confirmed dropped row: {rows:?}"
+    assert_eq!(
+        rows.len(),
+        1,
+        "equal severity should not duplicate: {rows:?}"
     );
+    assert_eq!(rows[0].tier, "confirmed");
     let refuted = json!({
         "file": "src/a.rs", "line": 3, "severity": "High",
         "title": "missing bounds check", "tier": "refuted"
@@ -207,6 +208,421 @@ fn a_dropped_finding_is_not_superseded_by_an_unverified_or_refuted_finding() {
         rows.iter()
             .any(|r| r.title == "missing bounds check" && r.tier == "confirmed"),
         "refuted finding must not delete dropped row: {rows:?}"
+    );
+
+    // Escalated unverified re-find must NEVER evict or downgrade confirmed/suspected/skipped
+    // dropped rows (and keeps the escalated unverified row beside them so recovery verifies it).
+    for (tier, dropped_sev) in [
+        ("confirmed", "Medium"),
+        ("suspected", "Medium"),
+        ("skipped", "Low"),
+    ] {
+        let mut kept = serde_json::Map::new();
+        kept.insert(crate::verify::ROUTED_SKIP.into(), json!(true));
+        let row = LedgerRow {
+            file: "src/a.rs".into(),
+            line: 3,
+            severity: dropped_sev.into(),
+            tier: tier.into(),
+            title: "missing bounds check".into(),
+            disposition: "open".into(),
+            kept,
+            ..LedgerRow::default()
+        };
+        let chain = Chain {
+            dropped: vec![row],
+            ..Chain::default()
+        };
+        let escalated = json!({
+            "file": "src/a.rs", "line": 3, "severity": "High",
+            "title": "missing bounds check", "tier": "unverified"
+        });
+        let rows = ledger(&chain, &[escalated], &[], false);
+        assert_eq!(rows.len(), 2, "tier={tier}: {rows:?}");
+        let kept_row = rows.iter().find(|r| r.tier == tier).expect("kept row");
+        assert_eq!(kept_row.severity, dropped_sev);
+        assert_eq!(
+            kept_row.kept.get(crate::verify::ROUTED_SKIP),
+            Some(&json!(true))
+        );
+        assert!(
+            rows.iter()
+                .any(|r| r.tier == "unverified" && r.severity == "High")
+        );
+    }
+}
+
+fn unverified_dropped(file: &str, sev: &str, rule: &str, title: &str) -> LedgerRow {
+    let mut kept = serde_json::Map::new();
+    kept.insert(crate::verify::ROUTED_SKIP.into(), json!(true));
+    LedgerRow {
+        file: file.into(),
+        line: 1,
+        severity: sev.into(),
+        tier: "unverified".into(),
+        disposition: "open".into(),
+        source: "errors".into(),
+        rule_id: rule.into(),
+        title: title.into(),
+        kept,
+        ..LedgerRow::default()
+    }
+}
+
+#[test]
+fn dropped_unverified_rows_sync_routed_skip_on_unverified_and_refuted_matches() {
+    let chain = Chain {
+        dropped: vec![
+            unverified_dropped("src/failed.rs", "Low", "SAF-001", "unsafe invariant"),
+            unverified_dropped("src/skipped.rs", "Low", "SAF-001", "still light skipped"),
+            unverified_dropped(
+                "src/refuted.rs",
+                "Low",
+                "SAF-001",
+                "refuted match keeps mark",
+            ),
+        ],
+        ..Chain::default()
+    };
+    let settled = vec![
+        json!({"file": "src/failed.rs", "line": 1, "ruleId": "SAF-001", "title": "unsafe invariant",
+               "severity": "Low", "tier": "unverified", "source": "errors"}),
+        json!({"file": "src/skipped.rs", "line": 1, "ruleId": "SAF-001", "title": "still light skipped",
+               "severity": "Low", "tier": "unverified", "source": "errors", "routedSkip": true}),
+        json!({"file": "src/refuted.rs", "line": 1, "ruleId": "SAF-001", "title": "refuted match keeps mark",
+               "severity": "Low", "tier": "refuted", "source": "errors"}),
+    ];
+    let rows = super::finished_ledger(&chain, &settled, &[]);
+    assert_eq!(rows.len(), 3, "{rows:?}");
+    let at = |file: &str| rows.iter().find(|r| r.file == file).unwrap();
+    assert!(
+        !at("src/failed.rs")
+            .kept
+            .contains_key(crate::verify::ROUTED_SKIP)
+    );
+    assert_eq!(
+        at("src/skipped.rs").kept.get(crate::verify::ROUTED_SKIP),
+        Some(&json!(true))
+    );
+    assert_eq!(
+        at("src/refuted.rs").kept.get(crate::verify::ROUTED_SKIP),
+        Some(&json!(true))
+    );
+}
+
+#[test]
+fn dropped_unverified_rows_supersede_on_severity_route_harm_and_floor_escalation() {
+    let mut weak_low = unverified_dropped("src/weak.rs", "Low", "TST-001", "weak floor escalation");
+    weak_low.source = "tests".into();
+    weak_low
+        .kept
+        .insert("testGap".into(), json!("weak-assertion"));
+    weak_low.kept.insert("regression".into(), json!("r"));
+    weak_low
+        .kept
+        .insert("harmLevel".into(), json!("self-healing"));
+    let mut panel_low = unverified_dropped(
+        "src/panel.rs",
+        "Low",
+        "INT-001",
+        "pure panel_rank escalation",
+    );
+    panel_low.source = "correctness".into();
+    panel_low.kept.insert("harmLevel".into(), json!("outage"));
+    let chain = Chain {
+        dropped: vec![
+            unverified_dropped("src/sev.rs", "Low", "ERR-003", "severity escalation"),
+            unverified_dropped(
+                "src/route.rs",
+                "Low",
+                "ERR-003",
+                "same sev route escalation",
+            ),
+            panel_low,
+            unverified_dropped(
+                "src/harm.rs",
+                "Medium",
+                "ERR-003",
+                "must-fix harm escalation",
+            ),
+            unverified_dropped("src/floor.rs", "Low", "REC-001", "path floor escalation"),
+            weak_low,
+        ],
+        ..Chain::default()
+    };
+    let settled = vec![
+        json!({"file": "src/sev.rs", "line": 1, "ruleId": "ERR-003", "title": "severity escalation",
+               "severity": "High", "tier": "unverified", "source": "errors"}),
+        json!({"file": "src/route.rs", "line": 1, "ruleId": "ERR-003", "title": "same sev route escalation",
+               "severity": "Low", "tier": "unverified", "source": "errors", "harmLevel": "outage"}),
+        json!({"file": "src/panel.rs", "line": 1, "ruleId": "INT-001", "title": "pure panel_rank escalation",
+               "severity": "Low", "tier": "unverified", "source": "correctness",
+               "sources": ["correctness", "intent"], "harmLevel": "outage"}),
+        json!({"file": "src/harm.rs", "line": 1, "ruleId": "ERR-003", "title": "must-fix harm escalation",
+               "severity": "Medium", "tier": "unverified", "source": "errors", "harmLevel": "outage"}),
+        json!({"file": "src/floor.rs", "line": 1, "ruleId": "REC-001", "title": "path floor escalation",
+               "severity": "Low", "tier": "unverified", "source": "reconciler",
+               "deletionOrRecoveryPath": true, "harmLevel": "operator-recovery"}),
+        json!({"file": "src/weak.rs", "line": 1, "ruleId": "TST-001", "title": "weak floor escalation",
+               "severity": "Medium", "tier": "unverified", "source": "tests",
+               "testGap": "weak-assertion", "regression": "r", "harmLevel": "operator-recovery"}),
+    ];
+    let rows = super::finished_ledger(&chain, &settled, &[]);
+    assert_eq!(rows.len(), 6, "{rows:?}");
+    let at = |file: &str| rows.iter().find(|r| r.file == file).unwrap();
+    assert_eq!(at("src/sev.rs").severity, "High");
+    assert_eq!(
+        at("src/route.rs").kept.get("harmLevel"),
+        Some(&json!("outage"))
+    );
+    assert_eq!(
+        at("src/panel.rs").sources,
+        Some(vec![json!("correctness"), json!("intent")])
+    );
+    assert_eq!(
+        at("src/harm.rs").kept.get("harmLevel"),
+        Some(&json!("outage"))
+    );
+    assert_eq!(
+        at("src/floor.rs").kept.get("deletionOrRecoveryPath"),
+        Some(&json!(true))
+    );
+    assert_eq!(
+        at("src/weak.rs").kept.get("harmLevel"),
+        Some(&json!("operator-recovery"))
+    );
+}
+
+#[test]
+fn dropped_unfloored_or_demoted_low_does_not_suppress_floored_medium_refind() {
+    let mut kept = serde_json::Map::new();
+    kept.insert("deletionOrRecoveryPath".into(), json!(true));
+    kept.insert("harmLevel".into(), json!("operator-recovery"));
+
+    // 1. Legacy unfloored `unverified` Low dropped row is replaced by newly floored Medium `f`.
+    let legacy_unverified = LedgerRow {
+        file: "src/lib.rs".into(),
+        line: 2,
+        severity: "Low".into(),
+        tier: "unverified".into(),
+        disposition: "open".into(),
+        source: "reconciler".into(),
+        rule_id: "REC-001".into(),
+        title: "floored low".into(),
+        kept: kept.clone(),
+        ..LedgerRow::default()
+    };
+    let floored_med = json!({
+        "file": "src/lib.rs", "line": 2, "ruleId": "REC-001", "title": "floored low",
+        "severity": "Medium", "tier": "unverified", "source": "reconciler",
+        "deletionOrRecoveryPath": true, "harmLevel": "operator-recovery"
+    });
+    let chain = Chain {
+        dropped: vec![legacy_unverified],
+        ..Chain::default()
+    };
+    let rows = super::finished_ledger(&chain, std::slice::from_ref(&floored_med), &[]);
+    assert_eq!(rows.len(), 1, "{rows:?}");
+    assert_eq!(rows[0].severity, "Medium");
+
+    // 2. Confirmed reach-demoted Low dropped row stays confirmed AND keeps floored Medium `f`.
+    let demoted_confirmed = LedgerRow {
+        file: "src/lib.rs".into(),
+        line: 2,
+        severity: "Low".into(),
+        tier: "confirmed".into(),
+        disposition: "open".into(),
+        source: "reconciler".into(),
+        rule_id: "REC-001".into(),
+        title: "floored low".into(),
+        kept,
+        ..LedgerRow::default()
+    };
+    let chain = Chain {
+        dropped: vec![demoted_confirmed],
+        ..Chain::default()
+    };
+    let rows = super::finished_ledger(&chain, &[floored_med], &[]);
+    assert_eq!(rows.len(), 2, "{rows:?}");
+    assert!(
+        rows.iter()
+            .any(|r| r.tier == "confirmed" && r.severity == "Low")
+    );
+    assert!(
+        rows.iter()
+            .any(|r| r.tier == "unverified" && r.severity == "Medium")
+    );
+}
+
+#[test]
+fn keep_dropped_preserves_both_rows_when_dropped_and_refind_are_incomparable() {
+    // 1. Strict-mode maintainability Medium (`none`) vs correctness Medium (`operator-recovery`).
+    let mut maint = unverified_dropped("src/a.rs", "Medium", "MNT-001", "tangled control flow");
+    maint.source = "maintainability".into();
+    maint.kept.insert("harmLevel".into(), json!("none"));
+    let corr = json!({"file": "src/a.rs", "line": 1, "ruleId": "MNT-001",
+        "title": "tangled control flow", "severity": "Medium", "tier": "unverified",
+        "source": "correctness", "harmLevel": "operator-recovery"});
+    let rows = super::finished_ledger(
+        &Chain {
+            dropped: vec![maint],
+            ..Chain::default()
+        },
+        &[corr],
+        &[],
+    );
+    assert_eq!(
+        rows.len(),
+        2,
+        "incomparable strict-maint vs correctness keeps both: {rows:?}"
+    );
+
+    // 2. Disjoint must-fix claims (`outage` vs `security`).
+    let mut outage = unverified_dropped("src/b.rs", "Medium", "ERR-003", "retry drops error");
+    outage.kept.insert("harmLevel".into(), json!("outage"));
+    let sec = json!({"file": "src/b.rs", "line": 1, "ruleId": "ERR-003",
+        "title": "retry drops error", "severity": "Medium", "tier": "unverified",
+        "source": "errors", "harmLevel": "security"});
+    let rows = super::finished_ledger(
+        &Chain {
+            dropped: vec![outage],
+            ..Chain::default()
+        },
+        &[sec],
+        &[],
+    );
+    assert_eq!(
+        rows.len(),
+        2,
+        "incomparable outage vs security keeps both: {rows:?}"
+    );
+
+    // 3. Non-metric High code defect vs metric Low complexity finding.
+    let mut non_metric = unverified_dropped("src/c.rs", "High", "API-001", "parse nesting depth");
+    non_metric.kept.insert("harmLevel".into(), json!("outage"));
+    let metric = json!({"file": "src/c.rs", "line": 1, "ruleId": "API-001",
+        "title": "parse nesting depth", "severity": "Low", "tier": "unverified",
+        "source": "complexity", "metrics": {"loc": 300}});
+    let rows = super::finished_ledger(
+        &Chain {
+            dropped: vec![non_metric],
+            ..Chain::default()
+        },
+        &[metric],
+        &[],
+    );
+    assert_eq!(
+        rows.len(),
+        2,
+        "non-metric High must not be evicted by metric Low: {rows:?}"
+    );
+}
+
+#[test]
+fn keep_dropped_strips_routed_skip_on_eviction_and_guards_suppressed_refinds() {
+    // 1. Unskipped full-depth verifiable Low evicted by light-skipped `routedSkip: true` re-find
+    // inherits unjudged status (`routedSkip` stripped on `src/d.rs`), while a sibling light-skipped
+    // dropped row (`src/d2.rs`, WITH `routedSkip: true`) evicted by a stronger light-skipped re-find
+    // preserves `routedSkip: true`.
+    let mut unskipped = unverified_dropped("src/d.rs", "Low", "SAF-001", "unwrap on empty");
+    unskipped.kept.remove(crate::verify::ROUTED_SKIP);
+    let skipped_d = unverified_dropped("src/d2.rs", "Low", "SAF-001", "other skipped low");
+    let light_skipped_stronger = json!({"file": "src/d.rs", "line": 1, "ruleId": "SAF-001",
+        "title": "unwrap on empty", "severity": "Low", "tier": "unverified",
+        "source": "errors", "harmLevel": "outage", "routedSkip": true});
+    let light_skipped_sibling = json!({"file": "src/d2.rs", "line": 1, "ruleId": "SAF-001",
+        "title": "other skipped low", "severity": "Low", "tier": "unverified",
+        "source": "errors", "harmLevel": "outage", "routedSkip": true});
+    let rows = super::finished_ledger(
+        &Chain {
+            dropped: vec![unskipped, skipped_d],
+            ..Chain::default()
+        },
+        &[light_skipped_stronger, light_skipped_sibling],
+        &[],
+    );
+    assert_eq!(rows.len(), 2, "{rows:?}");
+    let d1_row = rows.iter().find(|r| r.file == "src/d.rs").unwrap();
+    let d2_row = rows.iter().find(|r| r.file == "src/d2.rs").unwrap();
+    assert_eq!(d1_row.kept.get("harmLevel"), Some(&json!("outage")));
+    assert!(!d1_row.kept.contains_key(crate::verify::ROUTED_SKIP));
+    assert_eq!(d2_row.kept.get("harmLevel"), Some(&json!("outage")));
+    assert_eq!(
+        d2_row.kept.get(crate::verify::ROUTED_SKIP),
+        Some(&json!(true))
+    );
+
+    // 2. Eviction must not fire when `f` itself is suppressed by another dropped row `d2`.
+    let mut d1 = unverified_dropped("src/e.rs", "Low", "ERR-003", "retry drops error");
+    d1.symbol = "fn alpha".into();
+    let d2 = LedgerRow {
+        file: "src/e.rs".into(),
+        line: 50,
+        symbol: "fn beta".into(),
+        severity: "High".into(),
+        tier: "confirmed".into(),
+        disposition: "open".into(),
+        source: "errors".into(),
+        rule_id: "ERR-003".into(),
+        title: "retry drops error".into(),
+        ..LedgerRow::default()
+    };
+    let med_no_sym = json!({"file": "src/e.rs", "line": 1, "ruleId": "ERR-003",
+        "title": "retry drops error", "severity": "Medium", "tier": "unverified", "source": "errors"});
+    let rows = super::finished_ledger(
+        &Chain {
+            dropped: vec![d1, d2],
+            ..Chain::default()
+        },
+        &[med_no_sym],
+        &[],
+    );
+    assert_eq!(
+        rows.len(),
+        2,
+        "d1 must not be dropped when f is suppressed by d2: {rows:?}"
+    );
+    assert!(rows.iter().any(|r| r.symbol == "fn alpha"));
+    assert!(
+        rows.iter()
+            .any(|r| r.symbol == "fn beta" && r.tier == "confirmed")
+    );
+
+    // 3. A superseded `confirmed` dropped row in `evicted_dropped` must NOT strip `routedSkip`
+    // from an unrelated light-skipped `unverified` finding sharing `(file, ruleId, title)`.
+    let confirmed_d = LedgerRow {
+        file: "src/f.rs".into(),
+        line: 10,
+        symbol: "fn alpha".into(),
+        severity: "High".into(),
+        tier: "confirmed".into(),
+        disposition: "open".into(),
+        source: "errors".into(),
+        rule_id: "ERR-003".into(),
+        title: "retry drops error".into(),
+        ..LedgerRow::default()
+    };
+    let verified_alpha = json!({"file": "src/f.rs", "line": 10, "symbol": "fn alpha",
+        "ruleId": "ERR-003", "title": "retry drops error", "severity": "High",
+        "tier": "confirmed", "source": "errors"});
+    let light_skipped_unrelated = json!({"file": "src/f.rs", "line": 50, "symbol": "",
+        "ruleId": "ERR-003", "title": "retry drops error", "severity": "Low",
+        "tier": "unverified", "source": "errors", "routedSkip": true});
+    let rows = super::finished_ledger(
+        &Chain {
+            dropped: vec![confirmed_d],
+            ..Chain::default()
+        },
+        &[verified_alpha, light_skipped_unrelated],
+        &[],
+    );
+    let skipped_row = rows
+        .iter()
+        .find(|r| r.tier == "unverified")
+        .expect("light-skipped unverified row");
+    assert_eq!(
+        skipped_row.kept.get(crate::verify::ROUTED_SKIP),
+        Some(&json!(true))
     );
 }
 
