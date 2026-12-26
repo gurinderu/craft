@@ -1,5 +1,38 @@
 # Changelog
 
+## [0.71.1](https://github.com/gurinderu/craft/compare/v0.71.0...v0.71.1) (2026-12-26)
+
+
+### Bug Fixes
+
+* **agy:** allow recoverable read_file argument errors and classify permission denials first ([b7bd79e](https://github.com/gurinderu/craft/commit/b7bd79e0b4d1ecd45f9cc9a766936818c241b863))
+* **agy:** allow recoverable read_file argument errors and classify permission denials first ([db8b2f6](https://github.com/gurinderu/craft/commit/db8b2f6d2f6d354a89be196f6a08a145505d9c56))
+* **agy:** narrow host read_file guidance and cover case/precedence in reply tests ([4bb8c16](https://github.com/gurinderu/craft/commit/4bb8c16218ef949bfd146356b393e570902ef97b))
+* **gate:** consult CI map when cargo or clippy is missing ([9a9a611](https://github.com/gurinderu/craft/commit/9a9a61187c415da0de6c2a2ed1d9e9ad8728ee51))
+* **gate:** consult CI when local Rust gate tools are missing or unbuilt ([a238cfa](https://github.com/gurinderu/craft/commit/a238cfaaa7151c1f582ec88d4e958716750702c4))
+* **gate:** gate ci_missing_tests on unix, preserve gh timeout notes, silence mid-call ci_git stops, disable lazy fetch in Git::local ([9853a89](https://github.com/gurinderu/craft/commit/9853a894fc87bde16edbb2459812d23de7630b0d))
+* **gate:** guard CI fallback on unstartable cargo and &gt;6-crate audits ([e51ad51](https://github.com/gurinderu/craft/commit/e51ad5126a07ef78f26e08761dc213604c178b70))
+* **gate:** guard ci::from_ci on cancel/budget and devshell stops ([a051211](https://github.com/gurinderu/craft/commit/a0512119af3085f391684878f6920772ff1d90ea))
+* **gate:** route ci::from_ci git reads through Cancel-aware Git::local and handle devshell probe stops ([dfd021f](https://github.com/gurinderu/craft/commit/dfd021f1777b4d5363ea69cf9d1223b36bd26f3b))
+* **rereview:** address round 1 review findings for clearing unverified priors ([644c7ed](https://github.com/gurinderu/craft/commit/644c7eda597a2484c865ed53a55baf28fd843e47))
+* **rereview:** drop verifyOwed wedge, preserve non-unverified dropped rows, and stamp routedSkip on stopped depth-skipped findings ([978c978](https://github.com/gurinderu/craft/commit/978c97878e3711d93badcfa622d89702de943e5a))
+* **rereview:** exact finalized rank, panel strength, and stored-host dominance in route_covers ([4fbd0cc](https://github.com/gurinderu/craft/commit/4fbd0cc2e61fdb68ecb0b61971d8cc21f42a13d6))
+* **rereview:** exact panel_harm per-claim dominance, strict maintainability, and metric verifier matching in route_covers ([09df102](https://github.com/gurinderu/craft/commit/09df1028c0401c53b9ef9d1189a4438b4af4a3da))
+* **rereview:** exact panel_harm vote-union dominance in claims_cover and symmetric keep_dropped ([1bd05f8](https://github.com/gurinderu/craft/commit/1bd05f87593be1d10c8e611dab79c0142c37beb5))
+* **rereview:** filter NO_LEVEL, guard split-vote panels, match tool/regression parity, and strip routedSkip on evicted unjudged rows ([a9efa8c](https://github.com/gurinderu/craft/commit/a9efa8c607074522a5b73f04dda731554212b087))
+* **rereview:** mark verifyOwed before finalize_in and keep escalated --fresh dropped findings ([86f298a](https://github.com/gurinderu/craft/commit/86f298afb9260fac8f86b2a7ec1f1d8788ddc330))
+* **rereview:** never track a verifiable unverified finding onto a less-verifiable prior ([5c32dfb](https://github.com/gurinderu/craft/commit/5c32dfbb7c53718a0310451404a4a656e47ebedb))
+* **rereview:** persist pre-verification floors on stops, apply floors in clear/reverify, and honor test-gap holds in route_covers ([e109595](https://github.com/gurinderu/craft/commit/e109595a1debaa83d6aca8d55c0e131ef313f517))
+* **rereview:** require routedSkip to clear, guard severity rank in tracker, and strip routedSkip on dropped failed-verify ([34c4d02](https://github.com/gurinderu/craft/commit/34c4d025d8fdd1376e4323b942d638cbf6630105))
+* **rereview:** retire stale unverified priors once their lens re-reads cleanly ([cc12b6d](https://github.com/gurinderu/craft/commit/cc12b6dd35d3e103337a385a5ba037a690158257))
+* **rereview:** retire stale unverified priors once their lens rescans cleanly ([8422856](https://github.com/gurinderu/craft/commit/8422856a1885c0356bb9abd1d4f9a8c7a8dd4a1e))
+* **rereview:** stamp routedSkip on skipped findings and guard ruleless sibling clears ([101e7fc](https://github.com/gurinderu/craft/commit/101e7fc83b372c29112d46e9a1973afbc406fb17))
+* **rereview:** strip routedSkip on failed-verifier track/reverify and require routedSkip for light-depth clears ([2b77a3e](https://github.com/gurinderu/craft/commit/2b77a3e7e07a75b72fc85ecf4d91492e5072c6f9))
+* **review:** preserve critic lens error and surface notRun in CLI and Claude Code output ([83b28ff](https://github.com/gurinderu/craft/commit/83b28ff93daa78739363ec974d12c267bd9b1056))
+* **review:** preserve critic lens error and surface notRun in CLI output ([a63573e](https://github.com/gurinderu/craft/commit/a63573e301e2a7e4fec1046725796db7dd708ca1))
+* **review:** simplify claims_cover dominance and match tool-source parity ([5aaeab7](https://github.com/gurinderu/craft/commit/5aaeab74d59469338a904a184e1c6f4386873773))
+* **review:** surface notRun in JS verdict driver and dedup against verdict line ([c80d38d](https://github.com/gurinderu/craft/commit/c80d38d1acb469ef087768729fd1371d22be83bf))
+
 ## [0.71.0](https://github.com/gurinderu/craft/compare/v0.70.0...v0.71.0) (2026-12-24)
 
 
