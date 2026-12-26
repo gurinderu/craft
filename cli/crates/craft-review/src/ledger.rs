@@ -55,6 +55,10 @@ pub struct LedgerRow {
     /// #847); absent on any other row.
     #[serde(skip_serializing_if = "String::is_empty")]
     pub set_aside_note: String,
+    /// How many rounds this open finding has stayed open (`1` when first filed, incremented when
+    /// carried still-open/regressed across finished rounds); `0` in rows written before it.
+    #[serde(default, skip_serializing_if = "is_zero_u32")]
+    pub rounds_open: u32,
     /// Every other field of the finding the row was filed from — its harm, its test gap, any mark
     /// a later version adds — so a round reopening it reads the finding it was, the guards that
     /// hold its severity among them; none of the round's own marks ([`ROUND_MARKS`]). Absent in a
@@ -64,8 +68,17 @@ pub struct LedgerRow {
     pub kept: Map<String, Value>,
 }
 
+/// Whether `n` is zero, for omitting default `rounds_open` in serialized rows.
+#[expect(
+    clippy::trivially_copy_pass_by_ref,
+    reason = "serde's skip_serializing_if passes a reference"
+)]
+const fn is_zero_u32(n: &u32) -> bool {
+    *n == 0
+}
+
 /// The keys a row files under fields of its own, which its kept fields never repeat.
-const OWN_KEYS: [&str; 17] = [
+const OWN_KEYS: [&str; 18] = [
     "file",
     "line",
     "symbol",
@@ -83,6 +96,7 @@ const OWN_KEYS: [&str; 17] = [
     "ruleBasis",
     "verifySkipped",
     "setAsideNote",
+    "roundsOpen",
 ];
 
 /// The marks a finding carries for the run that raised it, which its row does not keep: where in
@@ -217,6 +231,7 @@ impl LedgerRow {
             rule_basis: text("ruleBasis"),
             verify_skipped: text("verifySkipped"),
             set_aside_note: text("setAsideNote"),
+            rounds_open: 1,
             kept: f
                 .as_object()
                 .into_iter()
@@ -631,5 +646,26 @@ mod tests {
             &json!({"file": "b.rs", "ruleId": "R1", "symbol": "parse"}),
             &t
         ));
+    }
+
+    #[test]
+    fn rounds_open_defaults_to_one_on_open_omits_zero_and_never_enters_finding() {
+        let f = json!({"file": "a.rs", "line": 3, "ruleId": "R1", "title": "t", "roundsOpen": 99});
+        let opened = LedgerRow::open(&f);
+        assert_eq!(opened.rounds_open, 1);
+        assert!(!opened.kept.contains_key("roundsOpen"));
+        let serialized = serde_json::to_value(&opened).unwrap();
+        assert_eq!(serialized["roundsOpen"], json!(1));
+        assert!(opened.finding().get("roundsOpen").is_none());
+
+        let zero = LedgerRow::default();
+        assert_eq!(zero.rounds_open, 0);
+        assert!(
+            serde_json::to_value(&zero)
+                .unwrap()
+                .get("roundsOpen")
+                .is_none(),
+            "zero rounds_open must be omitted in JSON"
+        );
     }
 }

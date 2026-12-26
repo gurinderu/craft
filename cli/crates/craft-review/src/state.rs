@@ -80,7 +80,7 @@ pub enum StateError {
 #[serde(rename_all = "lowercase")]
 pub enum Phase {
     Scout,
-    /// The red team on each resolved Critical or High prior, after its adjudicator.
+    /// The red team on each Critical or High prior its adjudicator resolved or lowered in severity.
     #[serde(rename = "red-team")]
     RedTeam,
     Lenses,
@@ -153,7 +153,8 @@ pub enum TaskKind {
         #[serde(default, skip_serializing_if = "is_zero")]
         grouped: usize,
     },
-    /// The red team attacking the fix of the prior round's finding `prior`, adjudicated resolved.
+    /// The red team attacking the fix of the prior round's finding `prior`, adjudicated resolved or
+    /// lowered in severity.
     RedTeam {
         prior: usize,
     },

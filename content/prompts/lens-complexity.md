@@ -5,10 +5,10 @@ GRAPH METRICS (head; `file:start-end` `function`: its numbers under the graph's 
 
 When the table lists no function, return {"findings": []} at once.
 Diff base: {{base}}. For each listed function, read its part of `git diff {{range}} -- {{pathspec}}` and, where the attribution needs it, the function at the base (`git show <base>:<file>`), to tell whether THIS diff introduced or worsened a metric. Report ONLY findings grounded in those numbers, quoting the metric values in the description. Calibrate severity by whether THIS diff introduced or worsened the metric, not by pre-existing debt:
-- diff introduces/deepens transitive_loop_depth >= 3 on a caller-reachable path -> high
-- diff adds linear_scan_in_loop (hidden O(n^2)) or alloc_in_loop on a hot path -> medium..high
-- diff adds unguarded_recursion or recursion_in_loop -> high
-- diff sharply raises cognitive complexity of a function -> medium
+- diff introduces/deepens transitive_loop_depth >= 3 on a caller-reachable hot path over realistic unbounded/large input -> high
+- diff adds linear_scan_in_loop (hidden O(n^2)) or alloc_in_loop on a caller-reachable hot path over realistic unbounded/large input -> medium..high (bounded-collection alloc_in_loop is capped at low unless concrete operator-recovery/outage harm is named)
+- diff adds unguarded_recursion or recursion_in_loop on a caller-reachable path over realistic unbounded/large input -> high
+- diff sharply raises cognitive complexity of a function -> low unless concrete operator-recovery/outage harm is named (never medium on bare cognitive complexity alone)
 - pre-existing debt merely touched by the diff -> low, mention briefly
 Each finding: exact file, line, metric values, and a concrete fix (extract, hoist the scan, use a map, cap recursion).
 

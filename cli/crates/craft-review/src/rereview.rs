@@ -7,8 +7,9 @@
 //! finding that round left open is adjudicated again, or carried open as it stands when those
 //! commits plainly could not have touched it ([`touched`]); a lens finding repeating a still-live
 //! prior is absorbed into it rather than reported twice; a Critical or High prior adjudicated
-//! resolved is attacked by a red team before the lenses run; and its ledger carries every live
-//! finding, the author's settled ones and the tombstones of resolved ones to the next round.
+//! resolved, or lowered in severity, is attacked by a red team before the lenses run; and its
+//! ledger carries every live finding, the author's settled ones and the tombstones of resolved ones
+//! to the next round.
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -97,6 +98,16 @@ pub struct PriorFinding {
     /// The record a memory judge says its code goes against (`memoryContradicts`), when one does.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub contradicts: Option<Value>,
+    /// Original `Critical`/`High` severity when the adjudicator applied a `residualSeverity`
+    /// downgrade, pending independent red-team verification. Cleared once red-team settles it or
+    /// gives no valid answer, the row then holding this severity again
+    /// ([`Self::revert_downgrade`]); never written into [`LedgerRow`].
+    #[serde(
+        rename = "downgradedFrom",
+        default,
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub downgraded_from: Option<String>,
 }
 
 impl PriorFinding {
@@ -107,6 +118,25 @@ impl PriorFinding {
         matches!(self.fate, Fate::StillOpen | Fate::Regressed)
             && self.row.tier != "unverified"
             && !reverify::reopened_unverified(self.fate, &self.row.tier)
+    }
+
+    /// Takes back the lower severity its adjudicator gave, which no red team verified for `cause`:
+    /// the row holds the original one again, its rationale what is still broken and that the
+    /// lowering is unverified. Returns the original and the lowered severity; `None`, and nothing
+    /// changed, when no downgrade is pending.
+    pub(crate) fn revert_downgrade(&mut self, cause: &str) -> Option<(String, String)> {
+        let original = self.downgraded_from.take()?;
+        self.row.why = crate::absorbed::unverify_lowering(&self.row.why, cause);
+        let lowered = std::mem::replace(&mut self.row.severity, original.clone());
+        Some((original, lowered))
+    }
+
+    /// The prior as a round that ended before its red team settled a pending downgrade leaves and
+    /// reports it ([`Self::revert_downgrade`]); any other as it is.
+    pub(crate) fn at_stop(&self) -> Self {
+        let mut p = self.clone();
+        p.revert_downgrade("the round ended before its red team settled it");
+        p
     }
 }
 
@@ -353,13 +383,21 @@ impl Chain {
         self.owed && !(finished && re_review == ReScope::Rescan)
     }
 
-    /// The priors still holding the verdict, as findings.
+    /// The priors still holding the verdict, as findings. A Critical/High prior whose adjudicator
+    /// downgrade has not yet been verified by red-team (`downgraded_from`) keeps its original
+    /// severity so a stopped run never disarms the blocker before red-team settles.
     #[must_use]
     pub fn gating(&self) -> Vec<Value> {
         self.priors
             .iter()
             .filter(|p| p.gates())
-            .map(|p| p.row.finding())
+            .map(|p| {
+                let mut f = p.row.finding();
+                if let (Some(orig), Some(o)) = (&p.downgraded_from, f.as_object_mut()) {
+                    o.insert("severity".into(), Value::String(orig.clone()));
+                }
+                f
+            })
             .collect()
     }
 

@@ -19,6 +19,7 @@ fn covered_prior(f: &Value, fate: Fate) -> Chain {
         fate,
         located: false,
         contradicts: None,
+        downgraded_from: None,
     });
     chain
 }

@@ -242,11 +242,15 @@ fn ledger(chain: &Chain, settled: &[Value], aside: &[Value], verifying: bool) ->
             | Fate::StillOpen
             | Fate::Regressed
             | Fate::Unverified
-            | Fate::Cleared => rows.push(LedgerRow {
-                disposition: "open".into(),
-                why: without_resolved(&p.row.why).to_owned(),
-                ..p.row.clone()
-            }),
+            | Fate::Cleared => {
+                // Never persist an adjudicator downgrade that red-team has not yet verified.
+                let row = p.at_stop().row;
+                rows.push(LedgerRow {
+                    disposition: "open".into(),
+                    why: without_resolved(&row.why).to_owned(),
+                    ..row
+                });
+            }
         }
     }
     // A dropped finding this round verified again, or its memory set aside, is this round's.
@@ -307,8 +311,15 @@ pub(crate) fn unanswered_from(run: &RunState) -> String {
     }
 }
 
+/// Whether the run leaves its branch's next round no ledger, however it ends: no lens read the head
+/// of one its gate was red on, so that round builds on the last one that was read. Its report counts
+/// no round for it either (`report::rereview`).
+pub(crate) fn leaves_no_ledger(run: &RunState) -> bool {
+    run.gate.exit().is_some()
+}
+
 /// Files the incomplete round link of the run `run` in `dir`; nothing for a run on no branch, a
-/// nested one, a red-gated one (no lens read its head), or a finished one — whose own link, if it
+/// nested one, a red-gated one ([`leaves_no_ledger`]), or a finished one — whose own link, if it
 /// files one, stands. Every caller holds the run's lock, so a finish cannot land between.
 ///
 /// # Errors
@@ -318,7 +329,7 @@ pub fn file(dir: &Path, run: &RunState) -> std::io::Result<()> {
     let Some(branch) = c.branch.as_ref().filter(|_| !c.nested) else {
         return Ok(());
     };
-    if run.phase == Phase::Done || run.gate.exit().is_some() {
+    if run.phase == Phase::Done || leaves_no_ledger(run) {
         return Ok(());
     }
     // The findings as the INCOMPLETE report shows them: what its verifiers judged and what its

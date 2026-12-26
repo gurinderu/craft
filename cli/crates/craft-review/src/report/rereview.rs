@@ -1,8 +1,11 @@
 //! What a report says about the round it was in its branch's chain: which round, what it built on,
 //! what its lenses reviewed, and what became of each finding the prior round left.
 
+use craft_kernel::verdict::Severity;
+
 use super::dropped::not_carried;
 use crate::prompts::ReScope;
+use crate::rereview::interrupted::leaves_no_ledger;
 use crate::rereview::{Fate, PriorFinding, resolved_note};
 use crate::state::RunState;
 
@@ -111,7 +114,35 @@ fn label(fate: Fate) -> Option<&'static str> {
     })
 }
 
-fn entry(p: &PriorFinding, untouched: bool) -> Option<String> {
+/// How many open rounds trigger the stagnation tag and callout on a gating prior.
+const STAGNATION_ROUNDS: u32 = 3;
+
+/// Whether the ledger the run leaves its branch's next round counts this round among those its open
+/// priors stayed open for: not one that ends INCOMPLETE, nor one that leaves none
+/// ([`leaves_no_ledger`]). One that found nothing changed judges no prior, so it has none to count
+/// for ([`PriorFinding::gates`]).
+fn counts_itself(state: &RunState) -> bool {
+    !leaves_no_ledger(state) && !super::incomplete(state, &super::verdict(state))
+}
+
+/// The number of rounds a gating prior at Medium or above has stayed open, as the ledger its next
+/// round reads counts them (this one too when it is `counted`, [`counts_itself`]), once it reaches
+/// [`STAGNATION_ROUNDS`]; `None` for non-gating priors, `Low`/`Info` priors, or earlier rounds.
+fn stagnant_rounds(p: &PriorFinding, counted: bool) -> Option<u32> {
+    if !p.gates() {
+        return None;
+    }
+    let severity = p.downgraded_from.as_deref().unwrap_or(&p.row.severity);
+    if Severity::parse_ascii_ci(severity).is_none_or(|s| s < Severity::Medium) {
+        return None;
+    }
+    let before = p.row.rounds_open.max(1);
+    let open_rounds = before.saturating_add(u32::from(counted));
+    (open_rounds >= STAGNATION_ROUNDS).then_some(open_rounds)
+}
+
+fn entry(p: &PriorFinding, untouched: bool, counted: bool) -> Option<String> {
+    let p = &p.at_stop();
     let r = &p.row;
     let what = if untouched && p.fate == Fate::StillOpen {
         "Still open (not judged again: no fix commit touched it)"
@@ -120,13 +151,16 @@ fn entry(p: &PriorFinding, untouched: bool) -> Option<String> {
     } else {
         label(p.fate)?
     };
+    let stagnant =
+        stagnant_rounds(p, counted).map_or_else(String::new, |n| format!(" (open for {n} rounds)"));
     let mut e = format!(
-        "- {}: **{}** `{}:{}` — {}\n",
+        "- {}: **{}** `{}:{}` — {}{}\n",
         what,
         crate::plain::line(&r.severity),
         super::shown(&r.file),
         r.line,
-        super::one_line(&r.title)
+        super::one_line(&r.title),
+        stagnant,
     );
     if p.fate != Fate::Resolved {
         e.push_str(&format!("  - Why: {}\n", super::one_line(&r.why)));
@@ -175,9 +209,25 @@ pub(crate) fn section(state: &RunState) -> String {
             "{cleared} unverified prior finding(s) {was} not re-reported when {their} lens re-read cleanly and {was} dropped from the ledger.\n\n",
         ));
     }
+    let counted = counts_itself(state);
+    let stagnant = c
+        .priors
+        .iter()
+        .filter(|p| stagnant_rounds(p, counted).is_some())
+        .count();
+    if stagnant > 0 {
+        let (finding, them) = if stagnant == 1 {
+            ("finding has", "it")
+        } else {
+            ("findings have", "them")
+        };
+        out.push_str(&format!(
+            "Stagnation warning: {stagnant} gating prior {finding} stayed open for {STAGNATION_ROUNDS}+ rounds — before repeating another fix loop on {them}, consider simplifying the fix, reconsidering the invariant, recording a project decision via `craft:memory`, or escalating to the owner.\n\n",
+        ));
+    }
     let mut listed = false;
     for (i, p) in c.priors.iter().enumerate() {
-        if let Some(e) = entry(p, c.untouched.contains(&i)) {
+        if let Some(e) = entry(p, c.untouched.contains(&i), counted) {
             out.push_str(&e);
             listed = true;
         }
@@ -217,8 +267,9 @@ mod tests {
             fate: Fate::StillOpen,
             located: false,
             contradicts: None,
+            downgraded_from: None,
         };
-        let e = entry(&p, false).unwrap();
+        let e = entry(&p, false, true).unwrap();
         assert!(
             e.ends_with(
                 "**Medium** `\\u001b]0;pwned\\u0007src/lib.rs\\u001b[2J:3` — a bug\n  - Why: it breaks\n"
@@ -270,8 +321,9 @@ mod tests {
             fate: Fate::StillOpen,
             located: false,
             contradicts: None,
+            downgraded_from: None,
         };
-        let e = entry(&p, false).unwrap();
+        let e = entry(&p, false, true).unwrap();
         assert!(e.contains("**High ## Fake**"), "{e:?}");
         assert!(!e.contains('\u{1b}'), "{e:?}");
     }
@@ -373,6 +425,7 @@ mod tests {
             fate: Fate::Cleared,
             located: false,
             contradicts: None,
+            downgraded_from: None,
         };
 
         // Zero cleared: no cleared sentence.
@@ -406,6 +459,7 @@ mod tests {
             fate: Fate::StillOpen,
             located: false,
             contradicts: None,
+            downgraded_from: None,
         });
         let two = section(&s);
         assert!(
@@ -419,5 +473,240 @@ mod tests {
             "{two}"
         );
         assert!(!two.contains("Carried unverified"), "{two}");
+    }
+
+    #[test]
+    fn stagnation_tag_and_warning_fire_only_for_gating_priors_at_three_or_more_rounds() {
+        let base_state = || {
+            let mut s: RunState = serde_json::from_value(serde_json::json!({
+                "version": crate::state::STATE_VERSION,
+                "context": {"repo": "/r", "base": "origin/main", "spec": "", "craftRoot": null, "craftVersion": null, "reReview": "fixes"},
+                "diff": {"base": "origin/main", "mergeBase": "abc", "head": "def", "dirty": false, "files": [], "stat": "", "log": ""},
+                "tracks": [], "light": false, "phase": "done", "tasks": [],
+                "rounds": {"round": 1, "pool": [], "yields": [], "expected": [], "returned": [], "failures": {}},
+                "findings": [], "settled": [], "notes": [], "notRun": []
+            }))
+            .unwrap();
+            s.chain.round = 3;
+            s.chain.prior = Some(crate::rereview::PriorRun {
+                dir: "/runs/r2".into(),
+                round: 2,
+                head: "abc".into(),
+                ..crate::rereview::PriorRun::default()
+            });
+            s
+        };
+        let prior =
+            |title: &str, severity: &str, rounds_open: u32, fate: Fate, tier: &str| PriorFinding {
+                row: LedgerRow {
+                    file: "src/lib.rs".into(),
+                    line: 1,
+                    severity: severity.into(),
+                    tier: tier.into(),
+                    disposition: "open".into(),
+                    title: title.into(),
+                    why: "still broken".into(),
+                    rounds_open,
+                    ..LedgerRow::default()
+                },
+                fate,
+                located: false,
+                contradicts: None,
+                downgraded_from: None,
+            };
+
+        // open_rounds == 2 (rounds_open == 0 or 1): no tag, no stagnation warning.
+        for r in [0, 1] {
+            let mut s = base_state();
+            s.chain.priors = vec![prior("bug", "High", r, Fate::StillOpen, "confirmed")];
+            let out = section(&s);
+            assert!(!out.contains("(open for"), "r={r}: {out}");
+            assert!(!out.contains("Stagnation warning"), "r={r}: {out}");
+        }
+
+        // Non-gating priors and Low/Info/unknown confirmed priors never trigger stagnation.
+        let mut s = base_state();
+        s.chain.priors = vec![
+            prior("res", "High", 5, Fate::Resolved, "confirmed"),
+            prior("unver", "High", 5, Fate::Unverified, "unverified"),
+            prior("unver-open", "High", 5, Fate::StillOpen, "unverified"),
+            prior("low-prior", "Low", 5, Fate::StillOpen, "confirmed"),
+            prior("info-prior", "Info", 5, Fate::Regressed, "confirmed"),
+            prior("unknown-sev", "Bogus", 5, Fate::StillOpen, "confirmed"),
+        ];
+        let out = section(&s);
+        assert!(!out.contains("(open for"), "{out}");
+        assert!(!out.contains("Stagnation warning"), "{out}");
+
+        // Single Medium gating prior at rounds_open == 2 -> open_rounds == 3 (singular wording).
+        let mut s = base_state();
+        s.chain.priors = vec![prior("stuck", "Medium", 2, Fate::StillOpen, "confirmed")];
+        let one = section(&s);
+        assert!(
+            one.contains("- Still open: **Medium** `src/lib.rs:1` — stuck (open for 3 rounds)\n"),
+            "{one}"
+        );
+        assert!(
+            one.contains(
+                "Stagnation warning: 1 gating prior finding has stayed open for 3+ rounds"
+            ),
+            "{one}"
+        );
+        assert!(one.contains("craft:memory"), "{one}");
+
+        // Two gating priors (rounds_open == 2 StillOpen, rounds_open == 3 Regressed) -> plural wording.
+        let mut s = base_state();
+        s.chain.priors = vec![
+            prior("stuck-a", "High", 2, Fate::StillOpen, "confirmed"),
+            prior("stuck-b", "Critical", 3, Fate::Regressed, "confirmed"),
+        ];
+        let two = section(&s);
+        assert!(two.contains("stuck-a (open for 3 rounds)\n"), "{two}");
+        assert!(two.contains("stuck-b (open for 4 rounds)\n"), "{two}");
+        assert!(
+            two.contains(
+                "Stagnation warning: 2 gating prior findings have stayed open for 3+ rounds"
+            ),
+            "{two}"
+        );
+    }
+
+    /// A round that ends INCOMPLETE does not count itself: its ledger leaves the count as it was,
+    /// and the report says the ledger's. Nor does a red-gated one, finished or stopped: it leaves
+    /// none, and the next round reads the count of the one before it.
+    #[test]
+    fn the_rounds_a_prior_stayed_open_are_those_its_ledger_counts() {
+        let state = |rounds_open: u32| {
+            let mut s: RunState = serde_json::from_value(serde_json::json!({
+                "version": crate::state::STATE_VERSION,
+                "context": {"repo": "/r", "base": "origin/main", "spec": "", "craftRoot": null, "craftVersion": null, "reReview": "fixes"},
+                "diff": {"base": "origin/main", "mergeBase": "abc", "head": "def", "dirty": false, "files": [], "stat": "", "log": ""},
+                "tracks": [], "light": false, "phase": "done", "tasks": [],
+                "rounds": {"round": 1, "pool": [], "yields": [], "expected": [], "returned": [], "failures": {}},
+                "findings": [], "settled": [], "notes": [], "notRun": []
+            }))
+            .unwrap();
+            s.chain.prior = Some(crate::rereview::PriorRun::default());
+            s.chain.priors = vec![PriorFinding {
+                row: LedgerRow {
+                    severity: "High".into(),
+                    tier: "confirmed".into(),
+                    title: "stuck".into(),
+                    rounds_open,
+                    ..LedgerRow::default()
+                },
+                fate: Fate::StillOpen,
+                located: false,
+                contradicts: None,
+                downgraded_from: None,
+            }];
+            s
+        };
+        let incomplete = |s: &mut RunState| s.not_run.push("a lens".into());
+        let finished = |_: &mut RunState| {};
+        let red = |s: &mut RunState| {
+            s.gate.tracks.push(crate::gate::Track {
+                profile: "rust".into(),
+                status: crate::gate::Status::Fail,
+                failed_checks: vec!["clippy".into()],
+                ..crate::gate::Track::default()
+            });
+        };
+        let red_stopped = |s: &mut RunState| {
+            red(s);
+            incomplete(s);
+        };
+        for (what, end, rounds_open, said) in [
+            ("finished", &finished as &dyn Fn(&mut RunState), 2, Some(3)),
+            ("finished", &finished, 3, Some(4)),
+            ("INCOMPLETE", &incomplete, 2, None),
+            ("INCOMPLETE", &incomplete, 3, Some(3)),
+            ("red-gated", &red, 2, None),
+            ("red-gated", &red, 3, Some(3)),
+            ("red-gated and stopped", &red_stopped, 2, None),
+            ("red-gated and stopped", &red_stopped, 3, Some(3)),
+        ] {
+            let mut s = state(rounds_open);
+            end(&mut s);
+            let out = section(&s);
+            let tag = said.map(|n| format!("stuck (open for {n} rounds)\n"));
+            assert_eq!(out.contains("(open for"), tag.is_some(), "{what}: {out}");
+            assert!(out.contains(&tag.unwrap_or_default()), "{what}: {out}");
+            assert_eq!(
+                out.contains("Stagnation warning"),
+                said.is_some(),
+                "{what}: {out}"
+            );
+        }
+    }
+
+    #[test]
+    fn pending_downgrade_renders_original_severity_in_report_section() {
+        let mut s: RunState = serde_json::from_value(serde_json::json!({
+            "version": crate::state::STATE_VERSION,
+            "context": {"repo": "/r", "base": "origin/main", "spec": "", "craftRoot": null, "craftVersion": null, "reReview": "fixes"},
+            "diff": {"base": "origin/main", "mergeBase": "abc", "head": "def", "dirty": false, "files": [], "stat": "", "log": ""},
+            "tracks": [], "light": false, "phase": "red-team", "tasks": [],
+            "rounds": {"round": 1, "pool": [], "yields": [], "expected": [], "returned": [], "failures": {}},
+            "findings": [], "settled": [], "notes": [], "notRun": []
+        }))
+        .unwrap();
+        s.chain.round = 3;
+        s.chain.prior = Some(crate::rereview::PriorRun {
+            dir: "/runs/r2".into(),
+            round: 2,
+            head: "abc".into(),
+            ..crate::rereview::PriorRun::default()
+        });
+        let pending = |title: &str, lowered: &str, orig: &str| PriorFinding {
+            row: LedgerRow {
+                file: "src/lib.rs".into(),
+                line: 1,
+                severity: lowered.into(),
+                tier: "confirmed".into(),
+                disposition: "open".into(),
+                title: title.into(),
+                why: format!(
+                    "still broken — fix incomplete (severity lowered from {orig} to {lowered}): edge"
+                ),
+                rounds_open: 3,
+                ..LedgerRow::default()
+            },
+            fate: Fate::StillOpen,
+            located: false,
+            contradicts: None,
+            downgraded_from: Some(orig.into()),
+        };
+        s.chain.priors = vec![
+            pending("pending-down", "Low", "High"),
+            pending("pending-crit", "High", "Critical"),
+        ];
+        s.not_run.push("stopped on a limit".into());
+        let out = section(&s);
+        assert!(
+            out.contains(
+                "- Still open: **High** `src/lib.rs:1` — pending-down (open for 3 rounds)\n"
+            ),
+            "{out}"
+        );
+        assert!(
+            out.contains(
+                "- Still open: **Critical** `src/lib.rs:1` — pending-crit (open for 3 rounds)\n"
+            ),
+            "{out}"
+        );
+        assert!(!out.contains("**Low**"), "{out}");
+        assert!(!out.contains("severity lowered from"), "{out}");
+        assert_eq!(
+            out.matches("  - Why: still broken — fix incomplete (severity lowering UNVERIFIED: the round ended before its red team settled it): edge\n").count(),
+            2,
+            "{out}"
+        );
+        assert!(
+            out.contains(
+                "Stagnation warning: 2 gating prior findings have stayed open for 3+ rounds"
+            ),
+            "{out}"
+        );
     }
 }

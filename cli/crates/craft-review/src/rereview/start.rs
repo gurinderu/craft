@@ -55,6 +55,7 @@ pub(super) fn take_ledger(chain: &mut Chain, ledger: Vec<LedgerRow>, quiet: &BTr
             fate,
             located: false,
             contradicts: None,
+            downgraded_from: None,
         });
     }
 }

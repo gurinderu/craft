@@ -1,17 +1,21 @@
 //! A round with nothing new since the round it builds on, asked nothing the branch's rounds did not
 //! already read: the same commit, over the same range, as closely and by the same means, with the
-//! same records given, no gate handed to it that is not green, and since that round started no run
-//! on that commit ended by a red gate and no other finished there. It hands out no task — no lens,
-//! scout, adjudicator or judge —, gives that round's verdict, an Approve as a Warning since it read
-//! nothing (`report/reduced_cap.rs`), carries its findings as it left them, and files no link of its
-//! own, so the next round builds on that round, and its Approve, still. When any of that does not
-//! hold, the whole diff is read again and the reason names what (realm @nick/craft, node #1054).
+//! same records given, no open finding that round left with no judgement that stands — its
+//! adjudicator gave no valid answer or could not tell, or no red team verified the lower severity
+//! it gave —, no gate handed to it that is not green, and since that round started no run on that
+//! commit ended by a red gate and no other finished there. It hands out no task — no lens, scout,
+//! adjudicator or judge —, gives that round's verdict, an Approve as a Warning since it read
+//! nothing (`report/reduced_cap.rs`), carries its findings as it left them, and files no link of
+//! its own, so the next round builds on that round, and its Approve, still. When any of that does
+//! not hold, the whole diff is read again and the reason names what (realm @nick/craft, node
+//! #1054).
 
 use std::path::Path;
 
 use serde::{Deserialize, Serialize};
 
-use super::{Chain, PriorRun};
+use super::{Chain, Fate, PriorFinding, PriorRun};
+use crate::absorbed;
 use crate::chain::cover::Given;
 use crate::chain::{Covered, Depth};
 use crate::gate::{Gate, alone};
@@ -128,6 +132,9 @@ fn short_of(chain: &Chain, prior: &PriorRun, covered: &Covered) -> Option<String
             "round {n}'s findings were edited since it filed them"
         ));
     }
+    if let Some(why) = unjudged(n, &chain.priors) {
+        return Some(why);
+    }
     if !beside(chain, covered) {
         return Some(
             "the untracked files, or those git is told not to watch, are not known to be the ones the branch's rounds read beside"
@@ -135,6 +142,17 @@ fn short_of(chain: &Chain, prior: &PriorRun, covered: &Covered) -> Option<String
         );
     }
     other_records(chain, covered.given.as_ref())
+}
+
+/// How round `n` left one of `priors` still to be judged: its adjudicator gave no valid answer or
+/// could not tell, or no red team verified the lower severity it gave; `None` when every judgement
+/// stands. One its author dismissed since is no check left to make.
+fn unjudged(n: u32, priors: &[PriorFinding]) -> Option<String> {
+    let mut open = priors.iter().filter(|p| p.fate == Fate::Pending);
+    let cause = open.find_map(|p| absorbed::unjudged(&p.row.why))?;
+    Some(format!(
+        "round {n} left an open finding with no judgement that stands: {cause}"
+    ))
 }
 
 /// How a round that read at `depth` read less closely, or otherwise, than `asked`.

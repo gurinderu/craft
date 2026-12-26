@@ -33,6 +33,7 @@ fn reopened_and_settled(extra: &Value) -> Value {
             fate: Fate::StillOpen,
             located: false,
             contradicts: None,
+            downgraded_from: None,
         }],
         ..Chain::default()
     };
