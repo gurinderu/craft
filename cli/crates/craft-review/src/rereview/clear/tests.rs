@@ -658,11 +658,16 @@ fn route_covers_enforces_tool_verifier_and_regression_reachability_parity() {
 
     let tool_high = json!({"severity": "High", "source": "clippy", "toolRule": "clippy::unwrap_used",
         "ruleId": "SAF-001", "harmLevel": "outage"});
+    let merged_tool_lens = json!({"severity": "High", "source": "errors",
+        "sources": ["errors", "clippy"], "ruleId": "SAF-001", "harmLevel": "outage"});
     let lens_high =
         json!({"severity": "High", "source": "errors", "ruleId": "SAF-001", "harmLevel": "outage"});
     assert!(!route_covers(&lens_high, &tool_high));
     assert!(!route_covers(&tool_high, &lens_high));
+    assert!(!route_covers(&merged_tool_lens, &tool_high));
+    assert!(!route_covers(&tool_high, &merged_tool_lens));
     assert!(route_covers(&tool_high, &tool_high));
+    assert!(route_covers(&merged_tool_lens, &merged_tool_lens));
     let missing_no_reg = json!({"severity": "Medium", "source": "tests", "testGap": "missing",
         "harmLevel": "operator-recovery"});
     let missing_with_reg = json!({"severity": "Medium", "source": "tests", "testGap": "missing",

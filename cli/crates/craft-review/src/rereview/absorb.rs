@@ -81,6 +81,8 @@ pub(super) fn route_covers(host: &Value, finding: &Value) -> bool {
         && (!crate::harm::reach_is_regression(&f) || crate::harm::reach_is_regression(host))
         && crate::complexity::is_metric(host) == crate::complexity::is_metric(&f)
         && crate::tool::is_tool_finding(host) == crate::tool::is_tool_finding(&f)
+        && crate::tool::is_tool_source(field(host, "source"))
+            == crate::tool::is_tool_source(field(&f, "source"))
         && [false, true].into_iter().all(|light| {
             crate::verify::panel_rank(host, light) >= crate::verify::panel_rank(&f, light)
         })

@@ -216,7 +216,8 @@ fn ledger(chain: &Chain, settled: &[Value], aside: &[Value], verifying: bool) ->
             // If `f` evicted an unjudged dropped row lacking `routedSkip: true`, strip any
             // light-round `routedSkip: true` from `f` so a later light rescan cannot drop it.
             if evicted_dropped.iter().any(|d| {
-                found_again(f, &d.finding())
+                d.tier == "unverified"
+                    && found_again(f, &d.finding())
                     && d.kept.get(crate::verify::ROUTED_SKIP) != Some(&Value::Bool(true))
             }) {
                 row.kept.remove(crate::verify::ROUTED_SKIP);

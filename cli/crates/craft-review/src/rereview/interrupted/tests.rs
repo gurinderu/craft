@@ -364,7 +364,7 @@ fn dropped_unverified_rows_supersede_on_severity_route_harm_and_floor_escalation
                "severity": "Low", "tier": "unverified", "source": "reconciler",
                "deletionOrRecoveryPath": true, "harmLevel": "operator-recovery"}),
         json!({"file": "src/weak.rs", "line": 1, "ruleId": "TST-001", "title": "weak floor escalation",
-               "severity": "Low", "tier": "unverified", "source": "tests",
+               "severity": "Medium", "tier": "unverified", "source": "tests",
                "testGap": "weak-assertion", "regression": "r", "harmLevel": "operator-recovery"}),
     ];
     let rows = super::finished_ledger(&chain, &settled, &[]);
@@ -586,6 +586,43 @@ fn keep_dropped_strips_routed_skip_on_eviction_and_guards_suppressed_refinds() {
     assert!(
         rows.iter()
             .any(|r| r.symbol == "fn beta" && r.tier == "confirmed")
+    );
+
+    // 3. A superseded `confirmed` dropped row in `evicted_dropped` must NOT strip `routedSkip`
+    // from an unrelated light-skipped `unverified` finding sharing `(file, ruleId, title)`.
+    let confirmed_d = LedgerRow {
+        file: "src/f.rs".into(),
+        line: 10,
+        symbol: "fn alpha".into(),
+        severity: "High".into(),
+        tier: "confirmed".into(),
+        disposition: "open".into(),
+        source: "errors".into(),
+        rule_id: "ERR-003".into(),
+        title: "retry drops error".into(),
+        ..LedgerRow::default()
+    };
+    let verified_alpha = json!({"file": "src/f.rs", "line": 10, "symbol": "fn alpha",
+        "ruleId": "ERR-003", "title": "retry drops error", "severity": "High",
+        "tier": "confirmed", "source": "errors"});
+    let light_skipped_unrelated = json!({"file": "src/f.rs", "line": 50, "symbol": "",
+        "ruleId": "ERR-003", "title": "retry drops error", "severity": "Low",
+        "tier": "unverified", "source": "errors", "routedSkip": true});
+    let rows = super::finished_ledger(
+        &Chain {
+            dropped: vec![confirmed_d],
+            ..Chain::default()
+        },
+        &[verified_alpha, light_skipped_unrelated],
+        &[],
+    );
+    let skipped_row = rows
+        .iter()
+        .find(|r| r.tier == "unverified")
+        .expect("light-skipped unverified row");
+    assert_eq!(
+        skipped_row.kept.get(crate::verify::ROUTED_SKIP),
+        Some(&json!(true))
     );
 }
 
