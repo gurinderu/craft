@@ -13,7 +13,7 @@ use std::path::Path;
 use super::Status;
 use super::check::{Acc, Cx, Over};
 use super::ci;
-use super::clippy::{Package, gate_check, pedantic};
+use super::clippy::{Package, Unplaced, gate_check, pedantic};
 use super::devshell::{Shell, shell};
 use super::semgrep::semgrep;
 use super::whole_rust;
@@ -87,6 +87,7 @@ fn checks(cx: &Cx<'_>, acc: &mut Acc) -> Vec<String> {
         Vec::new()
     };
     acc.dev_shell = shell == Shell::Inside;
+    let mut unplaced = Unplaced::default();
     if let Shell::Broken { unbuilt } = shell {
         // No build ran: CI may stand for it when the dev shell itself could not build, never on
         // timeout, spent budget, or cancellation.
@@ -94,7 +95,7 @@ fn checks(cx: &Cx<'_>, acc: &mut Acc) -> Vec<String> {
         acc.check(Status::Unknown);
     } else {
         for m in &manifests {
-            let s = gate_check(cx, acc, m, shell);
+            let s = gate_check(cx, (acc, &mut unplaced), m, shell);
             if s == Status::Pass {
                 acc.linted.extend(m.selects.iter().cloned());
             }
@@ -106,7 +107,7 @@ fn checks(cx: &Cx<'_>, acc: &mut Acc) -> Vec<String> {
         let before = acc.seeds.len();
         let ran: usize = manifests
             .iter()
-            .filter(|m| pedantic(cx, acc, m, shell))
+            .filter(|m| pedantic(cx, (acc, &mut unplaced), m, shell))
             .map(|m| m.selects.len())
             .sum();
         acc.parts.push(format!(
@@ -114,6 +115,7 @@ fn checks(cx: &Cx<'_>, acc: &mut Acc) -> Vec<String> {
             acc.seeds.len() - before
         ));
     }
+    unplaced.note(acc);
     // A package of a whole scope no clippy run linted to its end leaves no pass, and is named.
     if cx.over != Over::Change && acc.status != Some(Status::Fail) {
         whole_rust::unlinted(cx, acc);

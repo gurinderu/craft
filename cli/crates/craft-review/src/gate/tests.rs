@@ -279,15 +279,19 @@ fn a_diagnostic_is_placed_from_the_package_it_was_reported_in() {
     git(d, &["add", "."]);
     git(d, &["commit", "-qm", "feat: two packages"]);
     let top = crate::git::toplevel(d).unwrap();
-    // The package `crates/a`, its own workspace, names its file from its own directory.
+    // The package `crates/a`, its own workspace, names its file from its own directory, and cargo
+    // names that directory's manifest as the workspace's root.
     let diag = serde_json::json!({"reason": "compiler-message", "manifest_path": top.join("crates/a/Cargo.toml"),
         "message": {"level": "warning", "code": {"code": "clippy::x"}, "message": "m",
         "spans": [{"file_name": "src/lib.rs", "line_start": 1, "is_primary": true}]}});
+    let root = serde_json::json!({"root": top.join("crates/a/Cargo.toml")});
     let tools = tempfile::tempdir().unwrap();
     tool(
         tools.path(),
         "cargo",
-        &format!("case \"$*\" in *crates/a*) printf '%s\\n' '{diag}' ;; esac"),
+        &format!(
+            "case \"$*\" in locate-project*crates/a*) echo '{root}' ;; *crates/a*) printf '%s\\n' '{diag}' ;; esac"
+        ),
     );
     let files: Vec<String> = ["src/lib.rs", "crates/a/src/lib.rs", "Cargo.toml"]
         .map(String::from)
