@@ -19,12 +19,17 @@ use serde_json::Value;
 
 use super::{Chain, Fate, PriorFinding, Tracked};
 use crate::anchor;
+use crate::gate::ToolDiag;
 use crate::profile::Profile;
 use crate::prompts::ReScope;
 use crate::read;
 use crate::state::RunState;
 use crate::tool;
 use crate::verify::{self, Route};
+
+/// Deterministic gate tools that record clean per-file scans (`ToolScan`) before line filtering.
+const DETERMINISTIC_TOOLS: [&str; 5] =
+    ["clippy", "clippy-pedantic", "semgrep", "statix", "deadnix"];
 
 /// Whether `lens` ran cleanly and unnarrowed over `file` in `run`: at least one entry of `lens`
 /// covers `file` (and its profile is known and actually reads `file` under `lens`, e.g. excluding
@@ -47,8 +52,47 @@ fn lens_read_cleanly(run: &RunState, profiles: &[Profile], lens: &str, file: &st
     entries.peek().is_some() && entries.all(|e| read::entry_complete(run, e) && e.since.is_empty())
 }
 
-/// Whether `p` in `run.chain` is a stale unverified prior that may be cleared.
-fn clearable(
+/// Whether a raw `ToolDiag` matches a prior finding (matching `tool::distinct`: normalized `rule`
+/// when both carry one, normalized `title` when neither does, else normalized `title` with
+/// empty-title fail-closed).
+fn diag_matches_prior(diag: &ToolDiag, prior_rule: &str, prior_title: &str) -> bool {
+    if !prior_rule.is_empty() && !diag.rule.is_empty() {
+        diag.rule == prior_rule
+    } else if prior_rule.is_empty() && diag.rule.is_empty() {
+        diag.title == prior_title
+    } else {
+        prior_title.is_empty() || diag.title == prior_title
+    }
+}
+
+/// Whether `tool_name` recorded at least one clean `ToolScan` covering `file` in `run.gate.tracks`
+/// and none of those scans reported a raw diagnostic matching `(prior_rule, prior_title)` on
+/// `file`.
+fn tool_scanned_cleanly_without(
+    run: &RunState,
+    tool_name: &str,
+    file: &str,
+    prior_rule: &str,
+    prior_title: &str,
+) -> bool {
+    let mut scans = run
+        .gate
+        .tracks
+        .iter()
+        .flat_map(|t| &t.tool_scans)
+        .filter(|s| s.tool == tool_name && s.files.iter().any(|f| f == file))
+        .peekable();
+    scans.peek().is_some()
+        && scans.all(|s| {
+            !s.findings
+                .iter()
+                .any(|d| d.file == file && diag_matches_prior(d, prior_rule, prior_title))
+        })
+}
+
+/// Whether `p` in `run.chain` is a stale unverified LLM-lens prior that may be cleared on a
+/// whole-branch rescan (`ReScope::Rescan`).
+fn clearable_by_lens(
     run: &RunState,
     p: &PriorFinding,
     profiles: &[Profile],
@@ -85,16 +129,53 @@ fn clearable(
             .all(|lens| lens_read_cleanly(run, profiles, lens, &file))
 }
 
-/// Retires each stale `Fate::Unverified` prior of `run` whose originating lens(es) ran cleanly and
-/// unnarrowed over its file in a whole-branch rescan (`ReScope::Rescan`) without re-reporting it.
+/// Whether `p` in `run.chain` is a pure deterministic gate-tool `Fate::Unverified` prior whose
+/// originating tool(s) all scanned `file` cleanly to completion without reporting a matching raw
+/// diagnostic (valid on both `ReScope::Fixes` and `ReScope::Rescan`).
+fn clearable_by_tool(run: &RunState, p: &PriorFinding, tracked: &Tracked) -> bool {
+    if p.fate != Fate::Unverified || p.row.author_set_aside() {
+        return false;
+    }
+    let finding = p.row.finding();
+    if tracked.holds(&finding) {
+        return false;
+    }
+    let sources = tool::finding_lenses(&finding);
+    if sources.is_empty()
+        || !sources
+            .iter()
+            .all(|s| DETERMINISTIC_TOOLS.contains(&s.as_str()))
+    {
+        return false;
+    }
+    let Some(file) = anchor::within(&p.row.file, run.context.top()) else {
+        return false;
+    };
+    let prior_rule = tool::rule_key(&finding);
+    let prior_title = tool::title_key(&finding);
+    if prior_rule.is_empty() && prior_title.is_empty() {
+        return false;
+    }
+    sources
+        .iter()
+        .all(|t| tool_scanned_cleanly_without(run, t, &file, &prior_rule, &prior_title))
+}
+
+/// Retires each stale `Fate::Unverified` prior of `run`:
+/// - LLM-lens priors: strictly on a whole-branch rescan (`ReScope::Rescan`) when every originating
+///   lens ran cleanly and unnarrowed over its file without re-reporting it.
+/// - Pure deterministic gate-tool priors: on both `ReScope::Fixes` and `ReScope::Rescan` when
+///   every originating deterministic gate tool scanned its file cleanly to completion and reported
+///   no matching raw diagnostic (captured before line filtering).
+///
 /// Does nothing when required work failed (`!run.not_run.is_empty()`) or when started below the
 /// repository's top (`!run.context.top.is_empty()`), since a prior row's relative path may name
-/// another file than the repo-root path `run.read` records.
+/// another file than the repo-root path `run.read` and `run.gate` record.
 pub fn clear_unverified(run: &mut RunState, profiles: &[Profile], tracked: &Tracked) {
     let Some(prior) = &run.chain.prior else {
         return;
     };
-    if run.context.re_review != ReScope::Rescan
+    if !matches!(run.context.re_review, ReScope::Fixes | ReScope::Rescan)
         || run.chain.unchanged.is_some()
         || run.exit.is_some()
         || !run.not_run.is_empty()
@@ -103,12 +184,16 @@ pub fn clear_unverified(run: &mut RunState, profiles: &[Profile], tracked: &Trac
         return;
     }
     let prior_incomplete = prior.incomplete;
+    let rescan = run.context.re_review == ReScope::Rescan;
     let to_clear: Vec<usize> = run
         .chain
         .priors
         .iter()
         .enumerate()
-        .filter(|(_, p)| clearable(run, p, profiles, tracked, prior_incomplete))
+        .filter(|(_, p)| {
+            (rescan && clearable_by_lens(run, p, profiles, tracked, prior_incomplete))
+                || clearable_by_tool(run, p, tracked)
+        })
         .map(|(i, _)| i)
         .collect();
     for i in to_clear {

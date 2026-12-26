@@ -939,3 +939,338 @@ fn does_not_clear_on_non_rescan_unchained_unchanged_exited_or_subdirectory_runs(
     clear_unverified(&mut incomplete, &profiles, &Tracked::default());
     assert_eq!(incomplete.chain.priors[0].fate, Fate::Unverified);
 }
+
+fn tool_prior(file: &str, line: i64, tool: &str, rule: &str, title: &str) -> PriorFinding {
+    PriorFinding {
+        row: LedgerRow {
+            file: file.into(),
+            line,
+            severity: "Low".into(),
+            tier: "unverified".into(),
+            disposition: "open".into(),
+            source: tool.into(),
+            tool_rule: rule.into(),
+            title: title.into(),
+            why: "tool diagnostic".into(),
+            ..LedgerRow::default()
+        },
+        fate: Fate::Unverified,
+        located: false,
+        contradicts: None,
+    }
+}
+
+fn gate_with_scans(profile: &str, scans: Vec<crate::gate::ToolScan>) -> crate::gate::Gate {
+    crate::gate::Gate {
+        tracks: vec![crate::gate::Track {
+            profile: profile.into(),
+            status: crate::gate::Status::Pass,
+            tool_scans: scans,
+            ..crate::gate::Track::default()
+        }],
+        ..crate::gate::Gate::default()
+    }
+}
+
+#[test]
+fn deterministic_tool_prior_retires_on_fixes_and_rescan_when_clean_and_stays_when_raw_diag_remains()
+{
+    use crate::gate::{ToolDiag, ToolScan};
+
+    let profiles = Profile::all().unwrap();
+    let pedantic = || {
+        tool_prior(
+            "src/lib.rs",
+            42,
+            "clippy-pedantic",
+            "clippy::must_use_candidate",
+            "this function could have a `#[must_use]` attribute",
+        )
+    };
+
+    // 1. On ReScope::Fixes: fix edits line 100 while line 42 STILL has the warning in raw
+    // ToolScan (even though line filtering emitted 0 seeds and even if the message wording
+    // changed while the rule matches) -> MUST stay Unverified!
+    let mut still_present = run_with(vec![pedantic()], vec![]);
+    still_present.context.re_review = ReScope::Fixes;
+    still_present.gate = gate_with_scans(
+        "rust",
+        vec![ToolScan {
+            tool: "clippy-pedantic".into(),
+            files: vec!["src/lib.rs".into()],
+            findings: vec![ToolDiag {
+                file: "src/lib.rs".into(),
+                rule: "must_use_candidate".into(),
+                title: "reworded diagnostic message".into(),
+            }],
+        }],
+    );
+    clear_unverified(&mut still_present, &profiles, &Tracked::default());
+    assert_eq!(still_present.chain.priors[0].fate, Fate::Unverified);
+
+    // 2. On ReScope::Fixes AND ReScope::Rescan: fix resolves line 42 and clippy-pedantic scans
+    // src/lib.rs cleanly (empty findings or only a different rule, even sharing the same title)
+    // -> retires to Cleared!
+    for scope in [ReScope::Fixes, ReScope::Rescan] {
+        let mut resolved = run_with(vec![pedantic()], vec![]);
+        resolved.context.re_review = scope;
+        resolved.gate = gate_with_scans(
+            "rust",
+            vec![ToolScan {
+                tool: "clippy-pedantic".into(),
+                files: vec!["src/lib.rs".into()],
+                findings: vec![ToolDiag {
+                    file: "src/lib.rs".into(),
+                    rule: "doc_markdown".into(),
+                    title: "this function could have a `#[must_use]` attribute".into(),
+                }],
+            }],
+        );
+        clear_unverified(&mut resolved, &profiles, &Tracked::default());
+        assert_eq!(resolved.chain.priors[0].fate, Fate::Cleared, "{scope:?}");
+        // restore_cleared restores tool-cleared priors back to Unverified.
+        restore_cleared(&mut resolved.chain);
+        assert_eq!(resolved.chain.priors[0].fate, Fate::Unverified, "{scope:?}");
+    }
+
+    // 3. When pedantic failed/timed out (no ToolScan for clippy-pedantic, only clippy, even though
+    // track.status == Pass) -> stays Unverified!
+    let mut no_pedantic_scan = run_with(vec![pedantic()], vec![]);
+    no_pedantic_scan.context.re_review = ReScope::Fixes;
+    no_pedantic_scan.gate = gate_with_scans(
+        "rust",
+        vec![ToolScan {
+            tool: "clippy".into(),
+            files: vec!["src/lib.rs".into()],
+            findings: vec![],
+        }],
+    );
+    clear_unverified(&mut no_pedantic_scan, &profiles, &Tracked::default());
+    assert_eq!(no_pedantic_scan.chain.priors[0].fate, Fate::Unverified);
+}
+
+#[test]
+fn mixed_tool_and_llm_prior_is_never_retired_by_clean_tool_scan() {
+    use crate::gate::ToolScan;
+
+    let profiles = Profile::all().unwrap();
+    let mut mixed = tool_prior(
+        "src/lib.rs",
+        10,
+        "clippy",
+        "clippy::unwrap_used",
+        "used unwrap",
+    );
+    mixed.row.sources = Some(vec![Value::from("clippy"), Value::from("errors")]);
+
+    for scope in [ReScope::Fixes, ReScope::Rescan] {
+        let mut run = run_with(vec![mixed.clone()], vec![]);
+        run.context.re_review = scope;
+        run.gate = gate_with_scans(
+            "rust",
+            vec![ToolScan {
+                tool: "clippy".into(),
+                files: vec!["src/lib.rs".into()],
+                findings: vec![],
+            }],
+        );
+        clear_unverified(&mut run, &profiles, &Tracked::default());
+        assert_eq!(run.chain.priors[0].fate, Fate::Unverified, "{scope:?}");
+    }
+}
+
+#[test]
+fn semgrep_statix_and_deadnix_retire_on_clean_scans_and_keep_unscanned_or_matching_priors() {
+    use crate::gate::{ToolDiag, ToolScan};
+
+    let profiles = Profile::all().unwrap();
+    let mut run = run_with(
+        vec![
+            tool_prior("src/lib.rs", 5, "semgrep", "rust.no-unwrap", "avoid unwrap"),
+            tool_prior(
+                "src/other.rs",
+                5,
+                "semgrep",
+                "rust.no-unwrap",
+                "avoid unwrap",
+            ),
+            tool_prior("a.nix", 2, "statix", "W03", "use inherit"),
+            tool_prior("a.nix", 1, "deadnix", "", "Unused lambda pattern: self"),
+            tool_prior("a.nix", 3, "deadnix", "", "Unused let binding: kept"),
+        ],
+        vec![],
+    );
+    run.context.re_review = ReScope::Fixes;
+    run.gate = crate::gate::Gate {
+        tracks: vec![
+            crate::gate::Track {
+                profile: "rust".into(),
+                status: crate::gate::Status::Pass,
+                tool_scans: vec![ToolScan {
+                    tool: "semgrep".into(),
+                    // src/other.rs was NOT scanned -> must stay Unverified.
+                    files: vec!["src/lib.rs".into()],
+                    findings: vec![],
+                }],
+                ..crate::gate::Track::default()
+            },
+            crate::gate::Track {
+                profile: "nix".into(),
+                status: crate::gate::Status::Pass,
+                tool_scans: vec![
+                    ToolScan {
+                        tool: "statix".into(),
+                        files: vec!["a.nix".into()],
+                        findings: vec![],
+                    },
+                    ToolScan {
+                        tool: "deadnix".into(),
+                        files: vec!["a.nix".into()],
+                        // Only the second deadnix binding still exists (matched by title).
+                        findings: vec![ToolDiag {
+                            file: "a.nix".into(),
+                            rule: String::new(),
+                            title: "unused let binding: kept".into(),
+                        }],
+                    },
+                ],
+                ..crate::gate::Track::default()
+            },
+        ],
+        ..crate::gate::Gate::default()
+    };
+
+    clear_unverified(&mut run, &profiles, &Tracked::default());
+    assert_eq!(
+        run.chain.priors[0].fate,
+        Fate::Cleared,
+        "semgrep scanned clean"
+    );
+    assert_eq!(
+        run.chain.priors[1].fate,
+        Fate::Unverified,
+        "semgrep unscanned file"
+    );
+    assert_eq!(
+        run.chain.priors[2].fate,
+        Fate::Cleared,
+        "statix scanned clean"
+    );
+    assert_eq!(
+        run.chain.priors[3].fate,
+        Fate::Cleared,
+        "deadnix resolved binding"
+    );
+    assert_eq!(
+        run.chain.priors[4].fate,
+        Fate::Unverified,
+        "deadnix binding still present"
+    );
+}
+
+#[test]
+fn deterministic_tool_clearing_respects_all_guards_and_tracked_findings() {
+    use crate::gate::ToolScan;
+
+    let profiles = Profile::all().unwrap();
+    let clean_scan = || {
+        gate_with_scans(
+            "rust",
+            vec![ToolScan {
+                tool: "clippy".into(),
+                files: vec!["src/lib.rs".into()],
+                findings: vec![],
+            }],
+        )
+    };
+    let clippy_p = || tool_prior("src/lib.rs", 10, "clippy", "clippy::a", "msg");
+
+    // ReScope::First -> untouched.
+    let mut first = run_with(vec![clippy_p()], vec![]);
+    first.context.re_review = ReScope::First;
+    first.gate = clean_scan();
+    clear_unverified(&mut first, &profiles, &Tracked::default());
+    assert_eq!(first.chain.priors[0].fate, Fate::Unverified);
+
+    // Author set aside -> untouched.
+    let mut aside = clippy_p();
+    aside.row.disposition = "rejected".into();
+    let mut run_aside = run_with(vec![aside], vec![]);
+    run_aside.context.re_review = ReScope::Fixes;
+    run_aside.gate = clean_scan();
+    clear_unverified(&mut run_aside, &profiles, &Tracked::default());
+    assert_eq!(run_aside.chain.priors[0].fate, Fate::Unverified);
+
+    // Tracked finding still present -> untouched.
+    let mut run_tracked = run_with(vec![clippy_p()], vec![]);
+    run_tracked.context.re_review = ReScope::Fixes;
+    run_tracked.gate = clean_scan();
+    let mut current = vec![json!({
+        "file": "src/lib.rs", "line": 10, "severity": "Low",
+        "source": "clippy", "toolRule": "clippy::a", "title": "msg", "why": "still here"
+    })];
+    let (_, tracked) = absorb_tracked(&mut run_tracked.chain, &mut current);
+    clear_unverified(&mut run_tracked, &profiles, &tracked);
+    assert_eq!(run_tracked.chain.priors[0].fate, Fate::Unverified);
+
+    // Non-deterministic tool (semver) -> untouched.
+    let mut run_semver = run_with(
+        vec![tool_prior("src/lib.rs", 10, "semver", "break", "breaking")],
+        vec![],
+    );
+    run_semver.context.re_review = ReScope::Fixes;
+    run_semver.gate = gate_with_scans(
+        "rust",
+        vec![ToolScan {
+            tool: "semver".into(),
+            files: vec!["src/lib.rs".into()],
+            findings: vec![],
+        }],
+    );
+    clear_unverified(&mut run_semver, &profiles, &Tracked::default());
+    assert_eq!(run_semver.chain.priors[0].fate, Fate::Unverified);
+
+    // Empty rule AND empty title -> fail-closed (untouched).
+    let mut run_empty = run_with(vec![tool_prior("src/lib.rs", 10, "clippy", "", "")], vec![]);
+    run_empty.context.re_review = ReScope::Fixes;
+    run_empty.gate = clean_scan();
+    clear_unverified(&mut run_empty, &profiles, &Tracked::default());
+    assert_eq!(run_empty.chain.priors[0].fate, Fate::Unverified);
+
+    // Mixed ruled prior vs rule-less diag (and vice versa): matches by normalized title,
+    // failing closed when prior title is empty.
+    let mut run_mixed_diag = run_with(
+        vec![
+            tool_prior("src/lib.rs", 10, "clippy", "clippy::a", "same warning"),
+            tool_prior("src/lib.rs", 11, "clippy", "clippy::b", "other warning"),
+            tool_prior("src/lib.rs", 12, "clippy", "clippy::c", ""),
+            tool_prior("src/lib.rs", 13, "clippy", "", "same warning"),
+        ],
+        vec![],
+    );
+    run_mixed_diag.context.re_review = ReScope::Fixes;
+    run_mixed_diag.gate = gate_with_scans(
+        "rust",
+        vec![ToolScan {
+            tool: "clippy".into(),
+            files: vec!["src/lib.rs".into()],
+            findings: vec![
+                crate::gate::ToolDiag {
+                    file: "src/lib.rs".into(),
+                    rule: String::new(),
+                    title: "same warning".into(),
+                },
+                crate::gate::ToolDiag {
+                    file: "src/lib.rs".into(),
+                    rule: "some_rule".into(),
+                    title: "same warning".into(),
+                },
+            ],
+        }],
+    );
+    clear_unverified(&mut run_mixed_diag, &profiles, &Tracked::default());
+    assert_eq!(run_mixed_diag.chain.priors[0].fate, Fate::Unverified);
+    assert_eq!(run_mixed_diag.chain.priors[1].fate, Fate::Cleared);
+    assert_eq!(run_mixed_diag.chain.priors[2].fate, Fate::Unverified);
+    assert_eq!(run_mixed_diag.chain.priors[3].fate, Fate::Unverified);
+}

@@ -30,6 +30,38 @@ pub(in crate::memory) fn plain_label(i: usize) -> String {
     format!("decision #{i}")
 }
 
+/// Validates a launcher's `--prior-decisions` JSON value strictly at the CLI boundary: `raw` must
+/// be a JSON array whose items each pass [`read`] and carry distinct ids. Valid lists longer than
+/// [`PRIOR_DECISIONS_MAX`] pass — cap truncation is not a schema error.
+///
+/// # Errors
+/// Returns every schema or duplicate-id problem found in `raw`.
+pub fn validate_prior_decisions(raw: &Value) -> Result<(), Vec<String>> {
+    let Some(list) = raw.as_array() else {
+        return Err(vec![
+            "--prior-decisions must be a JSON array of records".into(),
+        ]);
+    };
+    let mut seen = std::collections::BTreeSet::new();
+    let mut problems = Vec::new();
+    for (i, item) in list.iter().enumerate() {
+        let label = format!("--prior-decisions #{i}");
+        match read(item, &label) {
+            Err(why) => problems.push(why),
+            Ok(d) => {
+                if !seen.insert(d.id.clone()) {
+                    problems.push(format!("{label} ({}) repeats an id already given", d.id));
+                }
+            }
+        }
+    }
+    if problems.is_empty() {
+        Ok(())
+    } else {
+        Err(problems)
+    }
+}
+
 /// The record's id when it is fit to print, else ''.
 fn printable_id(item: &Value) -> String {
     let id = item.as_object().map_or_default(record_id);

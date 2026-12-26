@@ -78,7 +78,7 @@ pub(crate) fn rule_key_of(rule: &str) -> String {
 }
 
 /// A title as compared, as `titleKey`: folded, whitespace collapsed.
-fn title_key(f: &Value) -> String {
+pub(crate) fn title_key(f: &Value) -> String {
     title_key_of(f.get("title").and_then(Value::as_str).unwrap_or(""))
 }
 

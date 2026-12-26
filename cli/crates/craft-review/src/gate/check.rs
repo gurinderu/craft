@@ -8,7 +8,7 @@ use serde_json::{Value, json};
 
 use super::lines::Lines;
 use super::runner::{Ran, Runner};
-use super::{Status, Track};
+use super::{Status, ToolScan, Track};
 
 /// What the gate judges: a change, whose added lines alone are its own, or a whole scope, every
 /// line of it counted as changed ([`super::run_whole`]); `project` when that scope is the whole
@@ -119,6 +119,8 @@ pub(super) struct Acc {
     /// relative: what a whole scope's gate checks every package it took was linted by
     /// ([`super::whole_rust`]).
     pub linted: Vec<String>,
+    /// Clean deterministic tool scans over repo-relative files with raw pre-line-filter diagnostics.
+    pub tool_scans: Vec<ToolScan>,
 }
 
 impl Acc {
@@ -256,6 +258,7 @@ impl Acc {
         self.notes.extend(beside.notes);
         self.unanswered.extend(beside.unanswered);
         self.seeds.extend(beside.seeds);
+        self.tool_scans.extend(beside.tool_scans);
     }
 
     /// The track it came to and its seeds.
@@ -271,6 +274,7 @@ impl Acc {
             checks_passed: self.checks_passed,
             seeds: self.seeds.len(),
             dev_shell: self.dev_shell,
+            tool_scans: self.tool_scans,
         };
         (track, self.seeds)
     }

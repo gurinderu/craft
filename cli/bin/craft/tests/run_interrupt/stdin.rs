@@ -79,7 +79,11 @@ fn a_list_closed_on_stdin_still_reaches_the_run() {
         .spawn()
         .unwrap();
     let mut input = craft.stdin.take().unwrap();
-    input.write_all(br#"{"read-ahead":"marker"}"#).unwrap();
+    input
+        .write_all(
+            br#"[{"id":"decision-read-ahead","kind":"decision","title":"read-ahead","reason":"r","scope":"."}]"#,
+        )
+        .unwrap();
     drop(input);
     wait_until("a task started", Duration::from_secs(30), || {
         bench.bin.join("pid").exists()
@@ -119,7 +123,11 @@ fn review_start_reads_a_list_on_stdin_itself() {
         .spawn()
         .unwrap();
     let mut input = craft.stdin.take().unwrap();
-    input.write_all(br#"{"read-in-start":"marker"}"#).unwrap();
+    input
+        .write_all(
+            br#"[{"id":"decision-read-in-start","kind":"decision","title":"read-in-start","reason":"r","scope":"."}]"#,
+        )
+        .unwrap();
     drop(input);
     let out = craft.wait_with_output().unwrap();
     assert!(out.status.success(), "{out:?}");

@@ -79,6 +79,10 @@ pub enum StepError {
     /// review its head ([`rereview::branch::resolve`]).
     #[error("{0}")]
     PrHead(String),
+    /// An argument the review refuses before any work (e.g. a malformed CLI `--prior-decisions`
+    /// file), exiting as a refused argument does.
+    #[error("{0}")]
+    Refused(String),
     /// `--delta` over a base at or before where the branch leaves origin's default branch:
     /// the round would review the whole branch with no earlier review behind it, yet never approve
     /// (realm @nick/craft, node #523). `uncarried` says why the branch's chain was not carried over

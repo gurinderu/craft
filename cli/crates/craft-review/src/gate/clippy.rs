@@ -7,12 +7,12 @@ use std::path::Path;
 
 use serde_json::Value;
 
-use super::Status;
 use super::cause::cargo_why;
 use super::check::{Acc, Cx, Over, Seed};
 use super::devshell::Shell;
 use super::lock::Lockfiles;
-use super::whole_rust::meta::relative;
+use super::whole_rust::meta::{relative, same};
+use super::{Status, ToolDiag, ToolScan};
 
 /// What one clippy run lints: a manifest, repository-relative, and the packages of its workspace
 /// it names (`-p`, each), or its whole workspace (`--workspace`); naming none, the manifest's own
@@ -210,9 +210,61 @@ fn clippy(
     Ok((ok, all, err, label))
 }
 
+/// The changed `.rs` files in `cx.files` held by `package`: those whose nearest `Cargo.toml`
+/// matches one of `package.selects`.
+fn package_files(cx: &Cx<'_>, package: &Package) -> Vec<String> {
+    cx.files
+        .iter()
+        .filter(|f| f.ends_with(".rs"))
+        .filter(|f| {
+            super::rust::file_manifest(cx.top, f)
+                .is_some_and(|m| package.selects.iter().any(|s| same(s, &m)))
+        })
+        .cloned()
+        .collect()
+}
+
+/// Records a clean clippy scan of `package`'s changed `.rs` files, capturing every raw warning on
+/// those files before `cx.lines.touches` line filtering.
+fn record_scan(cx: &Cx<'_>, acc: &mut Acc, package: &Package, tool: &str, all: &[Diag]) {
+    let files = package_files(cx, package);
+    if files.is_empty() {
+        return;
+    }
+    let mut findings = Vec::new();
+    for d in all.iter().filter(|d| d.level == "warning") {
+        if let Some(file) = place(cx, d)
+            && files.iter().any(|f| f == file)
+        {
+            let diag = ToolDiag {
+                file: file.to_owned(),
+                rule: crate::tool::rule_key_of(&d.code),
+                title: crate::tool::title_key_of(&d.message),
+            };
+            if !findings.contains(&diag) {
+                findings.push(diag);
+            }
+        }
+    }
+    acc.tool_scans.push(ToolScan {
+        tool: tool.to_owned(),
+        files,
+        findings,
+    });
+}
+
 /// The pedantic and nursery pass on `package` in `shell`, its warnings seeds: whether it ran.
+/// Records a `ToolScan` only when the pass exited cleanly (`ok`).
 pub(super) fn pedantic(cx: &Cx<'_>, acc: &mut Acc, package: &Package, shell: Shell) -> bool {
-    clippy(cx, acc, (package, shell), true).is_ok()
+    match clippy(cx, acc, (package, shell), true) {
+        Ok((ok, all, _, _)) => {
+            if ok {
+                record_scan(cx, acc, package, "clippy-pedantic", &all);
+            }
+            true
+        }
+        Err(_) => false,
+    }
 }
 
 /// The gate's clippy run on `package` in `shell`: red on a compile error or a lint the project
@@ -276,6 +328,7 @@ pub(super) fn gate_check(cx: &Cx<'_>, acc: &mut Acc, package: &Package, shell: S
         }
         return Status::Unknown;
     }
+    record_scan(cx, acc, package, "clippy", &all);
     acc.parts.push(format!("{label}: pass"));
     Status::Pass
 }

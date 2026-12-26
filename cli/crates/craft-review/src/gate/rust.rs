@@ -161,15 +161,19 @@ pub(super) fn scoped(top: &Path, scope: &str) -> Option<Package> {
     ))
 }
 
+/// The nearest `Cargo.toml` holding `file`, relative to `top`.
+pub(super) fn file_manifest(top: &Path, file: &str) -> Option<String> {
+    Path::new(file).ancestors().skip(1).find_map(|d| {
+        let m = d.join("Cargo.toml");
+        top.join(&m).is_file().then(|| m.display().to_string())
+    })
+}
+
 /// The manifest of each package holding a changed file: its nearest `Cargo.toml` below the top.
 pub(super) fn manifests(cx: &Cx<'_>) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
     for f in cx.files {
-        let found = Path::new(f).ancestors().skip(1).find_map(|d| {
-            let m = d.join("Cargo.toml");
-            cx.top.join(&m).is_file().then(|| m.display().to_string())
-        });
-        if let Some(m) = found.filter(|m| !out.contains(m)) {
+        if let Some(m) = file_manifest(cx.top, f).filter(|m| !out.contains(m)) {
             out.push(m);
         }
     }

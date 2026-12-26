@@ -7,6 +7,7 @@ use serde_json::Value;
 
 use super::check::{Acc, Cx, Seed};
 use super::nix_answer::{broke, deadnix_reports, exit_code, statix_report, unread};
+use super::{ToolDiag, ToolScan};
 
 /// The rule a statix or deadnix seed cites in the nix-review catalog.
 const RULE_ID: &str = "MNT-001";
@@ -48,9 +49,15 @@ pub(super) fn statix(cx: &Cx<'_>, acc: &mut Acc, file: &str) -> bool {
     };
     match statix_report(code, &out, &err) {
         Ok(v) => {
+            let mut findings = Vec::new();
             if let Some(report) = &v {
-                seed_statix(cx, acc, file, report);
+                seed_statix(cx, acc, file, report, &mut findings);
             }
+            acc.tool_scans.push(ToolScan {
+                tool: "statix".to_owned(),
+                files: vec![file.to_owned()],
+                findings,
+            });
             true
         }
         Err(why) => {
@@ -60,8 +67,8 @@ pub(super) fn statix(cx: &Cx<'_>, acc: &mut Acc, file: &str) -> bool {
     }
 }
 
-/// statix's report `v` on `file` as seeds.
-fn seed_statix(cx: &Cx<'_>, acc: &mut Acc, file: &str, v: &Value) {
+/// statix's report `v` on `file` as seeds and raw pre-line-filter diagnostics.
+fn seed_statix(cx: &Cx<'_>, acc: &mut Acc, file: &str, v: &Value, findings: &mut Vec<ToolDiag>) {
     for r in items(v, "report") {
         let code = r.get("code").and_then(Value::as_u64).unwrap_or(0);
         let kind = if r.get("severity").and_then(Value::as_str) == Some("Error") {
@@ -71,11 +78,20 @@ fn seed_statix(cx: &Cx<'_>, acc: &mut Acc, file: &str, v: &Value) {
         };
         let rule = format!("{kind}{code:02}");
         for d in items(r, "diagnostics") {
+            let title = d.get("message").and_then(Value::as_str).unwrap_or("");
+            let diag = ToolDiag {
+                file: file.to_owned(),
+                rule: crate::tool::rule_key_of(&rule),
+                title: crate::tool::title_key_of(title),
+            };
+            if !findings.contains(&diag) {
+                findings.push(diag);
+            }
             let s = Seed {
                 tool: "statix",
                 rule: &rule,
                 severity: "Low",
-                title: d.get("message").and_then(Value::as_str).unwrap_or(""),
+                title,
                 file,
                 line: line_at(d.pointer("/at/from/line")),
                 rule_id: RULE_ID,
@@ -105,11 +121,17 @@ pub(super) fn deadnix(cx: &Cx<'_>, acc: &mut Acc, files: &[&str]) -> bool {
         }
     };
     let unread: Vec<String> = reports.iter().filter_map(unread).collect();
+    let mut findings = Vec::new();
     for report in &reports {
-        seed_deadnix(cx, acc, report);
+        seed_deadnix(cx, acc, report, &mut findings);
     }
     if unread.is_empty() {
         acc.parts.push(format!("{DEADNIX}: local"));
+        acc.tool_scans.push(ToolScan {
+            tool: "deadnix".to_owned(),
+            files: files.iter().map(|f| (*f).to_owned()).collect(),
+            findings,
+        });
         return true;
     }
     broke(
@@ -121,8 +143,8 @@ pub(super) fn deadnix(cx: &Cx<'_>, acc: &mut Acc, files: &[&str]) -> bool {
     false
 }
 
-/// deadnix's report `v` on one changed file as seeds.
-fn seed_deadnix(cx: &Cx<'_>, acc: &mut Acc, v: &Value) {
+/// deadnix's report `v` on one changed file as seeds and raw pre-line-filter diagnostics.
+fn seed_deadnix(cx: &Cx<'_>, acc: &mut Acc, v: &Value, findings: &mut Vec<ToolDiag>) {
     let Some(file) = v
         .get("file")
         .and_then(Value::as_str)
@@ -131,11 +153,20 @@ fn seed_deadnix(cx: &Cx<'_>, acc: &mut Acc, v: &Value) {
         return;
     };
     for r in items(v, "results") {
+        let title = r.get("message").and_then(Value::as_str).unwrap_or("");
+        let diag = ToolDiag {
+            file: file.to_owned(),
+            rule: String::new(),
+            title: crate::tool::title_key_of(title),
+        };
+        if !findings.contains(&diag) {
+            findings.push(diag);
+        }
         let s = Seed {
             tool: "deadnix",
             rule: "",
             severity: "Low",
-            title: r.get("message").and_then(Value::as_str).unwrap_or(""),
+            title,
             file,
             line: line_at(r.get("line")),
             rule_id: RULE_ID,

@@ -97,6 +97,9 @@ mod since_tests;
 #[cfg(test)]
 pub(crate) mod tests;
 #[cfg(test)]
+#[cfg(unix)]
+mod tool_scan_tests;
+#[cfg(test)]
 pub(crate) mod unanswered_tests;
 pub mod unknown;
 #[cfg(test)]
@@ -185,6 +188,28 @@ pub enum Status {
     Nothing,
 }
 
+/// One raw diagnostic a deterministic gate tool reported on a scanned file, captured before
+/// `cx.lines.touches` line filtering so a re-review never retires a prior still present on an
+/// untouched line.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ToolDiag {
+    pub file: String,
+    pub rule: String,
+    pub title: String,
+}
+
+/// A deterministic gate tool's clean scan of `files`, carrying every raw diagnostic it reported on
+/// those files before line filtering. Recorded only when the tool ran cleanly to completion on
+/// those files.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ToolScan {
+    pub tool: String,
+    pub files: Vec<String>,
+    pub findings: Vec<ToolDiag>,
+}
+
 /// One profile's gate as it came out.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
@@ -214,6 +239,11 @@ pub struct Track {
     /// ([`mutants`]). Optional, so a track written before it reads as outside.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub dev_shell: bool,
+    /// Deterministic gate tool scans that ran cleanly to completion on specific files, carrying
+    /// every raw diagnostic reported on those files before line filtering. Absent in older states
+    /// and `gate-result.json`, deserializing to empty (fail-closed: retires nothing).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub tool_scans: Vec<ToolScan>,
 }
 
 /// A run's gate: each profile's that has one, in the tracks' order. Optional, so a state written

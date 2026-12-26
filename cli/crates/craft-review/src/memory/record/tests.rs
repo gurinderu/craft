@@ -4,7 +4,7 @@ use serde_json::{Value, json};
 
 use super::super::id::memory_record_id;
 use super::super::matching::{plan, resolve, tried_order};
-use super::{parse, plain_label, read};
+use super::{parse, plain_label, read, validate_prior_decisions};
 
 /// An old record: its id the store kept, hashed when its scope still held the range.
 fn old() -> Value {
@@ -146,5 +146,69 @@ fn past_the_cap_a_list_read_with_no_reviewed_paths_says_how_it_kept_them() {
     assert!(
         cap_refusal(&["src/a.rs".to_owned()])
             .contains("not applied — kept are the records closest to the reviewed paths")
+    );
+}
+
+#[test]
+fn validate_prior_decisions_accepts_empty_valid_and_over_cap_lists() {
+    assert_eq!(validate_prior_decisions(&json!([])), Ok(()));
+    assert_eq!(
+        validate_prior_decisions(&json!([
+            {"id": "decision-1", "kind": "decision", "title": "t", "reason": "r", "scope": "src"},
+            {"kind": "question", "title": "q", "body": "b", "scope": "src/a.rs"}
+        ])),
+        Ok(())
+    );
+    let over_cap: Vec<Value> = (0..105)
+        .map(|i| {
+            json!({
+                "id": format!("decision-{i:010}"),
+                "kind": "decision",
+                "title": format!("t{i}"),
+                "reason": "ok",
+                "scope": "src"
+            })
+        })
+        .collect();
+    assert_eq!(
+        validate_prior_decisions(&Value::Array(over_cap)),
+        Ok(()),
+        "cap truncation is not a schema error"
+    );
+}
+
+#[test]
+fn validate_prior_decisions_rejects_non_arrays_bad_items_and_duplicate_ids() {
+    for bad in [json!({}), json!("str"), json!(null), json!(true), json!(42)] {
+        let errs = validate_prior_decisions(&bad).unwrap_err();
+        assert_eq!(errs.len(), 1, "{bad}: {errs:?}");
+        assert!(errs[0].contains("must be a JSON array"), "{bad}: {errs:?}");
+    }
+
+    let missing_fields = json!([
+        {"id": "decision-1", "kind": "decision", "reason": "r", "scope": "src"},
+        {"id": "decision-2", "kind": "decision", "title": "t", "scope": "src"},
+        "not-an-object"
+    ]);
+    let errs = validate_prior_decisions(&missing_fields).unwrap_err();
+    assert_eq!(errs.len(), 3, "{errs:?}");
+    assert!(errs[0].contains("--prior-decisions #0"), "{errs:?}");
+    assert!(errs[0].contains("title"), "{errs:?}");
+    assert!(errs[1].contains("--prior-decisions #1"), "{errs:?}");
+    assert!(errs[1].contains("reason"), "{errs:?}");
+    assert!(
+        errs[2].contains("--prior-decisions #2 is not an object"),
+        "{errs:?}"
+    );
+
+    let dupes = json!([
+        {"id": "decision-dup", "kind": "decision", "title": "a", "reason": "r", "scope": "src"},
+        {"id": "decision-dup", "kind": "decision", "title": "b", "reason": "r", "scope": "src"}
+    ]);
+    let errs = validate_prior_decisions(&dupes).unwrap_err();
+    assert_eq!(errs.len(), 1, "{errs:?}");
+    assert!(
+        errs[0].contains("--prior-decisions #1 (decision-dup) repeats an id already given"),
+        "{errs:?}"
     );
 }
