@@ -22,6 +22,9 @@ export default {
   // cover read as uncovered. The originals are restored when the run ends; a killed run can leave
   // instrumented files in integrations/shared/, which `git status` shows and a checkout of integrations/shared/ restores.
   inPlace: true,
+  // @stryker-mutator/vitest-runner runs the initial dry-run with maxWorkers: 1 (serial across all test files),
+  // and laid-out.mjs builds `cargo xtask` cold on CI, so Stryker's 5-minute default times out on ubuntu-latest.
+  dryRunTimeoutMinutes: 20,
   // A static mutant (a module-level constant, evaluated once on import) cannot be attributed to a test,
   // so each one reruns the whole suite: when measured they were a small share of the mutants, estimated to
   // cost about as much as all the others together and to push CI's run past its timeout (the dated counts

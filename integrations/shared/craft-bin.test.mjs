@@ -3,12 +3,13 @@
 // GitHub's download URLs have. No network.
 import { afterAll, afterEach, beforeAll, beforeEach, test } from 'vitest'
 import assert from 'node:assert/strict'
-import { execFileSync } from 'node:child_process'
+import { execFile, execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import fs from 'node:fs'
 import http from 'node:http'
 import os from 'node:os'
 import path from 'node:path'
+import { promisify } from 'node:util'
 import { binaryName, ensure, manifestCandidates, parseArgs, run, targetOf, tarCommand } from './craft-bin.mjs'
 import { download } from './http-download.mjs'
 
@@ -158,16 +159,16 @@ afterEach(() => {
   fs.rmSync(HOME, { recursive: true, force: true })
 })
 
+const runFile = promisify(execFile)
 const opts = () => ({ version: '9.9.9', repo: 'o/r', home: HOME, baseUrl: BASE, apiBase: API, ...LINUX })
 
 test('a fetch into a home with no ~/.craft makes it private to its user, whatever the umask (realm #653)', async () => {
   publish(tarball('craft', SCRIPT))
-  const was = process.umask(0o002)
-  try {
-    await ensure(opts())
-  } finally {
-    process.umask(was)
-  }
+  // Child process so `umask 002` runs outside Vitest's worker_threads (Node forbids process.umask() in workers).
+  const script = 'const { ensure } = await import(process.env.CRAFT_BIN_URL); await ensure(JSON.parse(process.env.CRAFT_OPTS))'
+  await runFile('sh', ['-c', 'umask 002 && exec "$1" --input-type=module -e "$2"', 'sh', process.execPath, script], {
+    env: { ...process.env, CRAFT_BIN_URL: new URL('./craft-bin.mjs', import.meta.url).href, CRAFT_OPTS: JSON.stringify(opts()) },
+  })
   assert.equal(fs.statSync(path.join(HOME, '.craft')).mode & 0o777, 0o700)
 })
 
@@ -351,6 +352,7 @@ test('for Windows the windows-msvc asset is fetched and craft.exe installed besi
   publish(tarball('craft.exe', SCRIPT), undefined, asset)
   const bin = await ensure({ ...opts(), platform: 'win32', arch: 'x64' })
   assert.equal(bin, path.join(HOME, '.craft', 'bin', '9.9.9', 'craft.exe'))
+  assert.equal(fs.statSync(path.join(HOME, '.craft')).mode & 0o777, 0o700)
   assert.equal(fs.readFileSync(bin, 'utf8'), SCRIPT)
   assert.deepEqual(fs.readdirSync(path.dirname(bin)), ['craft.exe'])
   assert.ok(hits.includes(`/blob/${asset}`))
