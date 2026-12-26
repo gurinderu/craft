@@ -123,7 +123,7 @@ Review the diff against these tiers. This skill owns only the review *process*; 
 - Safety / injection / secrets / untrusted-input limits → `rust-security`
 - `unsafe` / missing `// SAFETY:` → `rust-unsafe`
 - Result-vs-panic, typed-error-vs-`anyhow` → `rust-errors`
-- `.clone()` / `&str`-vs-`String` / lifetimes → `rust-ownership`
+- `.clone()` / `&str`-vs-`String` / lifetimes → ownership & borrowing conventions
 - Blocking-in-async / lock-across-`.await` / deadlock / `Send`+`Sync` → `rust-concurrency`
 - Allocation / hot-path / N+1 → `rust-performance`
 - Generic code smells / naming / wildcard-match / missing-`///` → `rust-idioms`
@@ -241,17 +241,17 @@ others (higher recall than one broad pass):
 |---|---|---|
 | correctness | logic: wrong behaviour behind correct-looking code — off-by-one, inverted or incomplete conditions, a missed case, state updated in the wrong order, a documented invariant the change breaks (a general lens) | `rust-idioms` |
 | security | untrusted input reaching a sink (SQL/command injection, path traversal, deserialization, SSRF), authn/authz, tenant or owner isolation, session/token handling, secrets, crypto use (a general lens) | `rust-security` |
-| money | float arithmetic on amounts, lost cents in splits or rounding, payment idempotency, double-charge windows, currency mixups, ledger imbalance (a general lens) | `rust-fintech` |
+| money | float arithmetic on amounts, lost cents in splits or rounding, payment idempotency, double-charge windows, currency mixups, ledger imbalance (a general lens) | decimal/fixed-point & payment-ledger conventions |
 | complexity | the code-graph metrics of the functions the diff touches (cognitive and cyclomatic complexity, loop depth, a scan or allocation in a loop, unguarded recursion), each finding carrying the numbers it stands on; runs only when the binary's code-graph index is ready (a general lens) | `refactoring` |
 | safety | panics on reachable paths / `unsafe` and soundness / FFI / build-profile-divergent arithmetic and guards | `rust-unsafe`, `rust-security` |
 | errors | Result-vs-panic, dropped errors, typed-vs-anyhow | `rust-errors` |
 | concurrency | blocking-in-async, lock-across-await, deadlock, an unproven manual Send/Sync, a future that stopped being Send | `rust-concurrency` |
 | performance | hot-loop allocation, N+1; needless allocation at LOW (`collect` only to iterate, owned returns and `&[String]` params where an iterator or borrow fits, `format!`/clones in a loop, `String` lookup keys) | `rust-performance` |
-| invariants | domain lifecycle/scope rules, derived/effective quantities, eligibility checks that **diverge from an existing sibling gate** (a new capacity/permission predicate dropping a fail-closed dimension), and the **mirror walk** on two-sided contracts (below) | `rust-architecture`, `rust-fintech` |
+| invariants | domain lifecycle/scope rules, derived/effective quantities, eligibility checks that **diverge from an existing sibling gate** (a new capacity/permission predicate dropping a fail-closed dimension), and the **mirror walk** on two-sided contracts (below) | `rust-architecture`, domain & financial invariants |
 | compat | backward compatibility of every contract another version reads, calls or deploys against — serde/JSONB/wire data (rename with no `alias`, `alias` that only covers new-reads-old, unbackfilled migration), CLI/config/env/Helm surface and defaults, CRD/API versions, IDL, rollout order, renamed exports, regression vs last release; reads the language-agnostic `compatibility` catalogue | `compatibility`, `rust-ecosystem` |
 | maintainability | structural simplification (code judo), file-size growth, spaghetti branching, needless optionality/casts | `refactoring`, `rust-idioms` |
 | tests | test *quality* not just presence; missing regression/error-path tests | `rust-testing` |
-| intent | does the change do what the brief/spec says? | `specs` |
+| intent | does the change do what the brief/spec says? | specification / brief alignment |
 | design | the decisions the change makes — a new abstraction, source of truth, module or crate boundary, format, dependency direction, storage or engine — each critiqued for its alternatives, a second implementation, the accepted architecture and the next change; seeded with the crate graph's new edges and the dev-dependency cycles they close; runs by itself when the diff adds a module, crate, public type or format, else on `optional=design`, in the first round only (a general lens; not yet observed live) | `rust-architecture` |
 
 The workflow runs additional context-dependent lenses the scout selects — `reconciler` (controller
@@ -274,7 +274,7 @@ and the many forms of async and locking have no word list to see them.
 on the measured run they returned no High findings at all while producing the bulk of the
 Low/Info volume: `api-idioms` (typed errors, giant fns, wildcard match, missing docs,
 `#![deny(warnings)]` — `rust-idioms`) and `api-boundary` (error→HTTP-status mapping, OpenAPI
-completeness — `rust-web`). Their findings are real and worth having, so they are not deleted; they
+completeness — HTTP/web API boundaries). Their findings are real and worth having, so they are not deleted; they
 are bought deliberately with `optional=true` (or a subset: `optional=api-idioms`). The general
 profile's `design` lens is optional too, and joins without a request when the diff adds a module, a
 crate, a public type or a format. `performance`
@@ -444,7 +444,7 @@ Review early and often — small reviews catch issues while they're cheap; one g
 Hand the reviewer a **crafted brief**, not your chat history:
 
 - the **diff range** — `BASE..HEAD` (`git merge-base main HEAD` and `HEAD`); the agent derives the exact range itself via `git diff --merge-base main`, so the SHAs are just for your reference;
-- **what it should do** — the requirement/spec it's meant to satisfy (→ `specs`);
+- **what it should do** — the requirement or specification document it's meant to satisfy;
 - **what you built** — a one-paragraph summary.
 
 Where the harness ships craft's review agents (Claude Code, OpenCode), dispatch them with that brief; where it does not (Codex), apply this rubric yourself in the session:

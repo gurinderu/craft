@@ -52,8 +52,8 @@ Don't run it on application-internal code — the bar there is lower. Severity: 
 | Guideline | Check | Owner |
 |---|---|---|
 | C-DEBUG / C-DEBUG-NONEMPTY | every public type impls a **non-empty** `Debug` | `rust-idioms` |
-| C-DTOR-FAIL | destructors never panic | `rust-ownership` (Drop) |
-| C-DTOR-BLOCK | blocking/async cleanup has an explicit `close`/`shutdown().await` | `rust-concurrency` / `rust-ownership` |
+| C-DTOR-FAIL | destructors never panic | ownership & `Drop` rules |
+| C-DTOR-BLOCK | blocking/async cleanup has an explicit `close`/`shutdown().await` | `rust-concurrency` / `Drop` cleanup |
 
 ## Future-proofing
 
@@ -68,7 +68,7 @@ Don't run it on application-internal code — the bar there is lower. Severity: 
 
 | Guideline | Check | Owner |
 |---|---|---|
-| C-EVOCATIVE / C-MACRO-* | exported macros read like their output and compose with attributes/visibility | `rust-macros` |
+| C-EVOCATIVE / C-MACRO-* | exported macros read like their output and compose with attributes/visibility | Rust macro authoring conventions |
 
 ## Documentation & necessities
 

@@ -1,4 +1,10 @@
-use super::named::{named_in_string, paths_in};
+use std::path::Path;
+
+use super::super::refs::Refs;
+use super::named::{
+    bare_slugs, host_wrappers, linked_skills, named_in_agent, named_in_host_skill, named_in_js,
+    named_in_string, paths_in, should_scan_skill, unescape_js_delims,
+};
 use super::{Marks, Named, mark_problems, named_problems, read_marks};
 
 fn skills(names: &[&str]) -> Vec<String> {
@@ -136,6 +142,295 @@ fn a_string_names_a_skill_as_an_agent_body_does_by_its_prefix_or_backticked_in_a
         named_in_string("the domain skills (`specs`)", &all),
         ["specs"]
     );
-    assert_eq!(named_in_string("`see \\`specs\\` first`", &all), ["specs"]);
+    assert_eq!(named_in_js("`see \\`specs\\` first`", &all), ["specs"]);
     assert!(named_in_string("the craft:rust-webs skill", &all).is_empty());
+}
+
+#[test]
+fn skill_body_scanning_covers_review_and_persistent_both_and_skips_deferred_rust_topics_and_developer()
+ {
+    let (m, form) = read_marks(
+        r#"{"review": ["rust-review"], "both": ["refactoring", "rust-errors", "rust-navigation"], "developer": ["rust-web"]}"#,
+    );
+    assert!(form.is_empty(), "{form:?}");
+    assert!(should_scan_skill("rust-review", &m));
+    assert!(should_scan_skill("refactoring", &m));
+    assert!(should_scan_skill("rust-navigation", &m));
+    assert!(!should_scan_skill("rust-errors", &m));
+    assert!(!should_scan_skill("rust-web", &m));
+    assert!(!should_scan_skill("unmarked", &m));
+}
+
+#[test]
+fn host_wrapper_self_paths_are_ignored_unless_the_name_is_a_shared_skill() {
+    let all = skills(&["craft", "memory", "rust-web"]);
+    let wrappers = skills(&["craft", "craft-review", "rust-web"]);
+    let text = "Read `$root/skills/craft-review/SKILL.md`, `skills/craft/SKILL.md`, `skills/memory/SKILL.md`, `skills/rust-web/SKILL.md`, `skills/missing/SKILL.md`.";
+    assert_eq!(
+        named_in_host_skill(text, &all, &wrappers),
+        ["craft", "memory", "rust-web", "missing"]
+    );
+}
+
+#[test]
+fn host_wrappers_keeps_only_direct_subdirs_with_skill_md() {
+    let files = skills(&[
+        "craft-review/SKILL.md",
+        "craft-review/extra.md",
+        "not-a-wrapper/notes.md",
+        "README.md",
+        "nested/sub/SKILL.md",
+        "craft/SKILL.md",
+    ]);
+    assert_eq!(host_wrappers(&files), ["craft-review", "craft"]);
+}
+
+#[test]
+fn bare_slugs_catches_hyphenated_delimited_lists_and_labeled_entries() {
+    let all = skills(&[
+        "debugging",
+        "nix-dev-env",
+        "nix-flakes",
+        "nix-packaging",
+        "nix-review",
+        "nixos",
+        "rust-errors",
+        "rust-ownership",
+        "rust-testing",
+        "rust-web",
+        "specs",
+        "sql-review",
+    ]);
+    for (input, want) in [
+        (
+            "(Rust: rust-errors/rust-ownership; Nix: nix-packaging/nix-flakes/nixos/nix-dev-env; SQL: sql-review)",
+            &[
+                "nix-dev-env",
+                "nix-flakes",
+                "nix-packaging",
+                "rust-errors",
+                "rust-ownership",
+                "sql-review",
+                "nixos",
+            ][..],
+        ),
+        ("See rust-ownership.", &["rust-ownership"]),
+        ("nix-review/nixos", &["nix-review", "nixos"]),
+        ("Use nix-review/nixos.", &["nix-review", "nixos"]),
+        ("Use debugging/specs.", &["debugging", "specs"]),
+        ("Nix: nix-review / nixos;", &["nix-review", "nixos"]),
+        ("Nix: nix-review, nixos.", &["nix-review", "nixos"]),
+        ("Nix: nix-review,\tnixos;", &["nix-review", "nixos"]),
+        ("(Nix: nix-review,\nnixos)", &["nix-review", "nixos"]),
+        ("(Nix: nix-review/\nnixos)", &["nix-review", "nixos"]),
+        ("Use debugging,\nspecs.", &["debugging", "specs"]),
+        ("(Nix: `nix-review`/nixos)", &["nix-review", "nixos"]),
+        ("(Nix: `nix-review`, nixos)", &["nix-review", "nixos"]),
+        ("(Nix: nixos/`nix-review`)", &["nix-review", "nixos"]),
+        ("(Nix: nixos, `nix-review`)", &["nix-review", "nixos"]),
+        ("Use `craft:nix-review`, nixos", &["nix-review", "nixos"]),
+        (
+            "Use `craft-review:nix-review`/nixos",
+            &["nix-review", "nixos"],
+        ),
+        (
+            "Use `craft-developer:nixos`/nix-review",
+            &["nix-review", "nixos"],
+        ),
+        ("(Nix: 'nix-review', 'nixos')", &["nix-review", "nixos"]),
+        ("(\"debugging\", \"specs\")", &["debugging", "specs"]),
+        ("(Nix: nix-review, or nixos)", &["nix-review", "nixos"]),
+        ("(Nix: nix-review or nixos)", &["nix-review", "nixos"]),
+        ("Nix: nix-review\nor\nnixos.", &["nix-review", "nixos"]),
+        ("Use debugging and specs.", &["debugging", "specs"]),
+        ("Use debugging\nand\nspecs.", &["debugging", "specs"]),
+        ("Nix: nix-review and/or nixos", &["nix-review", "nixos"]),
+        ("Nix: nix-review, and/or nixos", &["nix-review", "nixos"]),
+        ("Nix: nix-review OR nixos", &["nix-review", "nixos"]),
+        ("Use debugging + specs", &["debugging", "specs"]),
+        ("Nix: nix-review + nixos", &["nix-review", "nixos"]),
+        ("fix_pointer = nixos + specs", &["nixos", "specs"]),
+        ("Nix: nix-review | nixos", &["nix-review", "nixos"]),
+        ("(Nix: nix-review, and\nspecs.)", &["nix-review", "specs"]),
+        ("rust-testing/debugging", &["rust-testing", "debugging"]),
+        ("(Nix: nixos;)", &["nixos"]),
+        ("(Nix: nixos ;)", &["nixos"]),
+        ("Nix: nixos \n", &["nixos"]),
+        ("Nix: nixos.", &["nixos"]),
+        ("fix_pointer = nixos + one-line fix", &["nixos"]),
+        ("Nix: nixos | other", &["nixos"]),
+        ("'Nix: nixos'", &["nixos"]),
+        ("Nix: 'nixos'", &["nixos"]),
+        ("Nix: `nixos`", &["nixos"]),
+        ("fix_pointer = \"specs\"", &["specs"]),
+        ("\"fix_pointer\": \"nixos\"", &["nixos"]),
+        ("{ Nix: \"nixos\" }", &["nixos"]),
+        ("\"fix_pointer = specs\"", &["specs"]),
+        ("`Nix: nixos`", &["nixos"]),
+        ("[Nix: nixos]", &["nixos"]),
+        ("{Nix: nixos}", &["nixos"]),
+        ("Nix:\tnixos)", &["nixos"]),
+        ("fix_pointer = nixos", &["nixos"]),
+        ("fix_pointer = specs.", &["specs"]),
+        ("fix_pointer = specs,\n", &["specs"]),
+        ("nix-review/nixos.md", &["nix-review"]),
+    ] {
+        assert_eq!(bare_slugs(input, &all), want, "{input}");
+    }
+}
+
+#[test]
+fn bare_slugs_ignores_prose_extensions_quoted_prose_and_unpaired_or_duplicate_lists() {
+    let all = skills(&[
+        "debugging",
+        "nix-packaging",
+        "nix-review",
+        "nixos",
+        "rust-web",
+        "specs",
+    ]);
+    for clean in [
+        "prompts/lens-briefs/nix-packaging.md",
+        "Nix: nixos.md",
+        "debugging/specs.md",
+        "debugging, specs.rs",
+        "foo/specs/bar/specs",
+        "debugging, debugging",
+        "`cli/proofs/src/specs/mod.rs`, `src/debugging/mod.rs`",
+        "`cargo test debugging`, specs",
+        "'cli/proofs/src/specs/mod.rs', 'src/debugging/mod.rs'",
+        "\"cli/proofs/src/specs/mod.rs\", \"src/debugging/mod.rs\"",
+        "'debugging\", \"specs'",
+        "const msg = \"debugging, step by step\";",
+        "{ note: \"specs. See README.\" }",
+        "const help = \"debugging\nMore details\";",
+        "const s = \"note: 'specs\";",
+        "Nix: \"nixos",
+        "Nix: 'nixos\"",
+        "const raw = \"Nix: nixos\\nNext\";",
+        "my-rust-web rust-web-extra rust_web rust-webs xrust-web",
+        "NixOS/home-manager NixOS/HM option",
+        "testing/debugging root-cause debugging task",
+        "gRPC or OpenAPI specs vendored",
+        "Note: debugging a flaky test",
+        "nixos;",
+        "plain nixos mention",
+        "debugging, ;",
+    ] {
+        assert_eq!(bare_slugs(clean, &all), Vec::<String>::new(), "{clean}");
+    }
+}
+
+#[test]
+fn js_delimiter_unescaping_applies_only_to_js_host_scripts_and_preserves_escaped_backslashes() {
+    assert_eq!(
+        unescape_js_delims(r#"a\nb\rc\td\"e\'f\`g\\nh\zi\"#),
+        "a\nb\rc\td\"e'f`g\\nh\\zi\\"
+    );
+    let all = skills(&["nix-review", "nixos", "specs"]);
+    // JS host scripts decode string/template delimiter escapes symmetrically with Rust literals:
+    for (input, want) in [
+        (
+            r"`Use \`nix-review\`, nixos.`",
+            &["nix-review", "nixos"][..],
+        ),
+        (r"`See \`Nix: nixos\``", &["nixos"]),
+        (r#""Nix: nixos\nNext line""#, &["nixos"]),
+        (r#""Nix: nixos\rNext""#, &["nixos"]),
+        (r#""fix_pointer = specs\t""#, &["specs"]),
+        (r#""see \"Nix: nixos\"""#, &["nixos"]),
+        (r"'see \'Nix: nixos\''", &["nixos"]),
+    ] {
+        assert_eq!(named_in_js(input, &all), want, "{input}");
+    }
+    // Decoded/raw Rust strings and Markdown must NOT be JS-unescaped, and JS must decode only once:
+    assert_eq!(
+        named_in_string(r"Nix: nixos\nNext", &all),
+        Vec::<String>::new()
+    );
+    assert_eq!(named_in_string(r"\`specs\`", &all), Vec::<String>::new());
+    assert_eq!(named_in_js(r#""\\`specs\\`""#, &all), Vec::<String>::new());
+    // Relative `<skill>/SKILL.md` embeds at start-of-string and mid-string are caught, while
+    // non-skill or boundary-violating paths are ignored:
+    assert_eq!(named_in_string("nixos/SKILL.md", &all), ["nixos"]);
+    assert_eq!(
+        named_in_string("other/SKILL.md and nixos/SKILL.md", &all),
+        ["nixos"]
+    );
+    for clean in [
+        "my_nixos/SKILL.md",
+        "v1.nixos/SKILL.md",
+        "Xnixos/SKILL.md",
+        "nixos/SKILL.mdx",
+    ] {
+        assert_eq!(
+            named_in_string(clean, &all),
+            Vec::<String>::new(),
+            "{clean}"
+        );
+    }
+}
+
+#[test]
+fn named_in_agent_detects_bare_slugs_case_insensitive_prose_and_paths() {
+    let all = skills(&[
+        "debugging",
+        "nix-review",
+        "nixos",
+        "rust-ownership",
+        "rust-web",
+        "specs",
+    ]);
+    assert_eq!(
+        named_in_agent("See rust-ownership and Nix: nix-review, nixos.", &all),
+        ["nix-review", "rust-ownership", "nixos"]
+    );
+    assert_eq!(named_in_agent("Nix: nixos.", &all), ["nixos"]);
+    assert_eq!(
+        named_in_agent(
+            "Load the Debugging skill, see `Specs`, use Craft:nixos.",
+            &all
+        ),
+        ["debugging", "nixos", "specs"]
+    );
+    // Isolated single-word path and prefix forms (not matched by bare_slugs) pin paths_in & access:
+    let path_only = "Read skills/nixos/other.md today.";
+    let prefix_only = "Use craft:specs today.";
+    assert_eq!(bare_slugs(path_only, &all), Vec::<String>::new());
+    assert_eq!(bare_slugs(prefix_only, &all), Vec::<String>::new());
+    assert_eq!(named_in_agent(path_only, &all), ["nixos"]);
+    assert_eq!(named_in_agent(prefix_only, &all), ["specs"]);
+}
+
+#[test]
+fn linked_skills_resolves_relative_cross_skill_markdown_links_and_dedups() {
+    let refs = Refs::new().unwrap();
+    let all = skills(&["nix-review", "nixos", "rust-web"]);
+    assert_eq!(
+        linked_skills(
+            &refs,
+            Path::new("skills/nix-review/SKILL.md"),
+            "See [guide](../rust-web/SKILL.md), [again](../rust-web/other.md#sec), [os](../nixos/SKILL.md), [readme](../../README.md), [other](../../other/rust-web/SKILL.md), [idx](../README.md), [unk](../unknown/SKILL.md), [url](https://example.com/skills/rust-web/SKILL.md).",
+            &all
+        ),
+        ["nixos", "rust-web"]
+    );
+    assert_eq!(
+        linked_skills(
+            &refs,
+            Path::new("skills/nix-review/sub/guide.md"),
+            "See [deep](../../rust-web/SKILL.md).",
+            &all
+        ),
+        ["rust-web"]
+    );
+    assert_eq!(
+        linked_skills(
+            &refs,
+            Path::new("integrations/agy/skills/craft-review/SKILL.md"),
+            "See [shared](../../../../skills/rust-web/SKILL.md).",
+            &all
+        ),
+        ["rust-web"]
+    );
 }

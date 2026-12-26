@@ -13,13 +13,13 @@ mirrors the `rust-review` severity checklist:
 | safety / injection / secrets / untrusted input | `rust-security` |
 | `unsafe` / missing `// SAFETY:` | `rust-unsafe` |
 | Result-vs-panic, typed-error-vs-`anyhow` | `rust-errors` |
-| `.clone()` / `&str`-vs-`String` / lifetimes | `rust-ownership` |
+| `.clone()` / `&str`-vs-`String` / lifetimes | ownership & borrowing conventions |
 | blocking-in-async / lock-across-`.await` / deadlock / `Send`+`Sync` | `rust-concurrency` |
 | allocation / hot-path / N+1 | `rust-performance` |
 | code smell / naming / wildcard match / missing `///` | `rust-idioms` |
 | missing tests | `rust-testing` |
 
-A **bug fix** starts by finding the root cause (the Rust toolbox → `debugging`), then a
+A **bug fix** starts by isolating the root cause (reproducer, trace/debugger, `git bisect`), then a
 regression test: write it, watch it fail (RED), fix, watch it pass (GREEN). The Rust test
 tooling → `rust-testing`.
 

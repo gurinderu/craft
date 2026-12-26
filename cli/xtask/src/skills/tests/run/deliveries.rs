@@ -68,11 +68,35 @@ fn a_skill_a_prompt_a_profile_or_an_agent_loads_marked_developer_only_is_refused
         problems(p),
         [
             format!(
+                "FAIL  cli/crates/craft-review/src/prompts/lens.rs (the binary's non-test code) :: names the skill `rust-navigation`, {tail}"
+            ),
+            format!(
+                "FAIL  cli/crates/craft-review/src/rubric_inline.rs (the binary's non-test code) :: names the skill `rust-navigation`, {tail}"
+            ),
+            format!(
                 "FAIL  content/prompts/audit-dimension-rust-contracts.md :: names the skill `rust-errors`, {tail}"
+            ),
+            format!(
+                "FAIL  content/prompts/triage-validate.md :: names the skill `rust-errors`, {tail}"
             ),
             format!(
                 "FAIL  integrations/claude-code/agents/rust-reviewer.md :: names the skill `rust-navigation`, {tail}"
             ),
+            format!(
+                "FAIL  skills/addressing-findings/SKILL.md :: names the skill `rust-errors`, {tail}"
+            ),
+            format!(
+                "FAIL  skills/addressing-findings/rust.md :: names the skill `rust-errors`, {tail}"
+            ),
+            format!("FAIL  skills/refactoring/SKILL.md :: names the skill `rust-errors`, {tail}"),
+            format!("FAIL  skills/rust-review/SKILL.md :: names the skill `rust-errors`, {tail}"),
+            format!(
+                "FAIL  skills/rust-review/SKILL.md :: names the skill `rust-navigation`, {tail}"
+            ),
+            format!(
+                "FAIL  skills/rust-review/api-design.md :: names the skill `rust-errors`, {tail}"
+            ),
+            format!("FAIL  skills/rust-review/rules.md :: names the skill `rust-errors`, {tail}"),
             format!(
                 "FAIL  the review's prompts and profiles (craft_review::prompts::skills::named_skills) :: names the skill `rust-navigation`, {tail}"
             ),
@@ -262,5 +286,341 @@ fn a_host_root_that_is_gone_or_holds_no_script_is_a_misconfiguration_not_a_pass(
     assert!(
         got[0].starts_with("FAIL  shipped host code :: integrations/shared/: cannot be read: "),
         "{got:?}"
+    );
+}
+
+#[test]
+fn escaped_and_multiline_binary_strings_naming_developer_skills_are_refused() {
+    let root = copy_of(&SHIPPED);
+    let p = root.path();
+    // Separate file whose raw source triggers neither `may_name` nor `bare_slugs`, so any
+    // raw-source pre-filter before parsing and unescaping misses it.
+    let escaped_only = "cli/crates/craft-review/src/escaped_only_planted.rs";
+    let escaped_src = "pub const B: &str = \"see \\x60specs\\x60\";\n";
+    assert!(!crate::skills::access::may_name(escaped_src));
+    put(p, escaped_only, escaped_src);
+    let unicode_file = "cli/crates/craft-review/src/unicode_planted.rs";
+    let unicode_src = "pub const C: &str = \"see \\u{00_60}rust-web\\u{00_60}\";\n";
+    assert!(!crate::skills::access::may_name(unicode_src));
+    put(p, unicode_file, unicode_src);
+    let multiline_raw = "cli/crates/craft-review/src/multiline_raw_planted.rs";
+    put(
+        p,
+        multiline_raw,
+        concat!(
+            "pub const A: &str = \"load the rust-ml \\\n    skill\";\n",
+            "pub const D: &str = r#\"skills/rust-cli/SKILL.md\\n\"#;\n",
+        ),
+    );
+    let tail = "which only the developer delivery carries — a skill the review loads by name is marked review or both in skills/deliveries.json";
+    assert_eq!(
+        problems(p),
+        [
+            format!(
+                "FAIL  {escaped_only} (the binary's non-test code) :: names the skill `specs`, {tail}"
+            ),
+            format!(
+                "FAIL  {multiline_raw} (the binary's non-test code) :: names the skill `rust-cli`, {tail}"
+            ),
+            format!(
+                "FAIL  {multiline_raw} (the binary's non-test code) :: names the skill `rust-ml`, {tail}"
+            ),
+            format!(
+                "FAIL  {unicode_file} (the binary's non-test code) :: names the skill `rust-web`, {tail}"
+            ),
+        ]
+    );
+}
+
+#[test]
+fn missing_agy_files_and_empty_host_command_or_skill_dirs_are_refused() {
+    let root = copy_of(&SHIPPED);
+    let p = root.path();
+    fs::remove_file(p.join("integrations/agy/launch.md")).unwrap();
+    fs::remove_file(p.join("integrations/agy/package.sh")).unwrap();
+    fs::remove_file(p.join("integrations/agy/run.sh")).unwrap();
+    let cmds = p.join("integrations/opencode/commands");
+    fs::remove_dir_all(&cmds).unwrap();
+    fs::create_dir_all(&cmds).unwrap();
+    fs::remove_dir_all(p.join("integrations/agy/skills")).unwrap();
+    let pi_skills = p.join("integrations/pi/skills");
+    fs::remove_dir_all(&pi_skills).unwrap();
+    fs::create_dir_all(&pi_skills).unwrap();
+    let got = problems(p);
+    assert!(
+        got.iter()
+            .any(|l| l.starts_with("FAIL  integrations/agy/launch.md :: cannot be read: ")),
+        "{got:?}"
+    );
+    assert!(
+        got.iter()
+            .any(|l| l.starts_with("FAIL  integrations/agy/package.sh :: cannot be read: ")),
+        "{got:?}"
+    );
+    assert!(
+        got.iter()
+            .any(|l| l.starts_with("FAIL  integrations/agy/run.sh :: cannot be read: ")),
+        "{got:?}"
+    );
+    assert!(
+        got.iter()
+            .any(|l| l.starts_with("FAIL  integrations/agy/skills/ :: cannot be read: ")),
+        "{got:?}"
+    );
+    assert!(
+        got.iter().any(|l| {
+            l == "FAIL  integrations/opencode/commands/ :: no files found — nothing was checked (this is a misconfiguration, not a pass)"
+        }),
+        "{got:?}"
+    );
+    assert!(
+        got.iter().any(|l| {
+            l == "FAIL  integrations/pi/skills/ :: no files found — nothing was checked (this is a misconfiguration, not a pass)"
+        }),
+        "{got:?}"
+    );
+}
+
+#[test]
+fn host_wrapper_filtering_and_per_host_scoping_reject_non_wrappers_and_cross_host_wrappers() {
+    let root = copy_of(&SHIPPED);
+    let p = root.path();
+    // Wrapper unique to agy: referencing it inside agy is allowed, inside pi is refused.
+    put(
+        p,
+        "integrations/agy/skills/only-in-agy/SKILL.md",
+        "Agy wrapper.\n",
+    );
+    append(
+        p,
+        "integrations/agy/skills/craft-review/SKILL.md",
+        "\nSee `$root/skills/only-in-agy/SKILL.md`.\n",
+    );
+    append(
+        p,
+        "integrations/pi/skills/craft/SKILL.md",
+        "\nSee `$root/skills/only-in-agy/SKILL.md`.\n",
+    );
+    // Non-wrapper directory (no SKILL.md) under agy: referencing it is refused even inside agy.
+    put(
+        p,
+        "integrations/agy/skills/not-a-wrapper/notes.md",
+        "Just notes.\n",
+    );
+    append(
+        p,
+        "integrations/agy/skills/craft-review/SKILL.md",
+        "\nSee `$root/skills/not-a-wrapper/notes.md`.\n",
+    );
+    let tail = "which no delivery marks — a skill the review loads by name is marked review or both in skills/deliveries.json";
+    assert_eq!(
+        problems(p),
+        [
+            format!(
+                "FAIL  integrations/agy/skills/craft-review/SKILL.md :: names the skill `not-a-wrapper`, {tail}"
+            ),
+            format!(
+                "FAIL  integrations/pi/skills/craft/SKILL.md :: names the skill `only-in-agy`, {tail}"
+            ),
+        ]
+    );
+}
+
+#[test]
+fn bare_developer_slugs_in_prompts_and_relative_cross_skill_links_and_nested_commands_are_refused()
+{
+    let root = copy_of(&SHIPPED);
+    let p = root.path();
+    // Bare hyphenated slug, slash/comma lists (including sentence-ending `.`, line-wrap,
+    // backtick+bare mix, `or` conjunction), and a labeled single-word slug in a prompt:
+    append(
+        p,
+        "content/prompts/triage-validate.md",
+        "\nUse rust-ownership, `nix-review`, or\nnixos., Nix: nix-packaging / nix-flakes; Nix: nix-dev-env; Extra: debugging; Fix: specs.\n",
+    );
+    // Bare developer slugs in binary non-test code, shipped host scripts (including quoted
+    // unpunctuated labeled single-word entries), and shipped agent bodies (none containing
+    // `skill`, backticks, or `<plugin>:`):
+    let binary_bare = "cli/crates/craft-review/src/bare_slug_planted.rs";
+    let binary_src =
+        "pub const A: &str = \"rust-fintech\";\npub const B: &str = \"Nix: nixos.\";\n";
+    assert!(!crate::skills::access::may_name(binary_src));
+    put(p, binary_bare, binary_src);
+    let host_bare = "integrations/pi/bare_slug_planted.mjs";
+    let host_src = concat!(
+        "export const A = 'codebase-onboarding';\n",
+        "export const B = 'nix-review, specs.';\n",
+        "export const C = { Nix: 'nixos' };\n",
+    );
+    assert!(!crate::skills::access::may_name(host_src));
+    put(p, host_bare, host_src);
+    // Separate host script whose only skill reference requires JS delimiter unescaping so
+    // `may_reference_js` filtering in `host::scripts` is pinned independently.
+    let host_escaped = "integrations/pi/escaped_js_planted.mjs";
+    let host_escaped_src = "export const D = \"fix_pointer = debugging\\nNext\";\n";
+    assert!(!crate::skills::access::may_name(host_escaped_src));
+    put(p, host_escaped, host_escaped_src);
+    append(
+        p,
+        "integrations/claude-code/agents/rust-miri.md",
+        "\nSee rust-ownership and Nix: nixos.\n",
+    );
+    // Relative cross-skill Markdown links from a review skill (top-level and nested subdirectory):
+    append(
+        p,
+        "skills/nix-review/SKILL.md",
+        "\nSee [guide](../rust-web/SKILL.md).\n",
+    );
+    put(
+        p,
+        "skills/nix-review/sub/guide.md",
+        "See [os](../../nixos/SKILL.md) and [deep](../../rust-ml/SKILL.md#sec).\n",
+    );
+    // Nested OpenCode command file (recursive md_files scan):
+    put(
+        p,
+        "integrations/opencode/commands/nested/deep.md",
+        "See `rust-cli`.\n",
+    );
+    let tail = "which only the developer delivery carries — a skill the review loads by name is marked review or both in skills/deliveries.json";
+    assert_eq!(
+        problems(p),
+        [
+            format!(
+                "FAIL  {binary_bare} (the binary's non-test code) :: names the skill `nixos`, {tail}"
+            ),
+            format!(
+                "FAIL  {binary_bare} (the binary's non-test code) :: names the skill `rust-fintech`, {tail}"
+            ),
+            format!(
+                "FAIL  content/prompts/triage-validate.md :: names the skill `debugging`, {tail}"
+            ),
+            format!(
+                "FAIL  content/prompts/triage-validate.md :: names the skill `nix-dev-env`, {tail}"
+            ),
+            format!(
+                "FAIL  content/prompts/triage-validate.md :: names the skill `nix-flakes`, {tail}"
+            ),
+            format!(
+                "FAIL  content/prompts/triage-validate.md :: names the skill `nix-packaging`, {tail}"
+            ),
+            format!("FAIL  content/prompts/triage-validate.md :: names the skill `nixos`, {tail}"),
+            format!(
+                "FAIL  content/prompts/triage-validate.md :: names the skill `rust-ownership`, {tail}"
+            ),
+            format!("FAIL  content/prompts/triage-validate.md :: names the skill `specs`, {tail}"),
+            format!(
+                "FAIL  integrations/claude-code/agents/rust-miri.md :: names the skill `nixos`, {tail}"
+            ),
+            format!(
+                "FAIL  integrations/claude-code/agents/rust-miri.md :: names the skill `rust-ownership`, {tail}"
+            ),
+            format!(
+                "FAIL  integrations/opencode/commands/nested/deep.md :: names the skill `rust-cli`, {tail}"
+            ),
+            format!(
+                "FAIL  {host_bare} (shipped host code) :: names the skill `codebase-onboarding`, {tail}"
+            ),
+            format!("FAIL  {host_bare} (shipped host code) :: names the skill `nixos`, {tail}"),
+            format!("FAIL  {host_bare} (shipped host code) :: names the skill `specs`, {tail}"),
+            format!(
+                "FAIL  {host_escaped} (shipped host code) :: names the skill `debugging`, {tail}"
+            ),
+            format!("FAIL  skills/nix-review/SKILL.md :: names the skill `rust-web`, {tail}"),
+            format!("FAIL  skills/nix-review/sub/guide.md :: names the skill `nixos`, {tail}"),
+            format!("FAIL  skills/nix-review/sub/guide.md :: names the skill `rust-ml`, {tail}"),
+        ]
+    );
+}
+
+#[test]
+fn host_commands_agy_host_skills_prompts_and_review_skills_refuse_developer_links() {
+    let root = copy_of(&SHIPPED);
+    let p = root.path();
+    // Newly scanned surfaces with planted developer-skill references:
+    append(
+        p,
+        "integrations/opencode/commands/audit.md",
+        "\nSee `rust-web`.\n",
+    );
+    append(
+        p,
+        "integrations/agy/launch.md",
+        "\nSee `skills/rust-ml/SKILL.md`.\n",
+    );
+    append(p, "integrations/agy/package.sh", "\n# craft:rust-cli\n");
+    append(p, "integrations/agy/run.sh", "\n# the debugging skill\n");
+    append(
+        p,
+        "integrations/agy/skills/craft-review/SKILL.md",
+        "\nSee `nixos`.\n",
+    );
+    append(
+        p,
+        "integrations/opencode/skills/craft/SKILL.md",
+        "\nSee `nix-flakes`.\n",
+    );
+    append(
+        p,
+        "integrations/pi/skills/craft/SKILL.md",
+        "\nSee `specs`.\n",
+    );
+    // Prompt template using path/backtick/prefix forms (not only "the <name> skill"):
+    append(
+        p,
+        "content/prompts/lens.md",
+        "\nCheck `rust-ownership` and skills/nix-packaging/SKILL.md.\n",
+    );
+    // Review-marked skill and persistent `both` skills:
+    append(p, "skills/nix-review/rules.md", "\nSee `nix-dev-env`.\n");
+    append(p, "skills/refactoring/SKILL.md", "\nSee `rust-fintech`.\n");
+    append(
+        p,
+        "skills/rust-navigation/SKILL.md",
+        "\nSee `codebase-onboarding`.\n",
+    );
+    // Excluded surfaces must NOT trigger failures:
+    // - developer-marked skill
+    append(p, "skills/debugging/SKILL.md", "\nSee `rust-ownership`.\n");
+    // - deferred 9 Rust topic `both` skill
+    append(
+        p,
+        "skills/rust-errors/SKILL.md",
+        "\nSee `rust-ownership`.\n",
+    );
+    // - review/both references on newly scanned surfaces must pass
+    append(
+        p,
+        "integrations/opencode/commands/craft-review.md",
+        "\nSee `rust-review` and `refactoring`.\n",
+    );
+
+    let tail = "which only the developer delivery carries — a skill the review loads by name is marked review or both in skills/deliveries.json";
+    assert_eq!(
+        problems(p),
+        [
+            format!("FAIL  content/prompts/lens.md :: names the skill `nix-packaging`, {tail}"),
+            format!("FAIL  content/prompts/lens.md :: names the skill `rust-ownership`, {tail}"),
+            format!("FAIL  integrations/agy/launch.md :: names the skill `rust-ml`, {tail}"),
+            format!("FAIL  integrations/agy/package.sh :: names the skill `rust-cli`, {tail}"),
+            format!("FAIL  integrations/agy/run.sh :: names the skill `debugging`, {tail}"),
+            format!(
+                "FAIL  integrations/agy/skills/craft-review/SKILL.md :: names the skill `nixos`, {tail}"
+            ),
+            format!(
+                "FAIL  integrations/opencode/commands/audit.md :: names the skill `rust-web`, {tail}"
+            ),
+            format!(
+                "FAIL  integrations/opencode/skills/craft/SKILL.md :: names the skill `nix-flakes`, {tail}"
+            ),
+            format!(
+                "FAIL  integrations/pi/skills/craft/SKILL.md :: names the skill `specs`, {tail}"
+            ),
+            format!("FAIL  skills/nix-review/rules.md :: names the skill `nix-dev-env`, {tail}"),
+            format!("FAIL  skills/refactoring/SKILL.md :: names the skill `rust-fintech`, {tail}"),
+            format!(
+                "FAIL  skills/rust-navigation/SKILL.md :: names the skill `codebase-onboarding`, {tail}"
+            ),
+        ]
     );
 }

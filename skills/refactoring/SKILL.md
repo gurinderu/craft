@@ -70,13 +70,13 @@ Refactor by recognizable moves, not freehand edits:
 - `cargo clippy` *suggests* refactors (needless clones, complex matches) — `--fix` applies the
   safe ones (→ `rust-idioms`).
 - Restructuring to satisfy the borrow checker (split borrows, ownership moves) is its own kind of
-  refactor → `rust-ownership`.
+  refactor — keep ownership and lifetime changes separate from behavior edits.
 - Keep behavior identical: don't "improve" an error type or a public signature mid-refactor —
   that's a behavior/API change, do it separately (→ `rust-errors`, semver in `rust-ecosystem`).
 
 ## Boundaries
 
-- The test safety net (characterization, snapshot, property) → `rust-testing`; specs as the
-  behavior contract → `specs`.
+- The test safety net (characterization, snapshot, property) → `rust-testing`; written
+  specifications serve as the behavior contract.
 - Which smells to target / the Good→Bad catalog → `rust-idioms` (anti-patterns).
 - Extracting seams/ports as a larger structural move → `rust-architecture`.

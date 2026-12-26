@@ -1,7 +1,7 @@
 ---
 name: memory
 description: >-
-  Memory of the consumer project's own facts — decisions on review findings, project rules (a stance on a class of findings), lessons, open questions (deferred findings too) — kept across sessions in the project's own store (a setting, an MCP server, harness memory with its own craft-memory.md index, .craft/memory). Verbs: recall(topic, scope), record-decision, record-rule, record-lesson, record-question (a scope is a path or component, never a line); the `external` records earlier releases wrote are recalled only for `craft init` to import. Use when such a fact should outlive the session, before working on a path to learn what was decided there, or before a craft review (its engine recalls itself; priorDecisions only adds). Triggers: remember this decision, record why we rejected, make it a project rule, what did we decide about, note this lesson, open question for later, MEMORY.md too long. Not for memory leaks or usage (rust-performance, rust-ownership), nor craft's run records and ledger.
+  Memory of the consumer project's own facts — decisions on review findings, project rules (a stance on a class of findings), lessons, open questions (deferred findings too) — kept across sessions in the project's own store (a setting, an MCP server, harness memory with its own craft-memory.md index, .craft/memory). Verbs: recall(topic, scope), record-decision, record-rule, record-lesson, record-question (a scope is a path or component, never a line); the `external` records earlier releases wrote are recalled only for `craft init` to import. Use when such a fact should outlive the session, before working on a path to learn what was decided there, or before a craft review (its engine recalls itself; priorDecisions only adds). Triggers: remember this decision, record why we rejected, make it a project rule, what did we decide about, note this lesson, open question for later, MEMORY.md too long. Not for memory leaks or usage (rust-performance, ownership/borrowing), nor craft's run records and ledger.
 ---
 
 # Memory — the project's decisions, rules, lessons and questions
@@ -339,7 +339,7 @@ returns it in its result and the launcher records it.
 - The run store, the review ledger's `disposition` field and telemetry → `addressing-findings`
   ("Writing dispositions to the review ledger") and craft's run records; this skill does not read
   or write them.
-- A decision that needs a product/spec call to be made at all → `specs`; this skill only keeps
-  the open question and, later, the answer.
+- A decision that needs a product/spec call to be made at all → the project's product/spec
+  process; this skill only keeps the open question and, later, the answer.
 - Per-backend mechanics (file formats, the index line, the MCP field hand-off) →
   [backends.md](backends.md).

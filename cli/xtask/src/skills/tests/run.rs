@@ -35,11 +35,12 @@ pub(super) fn copy_of(dirs: &[&str]) -> TempDir {
     root
 }
 
-pub(super) const SHIPPED: [&str; 15] = [
+pub(super) const SHIPPED: [&str; 16] = [
     "skills",
     "content/prompts",
     "cli/bin",
     "cli/crates",
+    "integrations/agy",
     "integrations/opencode/agents",
     "integrations/opencode/skills",
     "integrations/opencode/commands",
@@ -55,8 +56,9 @@ pub(super) const SHIPPED: [&str; 15] = [
 
 /// What the delivery marks read in a scratch checkout, each skill marked review: `skills` and every skill the review's
 /// own content names (`named_skills`, compiled in whatever the root), the latter laid out as skills too, one crate
-/// under each of the binary's roots, one script under each host's, one prompt template and one OpenCode agent. Returns
-/// how many skills it laid out.
+/// under each of the binary's roots, one script under each host's, one prompt template, one OpenCode agent and
+/// command, the Antigravity delivery files, and one wrapper skill under each host's `skills/`. Returns how many skills
+/// it laid out.
 pub(super) fn deliveries_for(root: &Path, skills: &[&str]) -> usize {
     let named = craft_review::prompts::skills::named_skills().unwrap();
     let mut all: Vec<String> = skills.iter().map(|s| (*s).to_owned()).collect();
@@ -88,6 +90,21 @@ pub(super) fn deliveries_for(root: &Path, skills: &[&str]) -> usize {
     }
     put(root, "content/prompts/lens.md", "Judge the change.\n");
     put(root, "integrations/opencode/agents/a.md", "An agent.\n");
+    put(root, "integrations/opencode/commands/a.md", "A command.\n");
+    put(root, "integrations/agy/launch.md", "Launch craft.\n");
+    put(root, "integrations/agy/package.sh", "#!/bin/sh\n");
+    put(root, "integrations/agy/run.sh", "#!/bin/sh\n");
+    put(
+        root,
+        "integrations/agy/skills/craft-review/SKILL.md",
+        "Set root from `$root/skills/craft-review/SKILL.md`.\n",
+    );
+    put(
+        root,
+        "integrations/opencode/skills/craft/SKILL.md",
+        "Entry.\n",
+    );
+    put(root, "integrations/pi/skills/craft/SKILL.md", "Entry.\n");
     named.len()
 }
 
