@@ -65,22 +65,20 @@ impl Tracked {
 }
 
 /// Whether `host` (at its stored severity — never re-inflated by pre-verification floors) is at
-/// least as strong as `finding` (after pre-verification floors) in stored severity, post-verify
-/// finalized severity potential across strict/non-strict and intent-blocked/allowed outcomes
-/// ([`crate::harm::raise::potential_severity_rank`]), test-strength-hold immunity, and
-/// verification panel strength ([`crate::verify::panel_rank`]) at both full and light depths.
+/// least as strong as `finding` (after pre-verification floors) in stored severity, unraised and
+/// per-claim finalized severity across strict/non-strict and `panel_harm` outcomes
+/// ([`crate::harm::raise::claims_cover`]), strict-mode maintainability blocking, test-strength-hold
+/// immunity, verifier kind (metric vs code-skeptic), and verification panel strength
+/// ([`crate::verify::panel_rank`]) at both full and light depths.
 pub(super) fn route_covers(host: &Value, finding: &Value) -> bool {
     let f = crate::harm::apply_floors(finding);
     sev_rank(host) <= sev_rank(&f)
-        && [false, true].into_iter().all(|strict| {
-            [false, true].into_iter().all(|allow_intent| {
-                crate::harm::raise::potential_severity_rank(host, strict, allow_intent)
-                    <= crate::harm::raise::potential_severity_rank(&f, strict, allow_intent)
-            })
-        })
+        && crate::harm::raise::claims_cover(host, &f)
+        && (!crate::strict::is_maintainability(&f) || crate::strict::is_maintainability(host))
         && (!crate::harm::test_strength::exempt_from_hold(&f)
             || crate::harm::test_strength::exempt_from_hold(host))
         && (!crate::harm::is_weak(host) || crate::harm::is_weak(&f))
+        && crate::complexity::is_metric(host) == crate::complexity::is_metric(&f)
         && [false, true].into_iter().all(|light| {
             crate::verify::panel_rank(host, light) >= crate::verify::panel_rank(&f, light)
         })

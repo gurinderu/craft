@@ -599,7 +599,55 @@ fn tracker_never_collapses_unheld_or_exempt_finding_onto_held_test_gap_prior() {
 }
 
 #[test]
-fn route_covers_rejects_unnamed_weak_strict_cap_intent_and_panel_downgrades() {
+fn claims_cover_enforces_unraised_cap_multi_claim_fallthrough_hold_and_judged_hosts() {
+    use crate::harm::raise::claims_cover;
+
+    // 1. Weak-assertion cap (`Medium` vs `High`) pinned directly on `claims_cover` (no `is_weak` masking).
+    let weak_sec = json!({"severity": "Medium", "source": "tests", "testGap": "weak-assertion",
+        "regression": "r", "harmLevel": "security"});
+    let missing_sec = json!({"severity": "Medium", "source": "tests", "testGap": "missing",
+        "harmLevel": "security"});
+    assert!(!claims_cover(&weak_sec, &missing_sec));
+
+    // 2. Multi-claim High `[intent-unmet, operator-recovery]` falls through to Medium under
+    // `narrowEdgeCase`, so it cannot cover `High` `outage` or claimless `High`.
+    let high_multi = json!({"severity": "High", "source": "errors", "harmLevel": "intent-unmet",
+        "harmClaims": [{"harmLevel": "intent-unmet"}, {"harmLevel": "operator-recovery"}]});
+    let high_outage = json!({"severity": "High", "source": "errors", "harmLevel": "outage"});
+    let high_plain = json!({"severity": "High", "source": "errors"});
+    assert!(!claims_cover(&high_multi, &high_outage));
+    assert!(!claims_cover(&high_multi, &high_plain));
+    assert!(claims_cover(&high_multi, &high_multi));
+
+    // 3. Held `missing`-test `[outage, intent-unmet]` cannot cover non-test `intent-unmet`.
+    let missing_multi = json!({"severity": "Medium", "source": "tests", "testGap": "missing",
+        "harmLevel": "intent-unmet",
+        "harmClaims": [{"harmLevel": "outage"}, {"harmLevel": "intent-unmet"}]});
+    let non_test_intent =
+        json!({"severity": "Medium", "source": "intent", "harmLevel": "intent-unmet"});
+    assert!(!claims_cover(&missing_multi, &non_test_intent));
+
+    // 4. Unraised `cap_rank` is not masked by stronger `harmClaims`.
+    let maint_multi = json!({"severity": "Medium", "source": "maintainability", "harmLevel": "none",
+        "harmClaims": [{"harmLevel": "operator-recovery"}, {"harmLevel": "none"}]});
+    let corr_op =
+        json!({"severity": "Medium", "source": "correctness", "harmLevel": "operator-recovery"});
+    assert!(!claims_cover(&maint_multi, &corr_op));
+
+    // 5. Judged (`confirmed`) dropped hosts get no unverified raise credit, and `test_strength::hold`
+    // is applied in `finalized_rank`.
+    let confirmed_low_outage = json!({"severity": "Low", "tier": "confirmed", "source": "errors",
+        "ruleId": "ERR-003", "harmLevel": "outage"});
+    let unverified_low_outage = json!({"severity": "Low", "tier": "unverified", "source": "errors",
+        "ruleId": "ERR-003", "harmLevel": "outage"});
+    assert!(!claims_cover(&confirmed_low_outage, &unverified_low_outage));
+    let held_med = json!({"severity": "Medium", "source": "tests", "harmLevel": "operator-recovery",
+        "testStrengthAtCorrectCode": true});
+    assert!(!claims_cover(&held_med, &corr_op));
+}
+
+#[test]
+fn route_covers_rejects_unnamed_weak_strict_maint_intent_and_panel_downgrades() {
     use crate::rereview::absorb::route_covers;
 
     // 1. Unnamed weak-assertion host (`harm::cap` caps to Low) must not cover unheld must-fix Low.
@@ -609,37 +657,31 @@ fn route_covers_rejects_unnamed_weak_strict_cap_intent_and_panel_downgrades() {
         "harmLevel": "security"});
     assert!(!route_covers(&unnamed_sec, &real_sec));
 
-    // 2. Both `exempt_from_hold == true` (`security`), isolating `potential_severity_rank`'s
-    // weak-assertion cap (`Medium` vs `High`).
-    let weak_sec = json!({"severity": "Medium", "source": "tests", "testGap": "weak-assertion",
-        "regression": "r", "harmLevel": "security"});
-    let missing_sec = json!({"severity": "Medium", "source": "tests", "testGap": "missing",
-        "harmLevel": "security"});
-    assert!(!route_covers(&weak_sec, &missing_sec));
-
-    // 3. Cross-strict `harm::cap`: strict maintainability (`none`) vs non-strict (`operator-recovery`),
-    // and non-maintainability (`none`) vs strict maintainability (`none`).
+    // 2. Cross-strict `harm::cap` AND strict-mode maintainability blocking (`Medium` blocks in strict).
     let strict_maint =
         json!({"severity": "Medium", "source": "maintainability", "harmLevel": "none"});
+    let maint_op = json!({"severity": "Medium", "source": "maintainability", "harmLevel": "operator-recovery"});
     let non_strict_med =
         json!({"severity": "Medium", "source": "correctness", "harmLevel": "operator-recovery"});
     let non_maint_none =
         json!({"severity": "Medium", "source": "correctness", "harmLevel": "none"});
     assert!(!route_covers(&strict_maint, &non_strict_med));
     assert!(!route_covers(&non_maint_none, &strict_maint));
+    assert!(!route_covers(&non_strict_med, &strict_maint));
+    assert!(!route_covers(&non_strict_med, &maint_op));
 
-    // 4. Blockable `intent-unmet` must not cover unblockable `outage`.
+    // 3. Blockable `intent-unmet` must not cover unblockable `outage`.
     let intent_med = json!({"severity": "Medium", "source": "errors", "harmLevel": "intent-unmet"});
     let outage_med = json!({"severity": "Medium", "source": "errors", "harmLevel": "outage"});
     assert!(!route_covers(&intent_med, &outage_med));
 
-    // 5. `tests` weak-assertion host must not cover non-test Medium with equal harm/severity.
+    // 4. `tests` weak-assertion host must not cover non-test Medium with equal harm/severity.
     let weak_op = json!({"severity": "Medium", "source": "tests", "testGap": "weak-assertion",
         "regression": "r", "harmLevel": "operator-recovery"});
     assert!(!route_covers(&weak_op, &non_strict_med));
 
-    // 6. Verification panel strength: Batch must not cover Individual, metric High must not cover
-    // non-metric High (2-vote authoritative panel).
+    // 5. Verification panel strength and verifier kind: Batch must not cover Individual, and
+    // metric-only hosts must not cover non-metric High/Medium/Low code-defect findings.
     let batch_low =
         json!({"severity": "Low", "source": "errors", "ruleId": "ERR-003", "harmLevel": "outage"});
     let indiv_low =
@@ -647,7 +689,12 @@ fn route_covers_rejects_unnamed_weak_strict_cap_intent_and_panel_downgrades() {
     assert!(!route_covers(&batch_low, &indiv_low));
     let metric_high = json!({"severity": "High", "source": "complexity", "metrics": {"loc": 500}});
     let panel_high = json!({"severity": "High", "source": "errors"});
+    let metric_med = json!({"severity": "Medium", "source": "complexity", "metrics": {"loc": 200}});
+    let metric_low = json!({"severity": "Low", "source": "complexity", "metrics": {"loc": 100}});
+    let saf_low = json!({"severity": "Low", "source": "errors", "ruleId": "SAF-001"});
     assert!(!route_covers(&metric_high, &panel_high));
+    assert!(!route_covers(&metric_med, &non_strict_med));
+    assert!(!route_covers(&metric_low, &saf_low));
 }
 
 #[test]
