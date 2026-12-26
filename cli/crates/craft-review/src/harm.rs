@@ -21,6 +21,18 @@ pub fn apply_floors(f: &Value) -> Value {
     raise_weak_floor(&raise_path_floor(f))
 }
 
+/// Post-raise finalization pipeline shared by `settle::finalize_in` and `harm::raise::claims_cover`:
+/// applies [`cap`] unless `strict` spares a maintainability finding, then applies
+/// [`test_strength::hold`].
+pub fn cap_and_hold(f: &Value, strict: bool) -> Value {
+    let capped = if strict && crate::strict::is_maintainability(f) {
+        f.clone()
+    } else {
+        cap(f)
+    };
+    test_strength::hold(&capped)
+}
+
 use craft_kernel::verdict::{HarmLevel, Severity, TestGap, harm_ceiling};
 use craft_store::js::JsStr;
 use serde_json::{Map, Value};

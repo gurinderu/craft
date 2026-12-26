@@ -111,8 +111,10 @@ pub(crate) fn finished_ledger(chain: &Chain, settled: &[Value], aside: &[Value])
 
 /// Whether a dropped open row `d` stays in an incomplete round's ledger: kept unless superseded by
 /// a verified finding or memory record, or unless `d` itself is `unverified` and an unverified
-/// re-find in `settled` escalates it beyond what `d` covers ([`super::absorb::route_covers`]).
-/// Confirmed, suspected, and reopened skipped rows are never evicted by an unverified re-find.
+/// re-find in `settled` strictly dominates `d` (`!route_covers(&host, f) && route_covers(f,
+/// &host)`). Mutually incomparable pairs keep both rows so neither's distinct blocking, raise, or
+/// verifier-kind guarantees are lost. Confirmed, suspected, and reopened skipped rows are never
+/// evicted by an unverified re-find.
 fn keep_dropped(d: &LedgerRow, settled: &[Value], aside: &[Value]) -> bool {
     let host = d.finding();
     if superseded(settled, aside, &host) {
@@ -126,6 +128,7 @@ fn keep_dropped(d: &LedgerRow, settled: &[Value], aside: &[Value]) -> bool {
             && f.get(LEDGER_DUP) != Some(&Value::Bool(true))
             && found_again(f, &host)
             && !super::absorb::route_covers(&host, f)
+            && super::absorb::route_covers(f, &host)
     })
 }
 

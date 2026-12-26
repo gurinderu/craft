@@ -247,10 +247,5 @@ pub(crate) fn finalize_in(f: &Value, strict: bool) -> Value {
         .and_then(Value::as_str)
         .filter(|_| Tier::of(f) == Tier::Confirmed);
     let raised = level.map_or_else(|| f.clone(), |l| harm::raise::raise(f, l));
-    let capped = if strict && crate::strict::is_maintainability(&raised) {
-        raised
-    } else {
-        harm::cap(&raised)
-    };
-    test_strength::hold(&capped)
+    harm::cap_and_hold(&raised, strict)
 }

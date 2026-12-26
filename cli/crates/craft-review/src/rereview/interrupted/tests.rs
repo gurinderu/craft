@@ -321,6 +321,14 @@ fn dropped_unverified_rows_supersede_on_severity_route_harm_and_floor_escalation
     weak_low
         .kept
         .insert("harmLevel".into(), json!("self-healing"));
+    let mut panel_low = unverified_dropped(
+        "src/panel.rs",
+        "Low",
+        "INT-001",
+        "pure panel_rank escalation",
+    );
+    panel_low.source = "correctness".into();
+    panel_low.kept.insert("harmLevel".into(), json!("outage"));
     let chain = Chain {
         dropped: vec![
             unverified_dropped("src/sev.rs", "Low", "ERR-003", "severity escalation"),
@@ -330,12 +338,7 @@ fn dropped_unverified_rows_supersede_on_severity_route_harm_and_floor_escalation
                 "ERR-003",
                 "same sev route escalation",
             ),
-            unverified_dropped(
-                "src/metric.rs",
-                "Low",
-                "CMP-001",
-                "pure route_in escalation",
-            ),
+            panel_low,
             unverified_dropped(
                 "src/harm.rs",
                 "Medium",
@@ -352,8 +355,9 @@ fn dropped_unverified_rows_supersede_on_severity_route_harm_and_floor_escalation
                "severity": "High", "tier": "unverified", "source": "errors"}),
         json!({"file": "src/route.rs", "line": 1, "ruleId": "ERR-003", "title": "same sev route escalation",
                "severity": "Low", "tier": "unverified", "source": "errors", "harmLevel": "outage"}),
-        json!({"file": "src/metric.rs", "line": 1, "ruleId": "CMP-001", "title": "pure route_in escalation",
-               "severity": "Low", "tier": "unverified", "source": "errors", "metrics": {"loc": 200}}),
+        json!({"file": "src/panel.rs", "line": 1, "ruleId": "INT-001", "title": "pure panel_rank escalation",
+               "severity": "Low", "tier": "unverified", "source": "correctness",
+               "sources": ["correctness", "intent"], "harmLevel": "outage"}),
         json!({"file": "src/harm.rs", "line": 1, "ruleId": "ERR-003", "title": "must-fix harm escalation",
                "severity": "Medium", "tier": "unverified", "source": "errors", "harmLevel": "outage"}),
         json!({"file": "src/floor.rs", "line": 1, "ruleId": "REC-001", "title": "path floor escalation",
@@ -372,8 +376,8 @@ fn dropped_unverified_rows_supersede_on_severity_route_harm_and_floor_escalation
         Some(&json!("outage"))
     );
     assert_eq!(
-        at("src/metric.rs").kept.get("metrics"),
-        Some(&json!({"loc": 200}))
+        at("src/panel.rs").sources,
+        Some(vec![json!("correctness"), json!("intent")])
     );
     assert_eq!(
         at("src/harm.rs").kept.get("harmLevel"),
@@ -447,6 +451,70 @@ fn dropped_unfloored_or_demoted_low_does_not_suppress_floored_medium_refind() {
     assert!(
         rows.iter()
             .any(|r| r.tier == "unverified" && r.severity == "Medium")
+    );
+}
+
+#[test]
+fn keep_dropped_preserves_both_rows_when_dropped_and_refind_are_incomparable() {
+    // 1. Strict-mode maintainability Medium (`none`) vs correctness Medium (`operator-recovery`).
+    let mut maint = unverified_dropped("src/a.rs", "Medium", "MNT-001", "tangled control flow");
+    maint.source = "maintainability".into();
+    maint.kept.insert("harmLevel".into(), json!("none"));
+    let corr = json!({"file": "src/a.rs", "line": 1, "ruleId": "MNT-001",
+        "title": "tangled control flow", "severity": "Medium", "tier": "unverified",
+        "source": "correctness", "harmLevel": "operator-recovery"});
+    let rows = super::finished_ledger(
+        &Chain {
+            dropped: vec![maint],
+            ..Chain::default()
+        },
+        &[corr],
+        &[],
+    );
+    assert_eq!(
+        rows.len(),
+        2,
+        "incomparable strict-maint vs correctness keeps both: {rows:?}"
+    );
+
+    // 2. Disjoint must-fix claims (`outage` vs `security`).
+    let mut outage = unverified_dropped("src/b.rs", "Medium", "ERR-003", "retry drops error");
+    outage.kept.insert("harmLevel".into(), json!("outage"));
+    let sec = json!({"file": "src/b.rs", "line": 1, "ruleId": "ERR-003",
+        "title": "retry drops error", "severity": "Medium", "tier": "unverified",
+        "source": "errors", "harmLevel": "security"});
+    let rows = super::finished_ledger(
+        &Chain {
+            dropped: vec![outage],
+            ..Chain::default()
+        },
+        &[sec],
+        &[],
+    );
+    assert_eq!(
+        rows.len(),
+        2,
+        "incomparable outage vs security keeps both: {rows:?}"
+    );
+
+    // 3. Non-metric High code defect vs metric Low complexity finding.
+    let mut non_metric = unverified_dropped("src/c.rs", "High", "API-001", "parse nesting depth");
+    non_metric.kept.insert("harmLevel".into(), json!("outage"));
+    let metric = json!({"file": "src/c.rs", "line": 1, "ruleId": "API-001",
+        "title": "parse nesting depth", "severity": "Low", "tier": "unverified",
+        "source": "complexity", "metrics": {"loc": 300}});
+    let rows = super::finished_ledger(
+        &Chain {
+            dropped: vec![non_metric],
+            ..Chain::default()
+        },
+        &[metric],
+        &[],
+    );
+    assert_eq!(
+        rows.len(),
+        2,
+        "non-metric High must not be evicted by metric Low: {rows:?}"
     );
 }
 

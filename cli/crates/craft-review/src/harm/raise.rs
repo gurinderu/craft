@@ -73,79 +73,63 @@ pub(crate) fn may_be_must_fix(f: &Value) -> bool {
     claims(f).iter().any(must_fix)
 }
 
-/// Finalized worst-first severity rank of `v` under `strict` mode, matching `settle::finalize_in`
-/// (`harm::cap` unless strict-exempt maintainability, followed by `test_strength::hold`).
-fn finalized_rank(v: &Value, strict: bool) -> usize {
-    let capped = if strict && crate::strict::is_maintainability(v) {
-        v.clone()
-    } else {
-        super::cap(v)
+/// Worst-first severity rank produced by [`panel_harm`] + `finalize_in` for an unverified `v`
+/// (with `claims = verifiable(v)`) under `strict` mode when verifiers confirm `vote` (`None` = no
+/// harm confirmed; `Some((level, blocks_intent))` = majority confirms `level` with `blocks_intent`
+/// set from `narrowEdgeCase`/`behaviourIntended`). Mirrors `panel_harm`'s claim-membership filter
+/// (`claims.any(|c| c.level == level)`): an unlisted `level` yields no raise.
+fn outcome_rank(v: &Value, claims: &[Claim], vote: Option<(&str, bool)>, strict: bool) -> usize {
+    let base = || crate::dedup::sev_rank(&super::cap_and_hold(v, strict));
+    let Some((level, blocks_intent)) = vote else {
+        return base();
     };
-    crate::dedup::sev_rank(&super::test_strength::hold(&capped))
+    if !claims.iter().any(|c| c.level == level) {
+        return base();
+    }
+    let vote_rank = level_rank(level);
+    claims
+        .iter()
+        .find(|c| vote_rank <= level_rank(&c.level) && !(blocks_intent && c.level == INTENT_UNMET))
+        .map_or_else(base, |c| {
+            crate::dedup::sev_rank(&super::cap_and_hold(&raise(v, &c.level), strict))
+        })
 }
 
-/// Whether `host` dominates `f` across every unraised and single-claim verified outcome that
+/// Whether `host` dominates `f` across every unraised and verified single-level outcome that
 /// [`panel_harm`] + `finalize_in` can produce, under both `strict = false` and `strict = true`.
 ///
 /// A judged `host` (`Tier::of(host) != Tier::Unverified`) will not be re-verified or raised again,
-/// so its outcome on every branch is its stored severity rank; an unverified `host` may raise only
-/// on the first claim `ch` that `panel_harm` would back under a verifier vote confirming `cf`
-/// (`level_rank(&cf.level) <= level_rank(&ch.level)` and, when `cf` is not `intent-unmet`,
-/// `ch != intent-unmet` so `narrowEdgeCase`/`behaviourIntended` cannot downgrade `host`).
+/// so its outcome on every branch is its stored severity rank; an unverified `host` is compared
+/// directly against `f` across `None` and every `(level, blocks_intent)` over the union of
+/// `verifiable(host)` and `verifiable(f)`.
 pub fn claims_cover(host: &Value, f: &Value) -> bool {
-    let unverified_host = crate::report::Tier::of(host) == crate::report::Tier::Unverified;
-    let host_claims = if unverified_host {
-        verifiable(host)
-    } else {
-        Vec::new()
-    };
     let f_claims = verifiable(f);
-    let host_base = |strict: bool| {
-        if unverified_host {
-            finalized_rank(host, strict)
-        } else {
-            crate::dedup::sev_rank(host)
-        }
-    };
+    if crate::report::Tier::of(host) != crate::report::Tier::Unverified {
+        let host_rank = crate::dedup::sev_rank(host);
+        return [false, true].into_iter().all(|strict| {
+            host_rank <= outcome_rank(f, &f_claims, None, strict)
+                && f_claims.iter().all(|cf| {
+                    host_rank <= outcome_rank(f, &f_claims, Some((&cf.level, false)), strict)
+                })
+        });
+    }
+    let h_claims = verifiable(host);
+    let mut levels: Vec<&str> = h_claims
+        .iter()
+        .chain(&f_claims)
+        .map(|c| c.level.as_str())
+        .collect();
+    levels.sort_unstable();
+    levels.dedup();
     [false, true].into_iter().all(|strict| {
-        // 1. Unraised outcome (`harmVerified == None`): never masked by stronger claims.
-        if host_base(strict) > finalized_rank(f, strict) {
-            return false;
-        }
-        // 2. Worst-case claim cap: a host with a lower-ceiling claim cannot cover a finding whose
-        //    weakest claim stays stronger.
-        if unverified_host {
-            let h_worst = host_claims
-                .iter()
-                .map(|ch| finalized_rank(&raise(host, &ch.level), strict))
-                .max()
-                .unwrap_or_else(|| finalized_rank(host, strict));
-            let f_worst = f_claims
-                .iter()
-                .map(|cf| finalized_rank(&raise(f, &cf.level), strict))
-                .max()
-                .unwrap_or_else(|| finalized_rank(f, strict));
-            if h_worst > f_worst {
-                return false;
-            }
-        }
-        // 3. Per-claim dominance under `panel_harm`.
-        f_claims.iter().all(|cf| {
-            let f_rank = finalized_rank(&raise(f, &cf.level), strict);
-            let h_rank = if unverified_host {
-                let cf_rank = level_rank(&cf.level);
-                match host_claims.iter().find(|ch| {
-                    cf_rank <= level_rank(&ch.level)
-                        && (cf.level == INTENT_UNMET || ch.level != INTENT_UNMET)
-                }) {
-                    Some(ch) => finalized_rank(&raise(host, &ch.level), strict),
-                    None => finalized_rank(host, strict),
-                }
-            } else {
-                crate::dedup::sev_rank(host)
-            };
-            h_rank <= f_rank
-        })
+        outcome_rank(host, &h_claims, None, strict) <= outcome_rank(f, &f_claims, None, strict)
+            && levels.iter().all(|&level| {
+                [false, true].into_iter().all(|blocks_intent| {
+                    let vote = Some((level, blocks_intent));
+                    outcome_rank(host, &h_claims, vote, strict)
+                        <= outcome_rank(f, &f_claims, vote, strict)
+                })
+            })
     })
 }
 
@@ -270,3 +254,7 @@ pub(crate) fn raise(f: &Value, level: &str) -> Value {
     }
     Value::Object(out)
 }
+
+#[cfg(test)]
+#[path = "raise_tests.rs"]
+mod tests;
