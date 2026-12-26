@@ -106,3 +106,133 @@ fn an_e0514_from_clippy_is_a_toolchain_mismatch_not_a_red_gate() {
         assert!(r.notes().contains("not a failure"), "{}", r.notes());
     }
 }
+
+#[test]
+fn devshell_fault_unbuilt_excludes_timeout_budget_and_cancel() {
+    use std::time::Duration;
+
+    use super::devshell::fault_unbuilt;
+    use super::devshell_toolchain::Fault;
+    use super::runner::Ran;
+
+    let exited = Fault::Ran {
+        cmd: "nix".into(),
+        ran: Ran::Exited {
+            ok: false,
+            code: Some(1),
+            out: String::new(),
+            err: "err".into(),
+        },
+    };
+    assert!(fault_unbuilt(&exited, false));
+    assert!(!fault_unbuilt(&exited, true));
+    assert!(fault_unbuilt(
+        &Fault::Ran {
+            cmd: "nix".into(),
+            ran: Ran::Missing,
+        },
+        false
+    ));
+    assert!(fault_unbuilt(
+        &Fault::Ran {
+            cmd: "nix".into(),
+            ran: Ran::Broken("denied".into()),
+        },
+        false
+    ));
+    assert!(!fault_unbuilt(
+        &Fault::Ran {
+            cmd: "nix".into(),
+            ran: Ran::Broken("stopped".into()),
+        },
+        true
+    ));
+    assert!(!fault_unbuilt(
+        &Fault::Ran {
+            cmd: "nix".into(),
+            ran: Ran::TimedOut(Duration::from_secs(120)),
+        },
+        false
+    ));
+    assert!(!fault_unbuilt(
+        &Fault::Ran {
+            cmd: "nix".into(),
+            ran: Ran::NotStarted("spent".into()),
+        },
+        false
+    ));
+    assert!(fault_unbuilt(&Fault::NoClippy("none".into()), false));
+    assert!(!fault_unbuilt(&Fault::NoClippy("none".into()), true));
+}
+
+#[test]
+fn devshell_sysroot_seen_preserves_timeout_budget_and_cancel() {
+    use std::time::Duration;
+
+    use super::devshell::fault_unbuilt;
+    use super::devshell_toolchain::{Fault, seen};
+    use super::runner::Ran;
+
+    let timed = seen(
+        Fault::Ran {
+            cmd: "clippy-driver".into(),
+            ran: Ran::TimedOut(Duration::from_secs(120)),
+        },
+        false,
+    );
+    assert!(matches!(
+        timed,
+        Fault::Ran {
+            ran: Ran::TimedOut(_),
+            ..
+        }
+    ));
+    assert!(!fault_unbuilt(&timed, false));
+
+    let not_started = seen(
+        Fault::Ran {
+            cmd: "rustc".into(),
+            ran: Ran::NotStarted("spent".into()),
+        },
+        false,
+    );
+    assert!(matches!(
+        not_started,
+        Fault::Ran {
+            ran: Ran::NotStarted(_),
+            ..
+        }
+    ));
+    assert!(!fault_unbuilt(&not_started, false));
+
+    let cancelled = seen(
+        Fault::Ran {
+            cmd: "rustc".into(),
+            ran: Ran::Broken("stopped".into()),
+        },
+        true,
+    );
+    assert!(matches!(
+        cancelled,
+        Fault::Ran {
+            ran: Ran::Broken(_),
+            ..
+        }
+    ));
+    assert!(!fault_unbuilt(&cancelled, true));
+
+    let missing_driver = seen(
+        Fault::Ran {
+            cmd: "clippy-driver".into(),
+            ran: Ran::Exited {
+                ok: false,
+                code: Some(127),
+                out: String::new(),
+                err: String::new(),
+            },
+        },
+        false,
+    );
+    assert!(matches!(missing_driver, Fault::NoClippy(_)));
+    assert!(fault_unbuilt(&missing_driver, false));
+}

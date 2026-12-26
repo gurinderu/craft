@@ -71,7 +71,7 @@ fn checks(cx: &Cx<'_>, acc: &mut Acc) -> Vec<String> {
         shell(cx, acc)
     };
     // One run per workspace, as cargo says its members are.
-    if shell != Shell::Broken {
+    if !shell.is_broken() {
         manifests = match cx.over {
             Over::Change => by_workspace(cx, acc, manifests, shell),
             Over::Whole { project } => whole_rust::grouped(cx, acc, manifests, (project, shell)),
@@ -81,15 +81,16 @@ fn checks(cx: &Cx<'_>, acc: &mut Acc) -> Vec<String> {
     // dev shell does not enter: every package is then unbuilt, said below. Where cargo is missing
     // or the budget lets no run start, each kept run says so beside the cap's lines, which count
     // only the packages the cap left.
-    let cut = if cx.over == Over::Change && shell != Shell::Broken {
+    let cut = if cx.over == Over::Change && !shell.is_broken() {
         capped(acc, &mut manifests)
     } else {
         Vec::new()
     };
     acc.dev_shell = shell == Shell::Inside;
-    if shell == Shell::Broken {
-        // No build ran: CI may stand for it, as for any build this machine could not make.
-        acc.unbuilt = true;
+    if let Shell::Broken { unbuilt } = shell {
+        // No build ran: CI may stand for it when the dev shell itself could not build, never on
+        // timeout, spent budget, or cancellation.
+        acc.unbuilt = unbuilt;
         acc.check(Status::Unknown);
     } else {
         for m in &manifests {

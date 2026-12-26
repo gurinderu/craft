@@ -36,9 +36,10 @@ pub(super) fn by_workspace(
         held_by(roots, root) >= 2 || changed_root(root)
     });
     for (root, got) in &read {
-        if let Err(why) = got {
+        if let Err(err) = got {
             acc.notes.push(format!(
-                "`cargo metadata --manifest-path {root}` {why}: which packages its workspace holds is unknown, so each changed package of it is linted by its own manifest"
+                "`cargo metadata --manifest-path {root}` {}: which packages its workspace holds is unknown, so each changed package of it is linted by its own manifest",
+                err.why
             ));
         }
     }

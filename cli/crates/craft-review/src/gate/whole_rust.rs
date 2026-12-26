@@ -54,13 +54,17 @@ pub(super) fn grouped(
         .flatten()
         .filter(|r| listed(r).is_some_and(Result::is_err))
         .count();
+    let alone = unread <= ONE_BY_ONE_MAX;
     for (root, got) in &read {
-        if let Err(why) = got {
-            unlinted::unlisted(acc, (root, why), held_by(&roots, root), unread);
+        if let Err(err) = got {
+            unlinted::unlisted(acc, (root, err.why), held_by(&roots, root), unread);
+            if !alone && err.unbuilt {
+                acc.unbuilt = true;
+            }
         }
     }
     // Past the bound no package of a workspace with no member list is linted: the first five are
     // named, the rest counted.
     let whole = |root: &str| project && root == "Cargo.toml";
-    runs::runs(cx, (own, roots, &read), whole, unread <= ONE_BY_ONE_MAX)
+    runs::runs(cx, (own, roots, &read), whole, alone)
 }

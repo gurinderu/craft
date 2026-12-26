@@ -63,6 +63,15 @@ pub(in crate::gate) fn relative(top: &Path, path: &str) -> Option<String> {
     Some(r.to_owned())
 }
 
+/// Why `cargo metadata` gave no member list.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(in crate::gate) struct NoList {
+    pub(in crate::gate) why: &'static str,
+    /// `cargo` is missing or unstartable (not timed out, budget-exhausted, or cancelled), so no
+    /// local build can run and CI may stand for it when packages are dropped before `gate_check`.
+    pub(in crate::gate) unbuilt: bool,
+}
+
 /// The members of the workspace whose root manifest is `root`, as `cargo metadata --no-deps` lists
 /// them, run where clippy runs and held to the lockfile as clippy is; why there is no list, when
 /// cargo gave none to read.
@@ -70,7 +79,7 @@ pub(in crate::gate) fn members(
     cx: &Cx<'_>,
     root: &str,
     shell: Shell,
-) -> Result<Vec<Member>, &'static str> {
+) -> Result<Vec<Member>, NoList> {
     let kept = Lockfiles::keep(cx.top, root);
     let mut args = vec![
         "metadata",
@@ -86,14 +95,21 @@ pub(in crate::gate) fn members(
     let (program, args) = shell.command(&args);
     let ran = cx.runner.run(cx.top, program, &args);
     drop(kept);
-    match ran {
-        Ran::Exited { ok: true, out, .. } => listed(cx.top, &out).ok_or("printed no member list"),
-        Ran::Exited { .. } => Err("failed"),
-        Ran::Missing => Err("cargo is not installed"),
-        Ran::TimedOut(_) => Err("hit the gate's time budget"),
-        Ran::NotStarted(_) => Err("did not start: the gate's time budget was spent"),
-        Ran::Broken(_) => Err("could not run"),
-    }
+    let unbuilt = ran.unstartable(cx.runner.is_cancelled());
+    let why = match ran {
+        Ran::Exited { ok: true, out, .. } => {
+            if let Some(m) = listed(cx.top, &out) {
+                return Ok(m);
+            }
+            "printed no member list"
+        }
+        Ran::Exited { .. } => "failed",
+        Ran::Missing => "cargo is not installed",
+        Ran::TimedOut(_) => "hit the gate's time budget",
+        Ran::NotStarted(_) => "did not start: the gate's time budget was spent",
+        Ran::Broken(_) => "could not run",
+    };
+    Err(NoList { why, unbuilt })
 }
 
 /// The JSON object `cargo metadata` printed in `out`, a flake dev shell's `shellHook` maybe

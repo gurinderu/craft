@@ -1,12 +1,15 @@
-//! CI as the gate's evidence when its own build is impossible (realm @nick/craft, node #482): cargo
-//! ended with no compiler error (a private registry without a token, say), so the gate reads the
-//! reviewer's CI map (node #483) and what GitHub reports for the head. CI informs, it never
-//! certifies: a green mapped check is reported and the track stays unknown; a red one fails it, a
-//! Block like a local red; a pending or absent one gives no signal. An entry one of whose files
-//! changed since it was confirmed, or whose command is no longer found in them, is skipped and the
-//! map named stale; one the workflows now refuse as `craft init --write` would — a sibling job in
-//! any workflow claims its runs, a workflow added since included — is skipped with a note. A working tree with uncommitted changes is not what CI built for its head, so
-//! CI is not read. No map, no gh, no auth or no network: the gate stays as it was, with a note.
+//! CI as the gate's evidence when its own build is impossible (realm @nick/craft, nodes #482,
+//! #487): cargo or cargo-clippy is missing or unstartable, the flake's dev shell did not enter,
+//! cargo hit a toolchain mismatch (`E0514`), or cargo ended with no compiler error (a private
+//! registry without a token, say) — never on timeout, spent budget, or cancellation — so the gate
+//! reads the reviewer's CI map (node #483) and what GitHub reports for the head. CI informs, it
+//! never certifies: a green mapped check is reported and the track stays unknown; a red one fails
+//! it, a Block like a local red; a pending or absent one gives no signal. An entry one of whose
+//! files changed since it was confirmed, or whose command is no longer found in them, is skipped
+//! and the map named stale; one the workflows now refuse as `craft init --write` would — a sibling
+//! job in any workflow claims its runs, a workflow added since included — is skipped with a note.
+//! A working tree with uncommitted changes is not what CI built for its head, so CI is not read.
+//! No map, no gh, no auth or no network: the gate stays as it was, with a note.
 
 use super::check::{Acc, Cx};
 use super::ci_read::seen;
@@ -18,10 +21,25 @@ const NO_MAP: &str = "no CI map in the review profile, so the build signal stays
 
 /// Reads CI for the head and folds it into `acc`, whose build signal is unknown.
 pub(super) fn from_ci(cx: &Cx<'_>, acc: &mut Acc) {
+    if !cx.runner.can_start() {
+        return;
+    }
     let Some(projects) = cx.projects else {
         return;
     };
-    let map = match map(projects, cx.top) {
+    let common = match ci_git(
+        cx,
+        &["rev-parse", "--path-format=absolute", "--git-common-dir"],
+    ) {
+        Ok(Some(dir)) => dir.trim().to_owned(),
+        Ok(None) => return,
+        Err(e) => {
+            return acc.notes.push(format!(
+                "the review profile could not be read ({e}): CI was not read"
+            ));
+        }
+    };
+    let map = match map(projects, &common) {
         Ok(m) => m,
         Err(note) => return acc.notes.push(note),
     };
@@ -33,17 +51,19 @@ pub(super) fn from_ci(cx: &Cx<'_>, acc: &mut Acc) {
     if fresh.is_empty() {
         return;
     }
-    match crate::git::dirty(cx.top) {
-        Ok(false) => {}
-        Ok(true) => return acc.notes.push(DIRTY.to_owned()),
+    match ci_git(cx, &["status", "--porcelain", "--untracked-files=no"]) {
+        Ok(Some(status)) if status.trim().is_empty() => {}
+        Ok(Some(_)) => return acc.notes.push(DIRTY.to_owned()),
+        Ok(None) => return,
         Err(e) => {
             return acc
                 .notes
                 .push(format!("CI was not read: no tree status ({e})"));
         }
     }
-    let head = match crate::git::git(cx.top, &["rev-parse", "HEAD"]) {
-        Ok(h) => h.trim().to_owned(),
+    let head = match ci_git(cx, &["rev-parse", "HEAD"]) {
+        Ok(Some(h)) => h.trim().to_owned(),
+        Ok(None) => return,
         Err(e) => {
             return acc
                 .notes
@@ -52,9 +72,31 @@ pub(super) fn from_ci(cx: &Cx<'_>, acc: &mut Acc) {
     };
     match seen(cx.runner, cx.top, &head) {
         Ok(s) => apply(acc, &verdict(&fresh, &s), head.get(..7).unwrap_or(&head)),
-        Err(why) => acc.notes.push(format!(
-            "CI was not read ({why}), so the build signal stays unknown"
-        )),
+        Err(why) => {
+            if !cx.runner.is_cancelled() {
+                acc.notes.push(format!(
+                    "CI was not read ({why}), so the build signal stays unknown"
+                ));
+            }
+        }
+    }
+}
+
+/// Runs a local git read in `cx.top` under the gate's cancel token and deadline. Returns
+/// `Ok(None)` when the runner was cancelled or spent its budget so callers stop silently without
+/// starting another subprocess or logging a misleading note.
+pub(super) fn ci_git(cx: &Cx<'_>, args: &[&str]) -> Result<Option<String>, String> {
+    if !cx.runner.can_start() {
+        return Ok(None);
+    }
+    let top = cx.top.display().to_string();
+    let mut full = Vec::with_capacity(args.len() + 2);
+    full.extend(["-C", top.as_str()]);
+    full.extend(args);
+    match crate::sources::Git::local(cx.runner.cancel().clone(), cx.runner.deadline()).run(&full) {
+        Ok(out) => Ok(Some(out)),
+        Err(_) if cx.runner.is_cancelled() || cx.runner.left().is_zero() => Ok(None),
+        Err(e) => Err(e),
     }
 }
 
@@ -80,11 +122,12 @@ fn skipped(e: &CiEntry, top: &std::path::Path) -> Option<String> {
     e.unmatched(top).map(|why| why.to_string())
 }
 
-/// The CI map of the repository at `top`, or the note why there is none to read.
-fn map(projects: &std::path::Path, top: &std::path::Path) -> Result<Vec<CiEntry>, String> {
+/// The CI map of the repository whose shared git directory is `common`, or the note why there is
+/// none to read.
+fn map(projects: &std::path::Path, common: &str) -> Result<Vec<CiEntry>, String> {
     let unread =
         |why: String| format!("the review profile could not be read ({why}): CI was not read");
-    let (path, _) = project::profile_path(projects, top).map_err(|e| unread(e.to_string()))?;
+    let path = project::profile_path_for(projects, common);
     match project::load(&path) {
         Ok(Some(p)) if !p.ci.is_empty() => Ok(p.ci),
         Ok(_) => Err(NO_MAP.to_owned()),

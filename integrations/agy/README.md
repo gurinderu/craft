@@ -47,8 +47,9 @@ session as [launch.md](launch.md) describes.
 
 The [headless CLI](https://antigravity.google/docs/cli/headless) can finish successfully even when a tool
 needed approval. Craft discards an answer on `denied_actions` in the result, a tool error (other than a
-recovered missing-path `TOOL_ERROR` on `read_file`, `view_file` or `list_dir`), or an approval or denial
-notice on stderr. Check the reported tool if the run is incomplete. A triage task reads the report by path;
+recovered read-argument `TOOL_ERROR` on `read_file`, `view_file` or `list_dir` — missing path, directory
+path, relative path, or invalid line/byte range), or an approval or denial notice on stderr. Check the
+reported tool if the run is incomplete. A triage task reads the report by path;
 for a report outside the workspace, allow `read_file(/absolute/path/to/report.md)` for that file in the
 [CLI permissions](https://antigravity.google/docs/permissions).
 

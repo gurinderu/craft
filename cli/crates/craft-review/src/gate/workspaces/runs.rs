@@ -7,10 +7,10 @@
 use super::super::check::Cx;
 use super::super::clippy::Package;
 use super::super::devshell::Shell;
-use super::super::whole_rust::meta::{Member, members, root_of, same, virtual_root};
+use super::super::whole_rust::meta::{Member, NoList, members, root_of, same, virtual_root};
 
 /// Each root asked for and cargo's member list of it, or why there is none.
-pub(in crate::gate) type Listed = Vec<(String, Result<Vec<Member>, &'static str>)>;
+pub(in crate::gate) type Listed = Vec<(String, Result<Vec<Member>, NoList>)>;
 
 /// The workspace root of each of `own`, and the member list of each root `wanted` names, read once.
 pub(in crate::gate) fn lists(

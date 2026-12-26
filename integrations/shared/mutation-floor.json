@@ -1,5 +1,5 @@
 {
-  "break": 70,
+  "break": 75,
   "mutate": [
     "integrations/shared/**/*.mjs",
     "integrations/pi/pi-extension.mjs",
