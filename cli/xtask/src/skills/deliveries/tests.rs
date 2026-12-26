@@ -2,8 +2,8 @@ use std::path::Path;
 
 use super::super::refs::Refs;
 use super::named::{
-    bare_slugs, host_wrappers, linked_skills, named_in_agent, named_in_host_skill, named_in_string,
-    paths_in, should_scan_skill,
+    bare_slugs, host_wrappers, linked_skills, named_in_agent, named_in_host_skill, named_in_js,
+    named_in_string, paths_in, should_scan_skill, unescape_js_delims,
 };
 use super::{Marks, Named, mark_problems, named_problems, read_marks};
 
@@ -228,26 +228,36 @@ fn bare_slugs_catches_hyphenated_slash_lists_and_labeled_entries_without_prose_f
         ("(Nix: `nix-review`, nixos)", &["nix-review", "nixos"]),
         ("(Nix: nixos/`nix-review`)", &["nix-review", "nixos"]),
         ("(Nix: nixos, `nix-review`)", &["nix-review", "nixos"]),
+        ("Use `craft:nix-review`, nixos", &["nix-review", "nixos"]),
+        (
+            "Use `craft-review:nix-review`/nixos",
+            &["nix-review", "nixos"],
+        ),
+        (
+            "Use `craft-developer:nixos`/nix-review",
+            &["nix-review", "nixos"],
+        ),
         ("(Nix: 'nix-review', 'nixos')", &["nix-review", "nixos"]),
         ("(\"debugging\", \"specs\")", &["debugging", "specs"]),
         ("(Nix: nix-review, or nixos)", &["nix-review", "nixos"]),
         ("(Nix: nix-review or nixos)", &["nix-review", "nixos"]),
+        ("Nix: nix-review\nor\nnixos.", &["nix-review", "nixos"]),
         ("Use debugging and specs.", &["debugging", "specs"]),
+        ("Use debugging\nand\nspecs.", &["debugging", "specs"]),
+        ("Nix: nix-review and/or nixos", &["nix-review", "nixos"]),
+        ("Nix: nix-review, and/or nixos", &["nix-review", "nixos"]),
+        ("Nix: nix-review | nixos", &["nix-review", "nixos"]),
         ("(Nix: nix-review, and\nspecs.)", &["nix-review", "specs"]),
-        (r"`Use \`nix-review\`, nixos.`", &["nix-review", "nixos"]),
-        (r"`See \`Nix: nixos\``", &["nixos"]),
-        (r#""Nix: nixos\nNext line""#, &["nixos"]),
-        (r#""Nix: nixos\rNext""#, &["nixos"]),
-        (r#""fix_pointer = specs\t""#, &["specs"]),
-        (r#""see \"Nix: nixos\"""#, &["nixos"]),
-        (r"'see \'Nix: nixos\''", &["nixos"]),
         ("rust-testing/debugging", &["rust-testing", "debugging"]),
         ("(Nix: nixos;)", &["nixos"]),
         ("(Nix: nixos ;)", &["nixos"]),
         ("Nix: nixos \n", &["nixos"]),
         ("Nix: nixos.", &["nixos"]),
+        ("fix_pointer = nixos + one-line fix", &["nixos"]),
+        ("Nix: nixos | other", &["nixos"]),
         ("'Nix: nixos'", &["nixos"]),
         ("Nix: 'nixos'", &["nixos"]),
+        ("Nix: `nixos`", &["nixos"]),
         ("fix_pointer = \"specs\"", &["specs"]),
         ("\"fix_pointer\": \"nixos\"", &["nixos"]),
         ("{ Nix: \"nixos\" }", &["nixos"]),
@@ -263,6 +273,18 @@ fn bare_slugs_catches_hyphenated_slash_lists_and_labeled_entries_without_prose_f
     ] {
         assert_eq!(bare_slugs(input, &all), want, "{input}");
     }
+}
+
+#[test]
+fn bare_slugs_ignores_prose_extensions_quoted_prose_and_unpaired_or_duplicate_lists() {
+    let all = skills(&[
+        "debugging",
+        "nix-packaging",
+        "nix-review",
+        "nixos",
+        "rust-web",
+        "specs",
+    ]);
     for clean in [
         "prompts/lens-briefs/nix-packaging.md",
         "Nix: nixos.md",
@@ -272,9 +294,13 @@ fn bare_slugs_catches_hyphenated_slash_lists_and_labeled_entries_without_prose_f
         "debugging, debugging",
         "`cli/proofs/src/specs/mod.rs`, `src/debugging/mod.rs`",
         "`cargo test debugging`, specs",
-        r"Nix: nixos\z",
-        r"Nix: nixos\\n",
-        r"Nix: nixos\",
+        "'cli/proofs/src/specs/mod.rs', 'src/debugging/mod.rs'",
+        "\"cli/proofs/src/specs/mod.rs\", \"src/debugging/mod.rs\"",
+        "'debugging\", \"specs'",
+        "const msg = \"debugging, step by step\";",
+        "{ note: \"specs. See README.\" }",
+        "const help = \"debugging\nMore details\";",
+        "const raw = \"Nix: nixos\\nNext\";",
         "my-rust-web rust-web-extra rust_web rust-webs xrust-web",
         "NixOS/home-manager NixOS/HM option",
         "testing/debugging root-cause debugging task",
@@ -284,22 +310,74 @@ fn bare_slugs_catches_hyphenated_slash_lists_and_labeled_entries_without_prose_f
         "plain nixos mention",
         "debugging, ;",
     ] {
-        assert!(bare_slugs(clean, &all).is_empty(), "{clean}");
+        assert_eq!(bare_slugs(clean, &all), Vec::<String>::new(), "{clean}");
     }
 }
 
 #[test]
-fn named_in_agent_detects_bare_slugs_beside_paths_and_prefixes() {
-    let all = skills(&["nix-review", "nixos", "rust-ownership", "rust-web", "specs"]);
+fn js_delimiter_unescaping_applies_only_to_js_host_scripts_and_preserves_escaped_backslashes() {
+    assert_eq!(
+        unescape_js_delims(r#"a\nb\rc\td\"e\'f\`g\\nh\zi\"#),
+        "a\nb\rc\td\"e'f`g\\nh\\zi\\"
+    );
+    let all = skills(&["nix-review", "nixos", "specs"]);
+    // JS host scripts decode string/template delimiter escapes symmetrically with Rust literals:
+    for (input, want) in [
+        (
+            r"`Use \`nix-review\`, nixos.`",
+            &["nix-review", "nixos"][..],
+        ),
+        (r"`See \`Nix: nixos\``", &["nixos"]),
+        (r#""Nix: nixos\nNext line""#, &["nixos"]),
+        (r#""Nix: nixos\rNext""#, &["nixos"]),
+        (r#""fix_pointer = specs\t""#, &["specs"]),
+        (r#""see \"Nix: nixos\"""#, &["nixos"]),
+        (r"'see \'Nix: nixos\''", &["nixos"]),
+    ] {
+        assert_eq!(named_in_js(input, &all), want, "{input}");
+    }
+    // Decoded/raw Rust strings and Markdown must NOT be JS-unescaped a second time:
+    assert_eq!(
+        named_in_string(r"Nix: nixos\nNext", &all),
+        Vec::<String>::new()
+    );
+    // Relative `<skill>/SKILL.md` embeds (such as `skill_file!("nixos/SKILL.md")`) are caught,
+    // while non-skill `<other>/SKILL.md` paths are ignored:
+    assert_eq!(
+        named_in_string("other/SKILL.md and nixos/SKILL.md", &all),
+        ["nixos"]
+    );
+}
+
+#[test]
+fn named_in_agent_detects_bare_slugs_case_insensitive_prose_and_paths() {
+    let all = skills(&[
+        "debugging",
+        "nix-review",
+        "nixos",
+        "rust-ownership",
+        "rust-web",
+        "specs",
+    ]);
     assert_eq!(
         named_in_agent("See rust-ownership and Nix: nix-review, nixos.", &all),
         ["nix-review", "rust-ownership", "nixos"]
     );
     assert_eq!(named_in_agent("Nix: nixos.", &all), ["nixos"]);
-    // Single-word path and prefix forms (not matched by bare_slugs at all) pin paths_in and access:
-    let path_and_prefix = "Read skills/nixos/SKILL.md and craft:specs today.";
-    assert!(bare_slugs(path_and_prefix, &all).is_empty());
-    assert_eq!(named_in_agent(path_and_prefix, &all), ["nixos", "specs"]);
+    assert_eq!(
+        named_in_agent(
+            "Load the Debugging skill, see `Specs`, use Craft:nixos.",
+            &all
+        ),
+        ["debugging", "nixos", "specs"]
+    );
+    // Isolated single-word path and prefix forms (not matched by bare_slugs) pin paths_in & access:
+    let path_only = "Read skills/nixos/other.md today.";
+    let prefix_only = "Use craft:specs today.";
+    assert_eq!(bare_slugs(path_only, &all), Vec::<String>::new());
+    assert_eq!(bare_slugs(prefix_only, &all), Vec::<String>::new());
+    assert_eq!(named_in_agent(path_only, &all), ["nixos"]);
+    assert_eq!(named_in_agent(prefix_only, &all), ["specs"]);
 }
 
 #[test]

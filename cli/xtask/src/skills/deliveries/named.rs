@@ -68,16 +68,19 @@ const HOST: &str = "shipped host code";
 static PATH: LazyLock<Option<Regex>> =
     LazyLock::new(|| Regex::new(r"skills/([a-z][a-z0-9-]*)").ok());
 
+/// A relative `<skill>/SKILL.md` path (such as `skill_file!("nixos/SKILL.md")`).
+static SKILL_MD_PATH: LazyLock<Option<Regex>> =
+    LazyLock::new(|| Regex::new(r"(?:^|[^A-Za-z0-9_.-])([a-z][a-z0-9-]*)/SKILL\.md\b").ok());
+
 /// One token in a skill list: optionally wrapped in a matching pair of backticks, single quotes,
-/// or double quotes so separate backticked code spans cannot bridge across a comma.
-const LIST_TOKEN: &str =
-    r#"(?:`[A-Za-z0-9_.-]+`|'[A-Za-z0-9_.-]+'|"[A-Za-z0-9_.-]+"|[A-Za-z0-9_.-]+)"#;
+/// or double quotes so separate quoted/backticked spans cannot bridge across a comma.
+const LIST_TOKEN: &str = r#"(?:`(?:(?:craft|craft-review|craft-developer):)?[A-Za-z0-9_.-]+`|'(?:(?:craft|craft-review|craft-developer):)?[A-Za-z0-9_.-]+'|"(?:(?:craft|craft-review|craft-developer):)?[A-Za-z0-9_.-]+"|(?:(?:craft|craft-review|craft-developer):)?[A-Za-z0-9_.-]+)"#;
 
-/// Separator between tokens in a skill list: `/`, `,`, `, and`/`or`, or bare `and`/`or` (with
-/// optional horizontal spaces and line wraps).
-const LIST_SEP: &str = r"(?:[ \t]*/[ \t\r\n]*|[ \t]*,[ \t\r\n]*(?:(?:and|or)[ \t\r\n]+)?|[ \t\r\n]+(?:and|or)[ \t\r\n]+)";
+/// Separator between tokens in a skill list: `/`, `|`, `,`, `, and/or`/`and`/`or`, or bare
+/// `and/or`/`and`/`or` (with optional horizontal spaces and line wraps).
+const LIST_SEP: &str = r"(?:[ \t]*[/|][ \t\r\n]*|[ \t]*,[ \t\r\n]*(?:(?:and/or|and|or)[ \t\r\n]+)?|[ \t\r\n]+(?:and/or|and|or)[ \t\r\n]+)";
 
-/// A `/`, `,`, or `and`/`or`-separated skill list of two or more tokens.
+/// A `/`, `|`, `,`, or `and`/`or`-separated skill list of two or more tokens.
 static SKILL_LIST: LazyLock<Option<Regex>> =
     LazyLock::new(|| Regex::new(&format!(r"{LIST_TOKEN}(?:{LIST_SEP}{LIST_TOKEN})+")).ok());
 
@@ -121,7 +124,7 @@ pub fn all(scan: &Scan<'_>, marks: &Marks, report: &mut Report) -> Vec<Named> {
         Ok(found) => {
             for script in found {
                 let place = format!("{} ({HOST})", script.file);
-                out.extend(at(&place, named_in_string(&script.text, scan.skills)));
+                out.extend(at(&place, named_in_js(&script.text, scan.skills)));
             }
         }
         Err(e) => report.fail(HOST, [e]),
@@ -364,9 +367,9 @@ fn skip_hws_right(bytes: &[u8], pos: usize) -> usize {
         .map_or(bytes.len(), |off| pos + off)
 }
 
-/// Decodes common string/template-literal delimiter escapes (`\n`, `\r`, `\t`, `\"`, `\'`, `` \` ``)
-/// so raw JS/TS host scripts are scanned symmetrically with decoded Rust string literals.
-fn unescape_js_delims(text: &str) -> String {
+/// Decodes common JS/TS string and template-literal delimiter escapes (`\n`, `\r`, `\t`, `\"`,
+/// `\'`, `` \` ``) so raw JS/TS host scripts are scanned symmetrically with decoded Rust strings.
+pub(super) fn unescape_js_delims(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
     let mut chars = text.chars();
     while let Some(c) = chars.next() {
@@ -393,26 +396,48 @@ fn unescape_js_delims(text: &str) -> String {
 
 /// Whether `bytes[i..i + len]` sits as a single-slug entry in a labeled list (`Nix: nixos;`,
 /// `Nix: nixos.`, `Nix: 'nixos'`, `fix_pointer = "specs"`, `'Nix: nixos'`, `(Nix: nixos)`):
-/// preceded by `:` or `=` plus optional horizontal spaces and an optional opening quote, and
-/// followed by optional horizontal spaces then a closing delimiter.
+/// preceded by `:` or `=` plus optional horizontal spaces and an optional opening quote. When an
+/// opening quote sits between `:`/`=` and the slug, the matching closing quote must immediately
+/// follow the slug (ignoring horizontal spaces) so quoted prose strings like `"debugging, step"`
+/// are not falsely matched.
 fn is_labeled_entry(bytes: &[u8], i: usize, len: usize) -> bool {
     let mut j = skip_hws_left(bytes, i);
-    if j > 0 && matches!(bytes.get(j - 1), Some(b'\'' | b'"' | b'`')) {
+    let open_quote = (j > 0)
+        .then(|| bytes.get(j - 1).copied())
+        .flatten()
+        .filter(|b| matches!(b, b'\'' | b'"' | b'`'));
+    if open_quote.is_some() {
         j = skip_hws_left(bytes, j - 1);
     }
     let labeled = j > 0 && matches!(bytes.get(j - 1), Some(b':' | b'='));
     let k = skip_hws_right(bytes, i + len);
-    let end_delim = matches!(
-        bytes.get(k),
-        None | Some(b';' | b')' | b',' | b'.' | b'\'' | b'"' | b'`' | b']' | b'}' | b'\n' | b'\r')
-    );
+    let end_delim = match open_quote {
+        Some(q) => bytes.get(k) == Some(&q),
+        None => matches!(
+            bytes.get(k),
+            None | Some(
+                b';' | b')'
+                    | b','
+                    | b'.'
+                    | b'+'
+                    | b'|'
+                    | b'\''
+                    | b'"'
+                    | b'`'
+                    | b']'
+                    | b'}'
+                    | b'\n'
+                    | b'\r'
+            )
+        ),
+    };
     labeled && end_delim
 }
 
-/// Extracts maximal chains of tokens separated by `/`, `,`, or `and`/`or` (with optional
-/// whitespace/line-wraps and paired quotes/backticks), trimming sentence-ending `.` from each
-/// token while keeping file extensions like `.md` intact, and emits every known skill from any
-/// chain holding at least two distinct skills.
+/// Extracts maximal chains of tokens separated by `/`, `|`, `,`, or `and`/`or`/`and/or` (with
+/// optional whitespace/line-wraps, optional plugin prefixes, and paired quotes/backticks),
+/// trimming sentence-ending `.` from each token while keeping file extensions like `.md` intact,
+/// and emits every known skill from any chain holding at least two distinct skills.
 fn bare_skill_lists(text: &str, skills: &[String], out: &mut Vec<String>) {
     let (Some(list_re), Some(sep_re)) = (SKILL_LIST.as_ref(), SKILL_LIST_SEP.as_ref()) else {
         return;
@@ -423,6 +448,11 @@ fn bare_skill_lists(text: &str, skills: &[String], out: &mut Vec<String>) {
             let tok = part
                 .trim_matches(|c| matches!(c, '`' | '\'' | '"'))
                 .trim_end_matches('.');
+            let tok = tok
+                .strip_prefix("craft:")
+                .or_else(|| tok.strip_prefix("craft-review:"))
+                .or_else(|| tok.strip_prefix("craft-developer:"))
+                .unwrap_or(tok);
             if skills.iter().any(|s| s == tok) && !hits.contains(&tok) {
                 hits.push(tok);
             }
@@ -439,31 +469,44 @@ fn bare_skill_lists(text: &str, skills: &[String], out: &mut Vec<String>) {
 
 /// Bare lowercase skill slugs named outside paths/backticks/prefixes:
 /// - any hyphenated skill slug (`s.contains('-')`) on word boundaries (not followed by `.<alnum>`),
-/// - any skill slug in a `/`, `,`, or `and`/`or`-separated skill list with at least two distinct
-///   known skills,
+/// - any skill slug in a `/`, `|`, `,`, or `and`/`or`-separated skill list with at least two
+///   distinct known skills,
 /// - any single-word skill slug as a labeled list entry (`Nix: nixos;`, `Nix: 'nixos'`,
 ///   `fix_pointer = "specs"`).
 pub(super) fn bare_slugs(text: &str, skills: &[String]) -> Vec<String> {
-    let unescaped = unescape_js_delims(text);
-    let bytes = unescaped.as_bytes();
+    let bytes = text.as_bytes();
     let mut out = Vec::new();
     for s in skills {
         if s.contains('-') {
-            if unescaped
+            if text
                 .match_indices(s.as_str())
                 .any(|(i, _)| is_bare_token(bytes, i, s.len()))
             {
                 out.push(s.clone());
             }
-        } else if unescaped
+        } else if text
             .match_indices(s.as_str())
             .any(|(i, _)| is_bare_token(bytes, i, s.len()) && is_labeled_entry(bytes, i, s.len()))
         {
             out.push(s.clone());
         }
     }
-    bare_skill_lists(&unescaped, skills, &mut out);
+    bare_skill_lists(text, skills, &mut out);
     out
+}
+
+/// Relative `<skill>/SKILL.md` paths whose `<skill>` is in `skills` (such as
+/// `skill_file!("nixos/SKILL.md")`).
+fn skill_md_paths(text: &str, skills: &[String]) -> Vec<String> {
+    let Some(re) = SKILL_MD_PATH.as_ref() else {
+        return Vec::new();
+    };
+    re.captures_iter(text)
+        .filter_map(|c| {
+            let name = &c[1];
+            skills.iter().any(|s| s == name).then(|| name.to_owned())
+        })
+        .collect()
 }
 
 /// Whether `text` may name a skill in any form [`named_in_string`] reads: a path/backtick/prefix
@@ -472,29 +515,39 @@ pub(super) fn may_reference(text: &str, skills: &[String]) -> bool {
     access::may_name(text) || !bare_slugs(text, skills).is_empty()
 }
 
+/// [`may_reference`] for raw JS/TS source text whose string delimiter escapes have not been decoded.
+pub(super) fn may_reference_js(text: &str, skills: &[String]) -> bool {
+    let decoded = unescape_js_delims(text);
+    may_reference(&decoded, skills)
+}
+
 /// The skills a string names: each directory by path, each skill of `skills` its prose names in
 /// any case as the prompts read one ("the rust-review skill") or as [`access::named_skills`] reads
 /// an agent body (`craft:<name>`, a backticked `<name>`, its backticks escaped as a template
-/// literal writes them or not), and bare word-bounded skill slugs ([`bare_slugs`]); a word naming
-/// no skill ("the owning skill") is prose.
+/// literal writes them or not), relative `<skill>/SKILL.md` paths, and bare word-bounded skill
+/// slugs ([`bare_slugs`]); a word naming no skill ("the owning skill") is prose.
 pub fn named_in_string(text: &str, skills: &[String]) -> Vec<String> {
     // A JavaScript template literal writes a backtick escaped, which its string holds as a bare one.
     let lower = text.to_ascii_lowercase().replace("\\`", "`");
     let prose = mentioned(text).into_iter().filter(|n| skills.contains(n));
     joined(
         joined(
-            joined(paths_in(text), prose),
+            joined(joined(paths_in(text), skill_md_paths(text, skills)), prose),
             access::named_skills(&lower, skills),
         ),
         bare_slugs(text, skills),
     )
 }
 
-/// The skills an agent body names: by a path, as `access` reads a skill named in its prose, or as a
-/// bare skill slug ([`bare_slugs`]).
+/// [`named_in_string`] for raw JS/TS host script text whose string delimiter escapes are decoded
+/// once before scanning, matching the decoded Rust literals from [`binary::literals`].
+pub(super) fn named_in_js(text: &str, skills: &[String]) -> Vec<String> {
+    let decoded = unescape_js_delims(text);
+    named_in_string(&decoded, skills)
+}
+
+/// The skills an agent body names: by path, case-insensitive prose/prefix/backtick reference,
+/// relative `<skill>/SKILL.md` path, or bare skill slug.
 pub fn named_in_agent(src: &str, skills: &[String]) -> Vec<String> {
-    joined(
-        joined(paths_in(src), access::named_skills(src, skills)),
-        bare_slugs(src, skills),
-    )
+    named_in_string(src, skills)
 }
