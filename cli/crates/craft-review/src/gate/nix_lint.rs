@@ -148,7 +148,7 @@ fn seed_deadnix(cx: &Cx<'_>, acc: &mut Acc, v: &Value, findings: &mut Vec<ToolDi
     let Some(file) = v
         .get("file")
         .and_then(Value::as_str)
-        .and_then(|f| cx.changed(f))
+        .and_then(|f| cx.exact_changed(f))
     else {
         return;
     };

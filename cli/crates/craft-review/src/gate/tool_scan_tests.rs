@@ -372,3 +372,292 @@ fn gate_result_kept_round_trips_tool_scans_and_defaults_old_json_to_empty() {
     let old_back: Kept = serde_json::from_str(old).unwrap();
     assert!(old_back.gate.tracks[0].tool_scans.is_empty());
 }
+
+#[test]
+fn cx_changed_prefers_exact_over_suffix_and_normalizes_backslashes() {
+    use std::path::Path;
+
+    use super::check::{Cx, Over};
+    use super::lines::Lines;
+    use super::runner::Runner;
+
+    let tmp = tempfile::tempdir().unwrap();
+    let runner = Runner::new(Duration::from_secs(5), None, tmp.path().to_path_buf());
+    let lines = Lines::default();
+    let files = vec![
+        "a/default.nix".to_owned(),
+        "default.nix".to_owned(),
+        "apps/src/lib.rs".to_owned(),
+        "src/lib.rs".to_owned(),
+    ];
+    let cx = Cx {
+        runner: &runner,
+        top: Path::new("/repo/root"),
+        files: &files,
+        lines: &lines,
+        profile: "rust",
+        scope: None,
+        projects: None,
+        locked: false,
+        over: Over::Change,
+    };
+
+    for (input, expected) in [
+        ("default.nix", Some("default.nix")),
+        ("src/lib.rs", Some("src/lib.rs")),
+        (r"a\default.nix", Some("a/default.nix")),
+        (r".\src\lib.rs", Some("src/lib.rs")),
+        (r"src\lib.rs", Some("src/lib.rs")),
+        ("/repo/root/src/lib.rs", Some("src/lib.rs")),
+        ("/repo/root/./a/default.nix", Some("a/default.nix")),
+        ("/repo/root2/src/lib.rs", None),
+    ] {
+        assert_eq!(cx.exact_changed(input), expected, "exact {input}");
+        assert_eq!(cx.changed(input), expected, "changed {input}");
+    }
+
+    // When only nested files exist, `changed` still supports suffix fallback (for sub-workspace
+    // tools) while `exact_changed` never aliases a nested file.
+    let nested_only = vec!["a/default.nix".to_owned(), "apps/src/lib.rs".to_owned()];
+    let cx_nested = Cx {
+        files: &nested_only,
+        ..cx
+    };
+    for (input, suffix_expected) in [
+        ("default.nix", Some("a/default.nix")),
+        (r"src\lib.rs", Some("apps/src/lib.rs")),
+    ] {
+        assert_eq!(cx_nested.changed(input), suffix_expected, "suffix {input}");
+        assert_eq!(cx_nested.exact_changed(input), None, "exact {input}");
+    }
+}
+
+#[test]
+fn deadnix_exact_path_attribution_and_backslash_normalization_prevent_false_retirement() {
+    let dir = tempfile::tempdir().unwrap();
+    let d = dir.path();
+    std::fs::create_dir_all(d.join("a")).unwrap();
+    git(d, &["init", "-q", "-b", "main"]);
+    std::fs::write(d.join("a/default.nix"), "{ pkgs }: { x = 1; }\n").unwrap();
+    std::fs::write(d.join("default.nix"), "{ pkgs }: { x = 1; }\n").unwrap();
+    git(d, &["add", "."]);
+    git(d, &["commit", "-qm", "init"]);
+    std::fs::write(d.join("a/default.nix"), "{ pkgs }: { x = 2; }\n").unwrap();
+    std::fs::write(d.join("default.nix"), "{ pkgs }: { x = 2; }\n").unwrap();
+    git(d, &["add", "."]);
+    git(d, &["commit", "-qm", "edit both nix files"]);
+
+    // deadnix emits warning on "default.nix" and a backslash-separated warning on "a\default.nix".
+    let (tools, run_dir) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    tool(tools.path(), "nix", "exit 0");
+    tool(tools.path(), "statix", "exit 0");
+    tool(
+        tools.path(),
+        "deadnix",
+        r#"printf '%s\n%s\n' '{"file":"default.nix","results":[{"column":3,"line":1,"message":"Unused lambda pattern: root_pkgs"}]}' '{"file":"a\\default.nix","results":[{"column":3,"line":1,"message":"Unused lambda pattern: nested_pkgs"}]}'"#,
+    );
+    let (gate, _) = run(
+        d,
+        crate::git::Since::MergeBase("HEAD~1"),
+        &[Track::new(
+            "nix",
+            vec!["a/default.nix".into(), "default.nix".into()],
+        )],
+        &setup(tools.path(), Duration::from_secs(30)),
+        run_dir.path(),
+    );
+    let dn = gate.tracks[0]
+        .tool_scans
+        .iter()
+        .find(|s| s.tool == "deadnix")
+        .expect("deadnix scan");
+    assert_eq!(dn.files, vec!["a/default.nix", "default.nix"]);
+    assert_eq!(
+        dn.findings,
+        vec![
+            ToolDiag {
+                file: "default.nix".into(),
+                rule: String::new(),
+                title: "unused lambda pattern: root_pkgs".into(),
+            },
+            ToolDiag {
+                file: "a/default.nix".into(),
+                rule: String::new(),
+                title: "unused lambda pattern: nested_pkgs".into(),
+            },
+        ]
+    );
+
+    // Confirm end-to-end with `clear_unverified`: default.nix's live warning is NOT retired.
+    let profiles = crate::profile::Profile::all().unwrap();
+    let mut state: crate::state::RunState = serde_json::from_value(serde_json::json!({
+        "version": crate::state::STATE_VERSION,
+        "context": {
+            "repo": "/repo", "base": "origin/main", "spec": "",
+            "craftRoot": null, "craftVersion": null, "reReview": "fixes"
+        },
+        "diff": {"base": "origin/main", "mergeBase": "mb", "head": "h2", "dirty": false, "files": ["a/default.nix", "default.nix"], "stat": "", "log": ""},
+        "tracks": [], "light": false, "phase": "done", "tasks": [],
+        "rounds": {"round": 1, "pool": [], "yields": [], "expected": [], "returned": [], "failures": {}},
+        "findings": [], "settled": [], "notes": [], "notRun": []
+    }))
+    .unwrap();
+    state.chain.round = 2;
+    state.chain.prior = Some(crate::rereview::PriorRun {
+        dir: "/r1".into(),
+        round: 1,
+        head: "h1".into(),
+        ..crate::rereview::PriorRun::default()
+    });
+    state.chain.priors = vec![crate::rereview::PriorFinding {
+        row: crate::ledger::LedgerRow {
+            file: "default.nix".into(),
+            line: 1,
+            severity: "Low".into(),
+            tier: "unverified".into(),
+            disposition: "open".into(),
+            source: "deadnix".into(),
+            title: "Unused lambda pattern: root_pkgs".into(),
+            why: "dead binding".into(),
+            ..crate::ledger::LedgerRow::default()
+        },
+        fate: crate::rereview::Fate::Unverified,
+        located: false,
+        contradicts: None,
+    }];
+    state.gate = gate;
+    crate::rereview::clear_unverified(&mut state, &profiles, &crate::rereview::Tracked::default());
+    assert_eq!(
+        state.chain.priors[0].fate,
+        crate::rereview::Fate::Unverified
+    );
+}
+
+fn rust_repo_with_nested_app() -> tempfile::TempDir {
+    let repo = rust_repo();
+    std::fs::create_dir_all(repo.path().join("semgrep")).unwrap();
+    std::fs::create_dir_all(repo.path().join("apps/src")).unwrap();
+    std::fs::write(repo.path().join("apps/src/lib.rs"), "pub fn app() {}\n").unwrap();
+    git(repo.path(), &["add", "."]);
+    git(repo.path(), &["commit", "-qm", "add apps/src/lib.rs"]);
+    repo
+}
+
+#[test]
+fn semgrep_exact_paths_prevent_suffix_aliasing_for_scanned_and_findings() {
+    let repo = rust_repo_with_nested_app();
+
+    // 1. With ["apps/src/lib.rs", "src/lib.rs"], paths.scanned only includes ["src/lib.rs"]
+    // (apps/src/lib.rs ignored): apps/src/lib.rs MUST NOT appear in ToolScan.files.
+    let (tools, run_dir) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    tool(tools.path(), "cargo", "exit 0");
+    tool(
+        tools.path(),
+        "semgrep",
+        r#"printf '%s' '{"results":[],"errors":[],"paths":{"scanned":["src/lib.rs"]}}'"#,
+    );
+    let (gate, _) = run(
+        repo.path(),
+        crate::git::Since::MergeBase("HEAD~1"),
+        &rust_track(&["apps/src/lib.rs", "src/lib.rs"]),
+        &setup(tools.path(), Duration::from_secs(30)),
+        run_dir.path(),
+    );
+    let sg = gate.tracks[0]
+        .tool_scans
+        .iter()
+        .find(|s| s.tool == "semgrep")
+        .expect("semgrep scan");
+    assert_eq!(sg.files, vec!["src/lib.rs"]);
+
+    // 2. When paths.scanned is absent (exit 0) and a finding is reported on "src/lib.rs", the
+    // finding stays attributed to "src/lib.rs" (NOT "apps/src/lib.rs").
+    let (tools, run_dir) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    tool(tools.path(), "cargo", "exit 0");
+    tool(
+        tools.path(),
+        "semgrep",
+        r#"printf '%s' '{"results":[{"path":"src/lib.rs","check_id":"rust.no-unwrap","start":{"line":1},"extra":{"severity":"WARNING","message":"avoid unwrap"}}],"errors":[]}'"#,
+    );
+    let (gate, _) = run(
+        repo.path(),
+        crate::git::Since::MergeBase("HEAD~1"),
+        &rust_track(&["apps/src/lib.rs", "src/lib.rs"]),
+        &setup(tools.path(), Duration::from_secs(30)),
+        run_dir.path(),
+    );
+    let sg = gate.tracks[0]
+        .tool_scans
+        .iter()
+        .find(|s| s.tool == "semgrep")
+        .expect("semgrep scan");
+    assert_eq!(sg.files, vec!["apps/src/lib.rs", "src/lib.rs"]);
+    assert_eq!(
+        sg.findings,
+        vec![ToolDiag {
+            file: "src/lib.rs".into(),
+            rule: "rust.no-unwrap".into(),
+            title: "avoid unwrap".into(),
+        }]
+    );
+}
+
+#[test]
+fn semgrep_normalizes_backslash_paths_and_refuses_unmatched_suffix_alias() {
+    let repo = rust_repo_with_nested_app();
+
+    // 1. Backslash-separated semgrep paths normalize cleanly to `/`.
+    let (tools, run_dir) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    tool(tools.path(), "cargo", "exit 0");
+    tool(
+        tools.path(),
+        "semgrep",
+        r#"printf '%s' '{"results":[{"path":"src\\lib.rs","check_id":"rust.no-unwrap","start":{"line":1},"extra":{"severity":"WARNING","message":"avoid unwrap"}}],"errors":[],"paths":{"scanned":["src\\lib.rs"]}}'"#,
+    );
+    let (gate, _) = run(
+        repo.path(),
+        crate::git::Since::MergeBase("HEAD~1"),
+        &rust_track(&["apps/src/lib.rs", "src/lib.rs"]),
+        &setup(tools.path(), Duration::from_secs(30)),
+        run_dir.path(),
+    );
+    let sg = gate.tracks[0]
+        .tool_scans
+        .iter()
+        .find(|s| s.tool == "semgrep")
+        .expect("semgrep scan");
+    assert_eq!(sg.files, vec!["src/lib.rs"]);
+    assert_eq!(
+        sg.findings,
+        vec![ToolDiag {
+            file: "src/lib.rs".into(),
+            rule: "rust.no-unwrap".into(),
+            title: "avoid unwrap".into(),
+        }]
+    );
+
+    // 2. When only ["apps/src/lib.rs"] is in the track and semgrep reports scanned ["src/lib.rs"],
+    // exact resolution refuses to alias it onto "apps/src/lib.rs" (no ToolScan recorded).
+    let (tools, run_dir) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    tool(tools.path(), "cargo", "exit 0");
+    tool(
+        tools.path(),
+        "semgrep",
+        r#"printf '%s' '{"results":[],"errors":[],"paths":{"scanned":["src/lib.rs"]}}'"#,
+    );
+    let (gate, _) = run(
+        repo.path(),
+        crate::git::Since::MergeBase("HEAD~1"),
+        &rust_track(&["apps/src/lib.rs"]),
+        &setup(tools.path(), Duration::from_secs(30)),
+        run_dir.path(),
+    );
+    assert!(
+        !gate.tracks[0]
+            .tool_scans
+            .iter()
+            .any(|s| s.tool == "semgrep"),
+        "{:?}",
+        gate.tracks[0].tool_scans
+    );
+}

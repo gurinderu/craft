@@ -46,18 +46,39 @@ impl Cx<'_> {
         }
     }
 
-    /// The changed file a tool's path names: the same path, or one ending in it (a tool reporting
-    /// from a workspace below the top level), or the same absolute path; `None` for another file.
-    pub(super) fn changed(&self, path: &str) -> Option<&str> {
-        let top = self.top.display().to_string();
-        let rel = path
-            .strip_prefix(&top)
-            .map_or(path, |p| p.trim_start_matches('/'));
-        let rel = rel.strip_prefix("./").unwrap_or(rel);
+    /// Normalizes a tool-reported path to a `/`-separated repo-relative string: replaces `\` with
+    /// `/`, strips `self.top` when absolute, and strips a leading `./`.
+    fn normalize_rel(&self, path: &str) -> String {
+        let top = self.top.display().to_string().replace('\\', "/");
+        let top = top.trim_end_matches('/');
+        let norm = path.replace('\\', "/");
+        let rel = norm
+            .strip_prefix(top)
+            .and_then(|rest| rest.strip_prefix('/'))
+            .unwrap_or(&norm);
+        rel.strip_prefix("./").unwrap_or(rel).to_owned()
+    }
+
+    /// The changed file at the exact repo-relative (or absolute under `self.top`) `path`,
+    /// normalized to `/` separators; `None` for any other file.
+    pub(super) fn exact_changed(&self, path: &str) -> Option<&str> {
+        let rel = self.normalize_rel(path);
         self.files
             .iter()
-            .find(|f| *f == rel || f.ends_with(&format!("/{rel}")))
+            .find(|f| f.as_str() == rel)
             .map(String::as_str)
+    }
+
+    /// The changed file a tool's path names: exact match first, then one ending in `/{rel}` (a
+    /// tool reporting from a workspace below the top level); `None` for another file.
+    pub(super) fn changed(&self, path: &str) -> Option<&str> {
+        self.exact_changed(path).or_else(|| {
+            let rel = self.normalize_rel(path);
+            self.files
+                .iter()
+                .find(|f| f.ends_with(&format!("/{rel}")))
+                .map(String::as_str)
+        })
     }
 
     /// The changed file at the absolute `path`, `None` for another file.

@@ -74,7 +74,7 @@ pub(super) fn semgrep(cx: &Cx<'_>, acc: &mut Acc) {
             s(r.get("check_id")),
             s(extra.and_then(|e| e.get("message"))),
         );
-        if let Some(file) = cx.changed(&path) {
+        if let Some(file) = cx.exact_changed(&path) {
             acc.seed(
                 cx,
                 &Seed {
@@ -101,7 +101,7 @@ fn record_scan(cx: &Cx<'_>, acc: &mut Acc, v: &Value, files: &[&str], ok: bool, 
         Some(paths) => {
             let mut out = Vec::new();
             for p in paths {
-                if let Some(file) = p.as_str().and_then(|s| cx.changed(s))
+                if let Some(file) = p.as_str().and_then(|s| cx.exact_changed(s))
                     && files.contains(&file)
                     && !out.iter().any(|f| f == file)
                 {
@@ -125,7 +125,7 @@ fn record_scan(cx: &Cx<'_>, acc: &mut Acc, v: &Value, files: &[&str], ok: bool, 
             .and_then(|e| e.get("message"))
             .and_then(Value::as_str)
             .unwrap_or("");
-        if let Some(file) = cx.changed(path)
+        if let Some(file) = cx.exact_changed(path)
             && scanned.iter().any(|f| f == file)
         {
             let diag = ToolDiag {

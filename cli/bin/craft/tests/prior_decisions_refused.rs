@@ -291,3 +291,95 @@ fn audit_and_triage_cli_refuse_malformed_prior_decisions_with_exit_2() {
         assert!(!run.exists(), "{name}: no run created");
     }
 }
+
+fn craft_cmd_stdin(tmp: &Path, code: &Path, run: &Path, args: &[&str], body: &str) -> Output {
+    use std::io::Write;
+    let mut child = Command::new(env!("CARGO_BIN_EXE_craft"))
+        .args(args)
+        .arg("--cwd")
+        .arg(code)
+        .arg("--run-dir")
+        .arg(run)
+        .env("HOME", tmp)
+        .env("CRAFT_CODE_GRAPH", "")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    child
+        .stdin
+        .take()
+        .unwrap()
+        .write_all(body.as_bytes())
+        .unwrap();
+    child.wait_with_output().unwrap()
+}
+
+#[test]
+fn review_run_and_start_refuse_malformed_stdin_prior_decisions_without_hanging() {
+    let tmp = tempfile::tempdir().unwrap();
+    let code = repo(tmp.path());
+    let run_args = [
+        "review",
+        "run",
+        "--backend",
+        "codex",
+        "--no-gate",
+        "--host-bin",
+        "/nonexistent/codex",
+        "--prior-decisions",
+        "-",
+    ];
+    let start_args = [
+        "review",
+        "start",
+        "--no-recall",
+        "--no-gate",
+        "--depth",
+        "light",
+        "--prior-decisions",
+        "-",
+    ];
+
+    for (name, args, body, expected, on_stdout) in [
+        (
+            "run-non-array",
+            &run_args[..],
+            r#"{"kind":"decision"}"#,
+            "must be a JSON array",
+            true,
+        ),
+        (
+            "run-bad-json",
+            &run_args[..],
+            "{bad-json",
+            "--prior-decisions could not be read",
+            true,
+        ),
+        (
+            "start-non-array",
+            &start_args[..],
+            r#"{"kind":"decision"}"#,
+            "must be a JSON array",
+            false,
+        ),
+        (
+            "start-bad-json",
+            &start_args[..],
+            "{bad-json",
+            "--prior-decisions could not be read",
+            false,
+        ),
+    ] {
+        let run = tmp.path().join(name);
+        let out = craft_cmd_stdin(tmp.path(), &code, &run, args, body);
+        let text = String::from_utf8_lossy(if on_stdout { &out.stdout } else { &out.stderr });
+        assert_eq!(out.status.code(), Some(2), "{name}: {text}");
+        assert!(text.contains(expected), "{name}: {text}");
+        if on_stdout {
+            assert!(text.contains("Nothing ran."), "{name}: {text}");
+        }
+        assert!(!run.exists(), "{name}: no run created");
+    }
+}
