@@ -78,6 +78,11 @@ fn names_kept_harm(f: &Value) -> bool {
         .any(|l| HarmLevel::parse(l).is_some_and(HarmLevel::is_never_held))
 }
 
+/// Whether `f` is exempt from [`hold`] (either a missing test or naming a security/data-loss harm).
+pub fn exempt_from_hold(f: &Value) -> bool {
+    names_kept_harm(f) || is_missing(f)
+}
+
 /// `f` held at Low, with a note saying why, when it carries the mark, sits above Low, names no
 /// security or data-loss harm and is not a missing test, nor merged from one; else unchanged.
 pub(crate) fn hold(f: &Value) -> Value {

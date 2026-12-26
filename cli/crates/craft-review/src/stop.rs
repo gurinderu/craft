@@ -223,6 +223,7 @@ pub(crate) fn step(dir: &Path, run: &RunState) -> Result<Value, Error> {
         resume(dir, run)
     );
     let mut shown = run.clone();
+    crate::rereview::restore_cleared(&mut shown.chain);
     shown.not_run.push(line.clone());
     crate::verify::stood(&mut shown);
     // The branch's next round builds on this one, not on an older round (realm @nick/craft, node

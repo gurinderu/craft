@@ -94,3 +94,24 @@ fn a_light_pass_s_skipped_note_names_the_weak_assertion_it_still_verifies() {
         "{note}"
     );
 }
+
+#[test]
+fn settle_run_stamps_routed_skip_on_skipped_lows() {
+    let mut run: crate::state::RunState = serde_json::from_value(json!({
+        "version": crate::state::STATE_VERSION,
+        "context": {"repo": "/r", "base": "origin/main", "spec": "", "craftRoot": null, "craftVersion": null},
+        "diff": {"base": "origin/main", "mergeBase": "m", "head": "h", "dirty": false, "files": [], "stat": "", "log": ""},
+        "tracks": [], "light": true, "phase": "verify", "tasks": [],
+        "rounds": {"round": 1, "pool": [], "yields": [], "expected": [], "returned": [], "failures": {}},
+        "findings": [json!({
+            "file": "src/lib.rs", "line": 1, "ruleId": "SAF-001", "title": "unsafe invariant",
+            "severity": "Low", "source": "errors", "why": "unchecked"
+        })],
+        "settled": [], "notes": [], "notRun": []
+    }))
+    .unwrap();
+    super::settle_run(&mut run);
+    assert_eq!(run.settled.len(), 1);
+    assert_eq!(run.settled[0][super::ROUTED_SKIP], json!(true));
+    assert_eq!(run.settled[0]["tier"], json!("unverified"));
+}
