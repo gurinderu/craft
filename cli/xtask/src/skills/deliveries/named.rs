@@ -68,6 +68,15 @@ const HOST: &str = "shipped host code";
 static PATH: LazyLock<Option<Regex>> =
     LazyLock::new(|| Regex::new(r"skills/([a-z][a-z0-9-]*)").ok());
 
+/// A `/`- or `,`-separated skill list: tokens (optionally backticked) joined by `/` or `,` with
+/// optional whitespace (including a line wrap) and an optional `and`/`or` conjunction after `,`.
+static SKILL_LIST: LazyLock<Option<Regex>> = LazyLock::new(|| {
+    Regex::new(
+        r"`?[A-Za-z0-9_.-]+`?(?:(?:[ \t]*/[ \t\r\n]*|[ \t]*,[ \t\r\n]*(?:(?:and|or)[ \t\r\n]+)?)[`]?[A-Za-z0-9_.-]+`?)+",
+    )
+    .ok()
+});
+
 /// One place naming one skill.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Named {
@@ -335,59 +344,48 @@ fn is_bare_token(bytes: &[u8], i: usize, len: usize) -> bool {
 }
 
 /// Whether `bytes[i..i + len]` sits as a single-slug entry in a labeled list (`Nix: nixos;`,
-/// `Nix: nixos.`, `fix_pointer = nixos`, `(Nix: nixos)`): preceded by `:` or `=` plus optional
-/// horizontal spaces, and followed by `;`, `)`, `,`, `.`, a line break, or end of text.
+/// `Nix: nixos.`, `'Nix: nixos'`, `fix_pointer = nixos`, `(Nix: nixos)`): preceded by `:` or `=`
+/// plus optional horizontal spaces, and followed by optional horizontal spaces then a closing
+/// delimiter (`;`, `)`, `,`, `.`, `'`, `"`, `` ` ``, `]`, `}`, a line break, or end of text).
 fn is_labeled_entry(bytes: &[u8], i: usize, len: usize) -> bool {
     let mut j = i;
     while j > 0 && matches!(bytes.get(j - 1), Some(b' ' | b'\t')) {
         j -= 1;
     }
     let labeled = j > 0 && matches!(bytes.get(j - 1), Some(b':' | b'='));
+    let mut k = i + len;
+    while matches!(bytes.get(k), Some(b' ' | b'\t')) {
+        k += 1;
+    }
     let end_delim = matches!(
-        bytes.get(i + len),
-        None | Some(b';' | b')' | b',' | b'.' | b'\n' | b'\r')
+        bytes.get(k),
+        None | Some(b';' | b')' | b',' | b'.' | b'\'' | b'"' | b'`' | b']' | b'}' | b'\n' | b'\r')
     );
     labeled && end_delim
 }
 
-/// Extracts maximal chains of tokens separated by `/` or `,` (with optional horizontal spaces
-/// around the separator), trimming sentence-ending `.` from each token while keeping file
-/// extensions like `.md` intact, and emits every known skill from any chain holding at least two.
+/// Extracts maximal chains of tokens separated by `/` or `,` (with optional whitespace/line-wraps,
+/// surrounding backticks, and `and`/`or` conjunctions), trimming sentence-ending `.` from each
+/// token while keeping file extensions like `.md` intact, and emits every known skill from any
+/// chain holding at least two distinct skills.
 fn bare_skill_lists(text: &str, skills: &[String], out: &mut Vec<String>) {
-    let bytes = text.as_bytes();
-    let is_tok = |b: &u8| b.is_ascii_alphanumeric() || matches!(*b, b'-' | b'_' | b'.');
-    let mut i = 0;
-    while let Some(b) = bytes.get(i) {
-        if !is_tok(b) {
-            i += 1;
-            continue;
-        }
+    let Some(re) = SKILL_LIST.as_ref() else {
+        return;
+    };
+    let is_ws = |c: char| matches!(c, ' ' | '\t' | '\r' | '\n');
+    for m in re.find_iter(text) {
         let mut hits: Vec<&str> = Vec::new();
-        loop {
-            let start = i;
-            while bytes.get(i).is_some_and(is_tok) {
-                i += 1;
-            }
-            if let Some(tok) = text.get(start..i).map(|t| t.trim_end_matches('.'))
-                && skills.iter().any(|s| s == tok)
-            {
+        for raw in m.as_str().split(['/', ',']) {
+            let part = raw.trim_matches(is_ws);
+            let part = part
+                .strip_prefix("and")
+                .or_else(|| part.strip_prefix("or"))
+                .filter(|rest| rest.starts_with(is_ws))
+                .map_or(part, |rest| rest.trim_start_matches(is_ws));
+            let tok = part.trim_matches('`').trim_end_matches('.');
+            if skills.iter().any(|s| s == tok) && !hits.contains(&tok) {
                 hits.push(tok);
             }
-            let mut j = i;
-            while matches!(bytes.get(j), Some(b' ' | b'\t')) {
-                j += 1;
-            }
-            if !matches!(bytes.get(j), Some(b'/' | b',')) {
-                break;
-            }
-            j += 1;
-            while matches!(bytes.get(j), Some(b' ' | b'\t')) {
-                j += 1;
-            }
-            if !bytes.get(j).is_some_and(is_tok) {
-                break;
-            }
-            i = j;
         }
         if hits.len() >= 2 {
             for h in hits {

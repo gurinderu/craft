@@ -293,15 +293,16 @@ fn a_host_root_that_is_gone_or_holds_no_script_is_a_misconfiguration_not_a_pass(
 fn escaped_and_multiline_binary_strings_naming_developer_skills_are_refused() {
     let root = copy_of(&SHIPPED);
     let p = root.path();
-    // Separate file with no bare `skill`, backtick, or `craft:` in raw source so a raw-source
-    // pre-filter would miss it.
+    // Separate file whose raw source triggers neither `may_name` nor `bare_slugs`, so any
+    // raw-source pre-filter before parsing and unescaping misses it.
     let escaped_only = "cli/crates/craft-review/src/escaped_only_planted.rs";
-    let escaped_src = concat!(
-        "pub const B: &str = \"see \\x60specs\\x60\";\n",
-        "pub const C: &str = \"see \\u{00_60}rust-web\\u{00_60}\";\n",
-    );
+    let escaped_src = "pub const B: &str = \"see \\x60specs\\x60\";\n";
     assert!(!crate::skills::access::may_name(escaped_src));
     put(p, escaped_only, escaped_src);
+    let unicode_file = "cli/crates/craft-review/src/unicode_planted.rs";
+    let unicode_src = "pub const C: &str = \"see \\u{00_60}rust-web\\u{00_60}\";\n";
+    assert!(!crate::skills::access::may_name(unicode_src));
+    put(p, unicode_file, unicode_src);
     let multiline_raw = "cli/crates/craft-review/src/multiline_raw_planted.rs";
     put(
         p,
@@ -316,9 +317,6 @@ fn escaped_and_multiline_binary_strings_naming_developer_skills_are_refused() {
         problems(p),
         [
             format!(
-                "FAIL  {escaped_only} (the binary's non-test code) :: names the skill `rust-web`, {tail}"
-            ),
-            format!(
                 "FAIL  {escaped_only} (the binary's non-test code) :: names the skill `specs`, {tail}"
             ),
             format!(
@@ -326,6 +324,9 @@ fn escaped_and_multiline_binary_strings_naming_developer_skills_are_refused() {
             ),
             format!(
                 "FAIL  {multiline_raw} (the binary's non-test code) :: names the skill `rust-ml`, {tail}"
+            ),
+            format!(
+                "FAIL  {unicode_file} (the binary's non-test code) :: names the skill `rust-web`, {tail}"
             ),
         ]
     );
@@ -430,23 +431,28 @@ fn bare_developer_slugs_in_prompts_and_relative_cross_skill_links_and_nested_com
 {
     let root = copy_of(&SHIPPED);
     let p = root.path();
-    // Bare hyphenated slug, slash/comma lists (including sentence-ending `.` and spaces), and
-    // labeled single-word slugs in a prompt:
+    // Bare hyphenated slug, slash/comma lists (including sentence-ending `.`, line-wrap,
+    // backtick+bare mix, `or` conjunction), and a labeled single-word slug in a prompt:
     append(
         p,
         "content/prompts/triage-validate.md",
-        "\nUse rust-ownership, nix-review/nixos., debugging/specs., and Nix: nix-packaging / nix-flakes; Nix: nix-dev-env.\n",
+        "\nUse rust-ownership, `nix-review`, or\nnixos., Nix: nix-packaging / nix-flakes; Nix: nix-dev-env; Extra: debugging; Fix: specs.\n",
     );
-    // Bare developer slugs in binary non-test code, shipped host scripts, and shipped agent bodies
-    // (none containing `skill`, backticks, or `<plugin>:`):
+    // Bare developer slugs in binary non-test code, shipped host scripts (including quoted
+    // unpunctuated labeled single-word entries), and shipped agent bodies (none containing
+    // `skill`, backticks, or `<plugin>:`):
     let binary_bare = "cli/crates/craft-review/src/bare_slug_planted.rs";
     let binary_src =
         "pub const A: &str = \"rust-fintech\";\npub const B: &str = \"Nix: nixos.\";\n";
     assert!(!crate::skills::access::may_name(binary_src));
     put(p, binary_bare, binary_src);
     let host_bare = "integrations/pi/bare_slug_planted.mjs";
-    let host_src =
-        "export const A = 'codebase-onboarding';\nexport const B = 'nix-review, specs.';\n";
+    let host_src = concat!(
+        "export const A = 'codebase-onboarding';\n",
+        "export const B = 'nix-review, specs.';\n",
+        "export const C = 'Nix: nixos';\n",
+        "export const D = \"fix_pointer = debugging\";\n",
+    );
     assert!(!crate::skills::access::may_name(host_src));
     put(p, host_bare, host_src);
     append(
@@ -510,6 +516,8 @@ fn bare_developer_slugs_in_prompts_and_relative_cross_skill_links_and_nested_com
             format!(
                 "FAIL  {host_bare} (shipped host code) :: names the skill `codebase-onboarding`, {tail}"
             ),
+            format!("FAIL  {host_bare} (shipped host code) :: names the skill `debugging`, {tail}"),
+            format!("FAIL  {host_bare} (shipped host code) :: names the skill `nixos`, {tail}"),
             format!("FAIL  {host_bare} (shipped host code) :: names the skill `specs`, {tail}"),
             format!("FAIL  skills/nix-review/SKILL.md :: names the skill `rust-web`, {tail}"),
             format!("FAIL  skills/nix-review/sub/guide.md :: names the skill `nixos`, {tail}"),

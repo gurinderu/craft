@@ -221,19 +221,38 @@ fn bare_slugs_catches_hyphenated_slash_lists_and_labeled_entries_without_prose_f
         ("Nix: nix-review / nixos;", &["nix-review", "nixos"]),
         ("Nix: nix-review, nixos.", &["nix-review", "nixos"]),
         ("Nix: nix-review,\tnixos;", &["nix-review", "nixos"]),
+        ("(Nix: nix-review,\nnixos)", &["nix-review", "nixos"]),
+        ("(Nix: nix-review/\nnixos)", &["nix-review", "nixos"]),
+        ("Use debugging,\nspecs.", &["debugging", "specs"]),
+        ("(Nix: `nix-review`/nixos)", &["nix-review", "nixos"]),
+        ("(Nix: `nix-review`, nixos)", &["nix-review", "nixos"]),
+        ("(Nix: nix-review, or nixos)", &["nix-review", "nixos"]),
+        ("(Nix: nix-review, and\nspecs.)", &["nix-review", "specs"]),
         ("rust-testing/debugging", &["rust-testing", "debugging"]),
         ("(Nix: nixos;)", &["nixos"]),
+        ("(Nix: nixos ;)", &["nixos"]),
+        ("Nix: nixos \n", &["nixos"]),
         ("Nix: nixos.", &["nixos"]),
+        ("'Nix: nixos'", &["nixos"]),
+        ("\"fix_pointer = specs\"", &["specs"]),
+        ("`Nix: nixos`", &["nixos"]),
+        ("[Nix: nixos]", &["nixos"]),
+        ("{Nix: nixos}", &["nixos"]),
         ("Nix:\tnixos)", &["nixos"]),
         ("fix_pointer = nixos", &["nixos"]),
         ("fix_pointer = specs.", &["specs"]),
         ("fix_pointer = specs,\n", &["specs"]),
+        ("nix-review/nixos.md", &["nix-review"]),
     ] {
         assert_eq!(bare_slugs(input, &all), want, "{input}");
     }
     for clean in [
         "prompts/lens-briefs/nix-packaging.md",
         "Nix: nixos.md",
+        "debugging/specs.md",
+        "debugging, specs.rs",
+        "foo/specs/bar/specs",
+        "debugging, debugging",
         "my-rust-web rust-web-extra rust_web rust-webs xrust-web",
         "NixOS/home-manager NixOS/HM option",
         "testing/debugging root-cause debugging task",
@@ -249,12 +268,17 @@ fn bare_slugs_catches_hyphenated_slash_lists_and_labeled_entries_without_prose_f
 
 #[test]
 fn named_in_agent_detects_bare_slugs_beside_paths_and_prefixes() {
-    let all = skills(&["nix-review", "nixos", "rust-ownership", "rust-web"]);
+    let all = skills(&["nix-review", "nixos", "rust-ownership", "rust-web", "specs"]);
     assert_eq!(
         named_in_agent("See rust-ownership and Nix: nix-review, nixos.", &all),
         ["nix-review", "rust-ownership", "nixos"]
     );
     assert_eq!(named_in_agent("Nix: nixos.", &all), ["nixos"]);
+    // Single-word path and prefix forms (not matched by bare_slugs alone) pin paths_in and access:
+    assert_eq!(
+        named_in_agent("Read skills/nixos/SKILL.md and craft:specs.", &all),
+        ["nixos", "specs"]
+    );
 }
 
 #[test]

@@ -208,22 +208,32 @@ fn unescape_preserves_malformed_escapes_without_panicking() {
 fn escaped_multiline_and_raw_strings_are_decoded_and_non_matching_literals_ignored() {
     let d = dir();
     let p = d.path();
-    // Separate file with ZERO bare `skill`, backtick, or `craft:` in raw source so a raw-source
-    // `may_name` pre-filter would skip it entirely.
+    let skills = test_skills();
+    // Separate file whose raw source fails the active `may_reference` filter (no `skill`, backtick,
+    // `<plugin>:`, or bare slug in raw source) so reintroducing a raw-source pre-filter fails it.
     let escaped_only = concat!(
         "pub const HEX: &str = \"see \\x60specs\\x60\";\n",
-        "pub const UNI: &str = \"see \\u{60}rust-web\\u{00_60}\";\n",
         "pub const BYTES: &[u8] = b\"\\x80\\x60rust-ml\\x60\";\n",
-        "pub const CSTR: &core::ffi::CStr = c\"\\xFF\\u{00_60}rust-cli\\u{00_60}\";\n",
-        "pub const BARE: &str = \"rust-ownership\";\n",
-        "pub const LABELED: &str = \"Nix: nixos.\";\n",
         "pub const PLAIN: &str = \"nothing interesting here\";\n",
     );
     assert!(
-        !crate::skills::access::may_name(escaped_only),
-        "fixture must not trigger raw-source may_name"
+        !super::super::named::may_reference(escaped_only, &skills),
+        "fixture must not trigger raw-source may_reference"
     );
     put(p, "cli/bin/craft/src/escaped_only.rs", escaped_only);
+    // Separate file with Unicode underscore escapes and bare slugs (no bare `skill`, backtick, or
+    // `<plugin>:` in raw source).
+    let bare_and_unicode = concat!(
+        "pub const UNI: &str = \"see \\u{60}rust-web\\u{00_60}\";\n",
+        "pub const CSTR: &core::ffi::CStr = c\"\\xFF\\u{00_60}rust-cli\\u{00_60}\";\n",
+        "pub const BARE: &str = \"rust-ownership\";\n",
+        "pub const LABELED: &str = \"Nix: nixos.\";\n",
+    );
+    assert!(
+        !crate::skills::access::may_name(bare_and_unicode),
+        "fixture must not trigger raw-source may_name"
+    );
+    put(p, "cli/bin/craft/src/bare_and_unicode.rs", bare_and_unicode);
     put(
         p,
         "cli/bin/craft/src/main.rs",
@@ -247,28 +257,28 @@ fn escaped_multiline_and_raw_strings_are_decoded_and_non_matching_literals_ignor
         texts(p),
         [
             (
+                "cli/bin/craft/src/bare_and_unicode.rs".to_owned(),
+                "see `rust-web`".to_owned()
+            ),
+            (
+                "cli/bin/craft/src/bare_and_unicode.rs".to_owned(),
+                "\u{FFFD}`rust-cli`".to_owned()
+            ),
+            (
+                "cli/bin/craft/src/bare_and_unicode.rs".to_owned(),
+                "rust-ownership".to_owned()
+            ),
+            (
+                "cli/bin/craft/src/bare_and_unicode.rs".to_owned(),
+                "Nix: nixos.".to_owned()
+            ),
+            (
                 "cli/bin/craft/src/escaped_only.rs".to_owned(),
                 "see `specs`".to_owned()
             ),
             (
                 "cli/bin/craft/src/escaped_only.rs".to_owned(),
-                "see `rust-web`".to_owned()
-            ),
-            (
-                "cli/bin/craft/src/escaped_only.rs".to_owned(),
                 "\u{FFFD}`rust-ml`".to_owned()
-            ),
-            (
-                "cli/bin/craft/src/escaped_only.rs".to_owned(),
-                "\u{FFFD}`rust-cli`".to_owned()
-            ),
-            (
-                "cli/bin/craft/src/escaped_only.rs".to_owned(),
-                "rust-ownership".to_owned()
-            ),
-            (
-                "cli/bin/craft/src/escaped_only.rs".to_owned(),
-                "Nix: nixos.".to_owned()
             ),
             (
                 "cli/bin/craft/src/main.rs".to_owned(),
