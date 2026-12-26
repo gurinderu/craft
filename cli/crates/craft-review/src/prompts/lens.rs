@@ -569,6 +569,7 @@ pub(super) fn negative_space_vars(
         ("brief", lens.brief_text()?),
         ("navUse", nav_use),
         ("base", base_label(ctx)?),
+        ("reReview", re_review(ctx)?),
         ("intent", intent_line(&plan.intent)),
         ("spec", spec),
         ("range", range(ctx)),
@@ -586,4 +587,66 @@ pub(super) fn negative_space_vars(
         ),
         ("ruleCatalogRef", rule_catalog_ref),
     ]))
+}
+
+#[cfg(test)]
+mod negative_space_rereview_tests {
+    use super::*;
+
+    #[test]
+    fn negative_space_prompt_renders_re_review_framing_by_scope() {
+        let profile = Profile::load("rust").unwrap();
+        let plan = Plan {
+            size_bucket: "small".into(),
+            lenses: vec!["negative-space".into()],
+            max_rounds: 1,
+            verify_votes: 1,
+            is_library: false,
+            security_sensitive: false,
+            intent: String::new(),
+            spec: String::new(),
+            churn: Vec::new(),
+            repo_rules: Vec::new(),
+            surface_dropped: Vec::new(),
+            light_skipped: Vec::new(),
+            metrics_dropped: Vec::new(),
+            signal_skipped: Vec::new(),
+            data_skipped: Vec::new(),
+            data_files: Vec::new(),
+            profile_off: Vec::new(),
+            allowed: None,
+        };
+        let input = LensIn {
+            profile: &profile,
+            lens: "negative-space",
+            plan: &plan,
+            pathspec: "src/",
+            prior: "none yet",
+        };
+
+        let first = lens_prompt(&PromptContext::fixture("/r", "origin/main"), &input).unwrap();
+        assert!(!first.contains("RE-REVIEW"), "{first}");
+
+        let fixes_ctx = PromptContext {
+            re_review: ReScope::Fixes,
+            ..PromptContext::fixture("/r", "abc123")
+        };
+        let fixes = lens_prompt(&fixes_ctx, &input).unwrap();
+        assert!(
+            fixes.contains("RE-REVIEW: you are reviewing ONLY the fix commits since the prior round (base abc123)"),
+            "{fixes}"
+        );
+
+        let rescan_ctx = PromptContext {
+            re_review: ReScope::Rescan,
+            ..PromptContext::fixture("/r", "origin/main")
+        };
+        let rescan = lens_prompt(&rescan_ctx, &input).unwrap();
+        assert!(
+            rescan.contains(
+                "RE-REVIEW (full re-scan): review the WHOLE diff (base origin/main...HEAD)"
+            ),
+            "{rescan}"
+        );
+    }
 }

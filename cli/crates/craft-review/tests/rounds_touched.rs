@@ -90,7 +90,10 @@ fn an_untouched_finding_is_carried_as_it_is() {
         json!([{"file": "src/lib.rs", "line": 1, "title": "X: f returns 1"}])
     );
     let (r1, link) = (link_of(&runs.path().join("r1")), link_of(&r2));
-    assert_eq!(row(&link, "X: f returns 1"), row(&r1, "X: f returns 1"));
+    let mut expected = row(&r1, "X: f returns 1").clone();
+    assert_eq!(expected["roundsOpen"], json!(1));
+    expected["roundsOpen"] = json!(2);
+    assert_eq!(row(&link, "X: f returns 1"), &expected);
     assert_contains_all(
         &report(&done),
         &[

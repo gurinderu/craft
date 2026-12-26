@@ -610,3 +610,85 @@ fn carry_check_uses_prior_read_from_instead_of_head() {
         out[0].prompt
     );
 }
+
+#[test]
+fn carry_increments_rounds_open_only_for_open_fates_and_incomplete_or_unchanged_never_increment() {
+    let with_rounds = |title: &str, rounds: u32, fate: Fate, tier: &str, disp: &str| PriorFinding {
+        row: LedgerRow {
+            rounds_open: rounds,
+            ..row(title, title, disp, tier)
+        },
+        fate,
+        located: false,
+        contradicts: None,
+    };
+
+    let mut c = chained(Vec::new());
+    c.priors = vec![
+        with_rounds("legacy-open", 0, Fate::StillOpen, "confirmed", "deferred"),
+        with_rounds("r1-pending", 1, Fate::Pending, "confirmed", "open"),
+        with_rounds("r2-regressed", 2, Fate::Regressed, "confirmed", "open"),
+        with_rounds("max-open", u32::MAX, Fate::StillOpen, "confirmed", "open"),
+        with_rounds("unver", 2, Fate::Unverified, "unverified", "open"),
+        with_rounds("carried", 2, Fate::Carried, "confirmed", "rejected"),
+        with_rounds("deferred", 2, Fate::Deferred, "confirmed", "deferred"),
+        with_rounds("resolved", 2, Fate::Resolved, "confirmed", "open"),
+    ];
+
+    let carried = ledger(&c, &[]);
+    let rounds_of = |rows: &[LedgerRow], title: &str| {
+        rows.iter()
+            .find(|r| r.title == title)
+            .map(|r| r.rounds_open)
+            .unwrap()
+    };
+    let carried_rounds: Vec<(&str, u32)> = [
+        "legacy-open",
+        "r1-pending",
+        "r2-regressed",
+        "max-open",
+        "unver",
+        "carried",
+        "deferred",
+        "resolved",
+    ]
+    .into_iter()
+    .map(|t| (t, rounds_of(&carried, t)))
+    .collect();
+    assert_eq!(
+        carried_rounds,
+        [
+            ("legacy-open", 2),
+            ("r1-pending", 2),
+            ("r2-regressed", 3),
+            ("max-open", u32::MAX),
+            ("unver", 2),
+            ("carried", 2),
+            ("deferred", 2),
+            ("resolved", 2),
+        ]
+    );
+    assert_eq!(
+        carried
+            .iter()
+            .find(|r| r.title == "legacy-open")
+            .unwrap()
+            .disposition,
+        "open"
+    );
+
+    // Incomplete and unchanged ledgers keep rounds_open unchanged.
+    for rows in [
+        interrupted::finished_ledger(&c, &[], &[]),
+        unchanged::ledger(&c),
+    ] {
+        assert_eq!(
+            [
+                rounds_of(&rows, "legacy-open"),
+                rounds_of(&rows, "r1-pending"),
+                rounds_of(&rows, "r2-regressed"),
+            ],
+            [0, 1, 2]
+        );
+    }
+}

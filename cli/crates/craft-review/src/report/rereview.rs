@@ -111,6 +111,19 @@ fn label(fate: Fate) -> Option<&'static str> {
     })
 }
 
+/// How many open rounds trigger the stagnation tag and callout on a gating prior.
+const STAGNATION_ROUNDS: u32 = 3;
+
+/// The number of rounds a gating prior has stayed open (counting this round) once it reaches
+/// [`STAGNATION_ROUNDS`]; `None` for non-gating priors or earlier rounds.
+fn stagnant_rounds(p: &PriorFinding) -> Option<u32> {
+    if !p.gates() {
+        return None;
+    }
+    let open_rounds = p.row.rounds_open.max(1).saturating_add(1);
+    (open_rounds >= STAGNATION_ROUNDS).then_some(open_rounds)
+}
+
 fn entry(p: &PriorFinding, untouched: bool) -> Option<String> {
     let r = &p.row;
     let what = if untouched && p.fate == Fate::StillOpen {
@@ -120,13 +133,16 @@ fn entry(p: &PriorFinding, untouched: bool) -> Option<String> {
     } else {
         label(p.fate)?
     };
+    let stagnant =
+        stagnant_rounds(p).map_or_else(String::new, |n| format!(" (open for {n} rounds)"));
     let mut e = format!(
-        "- {}: **{}** `{}:{}` — {}\n",
+        "- {}: **{}** `{}:{}` — {}{}\n",
         what,
         crate::plain::line(&r.severity),
         super::shown(&r.file),
         r.line,
-        super::one_line(&r.title)
+        super::one_line(&r.title),
+        stagnant,
     );
     if p.fate != Fate::Resolved {
         e.push_str(&format!("  - Why: {}\n", super::one_line(&r.why)));
@@ -173,6 +189,21 @@ pub(crate) fn section(state: &RunState) -> String {
         };
         out.push_str(&format!(
             "{cleared} unverified prior finding(s) {was} not re-reported when {their} lens re-read cleanly and {was} dropped from the ledger.\n\n",
+        ));
+    }
+    let stagnant = c
+        .priors
+        .iter()
+        .filter(|p| stagnant_rounds(p).is_some())
+        .count();
+    if stagnant > 0 {
+        let (finding, them) = if stagnant == 1 {
+            ("finding has", "it")
+        } else {
+            ("findings have", "them")
+        };
+        out.push_str(&format!(
+            "Stagnation warning: {stagnant} gating prior {finding} stayed open for {STAGNATION_ROUNDS}+ rounds — before repeating another fix loop on {them}, consider simplifying the fix, reconsidering the invariant, recording a project decision via `craft:memory`, or escalating to the owner.\n\n",
         ));
     }
     let mut listed = false;
@@ -419,5 +450,96 @@ mod tests {
             "{two}"
         );
         assert!(!two.contains("Carried unverified"), "{two}");
+    }
+
+    #[test]
+    fn stagnation_tag_and_warning_fire_only_for_gating_priors_at_three_or_more_rounds() {
+        let base_state = || {
+            let mut s: RunState = serde_json::from_value(serde_json::json!({
+                "version": crate::state::STATE_VERSION,
+                "context": {"repo": "/r", "base": "origin/main", "spec": "", "craftRoot": null, "craftVersion": null, "reReview": "fixes"},
+                "diff": {"base": "origin/main", "mergeBase": "abc", "head": "def", "dirty": false, "files": [], "stat": "", "log": ""},
+                "tracks": [], "light": false, "phase": "done", "tasks": [],
+                "rounds": {"round": 1, "pool": [], "yields": [], "expected": [], "returned": [], "failures": {}},
+                "findings": [], "settled": [], "notes": [], "notRun": []
+            }))
+            .unwrap();
+            s.chain.round = 3;
+            s.chain.prior = Some(crate::rereview::PriorRun {
+                dir: "/runs/r2".into(),
+                round: 2,
+                head: "abc".into(),
+                ..crate::rereview::PriorRun::default()
+            });
+            s
+        };
+        let prior = |title: &str, rounds_open: u32, fate: Fate, tier: &str| PriorFinding {
+            row: LedgerRow {
+                file: "src/lib.rs".into(),
+                line: 1,
+                severity: "High".into(),
+                tier: tier.into(),
+                disposition: "open".into(),
+                title: title.into(),
+                why: "still broken".into(),
+                rounds_open,
+                ..LedgerRow::default()
+            },
+            fate,
+            located: false,
+            contradicts: None,
+        };
+
+        // open_rounds == 2 (rounds_open == 0 or 1): no tag, no stagnation warning.
+        for r in [0, 1] {
+            let mut s = base_state();
+            s.chain.priors = vec![prior("bug", r, Fate::StillOpen, "confirmed")];
+            let out = section(&s);
+            assert!(!out.contains("(open for"), "r={r}: {out}");
+            assert!(!out.contains("Stagnation warning"), "r={r}: {out}");
+        }
+
+        // Non-gating priors with high rounds_open never trigger stagnation.
+        let mut s = base_state();
+        s.chain.priors = vec![
+            prior("res", 5, Fate::Resolved, "confirmed"),
+            prior("unver", 5, Fate::Unverified, "unverified"),
+            prior("unver-open", 5, Fate::StillOpen, "unverified"),
+        ];
+        let out = section(&s);
+        assert!(!out.contains("(open for"), "{out}");
+        assert!(!out.contains("Stagnation warning"), "{out}");
+
+        // Single gating prior at rounds_open == 2 -> open_rounds == 3 (singular wording).
+        let mut s = base_state();
+        s.chain.priors = vec![prior("stuck", 2, Fate::StillOpen, "confirmed")];
+        let one = section(&s);
+        assert!(
+            one.contains("- Still open: **High** `src/lib.rs:1` — stuck (open for 3 rounds)\n"),
+            "{one}"
+        );
+        assert!(
+            one.contains(
+                "Stagnation warning: 1 gating prior finding has stayed open for 3+ rounds"
+            ),
+            "{one}"
+        );
+        assert!(one.contains("craft:memory"), "{one}");
+
+        // Two gating priors (rounds_open == 2 StillOpen, rounds_open == 3 Regressed) -> plural wording.
+        let mut s = base_state();
+        s.chain.priors = vec![
+            prior("stuck-a", 2, Fate::StillOpen, "confirmed"),
+            prior("stuck-b", 3, Fate::Regressed, "confirmed"),
+        ];
+        let two = section(&s);
+        assert!(two.contains("stuck-a (open for 3 rounds)\n"), "{two}");
+        assert!(two.contains("stuck-b (open for 4 rounds)\n"), "{two}");
+        assert!(
+            two.contains(
+                "Stagnation warning: 2 gating prior findings have stayed open for 3+ rounds"
+            ),
+            "{two}"
+        );
     }
 }
