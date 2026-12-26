@@ -1005,4 +1005,51 @@ mod tests {
             );
         }
     }
+
+    /// So does a judge that calls the prior regressed and says nothing of how: what an earlier round
+    /// found still broken stands; its own attack or note takes that place.
+    #[test]
+    fn a_regressed_answer_with_nothing_said_keeps_the_attack_recorded_before_it() {
+        for (before, kept) in [
+            (
+                "core defect — fix incomplete: empty (null) input",
+                "empty (null) input",
+            ),
+            (
+                "core defect — REGRESSED after fix (severity lowering UNVERIFIED: its red team died): x",
+                "x",
+            ),
+            ("core defect", ""),
+        ] {
+            for (attack, note, what) in [("", "", kept), ("a", "n", "a"), ("", "n", "n")] {
+                let judged = |residual: Option<&str>| {
+                    let mut c = chain_with(vec![high_prior(Fate::Pending, "High", None)]);
+                    c.priors[0].row.why = before.into();
+                    let mut answer = judged_as("regressed", attack, residual);
+                    answer["note"] = json!(note);
+                    judge(&mut c, &[adj_task(0, answer)]);
+                    c
+                };
+                let c = judged(None);
+                assert_eq!(
+                    c.priors[0].row.why,
+                    format!("core defect — REGRESSED after fix: {what}")
+                );
+                let mut c = judged(Some("Low"));
+                assert_eq!(
+                    c.priors[0].row.why,
+                    format!(
+                        "core defect — REGRESSED after fix (severity lowered from High to Low): {what}"
+                    )
+                );
+                take(&mut c, &[dead_attack_task(0)]);
+                assert_eq!(
+                    c.priors[0].row.why,
+                    format!(
+                        "core defect — REGRESSED after fix (severity lowering UNVERIFIED: its red team died): {what}"
+                    )
+                );
+            }
+        }
+    }
 }

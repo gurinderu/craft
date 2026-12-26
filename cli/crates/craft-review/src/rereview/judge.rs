@@ -6,7 +6,7 @@ use serde_json::Value;
 
 use super::{Chain, Fate, carry_check, touched};
 use crate::absorbed::{
-    DEFERRAL_RELEASED, RESOLVED, base_why, lower, without_resolved, without_unverified_lowering,
+    DEFERRAL_RELEASED, RESOLVED, base_why, lower, once_judged, still_broken, without_resolved,
 };
 use crate::agent::Model;
 use crate::content::{self, ContentError};
@@ -117,7 +117,11 @@ fn fate_of(row: &LedgerRow, answer: Option<&Value>) -> (Fate, String, Option<Sev
             None,
         ),
         "regressed" => {
-            let what = if attack.is_empty() { note } else { attack };
+            // One that says nothing of how leaves what an earlier round found still broken.
+            let what = [attack.as_str(), note.as_str(), still_broken(&row.why)]
+                .into_iter()
+                .find(|s| !s.is_empty())
+                .unwrap_or("");
             let downgrade = residual_downgrade(&row.severity, a);
             let why = match downgrade {
                 Some((old, new)) => format!(
@@ -133,7 +137,7 @@ fn fate_of(row: &LedgerRow, answer: Option<&Value>) -> (Fate, String, Option<Sev
         _ => {
             let downgrade = residual_downgrade(&row.severity, a);
             let why = match (attack.is_empty(), downgrade) {
-                (true, None) => without_unverified_lowering(without_resolved(&row.why)),
+                (true, None) => once_judged(without_resolved(&row.why)),
                 (true, Some((old, new))) => {
                     lower(without_resolved(&row.why), old.as_str(), new.as_str())
                 }

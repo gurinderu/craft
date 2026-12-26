@@ -5,6 +5,7 @@ use craft_kernel::verdict::Severity;
 
 use super::dropped::not_carried;
 use crate::prompts::ReScope;
+use crate::rereview::interrupted::leaves_no_ledger;
 use crate::rereview::{Fate, PriorFinding, resolved_note};
 use crate::state::RunState;
 
@@ -116,15 +117,16 @@ fn label(fate: Fate) -> Option<&'static str> {
 /// How many open rounds trigger the stagnation tag and callout on a gating prior.
 const STAGNATION_ROUNDS: u32 = 3;
 
-/// Whether the run's ledger counts this round among those its open priors stayed open for: not one
-/// that ends INCOMPLETE. One that found nothing changed judges no prior, so it has none to count for
-/// ([`PriorFinding::gates`]).
+/// Whether the ledger the run leaves its branch's next round counts this round among those its open
+/// priors stayed open for: not one that ends INCOMPLETE, nor one that leaves none
+/// ([`leaves_no_ledger`]). One that found nothing changed judges no prior, so it has none to count
+/// for ([`PriorFinding::gates`]).
 fn counts_itself(state: &RunState) -> bool {
-    !super::incomplete(state, &super::verdict(state))
+    !leaves_no_ledger(state) && !super::incomplete(state, &super::verdict(state))
 }
 
-/// The number of rounds a gating prior at Medium or above has stayed open, as the run's ledger
-/// counts them (this one too when it is `counted`, [`counts_itself`]), once it reaches
+/// The number of rounds a gating prior at Medium or above has stayed open, as the ledger its next
+/// round reads counts them (this one too when it is `counted`, [`counts_itself`]), once it reaches
 /// [`STAGNATION_ROUNDS`]; `None` for non-gating priors, `Low`/`Info` priors, or earlier rounds.
 fn stagnant_rounds(p: &PriorFinding, counted: bool) -> Option<u32> {
     if !p.gates() {
@@ -570,7 +572,8 @@ mod tests {
     }
 
     /// A round that ends INCOMPLETE does not count itself: its ledger leaves the count as it was,
-    /// and the report says the ledger's.
+    /// and the report says the ledger's. Nor does a red-gated one, finished or stopped: it leaves
+    /// none, and the next round reads the count of the one before it.
     #[test]
     fn the_rounds_a_prior_stayed_open_are_those_its_ledger_counts() {
         let state = |rounds_open: u32| {
@@ -601,11 +604,27 @@ mod tests {
         };
         let incomplete = |s: &mut RunState| s.not_run.push("a lens".into());
         let finished = |_: &mut RunState| {};
+        let red = |s: &mut RunState| {
+            s.gate.tracks.push(crate::gate::Track {
+                profile: "rust".into(),
+                status: crate::gate::Status::Fail,
+                failed_checks: vec!["clippy".into()],
+                ..crate::gate::Track::default()
+            });
+        };
+        let red_stopped = |s: &mut RunState| {
+            red(s);
+            incomplete(s);
+        };
         for (what, end, rounds_open, said) in [
             ("finished", &finished as &dyn Fn(&mut RunState), 2, Some(3)),
             ("finished", &finished, 3, Some(4)),
             ("INCOMPLETE", &incomplete, 2, None),
             ("INCOMPLETE", &incomplete, 3, Some(3)),
+            ("red-gated", &red, 2, None),
+            ("red-gated", &red, 3, Some(3)),
+            ("red-gated and stopped", &red_stopped, 2, None),
+            ("red-gated and stopped", &red_stopped, 3, Some(3)),
         ] {
             let mut s = state(rounds_open);
             end(&mut s);

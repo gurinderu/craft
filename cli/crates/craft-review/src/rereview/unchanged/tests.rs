@@ -1,7 +1,7 @@
 use serde_json::json;
 
 use super::said::held_by;
-use super::{Unchanged, beside, exit, moved, other_records};
+use super::{Unchanged, beside, exit, moved, other_records, unjudged};
 use crate::chain::Covered;
 use crate::chain::cover::Given;
 use crate::git::Diff;
@@ -165,4 +165,49 @@ fn an_inherited_verdict_names_its_report_its_gaps_and_only_findings_it_has() {
         ..Unchanged::default()
     };
     assert!(held_by(&chain, &u).contains("it named: a.zig unread; b"));
+}
+
+/// Only a finding still to be judged asks for its judge again, and only by the marker of its last
+/// round: one its author dismissed is no check left to make, and quoted text is no marker.
+#[test]
+fn a_finding_whose_last_round_left_no_judges_word_ends_the_verdict() {
+    let prior = |fate: Fate, why: &str| PriorFinding {
+        row: LedgerRow {
+            why: why.into(),
+            ..LedgerRow::default()
+        },
+        fate,
+        located: false,
+        contradicts: None,
+        downgraded_from: None,
+    };
+    let judged = "w — fix incomplete: x";
+    for (mark, cause) in [
+        (
+            " — still-open (adjudicator did not run; kept still-open by default)",
+            "its adjudicator gave no valid answer",
+        ),
+        (
+            " — UNVERIFIED (adjudicator could not tell): n",
+            "its adjudicator could not tell",
+        ),
+        (
+            " — fix incomplete (severity lowering UNVERIFIED: its red team died): x",
+            "no red team verified the lower severity its adjudicator gave",
+        ),
+    ] {
+        let marked = format!("w{mark}");
+        assert_eq!(
+            unjudged(
+                2,
+                &[prior(Fate::Pending, judged), prior(Fate::Pending, &marked)]
+            ),
+            Some(format!(
+                "round 2 left an open finding with no judgement that stands: {cause}"
+            ))
+        );
+        assert_eq!(unjudged(2, &[prior(Fate::Carried, &marked)]), None);
+        let quoted = format!("w says{mark} — fix incomplete: y");
+        assert_eq!(unjudged(2, &[prior(Fate::Pending, &quoted)]), None);
+    }
 }

@@ -607,7 +607,9 @@ fn a_repeat_on_the_same_commit_judges_a_prior_whose_red_team_died() {
     let done = drive(&runs.path().join("r3"), s, &[]);
     assert_contains_all(
         &report(&done),
-        &["round 2 left a severity lowering no red team verified, so the whole diff is read again"],
+        &[
+            "round 2 left an open finding with no judgement that stands: no red team verified the lower severity its adjudicator gave, so the whole diff is read again",
+        ],
     );
 
     let s = step::start(&at(repo.path(), runs.path(), "r4")).unwrap();
