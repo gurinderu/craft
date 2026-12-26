@@ -450,8 +450,8 @@ fn bare_developer_slugs_in_prompts_and_relative_cross_skill_links_and_nested_com
     let host_src = concat!(
         "export const A = 'codebase-onboarding';\n",
         "export const B = 'nix-review, specs.';\n",
-        "export const C = 'Nix: nixos';\n",
-        "export const D = \"fix_pointer = debugging\";\n",
+        "export const C = { Nix: 'nixos' };\n",
+        "export const D = \"fix_pointer = debugging\\nNext\";\n",
     );
     assert!(!crate::skills::access::may_name(host_src));
     put(p, host_bare, host_src);

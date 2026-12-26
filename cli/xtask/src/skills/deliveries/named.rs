@@ -68,14 +68,21 @@ const HOST: &str = "shipped host code";
 static PATH: LazyLock<Option<Regex>> =
     LazyLock::new(|| Regex::new(r"skills/([a-z][a-z0-9-]*)").ok());
 
-/// A `/`- or `,`-separated skill list: tokens (optionally backticked) joined by `/` or `,` with
-/// optional whitespace (including a line wrap) and an optional `and`/`or` conjunction after `,`.
-static SKILL_LIST: LazyLock<Option<Regex>> = LazyLock::new(|| {
-    Regex::new(
-        r"`?[A-Za-z0-9_.-]+`?(?:(?:[ \t]*/[ \t\r\n]*|[ \t]*,[ \t\r\n]*(?:(?:and|or)[ \t\r\n]+)?)[`]?[A-Za-z0-9_.-]+`?)+",
-    )
-    .ok()
-});
+/// One token in a skill list: optionally wrapped in a matching pair of backticks, single quotes,
+/// or double quotes so separate backticked code spans cannot bridge across a comma.
+const LIST_TOKEN: &str =
+    r#"(?:`[A-Za-z0-9_.-]+`|'[A-Za-z0-9_.-]+'|"[A-Za-z0-9_.-]+"|[A-Za-z0-9_.-]+)"#;
+
+/// Separator between tokens in a skill list: `/`, `,`, `, and`/`or`, or bare `and`/`or` (with
+/// optional horizontal spaces and line wraps).
+const LIST_SEP: &str = r"(?:[ \t]*/[ \t\r\n]*|[ \t]*,[ \t\r\n]*(?:(?:and|or)[ \t\r\n]+)?|[ \t\r\n]+(?:and|or)[ \t\r\n]+)";
+
+/// A `/`, `,`, or `and`/`or`-separated skill list of two or more tokens.
+static SKILL_LIST: LazyLock<Option<Regex>> =
+    LazyLock::new(|| Regex::new(&format!(r"{LIST_TOKEN}(?:{LIST_SEP}{LIST_TOKEN})+")).ok());
+
+/// Splits a [`SKILL_LIST`] match back into its individual tokens.
+static SKILL_LIST_SEP: LazyLock<Option<Regex>> = LazyLock::new(|| Regex::new(LIST_SEP).ok());
 
 /// One place naming one skill.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -343,20 +350,58 @@ fn is_bare_token(bytes: &[u8], i: usize, len: usize) -> bool {
     !(bytes.get(end) == Some(&b'.') && bytes.get(end + 1).is_some_and(u8::is_ascii_alphanumeric))
 }
 
+fn skip_hws_left(bytes: &[u8], pos: usize) -> usize {
+    bytes
+        .get(..pos)
+        .and_then(|s| s.iter().rposition(|b| !matches!(*b, b' ' | b'\t')))
+        .map_or(0, |idx| idx + 1)
+}
+
+fn skip_hws_right(bytes: &[u8], pos: usize) -> usize {
+    bytes
+        .get(pos..)
+        .and_then(|s| s.iter().position(|b| !matches!(*b, b' ' | b'\t')))
+        .map_or(bytes.len(), |off| pos + off)
+}
+
+/// Decodes common string/template-literal delimiter escapes (`\n`, `\r`, `\t`, `\"`, `\'`, `` \` ``)
+/// so raw JS/TS host scripts are scanned symmetrically with decoded Rust string literals.
+fn unescape_js_delims(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut chars = text.chars();
+    while let Some(c) = chars.next() {
+        if c != '\\' {
+            out.push(c);
+            continue;
+        }
+        match chars.next() {
+            Some('n') => out.push('\n'),
+            Some('r') => out.push('\r'),
+            Some('t') => out.push('\t'),
+            Some('"') => out.push('"'),
+            Some('\'') => out.push('\''),
+            Some('`') => out.push('`'),
+            Some('\\') | None => out.push('\\'),
+            Some(other) => {
+                out.push('\\');
+                out.push(other);
+            }
+        }
+    }
+    out
+}
+
 /// Whether `bytes[i..i + len]` sits as a single-slug entry in a labeled list (`Nix: nixos;`,
-/// `Nix: nixos.`, `'Nix: nixos'`, `fix_pointer = nixos`, `(Nix: nixos)`): preceded by `:` or `=`
-/// plus optional horizontal spaces, and followed by optional horizontal spaces then a closing
-/// delimiter (`;`, `)`, `,`, `.`, `'`, `"`, `` ` ``, `]`, `}`, a line break, or end of text).
+/// `Nix: nixos.`, `Nix: 'nixos'`, `fix_pointer = "specs"`, `'Nix: nixos'`, `(Nix: nixos)`):
+/// preceded by `:` or `=` plus optional horizontal spaces and an optional opening quote, and
+/// followed by optional horizontal spaces then a closing delimiter.
 fn is_labeled_entry(bytes: &[u8], i: usize, len: usize) -> bool {
-    let mut j = i;
-    while j > 0 && matches!(bytes.get(j - 1), Some(b' ' | b'\t')) {
-        j -= 1;
+    let mut j = skip_hws_left(bytes, i);
+    if j > 0 && matches!(bytes.get(j - 1), Some(b'\'' | b'"' | b'`')) {
+        j = skip_hws_left(bytes, j - 1);
     }
     let labeled = j > 0 && matches!(bytes.get(j - 1), Some(b':' | b'='));
-    let mut k = i + len;
-    while matches!(bytes.get(k), Some(b' ' | b'\t')) {
-        k += 1;
-    }
+    let k = skip_hws_right(bytes, i + len);
     let end_delim = matches!(
         bytes.get(k),
         None | Some(b';' | b')' | b',' | b'.' | b'\'' | b'"' | b'`' | b']' | b'}' | b'\n' | b'\r')
@@ -364,25 +409,20 @@ fn is_labeled_entry(bytes: &[u8], i: usize, len: usize) -> bool {
     labeled && end_delim
 }
 
-/// Extracts maximal chains of tokens separated by `/` or `,` (with optional whitespace/line-wraps,
-/// surrounding backticks, and `and`/`or` conjunctions), trimming sentence-ending `.` from each
+/// Extracts maximal chains of tokens separated by `/`, `,`, or `and`/`or` (with optional
+/// whitespace/line-wraps and paired quotes/backticks), trimming sentence-ending `.` from each
 /// token while keeping file extensions like `.md` intact, and emits every known skill from any
 /// chain holding at least two distinct skills.
 fn bare_skill_lists(text: &str, skills: &[String], out: &mut Vec<String>) {
-    let Some(re) = SKILL_LIST.as_ref() else {
+    let (Some(list_re), Some(sep_re)) = (SKILL_LIST.as_ref(), SKILL_LIST_SEP.as_ref()) else {
         return;
     };
-    let is_ws = |c: char| matches!(c, ' ' | '\t' | '\r' | '\n');
-    for m in re.find_iter(text) {
+    for m in list_re.find_iter(text) {
         let mut hits: Vec<&str> = Vec::new();
-        for raw in m.as_str().split(['/', ',']) {
-            let part = raw.trim_matches(is_ws);
-            let part = part
-                .strip_prefix("and")
-                .or_else(|| part.strip_prefix("or"))
-                .filter(|rest| rest.starts_with(is_ws))
-                .map_or(part, |rest| rest.trim_start_matches(is_ws));
-            let tok = part.trim_matches('`').trim_end_matches('.');
+        for part in sep_re.split(m.as_str()) {
+            let tok = part
+                .trim_matches(|c| matches!(c, '`' | '\'' | '"'))
+                .trim_end_matches('.');
             if skills.iter().any(|s| s == tok) && !hits.contains(&tok) {
                 hits.push(tok);
             }
@@ -399,28 +439,30 @@ fn bare_skill_lists(text: &str, skills: &[String], out: &mut Vec<String>) {
 
 /// Bare lowercase skill slugs named outside paths/backticks/prefixes:
 /// - any hyphenated skill slug (`s.contains('-')`) on word boundaries (not followed by `.<alnum>`),
-/// - any skill slug in a `/` or `,`-separated skill list with at least two known skills,
-/// - any single-word skill slug as a labeled list entry (`Nix: nixos;`, `Nix: nixos.`,
-///   `fix_pointer = nixos`).
+/// - any skill slug in a `/`, `,`, or `and`/`or`-separated skill list with at least two distinct
+///   known skills,
+/// - any single-word skill slug as a labeled list entry (`Nix: nixos;`, `Nix: 'nixos'`,
+///   `fix_pointer = "specs"`).
 pub(super) fn bare_slugs(text: &str, skills: &[String]) -> Vec<String> {
-    let bytes = text.as_bytes();
+    let unescaped = unescape_js_delims(text);
+    let bytes = unescaped.as_bytes();
     let mut out = Vec::new();
     for s in skills {
         if s.contains('-') {
-            if text
+            if unescaped
                 .match_indices(s.as_str())
                 .any(|(i, _)| is_bare_token(bytes, i, s.len()))
             {
                 out.push(s.clone());
             }
-        } else if text
+        } else if unescaped
             .match_indices(s.as_str())
             .any(|(i, _)| is_bare_token(bytes, i, s.len()) && is_labeled_entry(bytes, i, s.len()))
         {
             out.push(s.clone());
         }
     }
-    bare_skill_lists(text, skills, &mut out);
+    bare_skill_lists(&unescaped, skills, &mut out);
     out
 }
 
