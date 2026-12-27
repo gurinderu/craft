@@ -1,9 +1,10 @@
 use std::path::Path;
 
 use super::super::refs::Refs;
+use super::files::absent_files;
 use super::named::{
-    absent_files, bare_slugs, host_wrappers, linked_skills, named_in_agent, named_in_host_skill,
-    named_in_js, named_in_string, paths_in, should_scan_skill, unescape_js_delims,
+    bare_slugs, host_wrappers, linked_skills, named_in_agent, named_in_host_skill, named_in_js,
+    named_in_string, paths_in, should_scan_skill, unescape_js_delims,
 };
 use super::{Marks, Named, mark_problems, named_problems, read_marks};
 use crate::scratch::put;

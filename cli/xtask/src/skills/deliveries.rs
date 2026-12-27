@@ -15,6 +15,7 @@ use crate::js;
 use crate::plugins;
 
 mod binary;
+mod files;
 mod host;
 mod named;
 

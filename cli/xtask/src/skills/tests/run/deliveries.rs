@@ -124,6 +124,81 @@ fn a_topic_rubric_file_gone_is_refused_wherever_the_review_sends_a_reader_to_it(
 }
 
 #[test]
+fn a_file_an_agent_body_names_bare_beside_its_skill_gone_is_refused_in_that_body() {
+    for (file, agent) in [
+        (
+            "testing.md",
+            "integrations/opencode/agents/rust-reviewer.md",
+        ),
+        (
+            "api-design.md",
+            "integrations/claude-code/agents/rust-reviewer.md",
+        ),
+    ] {
+        let root = copy_of(&SHIPPED);
+        let p = root.path();
+        let body = fs::read_to_string(p.join(agent)).unwrap();
+        assert!(
+            body.contains(&format!("`{file}`")) && !body.contains(&format!("rust-review/{file}")),
+            "premise: {agent} names {file} only bare"
+        );
+        fs::remove_file(p.join("skills/rust-review").join(file)).unwrap();
+        let got: Vec<String> = problems(p)
+            .into_iter()
+            .filter(|l| l.contains(agent))
+            .collect();
+        assert_eq!(
+            got,
+            [format!(
+                "FAIL  {agent} :: names the file `{file}`, which no skill it names holds under skills/"
+            )]
+        );
+    }
+}
+
+#[test]
+fn a_rubric_file_gone_named_by_a_string_of_the_binary_or_a_host_script_is_refused_and_test_code_is_not()
+ {
+    let root = copy_of(&SHIPPED);
+    let p = root.path();
+    // A one-word skill's file, with no backtick, no "skill" and no prefix: read for its path alone.
+    let binary = "cli/crates/craft-review/src/planted.rs";
+    put(
+        p,
+        binary,
+        "pub const GONE: &str = \"see memory/gone.md\";\npub const HELD: &str = \"see memory/backends.md\";\n#[cfg(test)]\nconst IN_TEST: &str = \"rust-review/gone.md\";\n",
+    );
+    let host = "integrations/pi/planted.mjs";
+    put(
+        p,
+        host,
+        "export const GONE = 'first\\nrust-review/gone.md';\nexport const ONE = 'memory/gone.md';\nexport const HELD = 'rust-review/unsafe.md';\n",
+    );
+    put(
+        p,
+        "integrations/pi/planted.test.mjs",
+        "const s = 'rust-review/gone.md';\n",
+    );
+    let gone = |place: &str, f: &str| {
+        format!("FAIL  {place} :: names the rubric file `{f}`, which skills/{f} does not hold")
+    };
+    assert_eq!(
+        problems(p),
+        [
+            gone(
+                &format!("{binary} (the binary's non-test code)"),
+                "memory/gone.md"
+            ),
+            gone(&format!("{host} (shipped host code)"), "memory/gone.md"),
+            gone(
+                &format!("{host} (shipped host code)"),
+                "rust-review/gone.md"
+            ),
+        ]
+    );
+}
+
+#[test]
 fn a_prompt_naming_a_skill_no_delivery_marks_is_refused_at_its_file() {
     let root = copy_of(&SHIPPED);
     let p = root.path();

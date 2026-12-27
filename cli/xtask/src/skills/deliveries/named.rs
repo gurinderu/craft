@@ -5,7 +5,7 @@
 //! skill a host's shipped script names ([`super::host`]), shipped agent bodies, OpenCode commands,
 //! Antigravity CLI delivery files, host wrapper skills, and the bodies of the `review` and `both`
 //! skills themselves. A name may be one rubric file of a skill (`rust-review/unsafe.md`): it is held
-//! to its skill's mark, and where a scanned text names one the file must be there.
+//! to its skill's mark, and where a scanned text names one the file must be there ([`super::files`]).
 
 use std::collections::BTreeSet;
 use std::io;
@@ -20,6 +20,7 @@ use super::super::inventory::names;
 use super::super::refs::Refs;
 use super::super::scan::{Scan, md_files};
 use super::super::{Report, SKILLS};
+use super::files::{absent_bare_files, absent_files, skill_files};
 use super::{Marks, binary, host};
 use crate::js;
 use crate::plugins;
@@ -60,12 +61,6 @@ static PATH: LazyLock<Option<Regex>> =
 /// A relative `<skill>/SKILL.md` path (such as `skill_file!("nixos/SKILL.md")`).
 static SKILL_MD_PATH: LazyLock<Option<Regex>> =
     LazyLock::new(|| Regex::new(r"(?:^|[^A-Za-z0-9_.-])([a-z][a-z0-9-]*)/SKILL\.md\b").ok());
-
-/// A file of a skill named by its path under `skills/` (`rust-review/unsafe.md`), the directory
-/// before it none or `skills/`.
-static SKILL_FILE: LazyLock<Option<Regex>> = LazyLock::new(|| {
-    Regex::new(r"(?:^|skills/|[^A-Za-z0-9_./-])([a-z][a-z0-9-]*)/([A-Za-z0-9_-]+\.md)\b").ok()
-});
 
 /// One token in a skill list: optionally wrapped in a matching pair of backticks, single quotes,
 /// or double quotes so separate quoted/backticked spans cannot bridge across a comma.
@@ -116,6 +111,7 @@ pub fn all(scan: &Scan<'_>, marks: &Marks, report: &mut Report) -> Vec<Named> {
         Ok(found) => {
             for lit in found {
                 let place = format!("{} ({BINARY})", lit.file);
+                report.fail(&place, absent_files(&lit.text, scan.skills, scan.root));
                 out.extend(at(&place, named_in_string(&lit.text, scan.skills)));
             }
         }
@@ -125,6 +121,8 @@ pub fn all(scan: &Scan<'_>, marks: &Marks, report: &mut Report) -> Vec<Named> {
         Ok(found) => {
             for script in found {
                 let place = format!("{} ({HOST})", script.file);
+                let text = unescape_js_delims(&script.text);
+                report.fail(&place, absent_files(&text, scan.skills, scan.root));
                 out.extend(at(&place, named_in_js(&script.text, scan.skills)));
             }
         }
@@ -159,6 +157,9 @@ fn scan_file(
 ) {
     if let Some(src) = scan.read(rel, place, report) {
         report.fail(place, absent_files(&src, scan.skills, scan.root));
+        if AGENT_DIRS.iter().any(|d| rel.starts_with(d)) {
+            report.fail(place, absent_bare_files(&src, scan.skills, scan.root));
+        }
         let found = joined(
             extract(&src),
             linked_skills(&scan.patterns.refs, rel, &src, scan.skills),
@@ -224,24 +225,6 @@ pub(super) fn should_scan_skill(name: &str, marks: &Marks) -> bool {
     marks
         .get(name)
         .is_some_and(|groups| groups.contains(&"review") || groups.contains(&"both"))
-}
-
-/// Each file of a skill of `skills` that `text` names by its path (`rust-review/unsafe.md`) and
-/// `skills/` under `root` lacks: a rubric a reader is sent to and cannot open.
-pub(super) fn absent_files(text: &str, skills: &[String], root: &Path) -> Vec<String> {
-    let Some(re) = SKILL_FILE.as_ref() else {
-        return Vec::new();
-    };
-    let named: BTreeSet<String> = re
-        .captures_iter(text)
-        .filter(|c| skills.iter().any(|s| *s == c[1]))
-        .map(|c| format!("{}/{}", &c[1], &c[2]))
-        .filter(|f| !root.join(SKILLS).join(f).is_file())
-        .collect();
-    named
-        .into_iter()
-        .map(|f| format!("names the rubric file `{f}`, which {SKILLS}/{f} does not hold"))
-        .collect()
 }
 
 /// Direct subdirectory names under a host's `skills/` directory whose `md_files` listing holds a
@@ -527,9 +510,12 @@ fn skill_md_paths(text: &str, skills: &[String]) -> Vec<String> {
 }
 
 /// Whether `text` may name a skill in any form [`named_in_string`] reads: a path/backtick/prefix
-/// or "skill" ([`access::may_name`]), or a bare skill slug ([`bare_slugs`]).
+/// or "skill" ([`access::may_name`]), a bare skill slug ([`bare_slugs`]), or a file of a skill
+/// ([`skill_files`]).
 pub(super) fn may_reference(text: &str, skills: &[String]) -> bool {
-    access::may_name(text) || !bare_slugs(text, skills).is_empty()
+    access::may_name(text)
+        || !bare_slugs(text, skills).is_empty()
+        || !skill_files(text, skills).is_empty()
 }
 
 /// [`may_reference`] for raw JS/TS source text whose string delimiter escapes have not been decoded.
