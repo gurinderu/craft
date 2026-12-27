@@ -1,5 +1,6 @@
 use std::cell::RefCell;
 use std::path::Path;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 use super::{Watch, watched};
@@ -16,16 +17,25 @@ fn waiting_run() -> tempfile::TempDir {
     run
 }
 
-/// A submit that returns once the worker was asked to stop, or after `bound`.
-fn until_stopped(run: &Path, bound: Duration) -> bool {
+/// How long a submit waits for what must come: a guard against a hang, never a time a loaded
+/// machine is held to.
+const HANG: Duration = Duration::from_secs(60);
+
+/// Whether `seen` came to hold within `bound`.
+fn until(bound: Duration, seen: impl Fn() -> bool) -> bool {
     let until = Instant::now() + bound;
     while Instant::now() < until {
-        if run.join("mutants/stop").exists() {
+        if seen() {
             return true;
         }
         std::thread::sleep(Duration::from_millis(20));
     }
     false
+}
+
+/// A submit that returns once the worker was asked to stop, or after `bound`.
+fn until_stopped(run: &Path, bound: Duration) -> bool {
+    until(bound, || run.join("mutants/stop").exists())
 }
 
 #[test]
@@ -89,11 +99,15 @@ fn a_signal_before_the_join_waits_asks_the_worker_to_stop_once_it_does() {
     let (stopping, stop) = tokio::sync::watch::channel(None);
     stopping.send(Some(143)).unwrap();
     let said = RefCell::new(Vec::new());
+    let heard = AtomicBool::new(false);
     let watch = Watch {
         stop: &stop,
-        said: &|l| said.borrow_mut().push(l.to_owned()),
+        said: &|l| {
+            said.borrow_mut().push(l.to_owned());
+            heard.store(true, Ordering::SeqCst);
+        },
     };
-    let stopped = watched(run.path(), &watch, || {
+    let (stopped, waited) = watched(run.path(), &watch, || {
         // The rounds' end first, then the join starts waiting.
         std::thread::sleep(Duration::from_millis(400));
         std::fs::write(
@@ -101,9 +115,14 @@ fn a_signal_before_the_join_waits_asks_the_worker_to_stop_once_it_does() {
             "waiting on the change's mutants: up to 412s more",
         )
         .unwrap();
-        until_stopped(run.path(), Duration::from_secs(10))
+        // The stop may be asked a look before the wait is said: the join ends after both.
+        (
+            until_stopped(run.path(), HANG),
+            until(HANG, || heard.load(Ordering::SeqCst)),
+        )
     });
     assert!(stopped, "the worker was not asked to stop");
+    assert!(waited, "the wait was not said");
     assert_eq!(
         std::fs::read_to_string(run.path().join("mutants/stop")).unwrap(),
         "stopped with the run by a signal (exit 143)"
