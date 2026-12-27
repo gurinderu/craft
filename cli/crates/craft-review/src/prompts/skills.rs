@@ -310,7 +310,7 @@ fn resolve_known(ctx: &PromptContext, prompt: &str, known: &[String]) -> (Vec<Fo
             .filter(|name| !inlined.iter().any(|s| s == name))
             .collect()
     };
-    // A root that holds no skills at all is as good as none: every name is left without a file.
+    // A root that holds none of the review's skills is as good as none: every name is left without a file.
     let Some(root) = root(ctx).filter(|r| holds_skills(r)) else {
         return (Vec::new(), names);
     };

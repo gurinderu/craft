@@ -14,8 +14,8 @@ use crate::state::AuditState;
 
 /// What a run whose installation is unknown says, in its step and its report.
 pub const UNROOTED: &str = "INCOMPLETE: no agent was handed out — the craft installation root is \
-     unknown (none was named, or the one named holds no `skills/`), and every task must read its \
-     rubrics from the installation. Resume naming it: \
+     unknown (none was named, or the one named holds no `skills/review-rules/SKILL.md`), and every task \
+     must read its rubrics from the installation. Resume naming it: \
      `--craft-root <the craft plugin directory>` (or `CRAFT_ROOT`) on `craft audit submit --resume` \
      or `craft audit run --run`.";
 
@@ -23,7 +23,7 @@ pub const UNROOTED: &str = "INCOMPLETE: no agent was handed out — the craft in
 pub const UNRENDERED: &str = "not handed out again under the moved craft installation, which \
      cannot render it: ";
 
-/// Whether the run knows where its installation is: a root it names that holds the skills, as
+/// Whether the run knows where its installation is: a root it names that holds the review's skills, as
 /// [`rehome`] and the prompts' skill files take one.
 #[must_use]
 pub fn known(s: &AuditState) -> bool {
@@ -43,8 +43,8 @@ pub(crate) fn unrooted(s: &mut AuditState) -> bool {
 }
 
 /// Takes `given`, the root the invocation names, in place of the saved one when it holds the
-/// installation's skills and differs from it; says whether it did. A root holding no skills is
-/// no installation, and the saved one is kept.
+/// review's skills and differs from it; says whether it did. A root holding none of them is no
+/// installation, and the saved one is kept.
 pub(crate) fn rehome(s: &mut AuditState, given: Option<&str>) -> bool {
     let Some(root) = given.filter(|r| !r.is_empty()) else {
         return false;

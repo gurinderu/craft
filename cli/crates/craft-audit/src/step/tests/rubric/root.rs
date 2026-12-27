@@ -69,6 +69,30 @@ fn a_started_root_holding_no_skills_hands_out_no_agent_and_the_report_says_so() 
     assert!(report.contains(UNKNOWN), "{report}");
 }
 
+/// The developer plugin's root: skills, none of the review's.
+fn developer() -> tempfile::TempDir {
+    let d = tempfile::tempdir().unwrap();
+    let skill = d.path().join("skills/rust-unsafe");
+    std::fs::create_dir_all(&skill).unwrap();
+    std::fs::write(skill.join("SKILL.md"), "how to write it").unwrap();
+    d
+}
+
+#[test]
+fn a_root_holding_only_a_developers_skills_hands_out_no_agent_and_says_what_it_lacks() {
+    let s = scratch(&["tool.py"]);
+    let developer = developer();
+    let mut a = args(None);
+    a.craft_root = Some(developer.path().display().to_string());
+    let step = open(&s, a, &Fake::default());
+    assert!(ids(&step).is_empty(), "{step}");
+    assert_eq!(step["verdict"], "INCOMPLETE", "{step}");
+    assert!(
+        notes(&step).contains("holds no `skills/review-rules/SKILL.md`"),
+        "{step}"
+    );
+}
+
 #[test]
 fn an_unknown_root_hands_out_no_verifier_either() {
     let s = scratch(&["tool.py"]);
@@ -207,24 +231,25 @@ fn a_resume_hands_its_pending_tasks_out_again_bound_to_the_moved_root() {
 }
 
 #[test]
-fn a_named_root_holding_no_skills_keeps_the_saved_one() {
+fn a_named_root_holding_no_review_skills_keeps_the_saved_one() {
     let s = scratch(&["tool.py"]);
     let w = Fake::default();
     let step = open(&s, args(None), &w);
     let saved = args(None).craft_root;
-    let empty = tempfile::tempdir().unwrap();
-    let nowhere = empty.path().display().to_string();
-    let again = next(
-        &s.run,
-        &w,
-        &Said {
-            resume: true,
-            craft_root: Some(&nowhere),
-            ..Said::default()
-        },
-    );
-    assert_eq!(ids(&again), ids(&step), "{again}");
-    assert_eq!(crate::state::load(&s.run).unwrap().args.craft_root, saved);
+    for other in [tempfile::tempdir().unwrap(), developer()] {
+        let named = other.path().display().to_string();
+        let again = next(
+            &s.run,
+            &w,
+            &Said {
+                resume: true,
+                craft_root: Some(&named),
+                ..Said::default()
+            },
+        );
+        assert_eq!(ids(&again), ids(&step), "{again}");
+        assert_eq!(crate::state::load(&s.run).unwrap().args.craft_root, saved);
+    }
 }
 
 #[test]

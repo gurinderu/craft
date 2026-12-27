@@ -14,9 +14,18 @@ pub fn unprefixed(name: &str) -> Option<&str> {
         .find_map(|plugin| name.strip_prefix(plugin)?.strip_prefix(':'))
 }
 
+/// Where Claude Code keeps the plugin's installed `version`, relative to its configuration
+/// directory, under each name in order: in the marketplace `craft`'s part of its cache, a layout
+/// that is the harness's (realm @nick/craft, node #48).
+pub fn installed(version: &str) -> impl Iterator<Item = String> {
+    NAMES
+        .map(|plugin| format!("plugins/cache/craft/{plugin}/{version}"))
+        .into_iter()
+}
+
 #[cfg(test)]
 mod tests {
-    use super::NAMES;
+    use super::{NAMES, installed};
 
     fn read(rel: &str) -> String {
         let path = format!("{}/../../../integrations/{rel}", env!("CARGO_MANIFEST_DIR"));
@@ -28,5 +37,27 @@ mod tests {
         let list = NAMES.map(|n| format!("'{n}'")).join(", ");
         let js = read("shared/plugin-names.mjs");
         assert!(js.contains(&format!("PLUGIN_NAMES = [{list}]")), "{js}");
+    }
+
+    #[test]
+    fn each_agent_body_that_looks_for_the_installed_copy_looks_under_every_name() {
+        let places: Vec<_> = installed("<version>")
+            .map(|at| format!("`${{CLAUDE_CONFIG_DIR:-$HOME/.claude}}/{at}/`"))
+            .collect();
+        for agent in [
+            "nix-reviewer",
+            "rust-architecture-reviewer",
+            "rust-miri",
+            "rust-reviewer",
+            "rust-security-scanner",
+        ] {
+            let body = read(&format!("claude-code/agents/{agent}.md"));
+            let at: Vec<_> = places
+                .iter()
+                .filter_map(|p| body.find(p.as_str()))
+                .collect();
+            assert_eq!(at.len(), places.len(), "{agent} looks under {places:?}");
+            assert!(at.is_sorted(), "{agent}: in that order");
+        }
     }
 }

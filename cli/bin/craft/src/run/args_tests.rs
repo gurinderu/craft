@@ -234,6 +234,8 @@ fn a_gone_saved_root_is_passed_over_for_an_installed_copy() {
         .join(env!("CARGO_PKG_VERSION"));
     std::fs::create_dir_all(copy.join(".claude-plugin")).unwrap();
     std::fs::write(copy.join(".claude-plugin/plugin.json"), "{}").unwrap();
+    std::fs::create_dir_all(copy.join("skills/review-rules")).unwrap();
+    std::fs::write(copy.join("skills/review-rules/SKILL.md"), "").unwrap();
     // This binary copied where no plugin root lies above it, as a build outside the checkout is.
     let outside = tempfile::tempdir().unwrap();
     let probe = outside.path().join("probe");
