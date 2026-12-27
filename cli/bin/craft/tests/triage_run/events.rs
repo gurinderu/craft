@@ -35,3 +35,20 @@ fn a_refusal_before_the_host_ends_in_the_event_stream_too() {
     assert!(answer.contains("Nothing ran"), "{answer}");
     assert!(b.calls().is_empty());
 }
+
+/// A new triage names its directory on the stream, once: its start has no gate, so nothing before
+/// it says the run was taken.
+#[test]
+fn a_new_triage_names_its_directory() {
+    let b = Bench::new();
+    let out = b.start("codex", "ok");
+    assert_eq!(b.made(&out)["finished"], true);
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    let named: Vec<serde_json::Value> = stderr
+        .lines()
+        .map(|l| serde_json::from_str::<serde_json::Value>(l).unwrap())
+        .filter(|e| e["type"] == "run_identified")
+        .collect();
+    assert_eq!(named.len(), 1, "{stderr}");
+    assert_eq!(named[0]["run"], b.path("run").display().to_string());
+}

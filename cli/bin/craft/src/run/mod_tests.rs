@@ -18,7 +18,7 @@ fn the_run_s_exit_waits_for_what_it_offered_and_writes_the_result_last() {
     let exit = ended(
         &sink,
         "## Verdict: INCOMPLETE",
-        Event::result(None, None, 1),
+        Event::result(None, None, (false, 1)),
         1,
     )
     .unwrap();
@@ -33,7 +33,7 @@ fn the_run_s_exit_waits_for_what_it_offered_and_writes_the_result_last() {
     );
     assert_eq!(
         last,
-        Some(Event::result(None, None, 1)),
+        Some(Event::result(None, None, (false, 1))),
         "the result is the last line written"
     );
     assert_eq!(exit, ExitCode::from(1));

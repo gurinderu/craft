@@ -117,6 +117,16 @@ fn not_carried(why: Option<&str>) -> String {
 /// non-empty `tasks/` or `answers/`, the pull request given (`pr`) has a head `HEAD` does not hold
 /// ([`StepError::PrHead`]), or the state cannot be written.
 pub fn start(opts: &StartOptions) -> Result<Value, Error> {
+    start_watched(opts, &|| {})
+}
+
+/// [`start`], calling `taken` once the run can no longer be refused on what it was asked, as its
+/// long part begins: the sources, the gate and the consumers list. Never called for a run that ends
+/// before them.
+///
+/// # Errors
+/// As [`start`].
+pub fn start_watched(opts: &StartOptions, taken: &dyn Fn()) -> Result<Value, Error> {
     let cwd = repo_of(opts)?;
     let dir = &opts.run_dir;
     open_dir(dir)?;
@@ -212,7 +222,7 @@ pub fn start(opts: &StartOptions) -> Result<Value, Error> {
     // The prior round's open findings are adjudicated beside the scouts, neither waiting on the
     // other; those the fixes may not have touched are asked about first.
     let adjudicators = rereview::first_tasks(&run.context, &run.chain, &run.diff, &profiles)?;
-    prepare_or_end(&cwd, (dir, &profiles), opts, &mut run);
+    prepare_or_end(&cwd, (dir, &profiles), (opts, taken), &mut run);
     choose_units(&cwd, opts.unit_scope, &mut run, &profiles);
     choose_extra(&cwd, opts, &mut run);
     scouts_and_recall(
@@ -409,7 +419,7 @@ fn scouts_and_recall(
 fn prepare_or_end(
     cwd: &Path,
     (dir, profiles): (&Path, &[Profile]),
-    opts: &StartOptions,
+    (opts, taken): (&StartOptions, &dyn Fn()),
     run: &mut RunState,
 ) {
     allowed::read(cwd, opts, profiles, run);
@@ -418,6 +428,7 @@ fn prepare_or_end(
         return;
     }
     run.rounds.narrow = crate::narrow::begin(&mut run.chain, &run.diff);
+    taken();
     prepare(cwd, (dir, profiles), opts, run);
     // A red gate blocks before any lens, as `gateFailedExit` does.
     run.exit = run.gate.exit();

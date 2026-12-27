@@ -11,7 +11,7 @@ use serde_json::json;
 use super::*;
 
 /// The kinds `Sink::emitted` keeps off the stream: the run's monitor alone reads them.
-const UNWRITTEN: [&str; 2] = ["task_identity", "run_identified"];
+const UNWRITTEN: [&str; 1] = ["task_identity"];
 
 fn round_trip(event: &Event, wire: &Value) {
     let text = serde_json::to_string(event).unwrap();
@@ -41,7 +41,7 @@ fn kinds() -> BTreeSet<String> {
 /// write the same line.
 fn shown() -> Vec<(Event, Value)> {
     let s = |v: &str| v.to_owned();
-    vec![
+    let mut events = vec![
         (
             Event::Log { line: s("run=/r") },
             json!({"type": "log", "line": "run=/r"}),
@@ -49,6 +49,13 @@ fn shown() -> Vec<(Event, Value)> {
         (
             Event::Phase { name: s("lenses") },
             json!({"type": "phase", "name": "lenses"}),
+        ),
+        (
+            Event::RunIdentified {
+                run: s("/r"),
+                repo: Some(s("/repo")),
+            },
+            json!({"type": "run_identified", "run": "/r", "repo": "/repo"}),
         ),
         (
             Event::Round {
@@ -107,15 +114,25 @@ fn shown() -> Vec<(Event, Value)> {
             Event::TaskCancelled { key: 7 },
             json!({"type": "task_cancelled", "key": 7}),
         ),
+    ];
+    events.extend(ends());
+    events
+}
+
+/// The last event of each kind of run, and its line.
+fn ends() -> Vec<(Event, Value)> {
+    let s = |v: &str| v.to_owned();
+    vec![
         (
             Event::Result {
                 verdict: s("INCOMPLETE"),
                 report: Some(s("/r/report.md")),
                 run: Some(s("/r")),
                 findings: 0,
+                finished: false,
                 exit_code: 1,
             },
-            json!({"type": "result", "verdict": "INCOMPLETE", "report": "/r/report.md", "run": "/r", "findings": 0, "exit_code": 1}),
+            json!({"type": "result", "verdict": "INCOMPLETE", "report": "/r/report.md", "run": "/r", "findings": 0, "finished": false, "exit_code": 1}),
         ),
         (
             Event::TriageResult {
@@ -123,9 +140,10 @@ fn shown() -> Vec<(Event, Value)> {
                 summary: Some(s("SUM")),
                 run: Some(s("/r")),
                 stopped: Some(json!({"cause": "limit", "text": "the limit"})),
+                finished: true,
                 exit_code: 0,
             },
-            json!({"type": "triage_result", "plan_file": "/r/plan.json", "summary": "SUM", "run": "/r", "stopped": {"cause": "limit", "text": "the limit"}, "exit_code": 0}),
+            json!({"type": "triage_result", "plan_file": "/r/plan.json", "summary": "SUM", "run": "/r", "stopped": {"cause": "limit", "text": "the limit"}, "finished": true, "exit_code": 0}),
         ),
         (
             Event::AuditResult {
@@ -135,9 +153,10 @@ fn shown() -> Vec<(Event, Value)> {
                 unjudged: Some(2),
                 run: Some(s("/r")),
                 stopped: None,
+                finished: false,
                 exit_code: 1,
             },
-            json!({"type": "audit_result", "verdict": "Approve", "report": "/r/report.md", "unread": {"count": 1, "file": "/r/unread.txt"}, "unjudged": 2, "run": "/r", "stopped": null, "exit_code": 1}),
+            json!({"type": "audit_result", "verdict": "Approve", "report": "/r/report.md", "unread": {"count": 1, "file": "/r/unread.txt"}, "unjudged": 2, "run": "/r", "stopped": null, "finished": false, "exit_code": 1}),
         ),
     ]
 }
@@ -147,6 +166,13 @@ fn shown() -> Vec<(Event, Value)> {
 fn unset() -> Vec<(Event, Value)> {
     let s = |v: &str| v.to_owned();
     vec![
+        (
+            Event::RunIdentified {
+                run: s("/r"),
+                repo: None,
+            },
+            json!({"type": "run_identified", "run": "/r", "repo": null}),
+        ),
         (
             Event::TaskStarted {
                 id: s("t1"),
@@ -183,9 +209,10 @@ fn unset() -> Vec<(Event, Value)> {
                 report: None,
                 run: None,
                 findings: 0,
+                finished: false,
                 exit_code: 1,
             },
-            json!({"type": "result", "verdict": "INCOMPLETE", "report": null, "run": null, "findings": 0, "exit_code": 1}),
+            json!({"type": "result", "verdict": "INCOMPLETE", "report": null, "run": null, "findings": 0, "finished": false, "exit_code": 1}),
         ),
         (
             Event::TriageResult {
@@ -193,9 +220,10 @@ fn unset() -> Vec<(Event, Value)> {
                 summary: None,
                 run: None,
                 stopped: None,
+                finished: false,
                 exit_code: 1,
             },
-            json!({"type": "triage_result", "plan_file": null, "summary": null, "run": null, "stopped": null, "exit_code": 1}),
+            json!({"type": "triage_result", "plan_file": null, "summary": null, "run": null, "stopped": null, "finished": false, "exit_code": 1}),
         ),
         (
             Event::AuditResult {
@@ -205,9 +233,10 @@ fn unset() -> Vec<(Event, Value)> {
                 unjudged: None,
                 run: None,
                 stopped: None,
+                finished: false,
                 exit_code: 1,
             },
-            json!({"type": "audit_result", "verdict": null, "report": null, "unread": null, "unjudged": null, "run": null, "stopped": null, "exit_code": 1}),
+            json!({"type": "audit_result", "verdict": null, "report": null, "unread": null, "unjudged": null, "run": null, "stopped": null, "finished": false, "exit_code": 1}),
         ),
     ]
 }
@@ -255,23 +284,16 @@ fn a_kind_named_unwritten_never_reaches_the_stream() {
     let sink = Sink::with(true, 8, Duration::from_secs(5), stream::writing(&kept));
     let identity = craft_agent::Identity::default();
     let mut sent = BTreeSet::new();
-    for event in [
-        Event::TaskIdentity {
-            id: "t1".to_owned(),
-            identity,
-        },
-        Event::RunIdentified {
-            run: "/r".to_owned(),
-            repo: None,
-        },
-    ] {
-        let kind = serde_json::to_value(&event).unwrap()["type"].clone();
-        sent.insert(kind.as_str().unwrap().to_owned());
-        assert!(
-            sink.emitted(event),
-            "{kind} is said taken, as a written one is"
-        );
-    }
+    let event = Event::TaskIdentity {
+        id: "t1".to_owned(),
+        identity,
+    };
+    let kind = serde_json::to_value(&event).unwrap()["type"].clone();
+    sent.insert(kind.as_str().unwrap().to_owned());
+    assert!(
+        sink.emitted(event),
+        "{kind} is said taken, as a written one is"
+    );
     sink.finish();
     assert_eq!(
         sent,
@@ -286,11 +308,11 @@ fn the_result_reads_the_finished_step_or_says_incomplete() {
     let step =
         json!({"verdict": "Approve", "report": "/r/report.md", "run": "/r", "findings": [{}, {}]});
     round_trip(
-        &Event::result(Some(&step), None, 0),
-        &json!({"type": "result", "verdict": "Approve", "report": "/r/report.md", "run": "/r", "findings": 2, "exit_code": 0}),
+        &Event::result(Some(&step), None, (true, 0)),
+        &json!({"type": "result", "verdict": "Approve", "report": "/r/report.md", "run": "/r", "findings": 2, "finished": true, "exit_code": 0}),
     );
     round_trip(
-        &Event::result(None, Some("/q".into()), 1),
-        &json!({"type": "result", "verdict": "INCOMPLETE", "report": null, "run": "/q", "findings": 0, "exit_code": 1}),
+        &Event::result(None, Some("/q".into()), (false, 1)),
+        &json!({"type": "result", "verdict": "INCOMPLETE", "report": null, "run": "/q", "findings": 0, "finished": false, "exit_code": 1}),
     );
 }

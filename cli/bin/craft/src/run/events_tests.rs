@@ -137,7 +137,7 @@ fn no_offer_waits_for_a_write_and_the_exit_waits_for_what_was_offered() {
         );
     }
     assert_eq!(
-        offered_elsewhere(&sink, Event::result(None, None, 0)),
+        offered_elsewhere(&sink, Event::result(None, None, (true, 0))),
         Some(true),
         "an offer waits for neither the writer nor room"
     );
@@ -159,7 +159,7 @@ fn no_offer_waits_for_a_write_and_the_exit_waits_for_what_was_offered() {
         .map(|line| serde_json::from_str::<Event>(line).unwrap());
     assert_eq!(
         last,
-        Some(Event::result(None, None, 0)),
+        Some(Event::result(None, None, (true, 0))),
         "every event offered was written, the result last"
     );
     assert!(

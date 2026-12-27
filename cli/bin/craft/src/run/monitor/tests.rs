@@ -87,7 +87,7 @@ fn repeated_rounds_retain_attempts_and_requested_identity_never_becomes_actual()
         name: "verify".into(),
     });
     r.observe(&started("b"));
-    r.observe(&Event::result(None, Some("/gone/run".into()), 1));
+    r.observe(&Event::result(None, Some("/gone/run".into()), (false, 1)));
     let (found, warnings) = craft_store::monitor::read(dir.path()).unwrap();
     assert!(warnings.is_empty());
     let s = &found[0].snapshot;
@@ -179,7 +179,7 @@ fn publication_precedes_a_broken_queue_and_also_runs_without_events() {
             cwd: "/repo".into(),
             prompt: "SECRET PROMPT".into(),
         });
-        sink.emit(Event::result(None, None, 0));
+        sink.emit(Event::result(None, None, (true, 0)));
         let (found, warnings) = craft_store::monitor::read(dir.path()).unwrap();
         assert!(warnings.is_empty());
         assert_eq!(found[0].status, "finished");
@@ -222,6 +222,7 @@ fn terminal_kinds_keep_their_report_and_outcome_and_run_identity() {
                 report: Some("/report".into()),
                 run: None,
                 findings: 0,
+                finished: code == 0,
                 exit_code: code,
             },
             Event::AuditResult {
@@ -231,6 +232,7 @@ fn terminal_kinds_keep_their_report_and_outcome_and_run_identity() {
                 unjudged: None,
                 run: None,
                 stopped: None,
+                finished: code == 0,
                 exit_code: code,
             },
             Event::TriageResult {
@@ -238,6 +240,7 @@ fn terminal_kinds_keep_their_report_and_outcome_and_run_identity() {
                 summary: None,
                 run: None,
                 stopped: None,
+                finished: code == 0,
                 exit_code: code,
             },
         ];

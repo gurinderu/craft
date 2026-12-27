@@ -322,7 +322,11 @@ fn run_dir_in(home: Option<PathBuf>) -> Result<PathBuf> {
 }
 
 pub fn start(args: &StartCommand) -> Result<ExitCode> {
-    let step = start_step(&args.start, &craft_review::cancel::Cancel::default())?;
+    let step = start_step(
+        &args.start,
+        &craft_review::cancel::Cancel::default(),
+        &|| {},
+    )?;
     crate::paged::print(
         &crate::observed::planned(step, true, Vec::new()),
         &args.paging,
@@ -330,7 +334,11 @@ pub fn start(args: &StartCommand) -> Result<ExitCode> {
 }
 
 /// The step `start` prints, its telemetry opened when `--record` asks for it.
-pub(crate) fn start_step(args: &StartArgs, cancel: &craft_review::cancel::Cancel) -> Result<Value> {
+pub(crate) fn start_step(
+    args: &StartArgs,
+    cancel: &craft_review::cancel::Cancel,
+    taken: &dyn Fn(),
+) -> Result<Value> {
     let began = Instant::now();
     let given_prior_decisions = args
         .prior_decisions_read
@@ -411,7 +419,7 @@ pub(crate) fn start_step(args: &StartArgs, cancel: &craft_review::cancel::Cancel
         driven: args.driven.clone(),
         cancel: cancel.clone(),
     };
-    let step = stamped(step::start(&opts)?, began);
+    let step = stamped(step::start_watched(&opts, taken)?, began);
     Ok(match &args.record {
         Some(version) => opened(
             &opts.run_dir,
