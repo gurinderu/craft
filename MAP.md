@@ -37,8 +37,9 @@ engineering-process content. It replaces `rust-skills` entirely.
 ## Conventions
 
 - Crate versions in examples track the latest stable release; `edition = "2024"`.
-- Skills reference **each other** (e.g. `rust-review` points at `rust-testing` for how to write
-  missing tests): principle 1. A lean `SKILL.md` entry plus sub-files loaded on demand: principle 4.
+- Skills reference **each other** (e.g. `rust-cli` points at `rust-errors` for the error strategy): principle 1.
+  A skill marked `review` or `both` names no developer-only skill: `rust-review` points at its own topic rubrics
+  (`rust-review/testing.md` for how to write missing tests). A lean `SKILL.md` entry plus sub-files loaded on demand: principle 4.
 
 ## Rust skill set
 
@@ -47,7 +48,7 @@ Status: ✅ done
 | Skill | Status | Scope | Does NOT cover (owner) |
 |---|---|---|---|
 | `rust-testing` | ✅ | unit/integration/doc, async, rstest, proptest, cargo-fuzz, cargo-mutants, mockall, insta, testcontainers, coverage, runner, CI | benchmarks → `rust-performance` |
-| `rust-review` | ✅ | cargo gate, dependency-context step (review against pinned versions), severity checklist + **ID-tagged rule catalog** (`rules.md`), verdict; **exclusion catalog** — false-positive precedents + the `KEEP-*` non-reasons, each demanding a trace (`fp-rules.md`); premise grounding (`whereChecked`); the mirror walk (enforcement asymmetry); measured severity magnitude; **public-API design pass** (Rust API Guidelines checklist → `api-design.md`); requesting a craft review (agent dispatch + crafted brief); the Rust "what proves what" verification table | *how* to fix → topic skills; *how* to test → `rust-testing` |
+| `rust-review` | ✅ | cargo gate, dependency-context step (review against pinned versions), severity checklist + **ID-tagged rule catalog** (`rules.md`), verdict; **exclusion catalog** — false-positive precedents + the `KEEP-*` non-reasons, each demanding a trace (`fp-rules.md`); premise grounding (`whereChecked`); the mirror walk (enforcement asymmetry); measured severity magnitude; **public-API design pass** (Rust API Guidelines checklist → `api-design.md`); requesting a craft review (agent dispatch + crafted brief); the Rust "what proves what" verification table; the nine **topic rubrics** the review, audit and triage load beside it — `architecture.md`, `concurrency.md`, `ecosystem.md` (compile times included), `errors.md`, `idioms.md`, `performance.md`, `testing.md`, `traits.md`, `unsafe.md`, each seeded from the developer skill of its topic | writing the code → the developer skill of the topic (`rust-testing`, `rust-errors`, …) |
 | `rust-errors` | ✅ | `Result`/`Option`, `?`, domain failures vs defects (ZIO model), thiserror vs anyhow, library-vs-app design, recovery/retry/circuit-breaker | panics as control flow → `rust-idioms` |
 | `rust-ownership` | ✅ | borrowing, lifetimes, `Cow`, smart pointers (`Box`/`Rc`/`Arc`), interior mutability (`Cell`/`RefCell`); fixes for E0382/E0597/E0499/E0502 | cross-thread sharing/`Send`+`Sync` → `rust-concurrency` |
 | `rust-concurrency` | ✅ | threads vs async, `Send`/`Sync`, `Arc<Mutex>`, channels, tokio, deadlocks, lock-across-await | single-thread `Rc`/`RefCell` → `rust-ownership` |
@@ -57,11 +58,11 @@ Status: ✅ done
 | `rust-idioms` | ✅ | idiomatic style, naming, clippy lints, rustdoc conventions, anti-patterns & common mistakes (catalog of Good/Bad) | the review *process* → `rust-review`; publish-doc/semver → `rust-ecosystem` |
 | `rust-ecosystem` | ✅ | crate selection, `Cargo.toml`/deps, features, workspaces, edition/MSRV, project layout, publishing (semver/docs), build.rs, no_std, cross-compilation | build profiles → `rust-performance`; naming → `rust-idioms` |
 | `rust-architecture` | ✅ | hexagonal / ports & adapters: domain core, ports as traits, adapters, dependency inversion, domain modeling, module layout, CQRS & event sourcing | dispatch → `rust-traits`; domain errors → `rust-errors`; port mocks → `rust-testing` |
-| `rust-architecture-review` | ✅ | architecture-audit rubric: whole-project dependency graph, severity-tiered checklist (cycles, layer leaks, god modules) and over-engineering, Healthy/Concerns/At-risk rating; read by `rust-architecture-reviewer` | the patterns themselves → `rust-architecture` |
-| `rust-security` | ✅ | dependency vulns (cargo-audit/RUSTSEC), supply chain & licenses (cargo-deny), unsafe surface (cargo-geiger), code patterns/taint/custom rules (semgrep) | code-smell review → `rust-review`; unsafe soundness → `rust-unsafe` |
+| `rust-architecture-review` | ✅ | architecture-audit rubric: whole-project dependency graph, severity-tiered checklist (cycles, layer leaks, god modules) and over-engineering, Healthy/Concerns/At-risk rating; read by `rust-architecture-reviewer` | the patterns themselves → `rust-review/architecture.md` |
+| `rust-security` | ✅ | dependency vulns (cargo-audit/RUSTSEC), supply chain & licenses (cargo-deny), unsafe surface (cargo-geiger), code patterns/taint/custom rules (semgrep) | code-smell review → `rust-review`; unsafe soundness → `rust-review/unsafe.md` |
 | `rust-plugins` | ✅ | extensibility: trait-objects vs scripting vs RPC vs WASM vs cdylib, chosen by trust boundary; FFI/abi_stable + wasmtime/extism | FFI mechanics → `rust-unsafe`; dynamic ports ≈ `rust-architecture` |
 | `rust-macros` | ✅ | metaprogramming: macro_rules! and procedural macros (derive/attribute/function-like) with syn/quote, cargo-expand, trybuild | "same logic over types" → `rust-traits` first |
-| `rust-navigation` | ✅ | LSP navigation via rust-analyzer: go-to-definition, find-references (impact before rename), hover, document/workspace symbols, trait implementors, call hierarchy; text-tool fallbacks when no LSP | onboarding *method* → `codebase-onboarding`; acting on references → `refactoring`; dispatch choice → `rust-traits` |
+| `rust-navigation` | ✅ | LSP navigation via rust-analyzer: go-to-definition, find-references (impact before rename), hover, document/workspace symbols, trait implementors, call hierarchy; text-tool fallbacks when no LSP | onboarding *method* → `codebase-onboarding`; acting on references → `refactoring` |
 
 ## Domain skills
 
@@ -100,7 +101,7 @@ with a skill for the rubric and degrades gracefully when a tool is absent.
 | `nix-reviewer` | a Nix review by hand (the `review` workflow runs its Nix lenses on `review-task`) = ad-hoc whole-diff Nix review (nix flake check / statix / deadnix gate + verdict) | `nix-review` |
 | `rust-architecture-reviewer` | whole crate/module dependency graph audit | `rust-architecture-review` |
 | `rust-security-scanner` | cargo-audit/deny/geiger + semgrep | `rust-security` |
-| `rust-miri` | `cargo +nightly miri test` (UB) | `rust-unsafe` |
+| `rust-miri` | `cargo +nightly miri test` (UB) | `rust-review/unsafe.md` |
 | `engine-service` | the engines' service steps (the `review` driver's `craft review` calls and the binary fetch, checkpoints and the run record); defined with `omitClaudeMd: true`, so that it is not handed the project's instructions; not for review judgement | — |
 | `review-task` | one task of the `review` driver that names no agent (a general or SQL lens, a scout, the dedup, a verifier, an adjudicator, the critic), read-only with Read, Grep, Glob and Bash; defined with `omitClaudeMd: true` and no Skill or MCP tool, so it is handed neither the project's instructions nor the skill listing; planned by `cli/crates/craft-step/src/claude/plan.rs`, run by `integrations/shared/cli-review-task.mjs`; the memory's recall and the code-graph tasks keep the default type | — |
 
@@ -241,10 +242,10 @@ What craft says into a session on its own, and when. The Claude Code hooks file 
 |---|---|---|---|
 | `specs` | ✅ | specification by example / BDD / ATDD: requirements → Given/When/Then scenarios, choosing examples, outside-in | *running* scenarios / frameworks → per-language testing skill (`rust-testing` → cucumber) |
 | `debugging` | ✅ | **Rust** debugging toolbox: minimal repro, `git bisect`/`cargo bisect-rustc`, `dbg!`/`tracing`/`RUST_BACKTRACE`, Miri/loom heisenbugs, `rust-gdb`/`rr` | Rust specifics → `rust-errors`/`rust-concurrency`/`rust-unsafe` |
-| `refactoring` | ✅ | structure-not-behavior in tiny steps under green tests; characterization tests; named transformations | safety net → `rust-testing`/`specs`; smell catalog → `rust-idioms` |
+| `refactoring` | ✅ | structure-not-behavior in tiny steps under green tests; characterization tests; named transformations | the safety net's tests, the smell catalog → the language's own conventions |
 | `codebase-onboarding` | ✅ | understand an unfamiliar repo first: map structure, find entry points/seams, trace one flow, confirm by building | changing it → `refactoring`/`rust-architecture`; bugs → `debugging` |
 | `distributed-races` | ✅ | controller / reconcile-loop correctness as questions → answer needed → where to read it (`catalogue.md`, R1–R20): self-triggering writes, wake source per requeue outcome, foreign stale cache, permissions, protection lifetime, migration window, plus create/patch divergence, partial-failure strands, cleanup, status churn, feature gates, 409/404 races, swallowed errors, strict decode on shared streams, webhook failurePolicy, retry bounds lost on error paths, holds only an unwatched object clears, writes without a resourceVersion or UID fence, unchecked claims about external systems; the `reconciler` lens reads its catalogue | R7–R12 as `REC-001`…`REC-006` in `rust-review`; write-pair durability and retry idempotency → the `failure-windows` lens |
-| `compatibility` | ✅ | backward compatibility as questions → answer needed → where to read it (`catalogue.md`, C1–C13): old data under the new shape, rolling deploy both directions, read-only alias, migration vs running code, CLI contract, config/env/chart surface, changed defaults, schema fields narrowed, API version lifecycle, IDL breaks, rollout order across components, renamed exported identifiers, regression vs standing state against the last released tag; the `compat` lens reads its catalogue | crate semver (`cargo semver-checks`) → `rust-ecosystem`; pre-existing objects a controller handles → `distributed-races` R6 |
+| `compatibility` | ✅ | backward compatibility as questions → answer needed → where to read it (`catalogue.md`, C1–C13): old data under the new shape, rolling deploy both directions, read-only alias, migration vs running code, CLI contract, config/env/chart surface, changed defaults, schema fields narrowed, API version lifecycle, IDL breaks, rollout order across components, renamed exported identifiers, regression vs standing state against the last released tag; the `compat` lens reads its catalogue | crate semver (`cargo semver-checks`) → `rust-review/ecosystem.md`; pre-existing objects a controller handles → `distributed-races` R6 |
 | `sql-review` | 🧪 new, not yet observed in a live review | SQL code-review rubric (PostgreSQL): the lock each ALTER form takes, what rewrites a table since PG 11, the migrations checklist (locks, rewrites, NOT NULL, CREATE INDEX CONCURRENTLY, backfills, rollout order against the code, reversibility, migration-number conflicts) and the queries checklist (schema match, NULL and joins, transactions and isolation, indexes, N+1, injection), rule catalog `rules.md` (MIG-*, QRY-*) | the review itself → `review` workflow (its SQL profile; `sql-queries` also over Rust and other source whose changed lines hold a query string); Rust around the query → `rust-review` |
 | `review-rules` | ✅ | language-independent review rules every lens and verifier reads beside its language rubric: severity capped by the named harm (`severity.md`), finding classes CONV/LIFE/RECOV/EXT/WIRE/RACE/FAIL/TEST/DOCS/MAINT (`classes.md`), search sweeps — sibling sweep, early-exit diff, attribution check, context before judgment, consequence of a false claim (`sweeps.md`), shared exclusions FP-002/KEEP-* (`fp-rules.md`), a Markdown runbook walked as a procedure (`runbooks.md`) | language-specific rules → `rust-review`/`nix-review`/`sql-review`; race and compatibility catalogues → `distributed-races`/`compatibility` |
 | `memory` | ✅ | the project's decisions, project rules, lessons and open questions across sessions: one record shape, five verbs, deterministic backend order (explicit setting → memory MCP server by capability → harness project memory → `.craft/memory/` files on existing dir or consent → none), recall by scope + keywords returning only active matches; `backends.md` per store | run records, review ledger, telemetry → `addressing-findings` / `docs/observability.md` |
@@ -281,7 +282,7 @@ Plus `rust-architecture` (hexagonal) and the cross-cutting `specs`. Beyond the c
 ## Refactors
 
 - ✅ `rust-review/examples.md` removed; the Good/Bad catalog now lives in `rust-idioms`
-  (anti-patterns). `rust-review` keeps the rubric and cites `rust-idioms` for the fix.
+  (anti-patterns). `rust-review` keeps the rubric and cites `rust-review/idioms.md`, its own copy, for the fix.
 - ✅ Rust API Guidelines gap-fill. Audited the collection against
   [api-guidelines](https://rust-lang.github.io/api-guidelines/) and added the missing items to
   their owning skills: `rust-idioms` (Deref-as-inheritance, out-params, surprising operator
@@ -855,8 +856,10 @@ Each skill under `skills/` carries one delivery mark in `skills/deliveries.json`
 naming which of the two plugins craft is to ship from this one directory carries it, the review's or the developer's; no
 delivery is laid out by the marks yet. `cargo xtask check-skills` (`cli/xtask/src/skills/deliveries.rs` and
 `deliveries/`) holds every skill marked once and every skill the review loads by name marked `review` or `both`: the
-review's prompts and profiles, any prompt template, a string of the binary's non-test code, a shipped host script and a
-shipped agent body.
+review's prompts and profiles, any prompt template, a string of the binary's non-test code, a shipped host script, a
+shipped agent body and every Markdown file of a `review` or `both` skill. A prompt names a whole skill ("the rust-review
+skill") or one rubric file of it ("the rust-review/unsafe.md rubric"), which `cli/crates/craft-review/src/prompts/skills.rs`
+resolves to its path in the plugin, and the check refuses a named file that is not there.
 
 The pi package installs at the release tag:
 

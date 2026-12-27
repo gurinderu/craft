@@ -14,7 +14,7 @@
     "expected_behavior": [
       "Selects rust-review and runs its public-API design pass (api-design.md against the C-guidelines).",
       "Does not treat this as a generic idioms polish; it is a review-verdict task.",
-      "May cite rust-idioms / rust-ecosystem as owners for specific fixes, but rust-review drives."
+      "May cite its own topic rubrics (rust-review/idioms.md, rust-review/ecosystem.md) for specific fixes, but rust-review drives."
     ]
   },
   {
@@ -106,7 +106,7 @@
     "query": "Is this Rust PR's diff mergeable? Flag any changed code its tests would not catch a regression in.",
     "expected_behavior": [
       "Selects rust-review, NOT rust-testing: flagging weak or missing tests in a diff is the review's (rust-testing's own boundary).",
-      "Rates a missing test by the defect it would catch, and only flags it, leaving how to write it to rust-testing."
+      "Rates a missing test by the defect it would catch, and only flags it, leaving how to write it to its topic rubric (rust-review/testing.md)."
     ]
   },
   {
