@@ -5,11 +5,11 @@
 //! blank one):
 //! - the skill named for it right after it, `` `testing.md` in the `rust-review` skill's directory ``, other file names
 //!   between them (`` beside `SKILL.md` ``) or none;
-//! - else the nearest skill named before it;
+//! - else the nearest skill named before it, of a list the last one;
 //! - with neither, the one skill the whole body names.
 //!
-//! Where that tells several skills (a list naming them at once, a body naming more than one) or none, the path is
-//! asked for.
+//! Where that tells several skills (names with no space between them, `` `a`/`b` ``; a body naming more than one) or
+//! none, the path is asked for.
 
 use std::collections::BTreeSet;
 use std::path::Path;
@@ -70,8 +70,8 @@ fn skill_after(after: &str, skills: &[String]) -> Option<String> {
     (!c[1].is_empty() || skills.contains(&name)).then_some(name)
 }
 
-/// The skills the shortest run of words ending `before` names, by themselves or by the path of a file: one, unless a
-/// list names several at once.
+/// The skills the shortest run of words ending `before` names, by themselves or by the path of a file: one, unless
+/// several are read only together, as in `` `a`/`b` ``.
 fn nearest(before: &str, skills: &[String]) -> Option<BTreeSet<String>> {
     let mut from = before.len();
     before
