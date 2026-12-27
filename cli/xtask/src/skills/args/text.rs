@@ -1,7 +1,7 @@
 //! A body's text cut where the forms are read: paragraphs, and an object's inside at its top-level commas.
 
 /// Each paragraph of `text` with its byte offset: runs of lines up to a blank one.
-pub(super) fn paragraphs(text: &str) -> Vec<(usize, &str)> {
+pub(in crate::skills) fn paragraphs(text: &str) -> Vec<(usize, &str)> {
     let mut out = Vec::new();
     let mut begin: Option<usize> = None;
     let mut offset = 0;
