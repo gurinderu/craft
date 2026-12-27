@@ -213,6 +213,32 @@ fn a_resume_tries_again_the_agents_another_session_retired_keeping_their_last_fa
 }
 
 #[test]
+fn a_resume_knows_its_own_agents_in_notes_kept_under_the_plugins_other_name() {
+    let d = tempfile::tempdir().unwrap();
+    let fell = |id: &str, agent: &str| {
+        [
+            json!({"id": id, "on": "named", "agent": agent, "got": "empty"}),
+            json!({"id": id, "on": "default", "agent": agent, "got": "answered"}),
+        ]
+    };
+    let kept = [
+        fell("t", "craft-review:review-task"),
+        fell("r", "craft-review:rust-reviewer"),
+    ]
+    .concat();
+    let held = note_now(d.path(), Some(&obs(1, json!(kept))), &[], &[]).unwrap();
+    let of_the_reviewer = "round 1: 1 task(s) on `craft-review:rust-reviewer` ran on the default agent type instead, without its rubric (the first returned nothing) — this run is weaker than a normal one, not broken.";
+    assert_eq!(held, [of_the_reviewer], "the lean agent's is no such note");
+    let taken = submit_now(d.path(), None, true).unwrap();
+    assert_eq!(noted::kept(d.path()).unwrap(), [of_the_reviewer]);
+    assert_eq!(taken.log.len(), 1, "{taken:?}");
+    assert!(
+        taken.log[0].contains("`craft-review:review-task`") && taken.log[0].contains("no weaker"),
+        "{taken:?}"
+    );
+}
+
+#[test]
 fn the_deadlines_a_note_kept_are_abandoned_when_the_submits_own_cannot_be_read() {
     let d = tempfile::tempdir().unwrap();
     let late = json!([{"id": "z", "on": "named", "agent": RUST, "got": "deadline"}]);

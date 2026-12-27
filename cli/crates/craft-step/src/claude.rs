@@ -11,6 +11,7 @@ pub mod lock;
 pub mod memo;
 pub mod observed;
 pub mod plan;
+pub mod plugin;
 pub mod words;
 
 use std::path::{Path, PathBuf};

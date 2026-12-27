@@ -42,6 +42,9 @@ test("a position in the bundle reads back to the engine's own line, and to integ
   const inLib = locate(AUTHORED, 'craft:review', lib.line, lib.column)
   assert.equal(inLib.file, 'integrations/shared/cli-review-steps.mjs')
   assert.match(/** @type {string} */ (inLib.text), /async function drive\(/)
+  assert.deepEqual(locate(AUTHORED, 'craft-review:review', lib.line, lib.column), inLib, "the plugin's other name")
+  for (const other of ['craft-reviewer:review', 'my-craft-review:review', 'my-craft:review'])
+    assert.throws(() => locate(AUTHORED, other, lib.line, lib.column), /is absent/, other)
 })
 
 test("sampled positions read back as Node's own source-map reader reads them, on the same line", () => {

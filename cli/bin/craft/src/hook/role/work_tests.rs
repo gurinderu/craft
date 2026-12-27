@@ -10,10 +10,25 @@ fn every_agent_craft_ships_is_its_own_by_bare_and_namespaced_name() {
                 continue;
             };
             assert!(craft_agent(name), "{name}");
-            assert!(craft_agent(&format!("craft:{name}")), "{name}");
+            for plugin in ["craft", "craft-review"] {
+                assert!(craft_agent(&format!("{plugin}:{name}")), "{plugin}:{name}");
+            }
         }
     }
-    for other in ["general-purpose", "dev", "reviewer", "rust-reviewer-2", ""] {
+    for other in [
+        "general-purpose",
+        "dev",
+        "reviewer",
+        "rust-reviewer-2",
+        "",
+        "my-craft-review:rust-reviewer",
+        "my-craft:rust-reviewer",
+        "craft-reviewer:rust-reviewer",
+        "craft-review-x:rust-reviewer",
+        "craft-review",
+        // It ships no agent.
+        "craft-developer:dev",
+    ] {
         assert!(!craft_agent(other), "{other}");
     }
 }

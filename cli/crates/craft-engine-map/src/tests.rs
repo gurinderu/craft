@@ -329,10 +329,20 @@ fn a_map_less_engine_is_pointed_at_its_own_shifted_file_line_with_that_lines_tex
             "  (no source map ships for integrations/claude-code/workflows/fenced.js: it is not bundled, so this is its own line)",
         ]
     );
-    assert_eq!(
-        report(root.path(), "craft:fenced", false, 7, 10).unwrap(),
-        via_harness
-    );
+    for named in [
+        "craft:fenced",
+        "craft-review:fenced",
+        "craft-review:fenced.js",
+    ] {
+        assert_eq!(
+            report(root.path(), named, false, 7, 10).unwrap(),
+            via_harness,
+            "{named}"
+        );
+    }
+    for other in ["craft-reviewer:fenced", "my-craft-review:fenced"] {
+        report(root.path(), other, false, 7, 10).unwrap_err();
+    }
     assert!(matches!(
         report(root.path(), "fenced", true, 1, 1),
         Err(LookupError::WrapperLine(1))

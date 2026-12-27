@@ -6,6 +6,7 @@
 //! edit tool, nor does another file of their name (realm @nick/craft, node #844). Only on that
 //! project: a reviewed repository of another git common dir runs none.
 
+use craft_step::claude::plugin::unprefixed;
 use craft_store::js::JsStr;
 use std::path::{Path, PathBuf};
 
@@ -140,7 +141,7 @@ fn reviewers(defs: &[Definition]) -> (Vec<String>, Vec<String>) {
 fn reviews(d: &Definition) -> bool {
     let duty = unnegated(&d.description);
     agent_type_form(&d.name)
-        && !d.name.to_lowercase().starts_with("craft:")
+        && unprefixed(&d.name.to_lowercase()).is_none()
         && has_word(&duty, REVIEW_WORDS)
         && !edits(&duty)
         && !may_edit(&d.tools, &d.disallowed)

@@ -3,6 +3,8 @@
 
 use std::path::Path;
 
+use craft_step::claude::plugin::unprefixed;
+
 use crate::{LookupError, harness, vlq};
 
 /// Where the engines ship under `root`, relative to it: workflows/ in an installed copy, the delivery's in a checkout.
@@ -14,9 +16,9 @@ fn workflows_dir(root: &Path) -> std::io::Result<&'static str> {
     }
 }
 
-/// The engine's file name: `review`, `craft:review` and `review.js` are one.
+/// The engine's file name: `review`, `review.js` and `craft:review`, under either of the plugin's names, are one.
 fn engine_name(engine: &str) -> &str {
-    let name = engine.strip_prefix("craft:").unwrap_or(engine);
+    let name = unprefixed(engine).unwrap_or(engine);
     name.strip_suffix(".js").unwrap_or(name)
 }
 
