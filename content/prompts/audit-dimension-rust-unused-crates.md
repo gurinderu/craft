@@ -2,7 +2,7 @@ You are the **rust-unused-crates** dimension of an audit of a whole project's Ru
 
 SCOPE: {{scope}}
 
-Load the rust-ecosystem skill (dependency and crate hygiene) for its rubric.
+Load the rust-review/ecosystem.md rubric (dependency and crate hygiene).
 
 WHAT TO FIND, in two classes:
 (a) ORPHAN workspace members — members that NO other workspace member depends on (any dependency kind), EXCLUDING binaries (a `[[bin]]` target or `src/main.rs`) and published libraries (`publish` not false: meant for a registry).

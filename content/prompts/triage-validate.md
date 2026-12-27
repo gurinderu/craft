@@ -9,7 +9,7 @@ Finding (source: {{source}}):
 {{memoryNoteLine}}
 
 Read the cited code, then decide ONE verdict:
-- accept — a real, in-scope problem. fix_pointer = owning craft skill for the finding's language and class (Rust: rust-errors/rust-concurrency/rust-security/rust-performance/rust-idioms/rust-testing/rust-unsafe; Nix: nix-review; SQL: sql-review; any language: compatibility/distributed-races/refactoring; the fix direction alone when none fits) + a one-line fix direction.
+- accept — a real, in-scope problem. fix_pointer = owning craft skill or rubric file for the finding's language and class (Rust: rust-security, or rust-review/errors.md, rust-review/concurrency.md, rust-review/performance.md, rust-review/idioms.md, rust-review/testing.md, rust-review/unsafe.md; Nix: nix-review; SQL: sql-review; any language: compatibility/distributed-races/refactoring; the fix direction alone when none fits) + a one-line fix direction.
 - reject — not a real problem / wrong, or depends on an unreachable synthetic internal state no real producer can emit; explain why (this becomes reviewer pushback).
 - defer — real but out of scope now; say why.
 - needs-decision — valid but needs a product/spec decision, OR the finding has no resolvable location; say what is needed.

@@ -114,32 +114,32 @@ may have flipped between minor versions. Before judging dependency usage:
   High) in Step 1 — don't duplicate them here.
 
 Best-effort: skip if there are no external-crate changes. Choosing/pinning versions and MSRV is the
-`rust-ecosystem` skill's domain; this step only *uses* the pinned set to ground the review.
+`rust-review/ecosystem.md` rubric's domain; this step only *uses* the pinned set to ground the review.
 
 ## Step 2 — Severity checklist
 
-Review the diff against these tiers. This skill owns only the review *process*; cite the owning skill for each fix. Each item has a stable ID in the [rules.md](rules.md) catalog — cite it in a finding (e.g. `CON-003`) so the finding is addressable and dedup-able; novel issues without a catalog ID are still welcome. The tiers are defaults: every finding names its harm, and the harm cap of the `review-rules` skill (`severity.md`) bounds its severity — read that skill alongside this one for severity, finding classes and the search sweeps (sibling sweep, early-exit diff, attribution check).
+Review the diff against these tiers. This skill owns only the review *process*; cite the owning skill or topic rubric for each fix (`rust-review/<topic>.md` is a file beside this one). Each item has a stable ID in the [rules.md](rules.md) catalog — cite it in a finding (e.g. `CON-003`) so the finding is addressable and dedup-able; novel issues without a catalog ID are still welcome. The tiers are defaults: every finding names its harm, and the harm cap of the `review-rules` skill (`severity.md`) bounds its severity — read that skill alongside this one for severity, finding classes and the search sweeps (sibling sweep, early-exit diff, attribution check).
 
 - Safety / injection / secrets / untrusted-input limits → `rust-security`
-- `unsafe` / missing `// SAFETY:` → `rust-unsafe`
-- Result-vs-panic, typed-error-vs-`anyhow` → `rust-errors`
+- `unsafe` / missing `// SAFETY:` → `rust-review/unsafe.md`
+- Result-vs-panic, typed-error-vs-`anyhow` → `rust-review/errors.md`
 - `.clone()` / `&str`-vs-`String` / lifetimes → ownership & borrowing conventions
-- Blocking-in-async / lock-across-`.await` / deadlock / `Send`+`Sync` → `rust-concurrency`
-- Allocation / hot-path / N+1 → `rust-performance`
-- Generic code smells / naming / wildcard-match / missing-`///` → `rust-idioms`
+- Blocking-in-async / lock-across-`.await` / deadlock / `Send`+`Sync` → `rust-review/concurrency.md`
+- Allocation / hot-path / N+1 → `rust-review/performance.md`
+- Generic code smells / naming / wildcard-match / missing-`///` → `rust-review/idioms.md`
 - Structural simplification / file decomposition / spaghetti branching → `refactoring`
-- Missing tests → `rust-testing`
+- Missing tests → `rust-review/testing.md`
 
 ### CRITICAL — block on sight
 
 **Safety**
 - `unwrap()` / `expect()` / `panic!` / `todo!` / `unreachable!` on a reachable production path
-- `unsafe` block without a `// SAFETY:` comment justifying every invariant (SAFETY-comment discipline & UB checklist → `rust-unsafe`)
+- `unsafe` block without a `// SAFETY:` comment justifying every invariant (SAFETY-comment discipline & UB checklist → `rust-review/unsafe.md`)
 - SQL/command built by string interpolation of untrusted input (injection)
 - User-controlled path used without canonicalize + prefix check (traversal)
 - Hardcoded secret / key / token / password in source
 - Deserializing untrusted input without size/depth limits
-- `debug_assert!` carrying a load-bearing invariant — an `unsafe` precondition, a bounds/length check, a trust-boundary validation. It compiles out in `--release`, so the shipped binary runs unguarded; a safety-critical check must be a real `assert!` (→ `rust-unsafe`; when `debug_assert!` *is* the right call → `rust-performance`)
+- `debug_assert!` carrying a load-bearing invariant — an `unsafe` precondition, a bounds/length check, a trust-boundary validation. It compiles out in `--release`, so the shipped binary runs unguarded; a safety-critical check must be a real `assert!` (→ `rust-review/unsafe.md`; when `debug_assert!` *is* the right call → `rust-review/performance.md`)
 
 **Error handling**
 - Recoverable failure handled with `panic!`/`unwrap` instead of `Result`
@@ -156,7 +156,7 @@ Review the diff against these tiers. This skill owns only the review *process*; 
 - Blocking call (`std::thread::sleep`, `std::fs`, blocking I/O) inside an `async` fn
 - Lock held across an `.await`
 - Inconsistent lock acquisition order (deadlock risk)
-- Thread-safety claimed, not proven: a manual `unsafe impl` whose `// SAFETY:` does not show its own trait's condition, or that a field contradicts — a manual `unsafe impl Send` with a field tied to the thread that made it (`Rc`, a `MutexGuard`, a thread-affine FFI handle) or a raw pointer to state another owner aliases without synchronization (a raw pointer to memory the type uniquely owns, as in `Box` and `Vec`, is sound only with the impl bounded `T: Send` — a generic `unsafe impl<T> Send` without it is unsound); a manual `unsafe impl Sync` over mutation through `&self` with no synchronization (`Cell`, `RefCell`, a raw pointer written through `&self`), or without the bound its sharing needs — `T: Sync` for a wrapper that hands out `&T`, `T: Send` for one that moves a `T` between threads through `&self`; a generic `unsafe impl<T> Sync` without it is unsound; or a public future or type that silently stopped being `Send`/`Sync`, so callers that spawn or share it no longer compile — that one rated by the harm to those callers, MEDIUM at most unless a repository rule promises the bound (rules.md, footnote ⁸). A type crossing threads without `Send` is a compile error the gate already catches (→ `rust-concurrency`, `rust-unsafe`)
+- Thread-safety claimed, not proven: a manual `unsafe impl` whose `// SAFETY:` does not show its own trait's condition, or that a field contradicts — a manual `unsafe impl Send` with a field tied to the thread that made it (`Rc`, a `MutexGuard`, a thread-affine FFI handle) or a raw pointer to state another owner aliases without synchronization (a raw pointer to memory the type uniquely owns, as in `Box` and `Vec`, is sound only with the impl bounded `T: Send` — a generic `unsafe impl<T> Send` without it is unsound); a manual `unsafe impl Sync` over mutation through `&self` with no synchronization (`Cell`, `RefCell`, a raw pointer written through `&self`), or without the bound its sharing needs — `T: Sync` for a wrapper that hands out `&T`, `T: Send` for one that moves a `T` between threads through `&self`; a generic `unsafe impl<T> Sync` without it is unsound; or a public future or type that silently stopped being `Send`/`Sync`, so callers that spawn or share it no longer compile — that one rated by the harm to those callers, MEDIUM at most unless a repository rule promises the bound (rules.md, footnote ⁸). A type crossing threads without `Send` is a compile error the gate already catches (→ `rust-review/concurrency.md`, `rust-review/unsafe.md`)
 
 ### MEDIUM — warn, may merge
 
@@ -164,7 +164,7 @@ Review the diff against these tiers. This skill owns only the review *process*; 
 - N+1 queries / repeated calls against a database or the network that stall a request path or a controller until an operator steps in — the finding naming that load and who recovers (`operator-recovery`); one that names no such harm is LOW (rules.md, footnote ⁵)
 
 **API & quality**
-- Library returning `Box<dyn Error>` / `anyhow::Error` instead of a typed error (API-design concern → `rust-errors`)
+- Library returning `Box<dyn Error>` / `anyhow::Error` instead of a typed error (API-design concern → `rust-review/errors.md`)
 - Function > ~50 lines or nesting > 4 levels
 - Wildcard `_ =>` on a business enum (hides new variants — prefer exhaustive)
 
@@ -189,7 +189,7 @@ footnote ⁴)
 **Concurrency** — LOW unless a harm is named (rules.md, footnote ⁶)
 - Unbounded channel without justification (prefer bounded back-pressure) — rated by its harm when its producer is driven from outside and can outrun the consumer at the load the code meets, growing memory until the process is killed
 
-**Test coverage** (cross-check with the `rust-testing` skill)
+**Test coverage** (cross-check with the `rust-review/testing.md` rubric)
 - New error path or branch with no test
 - Bug fix landed without a regression test reproducing it
 
@@ -202,9 +202,9 @@ it takes that regression's harm, capped at MEDIUM (`review-rules` `severity.md`)
 **Docs & lint hygiene** (no harm named, so optional)
 - `pub` item without a `///` doc
 - `#[allow(...)]` suppressing a lint without a justifying comment
-- Crate-root `#![deny(warnings)]` (or other blanket lint-level attributes) — brittle: a new compiler/clippy lint becomes a hard build break for the crate and its dependents → move the denial to CI (`rust-idioms` anti-patterns)
+- Crate-root `#![deny(warnings)]` (or other blanket lint-level attributes) — brittle: a new compiler/clippy lint becomes a hard build break for the crate and its dependents → move the denial to CI (`rust-review/idioms.md` anti-patterns)
 
-**Maintainability & structural simplification** (fix → `refactoring`, `rust-idioms`)
+**Maintainability & structural simplification** (fix → `refactoring`, `rust-review/idioms.md`)
 - **Missed code judo** — a reframing that uses the existing architecture more effectively would make this change *dramatically* simpler or delete a whole category of complexity (a layer, a branch family). Don't flag hypothetical rewrites; flag a concrete, behavior-preserving restructuring the author could have taken.
 - **File-size growth** — the diff pushes a file across ~700 lines (Rust files are dense; this is the decomposition smell, the per-function ~50-line rule above is separate) → split by responsibility.
 - **Spaghetti branching** — a new ad-hoc conditional / one-off branch / scattered special-case spliced into an unrelated or shared flow, instead of behind a dedicated abstraction (→ `refactoring` "replace conditional with dispatch").
@@ -239,20 +239,20 @@ others (higher recall than one broad pass):
 
 | Lens | Slice | Owning skill for the fix |
 |---|---|---|
-| correctness | logic: wrong behaviour behind correct-looking code — off-by-one, inverted or incomplete conditions, a missed case, state updated in the wrong order, a documented invariant the change breaks (a general lens) | `rust-idioms` |
+| correctness | logic: wrong behaviour behind correct-looking code — off-by-one, inverted or incomplete conditions, a missed case, state updated in the wrong order, a documented invariant the change breaks (a general lens) | `rust-review/idioms.md` |
 | security | untrusted input reaching a sink (SQL/command injection, path traversal, deserialization, SSRF), authn/authz, tenant or owner isolation, session/token handling, secrets, crypto use (a general lens) | `rust-security` |
 | money | float arithmetic on amounts, lost cents in splits or rounding, payment idempotency, double-charge windows, currency mixups, ledger imbalance (a general lens) | decimal/fixed-point & payment-ledger conventions |
 | complexity | the code-graph metrics of the functions the diff touches (cognitive and cyclomatic complexity, loop depth, a scan or allocation in a loop, unguarded recursion), each finding carrying the numbers it stands on; runs only when the binary's code-graph index is ready (a general lens) | `refactoring` |
-| safety | panics on reachable paths / `unsafe` and soundness / FFI / build-profile-divergent arithmetic and guards | `rust-unsafe`, `rust-security` |
-| errors | Result-vs-panic, dropped errors, typed-vs-anyhow | `rust-errors` |
-| concurrency | blocking-in-async, lock-across-await, deadlock, an unproven manual Send/Sync, a future that stopped being Send | `rust-concurrency` |
-| performance | hot-loop allocation, N+1; needless allocation at LOW (`collect` only to iterate, owned returns and `&[String]` params where an iterator or borrow fits, `format!`/clones in a loop, `String` lookup keys) | `rust-performance` |
-| invariants | domain lifecycle/scope rules, derived/effective quantities, eligibility checks that **diverge from an existing sibling gate** (a new capacity/permission predicate dropping a fail-closed dimension), and the **mirror walk** on two-sided contracts (below) | `rust-architecture`, domain & financial invariants |
-| compat | backward compatibility of every contract another version reads, calls or deploys against — serde/JSONB/wire data (rename with no `alias`, `alias` that only covers new-reads-old, unbackfilled migration), CLI/config/env/Helm surface and defaults, CRD/API versions, IDL, rollout order, renamed exports, regression vs last release; reads the language-agnostic `compatibility` catalogue | `compatibility`, `rust-ecosystem` |
-| maintainability | structural simplification (code judo), file-size growth, spaghetti branching, needless optionality/casts | `refactoring`, `rust-idioms` |
-| tests | test *quality* not just presence; missing regression/error-path tests | `rust-testing` |
+| safety | panics on reachable paths / `unsafe` and soundness / FFI / build-profile-divergent arithmetic and guards | `rust-review/unsafe.md`, `rust-security` |
+| errors | Result-vs-panic, dropped errors, typed-vs-anyhow | `rust-review/errors.md` |
+| concurrency | blocking-in-async, lock-across-await, deadlock, an unproven manual Send/Sync, a future that stopped being Send | `rust-review/concurrency.md` |
+| performance | hot-loop allocation, N+1; needless allocation at LOW (`collect` only to iterate, owned returns and `&[String]` params where an iterator or borrow fits, `format!`/clones in a loop, `String` lookup keys) | `rust-review/performance.md` |
+| invariants | domain lifecycle/scope rules, derived/effective quantities, eligibility checks that **diverge from an existing sibling gate** (a new capacity/permission predicate dropping a fail-closed dimension), and the **mirror walk** on two-sided contracts (below) | `rust-review/architecture.md`, domain & financial invariants |
+| compat | backward compatibility of every contract another version reads, calls or deploys against — serde/JSONB/wire data (rename with no `alias`, `alias` that only covers new-reads-old, unbackfilled migration), CLI/config/env/Helm surface and defaults, CRD/API versions, IDL, rollout order, renamed exports, regression vs last release; reads the language-agnostic `compatibility` catalogue | `compatibility`, `rust-review/ecosystem.md` |
+| maintainability | structural simplification (code judo), file-size growth, spaghetti branching, needless optionality/casts | `refactoring`, `rust-review/idioms.md` |
+| tests | test *quality* not just presence; missing regression/error-path tests | `rust-review/testing.md` |
 | intent | does the change do what the brief/spec says? | specification / brief alignment |
-| design | the decisions the change makes — a new abstraction, source of truth, module or crate boundary, format, dependency direction, storage or engine — each critiqued for its alternatives, a second implementation, the accepted architecture and the next change; seeded with the crate graph's new edges and the dev-dependency cycles they close; runs by itself when the diff adds a module, crate, public type or format, else on `optional=design`, in the first round only (a general lens; not yet observed live) | `rust-architecture` |
+| design | the decisions the change makes — a new abstraction, source of truth, module or crate boundary, format, dependency direction, storage or engine — each critiqued for its alternatives, a second implementation, the accepted architecture and the next change; seeded with the crate graph's new edges and the dev-dependency cycles they close; runs by itself when the diff adds a module, crate, public type or format, else on `optional=design`, in the first round only (a general lens; not yet observed live) | `rust-review/architecture.md` |
 
 The workflow runs additional context-dependent lenses the scout selects — `reconciler` (controller
 correctness; reads the language-agnostic `distributed-races` catalogue) and `negative-space` (breakage the diff enables in unchanged code); the Rust profile,
@@ -273,7 +273,7 @@ and the many forms of async and locking have no word list to see them.
 **The optional pass — off by default.** Two lenses are not part of the standard fan-out, because
 on the measured run they returned no High findings at all while producing the bulk of the
 Low/Info volume: `api-idioms` (typed errors, giant fns, wildcard match, missing docs,
-`#![deny(warnings)]` — `rust-idioms`) and `api-boundary` (error→HTTP-status mapping, OpenAPI
+`#![deny(warnings)]` — `rust-review/idioms.md`) and `api-boundary` (error→HTTP-status mapping, OpenAPI
 completeness — HTTP/web API boundaries). Their findings are real and worth having, so they are not deleted; they
 are bought deliberately with `optional=true` (or a subset: `optional=api-idioms`). The general
 profile's `design` lens is optional too, and joins without a request when the diff adds a module, a
@@ -451,7 +451,7 @@ Where the harness ships craft's review agents (Claude Code, OpenCode), dispatch 
 
 - **`rust-reviewer`** — runs the cargo gate + this rubric → Approve/Warning/Block.
 - **`rust-security-scanner`** — security-sensitive changes (deps, `unsafe`, input handling) → `rust-security` verdict.
-- **`rust-miri`** — when the change touches `unsafe` (→ `rust-unsafe`).
+- **`rust-miri`** — when the change touches `unsafe` (→ `rust-review/unsafe.md`).
 
 **Acting on the verdict** — working a set of findings to green (triage accept/reject/defer/needs-decision, order blocking → simple → complex, fix, verify, re-review, close the loop on GitHub) is its own discipline → `addressing-findings`; its triage, whatever the batch size, is the `craft:triage-findings` workflow launched by the main session.
 
@@ -482,5 +482,5 @@ State the claim **with** the evidence, or state the real status with the evidenc
 
 ## Boundaries
 
-- *How* to write the missing tests → `rust-testing` skill (this rubric only flags that they're missing).
+- *How* to write the missing tests → `rust-review/testing.md` rubric (this rubric only flags that they're missing).
 - This skill judges; it does not rewrite. Propose the fix, let the author apply it.

@@ -2,7 +2,7 @@ You are the **rust-miri** dimension of an audit of a whole project's Rust code. 
 
 SCOPE: {{scope}}
 
-Load the rust-unsafe skill for its rubric.
+Load the rust-review/unsafe.md rubric.
 
 {{facts}}
 WHAT TO RUN: `cargo +nightly miri test --locked` over the packages that hold the files above (`-p <package>`), time-boxed; a test Miri cannot run (FFI, a file system or network call it does not support) is skipped by name and said in `evidence`. Each UB Miri reports is a finding, located at the `unsafe` line it traces to, with Miri's own message in `why`.

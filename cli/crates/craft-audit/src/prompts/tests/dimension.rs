@@ -6,6 +6,7 @@ use craft_review::profile::Profile;
 use serde_json::json;
 
 mod rust_completeness;
+mod topics;
 
 use super::{checkout, ctx};
 use crate::dimensions::{Dimensions, GENERAL, RUST};

@@ -1,8 +1,10 @@
 //! The skills a task's prompt tells its agent to load (its rubric, a lens brief's skill, the
 //! exclusion file of the rubric), each named by the absolute path of its file in the plugin. Any
 //! agent with a file-reading tool can then reach the rubric, whatever host runs it and whether or
-//! not it has a Skill tool. A skill no path can be found for is said in the prompt, and the report
-//! names the run as degraded ([`unresolved`]).
+//! not it has a Skill tool. A prompt names a whole skill ("the rust-review skill") or one rubric file
+//! of a skill ("the rust-review/unsafe.md rubric"), told apart by the `/` in the name. A name no
+//! path can be found for is said in the prompt, and the report names the run as degraded
+//! ([`unresolved`]).
 
 use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
@@ -12,9 +14,25 @@ use regex::Regex;
 use super::{PromptContext, holds_skills, plugin_candidates, plugin_path};
 use crate::state::Task;
 
-/// A skill named in prose: "the rust-review skill", "Load the sql-review skill".
-static NAMED: LazyLock<Option<Regex>> =
-    LazyLock::new(|| Regex::new(r"(?i)\bthe ([a-z][a-z0-9-]*) skill\b").ok());
+/// A skill named in prose ("the rust-review skill", "Load the sql-review skill"), or one rubric file
+/// of a skill ("the rust-review/unsafe.md rubric").
+static NAMED: LazyLock<Option<Regex>> = LazyLock::new(|| {
+    Regex::new(
+        r"(?i)\bthe (?:([a-z][a-z0-9-]*) skill|([a-z][a-z0-9-]*/[a-z][a-z0-9-]*\.md) rubric)\b",
+    )
+    .ok()
+});
+
+/// Where `name`, a skill or a rubric file of one as [`mentioned`] gives it, lies under the plugin
+/// root.
+#[must_use]
+pub fn rel(name: &str) -> String {
+    if name.contains('/') {
+        format!("skills/{name}")
+    } else {
+        format!("skills/{name}/SKILL.md")
+    }
+}
 
 /// The skills craft's own content names: in a prompt template's prose, or as a profile's rubric,
 /// navigation skill or a lens catalogue's skill. One a task names that the plugin root lacks is a
@@ -47,7 +65,7 @@ fn catalogue_skill(file: &str) -> Option<String> {
 }
 
 /// Every skill the review loads by name from its own content — a prompt template this crate
-/// carries naming "the X skill", a profile's rubric and navigation skill, a lens's own rubric and
+/// carries naming "the X skill" or, given as `X/<file>.md`, a rubric file of one, a profile's rubric and navigation skill, a lens's own rubric and
 /// catalogue, the roster's and the floor's — the one list the review's prompts resolve names
 /// against, for the gate that holds each in the review's delivery. The audit's and the triage's
 /// templates, which their own crates carry, are not in it.
@@ -65,7 +83,10 @@ fn mentioned_raw(text: &str) -> Vec<String> {
         return out;
     };
     for c in re.captures_iter(text) {
-        let name = c[1].to_ascii_lowercase();
+        let Some(name) = c.get(1).or_else(|| c.get(2)) else {
+            continue;
+        };
+        let name = name.as_str().to_ascii_lowercase();
         if !out.contains(&name) {
             out.push(name);
         }
@@ -213,11 +234,12 @@ pub fn needs_external_skills(prompt: &str, skills_dir: Option<&Path>) -> bool {
         || skills_dir.is_some_and(|dir| prompt.contains(&dir.display().to_string()))
 }
 
-/// Whether `prompt` names a skill whose file the run found, so its SKILL FILES block points the
-/// agent at it; a skill named without one is the report's [`unresolved`] note instead.
+/// The skills and rubric files `prompt` names whose file the run found, so its SKILL FILES block
+/// points the agent at each; one named without a file is the report's [`unresolved`] note instead.
 #[must_use]
-pub fn names_found_skill(ctx: &PromptContext, prompt: &str) -> bool {
-    !resolve(ctx, prompt).0.is_empty()
+pub fn found(ctx: &PromptContext, prompt: &str) -> Vec<String> {
+    let (found, _) = resolve(ctx, prompt);
+    found.into_iter().map(|(name, _)| name).collect()
 }
 
 /// The plugin root the run knows, `None` when it knows none.
@@ -228,9 +250,9 @@ fn root(ctx: &PromptContext) -> Option<&Path> {
         .map(Path::new)
 }
 
-/// The file of skill `name` under the plugin `root`, when it is there.
+/// The file of `name`, a skill or a rubric file of one, under the plugin `root`, when it is there.
 fn file(root: &Path, name: &str) -> Option<PathBuf> {
-    Some(plugin_path(root, &format!("skills/{name}/SKILL.md"))).filter(|p| p.is_file())
+    Some(plugin_path(root, &rel(name))).filter(|p| p.is_file())
 }
 
 /// What `prompt` names as skills: each found with its file, and the names left without one. With
@@ -303,20 +325,22 @@ pub fn block(ctx: &PromptContext, prompt: &str) -> String {
         return String::new();
     }
     let mut out = String::from(
-        "\n\nSKILL FILES: REQUIRED — these skills are NOT inlined above and override any empty-`rubricRead` default. Before judging, you MUST read each listed file WHOLE with the Read tool (no Skill tool is needed; never `head`, `sed -n`, or a partial range), and when your answer schema has `rubricRead`, you MUST list every `SKILL.md` absolute path you read in `rubricRead` (never omit `rubricRead` or leave it `[]`):",
+        "\n\nSKILL FILES: REQUIRED — these skills are NOT inlined above and override any empty-`rubricRead` default. Before judging, you MUST read each listed file WHOLE with the Read tool (no Skill tool is needed; never `head`, `sed -n`, or a partial range), and when your answer schema has `rubricRead`, you MUST list the absolute path of every listed file you read in `rubricRead` (never omit `rubricRead` or leave it `[]`):",
     );
     for (name, f) in &found {
-        let dir = f.parent().unwrap_or(f);
-        out.push_str(&format!(
-            "\n- `{name}`: `{}` (the files it names, such as rules.md or fp-rules.md, are in `{}/`)",
-            f.display(),
-            dir.display()
-        ));
+        out.push_str(&format!("\n- `{name}`: `{}`", f.display()));
+        // A rubric file is whole by itself; a skill's `SKILL.md` leads to the files beside it.
+        if !name.contains('/') {
+            out.push_str(&format!(
+                " (the files it names, such as rules.md or fp-rules.md, are in `{}/`)",
+                f.parent().unwrap_or(f).display()
+            ));
+        }
     }
     for name in &missing {
         out.push_str(&format!(
             "\n- `{name}`: no absolute path is known to this run (craft's plugin root is unknown or holds no such skill). Try {} and expand the variables with Bash. If none is readable, say so in your answer: the report names this run as degraded.",
-            plugin_candidates(ctx, &format!("skills/{name}/SKILL.md"))
+            plugin_candidates(ctx, &rel(name))
         ));
     }
     out

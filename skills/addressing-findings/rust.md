@@ -3,25 +3,26 @@
 The Rust-specific half of the fix loop: who to re-dispatch, where each fix lives, and what proves
 a fix landed.
 
-## Fix → owning skill (step 5)
+## Fix → owning rubric (step 5)
 
-This skill flags *that* something needs fixing; the owning topic skill says *how*. The routing
+This skill flags *that* something needs fixing; the owning topic rubric says *how*
+(`rust-review/<topic>.md` is a file in the `rust-review` skill's directory). The routing
 mirrors the `rust-review` severity checklist:
 
-| Finding area | Owning skill |
+| Finding area | Owning rubric |
 |---|---|
 | safety / injection / secrets / untrusted input | `rust-security` |
-| `unsafe` / missing `// SAFETY:` | `rust-unsafe` |
-| Result-vs-panic, typed-error-vs-`anyhow` | `rust-errors` |
+| `unsafe` / missing `// SAFETY:` | `rust-review/unsafe.md` |
+| Result-vs-panic, typed-error-vs-`anyhow` | `rust-review/errors.md` |
 | `.clone()` / `&str`-vs-`String` / lifetimes | ownership & borrowing conventions |
-| blocking-in-async / lock-across-`.await` / deadlock / `Send`+`Sync` | `rust-concurrency` |
-| allocation / hot-path / N+1 | `rust-performance` |
-| code smell / naming / wildcard match / missing `///` | `rust-idioms` |
-| missing tests | `rust-testing` |
+| blocking-in-async / lock-across-`.await` / deadlock / `Send`+`Sync` | `rust-review/concurrency.md` |
+| allocation / hot-path / N+1 | `rust-review/performance.md` |
+| code smell / naming / wildcard match / missing `///` | `rust-review/idioms.md` |
+| missing tests | `rust-review/testing.md` |
 
 A **bug fix** starts by isolating the root cause (reproducer, trace/debugger, `git bisect`), then a
 regression test: write it, watch it fail (RED), fix, watch it pass (GREEN). The Rust test
-tooling → `rust-testing`.
+tooling → `rust-review/testing.md`.
 
 ## Verify (step 6)
 

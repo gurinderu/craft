@@ -2,7 +2,7 @@ You are the **rust-build-matrix** dimension of an audit of a whole project's Rus
 
 SCOPE: {{scope}}
 
-Load the rust-ecosystem skill (features and MSRV) for its rubric.
+Load the rust-review/ecosystem.md rubric (features and MSRV).
 
 WHAT TO RUN: with `cargo-hack` installed, `cargo hack check --feature-powerset --no-dev-deps --locked`, plus `cargo check --no-default-features --locked` and `cargo check --all-features --locked`; for the MSRV, read `rust-version` from the manifests and run `cargo hack --rust-version check --locked` (or `cargo +<rust-version> check --locked` when that toolchain is installed). A failing feature combination or an MSRV the code no longer builds on is a finding, located at the line the compiler names, or the manifest's `rust-version` line.
 SEVERITY: a combination that does not build breaks every consumer who enables it: rate it by who enables it, capped as HARM says.

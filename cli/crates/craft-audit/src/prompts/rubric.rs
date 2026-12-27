@@ -17,7 +17,8 @@ pub struct Rubric {
     pub rubric_files: Vec<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub rubric_missing: Vec<String>,
-    /// The skills craft's own template for the task names: required whether or not the
+    /// The skills, and the rubric files of one (`rust-review/unsafe.md`), craft's own template for
+    /// the task names: required whether or not the
     /// installation holds them, kept so a rebind against a moved installation requires them too.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub rubric_skills: Vec<String>,
@@ -77,7 +78,7 @@ fn read_files(mut todo: Vec<PathBuf>, allowed: &Path) -> Rubric {
     out
 }
 
-/// What a task needs read: each skill `own` names — craft's own template's — and each skill the
+/// What a task needs read: each skill or rubric file `own` names — craft's own template's — and each the
 /// rest of `prompt` names that the installation holds, beside the review rules.
 fn required(ctx: &PromptContext, own: &[String], prompt: &str) -> Rubric {
     let Some(root) = ctx.craft_root.as_deref().filter(|s| !s.is_empty()) else {
@@ -95,7 +96,7 @@ fn required(ctx: &PromptContext, own: &[String], prompt: &str) -> Rubric {
     names.push("review-rules".into());
     let mut files: Vec<PathBuf> = names
         .iter()
-        .map(|n| plugin_path(root, &format!("skills/{n}/SKILL.md")))
+        .map(|n| plugin_path(root, &skills::rel(n)))
         .collect();
     for name in ["severity", "classes", "sweeps"] {
         files.push(plugin_path(root, &format!("skills/review-rules/{name}.md")));

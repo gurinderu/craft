@@ -25,7 +25,7 @@ doesn't blow up on a large PR):
 { stable_id, verdict, reason, fix_pointer }
 // verdict ∈ accept | reject | defer | needs-decision   (conflict is assigned later, when all
 //   findings are visible together)
-// fix_pointer = owning topic skill + one-line direction (NOT the full proof text); empty unless accept
+// fix_pointer = owning topic skill or rubric file + one-line direction (NOT the full proof text); empty unless accept
 ```
 
 ## Per-source mapping

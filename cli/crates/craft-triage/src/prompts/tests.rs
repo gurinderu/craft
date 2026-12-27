@@ -5,7 +5,7 @@ use super::VALIDATE;
 #[test]
 fn the_fix_pointer_is_looked_for_in_every_language_the_triage_takes() {
     for want in [
-        "Rust: rust-errors/",
+        "Rust: rust-security, or rust-review/errors.md",
         "Nix: nix-review",
         "SQL: sql-review",
         "any language: compatibility/",

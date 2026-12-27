@@ -1,7 +1,7 @@
 ---
 name: compatibility
 description: >-
-  Backward compatibility of a change in any language — the questions a review must answer about everyone still holding the old shape: data persisted under the old shape, old and new replicas in a rolling deploy, migrations against running code, an alias that only covers reading, the public contract (CLI flags, exit codes, output format, config keys, env vars, Helm values, changed defaults), API/schema versions (CRD fields removed, required or narrowed, a version with no conversion or no longer served, proto/OpenAPI breaks), rollout order across components, renamed exported names, and a diff against the last released tag. Use when reviewing or writing a change to a stored or wire format, a CLI, config, a chart, a CRD, a public API or an exported name. Triggers: backward compatibility, breaking change, rolling deploy, schema migration, CRD version, deprecate a flag, rename a field. Not for a Rust crate's semver alone (rust-ecosystem), nor refactors with no outside consumer (refactoring).
+  Backward compatibility of a change in any language — the questions a review must answer about everyone still holding the old shape: data persisted under the old shape, old and new replicas in a rolling deploy, migrations against running code, an alias that only covers reading, the public contract (CLI flags, exit codes, output format, config keys, env vars, Helm values, changed defaults), API/schema versions (CRD fields removed, required or narrowed, a version with no conversion or no longer served, proto/OpenAPI breaks), rollout order across components, renamed exported names, and a diff against the last released tag. Use when reviewing or writing a change to a stored or wire format, a CLI, config, a chart, a CRD, a public API or an exported name. Triggers: backward compatibility, breaking change, rolling deploy, schema migration, CRD version, deprecate a flag, rename a field. Not for a Rust crate's semver alone, nor refactors with no outside consumer (refactoring).
 ---
 
 # Compatibility — what the holders of the old shape make of the change
@@ -67,7 +67,7 @@ consumers of a name, the released tag. Read that source; the diff alone cannot a
 
 ## Relation to other skills
 
-Semver of a Rust crate's public API (`cargo semver-checks`) is `rust-ecosystem`; this skill asks
+Semver of a Rust crate's public API (`cargo semver-checks`) is `rust-review/ecosystem.md`; this skill asks
 the same question of every other surface and every language. Objects created before a change that
 a controller must still handle are also `distributed-races` R6. The review workflow's `compat`
 lens reads this catalogue.

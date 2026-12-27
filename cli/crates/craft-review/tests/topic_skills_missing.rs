@@ -1,4 +1,4 @@
-//! A plugin that lacks a topic skill a lens loads: the lens's prompt and the report say so, never
+//! A plugin that lacks a topic rubric file a lens loads: the lens's prompt and the report say so, never
 //! passing the name over as prose (realm @nick/craft, node #931).
 
 #![expect(
@@ -15,7 +15,7 @@ use common::{answers, fixture, ids, lens, verdict};
 use craft_review::step;
 use serde_json::{Value, json};
 
-/// A plugin root that holds every skill of the checkout's delivery but `without`.
+/// A plugin root that holds every skill of the checkout's delivery but the file `without`.
 fn root_without(dir: &Path, without: &str) -> PathBuf {
     let root = dir.join("plugin");
     let skills = root.join("skills");
@@ -23,9 +23,6 @@ fn root_without(dir: &Path, without: &str) -> PathBuf {
     for entry in std::fs::read_dir(delivery().join("skills")).unwrap() {
         let entry = entry.unwrap();
         let to = skills.join(entry.file_name());
-        if entry.file_name() == without {
-            continue;
-        }
         if entry.path().is_dir() {
             copy_dir(&entry.path(), &to);
         } else {
@@ -33,6 +30,7 @@ fn root_without(dir: &Path, without: &str) -> PathBuf {
             std::fs::copy(entry.path(), to).unwrap();
         }
     }
+    std::fs::remove_file(skills.join(without)).unwrap();
     root
 }
 
@@ -69,15 +67,15 @@ fn answered(s: &Value) -> serde_json::Map<String, Value> {
 }
 
 #[test]
-fn a_plugin_without_the_topic_skill_says_so_in_the_prompt_and_the_report() {
+fn a_plugin_without_the_topic_rubric_says_so_in_the_prompt_and_the_report() {
     let repo = fixture(true);
     let out = tempfile::tempdir().unwrap();
-    let root = root_without(out.path(), "rust-unsafe");
-    let (run, mut s) = picked(repo.path(), out.path(), &root);
+    let root = root_without(out.path(), "rust-review/unsafe.md");
+    let (run, mut s) = picked(repo.path(), out.path(), &root, &["safety", "concurrency"]);
     let p = prompt(&s, "safety");
     assert!(
-        p.contains("- `rust-unsafe`: no absolute path is known to this run"),
-        "a skill craft names and the plugin lacks is said, never passed over: {p}"
+        p.contains("- `rust-review/unsafe.md`: no absolute path is known to this run"),
+        "a rubric craft names and the plugin lacks is said, never passed over: {p}"
     );
     assert!(p.contains("=== INLINED RUBRIC: rust-review ==="), "{p}");
     for _ in 0..8 {
@@ -90,7 +88,7 @@ fn a_plugin_without_the_topic_skill_says_so_in_the_prompt_and_the_report() {
     let degraded = s["degraded"].to_string();
     assert!(
         degraded.contains("could not be named by an absolute path")
-            && degraded.contains("rust-unsafe"),
+            && degraded.contains("rust-review/unsafe.md"),
         "{degraded}"
     );
 }

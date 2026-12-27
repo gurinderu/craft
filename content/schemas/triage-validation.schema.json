@@ -37,7 +37,7 @@
     },
     "fix_pointer": {
       "type": "string",
-      "description": "owning craft skill + one-line fix direction; empty unless accept"
+      "description": "owning craft skill or rubric file + one-line fix direction; empty unless accept"
     }
   }
 }

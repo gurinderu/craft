@@ -125,8 +125,8 @@ fn a_lens_that_read_no_rubric_file_whole_is_named_as_degraded() {
     let out = tempfile::tempdir().unwrap();
     let run = out.path().join("run");
     step::start(&opts(repo.path(), out.path())).unwrap();
-    // `safety` and `concurrency` require external specialty skills (`rust-unsafe`,
-    // `rust-concurrency`) via `SKILL FILES:`; `correctness`, `intent`, `tests` are all-inlined.
+    // `safety` and `concurrency` require their topic rubric files (`rust-review/unsafe.md`,
+    // `rust-review/concurrency.md`) via `SKILL FILES:`; `correctness`, `intent`, `tests` are all-inlined.
     let s = submit(
         &run,
         json!({"scout-rust": scout("small", &["safety", "concurrency"])}),
@@ -140,7 +140,7 @@ fn a_lens_that_read_no_rubric_file_whole_is_named_as_degraded() {
     let p = common::prompt_of(safety_task);
     assert!(
         p.contains("SKILL FILES:")
-            && p.contains("- `rust-unsafe`: `")
+            && p.contains("- `rust-review/unsafe.md`: `")
             && p.contains("`rubricRead`"),
         "{p}"
     );
@@ -156,7 +156,7 @@ fn a_lens_that_read_no_rubric_file_whole_is_named_as_degraded() {
         "{schema}"
     );
     let mut skimmed = lens("safety", &[]);
-    skimmed["rubricRead"] = json!(["/plugin/skills/rust-unsafe/rules.md"]);
+    skimmed["rubricRead"] = json!(["/plugin/skills/rust-review/rules.md"]);
     let mut silent = lens("concurrency", &[]);
     silent.as_object_mut().unwrap().remove("rubricRead");
     let mut corr_empty = lens("correctness", &[]);
