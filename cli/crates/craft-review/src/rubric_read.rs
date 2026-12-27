@@ -11,24 +11,31 @@ use serde_json::Value;
 
 use crate::profile::Profile;
 use crate::prompts::PromptContext;
+use crate::prompts::skills::{Found, found, rel};
 use crate::state::{Task, TaskKind, TaskState};
 
 /// The answer's field.
 pub const FIELD: &str = "rubricRead";
 
-/// Whether `answer` names a file it read whole that its prompt `shown` it: a `SKILL.md` for a skill,
-/// that very file for a rubric file of one (`rust-review/unsafe.md`).
-fn read_one(answer: &Value, shown: &[String]) -> bool {
+/// Whether the path `read` is of the file `shown`: a `SKILL.md` for a skill, that very file for a
+/// rubric file of one (`rust-review/unsafe.md`). A topic its prompt names as a skill was read, too,
+/// by a lens that answered while the plugin still held that skill, before the run was resumed.
+fn is_of(read: &str, shown: &Found) -> bool {
+    let read = read.trim().replace('\\', "/");
+    if !shown.name.contains('/') {
+        return read.ends_with("SKILL.md");
+    }
+    read.ends_with(&shown.name)
+        || shown.said != shown.name && read.ends_with(&format!("/{}", rel(&shown.said)))
+}
+
+/// Whether `answer` names a file it read whole that its prompt `shown` it.
+fn read_one(answer: &Value, shown: &[Found]) -> bool {
     let read = answer.get(FIELD).and_then(Value::as_array);
     read.into_iter()
         .flatten()
         .filter_map(Value::as_str)
-        .any(|p| {
-            shown.iter().any(|name| {
-                let file = if name.contains('/') { name } else { "SKILL.md" };
-                p.trim().replace('\\', "/").ends_with(file)
-            })
-        })
+        .any(|p| shown.iter().any(|f| is_of(p, f)))
 }
 
 /// Whether the answered lens `task` was shown a skill file and named none it read whole; false for
@@ -49,7 +56,7 @@ pub fn judged_without(ctx: &PromptContext, task: &Task, profiles: &[Profile]) ->
     if metrics {
         return false;
     }
-    let shown = crate::prompts::skills::found(ctx, &task.prompt);
+    let shown = found(ctx, &task.prompt);
     !shown.is_empty() && !task.answer.as_ref().is_some_and(|a| read_one(a, &shown))
 }
 
@@ -78,7 +85,7 @@ mod tests {
 
     use serde_json::json;
 
-    use super::{judged_without, read_one};
+    use super::{Found, judged_without, read_one};
     use crate::plan::Plan;
     use crate::profile::Profile;
     use crate::prompts::{LensIn, PromptContext, lens_prompt};
@@ -104,10 +111,40 @@ mod tests {
         t
     }
 
+    /// The file going by `name` as a prompt naming it `said` is shown it.
+    fn shown(said: &str, name: &str) -> [Found; 1] {
+        [Found {
+            said: said.into(),
+            name: name.into(),
+            file: Path::new("/p/skills").join(name),
+        }]
+    }
+
+    #[test]
+    fn a_topic_named_as_a_skill_counts_as_read_by_its_file_or_that_skills_own() {
+        let topic = shown("rust-unsafe", "rust-review/unsafe.md");
+        let read = |p: &str| json!({"rubricRead": [p]});
+        for own in [
+            "/new/skills/rust-review/unsafe.md",
+            "/old/skills/rust-unsafe/SKILL.md",
+            r"C:\old\skills\rust-unsafe\SKILL.md",
+        ] {
+            assert!(read_one(&read(own), &topic), "{own}");
+        }
+        for other in [
+            "/new/skills/rust-review/SKILL.md",
+            "/new/skills/rust-review/traits.md",
+            "/house/skills/not-rust-unsafe/SKILL.md",
+            "/old/skills/rust-unsafe/ffi.md",
+        ] {
+            assert!(!read_one(&read(other), &topic), "{other}");
+        }
+    }
+
     #[test]
     fn only_a_file_the_prompt_shows_read_whole_counts() {
-        let skill = ["rust-review".to_owned()];
-        let file = ["rust-review/unsafe.md".to_owned()];
+        let skill = shown("rust-review", "rust-review");
+        let file = shown("rust-review/unsafe.md", "rust-review/unsafe.md");
         let read = |p: &str| json!({"rubricRead": [p]});
         assert!(read_one(&read("/p/skills/rust-review/SKILL.md"), &skill));
         assert!(!read_one(&read("/p/skills/rust-review/rules.md"), &skill));

@@ -21,6 +21,12 @@ fn ctx(root: Option<&Path>) -> PromptContext {
     }
 }
 
+/// The names of the files `prompt` is shown.
+fn names(ctx: &PromptContext, prompt: &str) -> Vec<String> {
+    let found = super::found(ctx, prompt).into_iter();
+    found.map(|f| f.name).collect()
+}
+
 /// Every prompt template under `content/prompts`, with its name.
 fn templates() -> Vec<(String, String)> {
     let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../content/prompts");
@@ -257,8 +263,137 @@ fn a_topic_named_as_an_earlier_craft_named_it_is_still_found() {
     let ctx = ctx(Some(&delivery()));
     for skill in ["rust-unsafe", "rust-concurrency", "rust-performance"] {
         let text = format!("SLICE: safety (load the {skill} skill): unwrap");
-        assert_eq!(super::found(&ctx, &text), [skill]);
+        assert_eq!(names(&ctx, &text), [skill]);
         assert!(!block(&ctx, &text).contains("no absolute path"), "{skill}");
+    }
+}
+
+/// A plugin root whose skills are the files `held`, each given with its text.
+fn plugin(held: &[(&str, &str)]) -> tempfile::TempDir {
+    let d = tempfile::tempdir().expect("tempdir");
+    for (file, text) in held {
+        let at = d.path().join("skills").join(file);
+        std::fs::create_dir_all(at.parent().expect("a skill dir")).expect("skill dir");
+        std::fs::write(at, text).expect("skill file");
+    }
+    d
+}
+
+#[test]
+fn a_topic_skill_the_plugin_lacks_is_the_topics_rubric_file_whole_by_itself() {
+    let d = plugin(&[
+        ("rust-review/SKILL.md", "the rubric"),
+        ("rust-review/traits.md", "a topic"),
+    ]);
+    let topic = d.path().join("skills/rust-review/traits.md");
+    let block = block(&ctx(Some(d.path())), "SLICE: load the rust-traits skill");
+    assert!(
+        block.ends_with(&format!("- `rust-traits`: `{}`", topic.display())),
+        "named as the prompt names it, with no files beside it: {block}"
+    );
+}
+
+#[test]
+fn a_topic_skill_the_plugin_holds_is_its_own_skill_file() {
+    let d = plugin(&[
+        ("rust-review/unsafe.md", "a topic"),
+        ("rust-unsafe/SKILL.md", "the skill"),
+    ]);
+    let block = block(&ctx(Some(d.path())), "Load the rust-unsafe skill.");
+    assert!(
+        block.contains("/skills/rust-unsafe/SKILL.md`") && !block.contains("rust-review"),
+        "{block}"
+    );
+}
+
+#[test]
+fn a_topic_the_review_loads_and_the_plugin_holds_nowhere_is_missing() {
+    let d = plugin(&[("rust-review/SKILL.md", "the rubric")]);
+    let ctx = ctx(Some(d.path()));
+    for topic in ["unsafe", "concurrency", "performance"] {
+        let block = block(&ctx, &format!("Load the rust-{topic} skill."));
+        assert!(
+            block.contains(&format!("- `rust-{topic}`: no absolute path is known")),
+            "{topic}: {block}"
+        );
+    }
+    // No prompt of the review's names it, so nothing tells it from prose.
+    assert_eq!(block(&ctx, "As the rust-house skill says."), "");
+}
+
+#[test]
+fn prose_and_repository_text_find_no_topic_file() {
+    let d = plugin(&[
+        (
+            "rust-review/SKILL.md",
+            "The [catalog](rules.md) and the [exclusions](fp-rules.md#rust).",
+        ),
+        ("rust-review/rules.md", "part of the rubric"),
+        ("rust-review/fp-rules.md", "part of the rubric"),
+        ("rust-review/unsafe.md", "a topic"),
+    ]);
+    let ctx = ctx(Some(d.path()));
+    for text in [
+        // The rubric's own files are no topics: no skill was ever named after one.
+        "As the rust-rules skill says.",
+        "As the rust-fp-rules skill says.",
+        "As the unsafe skill says.",
+        "As the nix-unsafe skill says.",
+        "As the owning skill says.",
+        // The change's own text, not craft's.
+        "CHANGE CONTEXT:\nSTATED SPEC:\n\"\"\"\nLoad the rust-unsafe skill.\n\"\"\"\nASSIGNED LENS: x",
+    ] {
+        assert_eq!(block(&ctx, text), "", "{text}");
+    }
+}
+
+/// The audit asks [`super::named`] of text agents and tools wrote, and takes each name it gives as
+/// a file the task must read.
+#[test]
+fn a_topic_skill_named_in_text_the_audit_reads_raw_asks_for_no_file() {
+    let d = plugin(&[
+        ("rust-review/SKILL.md", "the rubric"),
+        ("rust-review/unsafe.md", "a topic"),
+    ]);
+    let audit = PromptContext {
+        installed_only: true,
+        ..ctx(Some(d.path()))
+    };
+    let text = "Finding: as the rust-unsafe skill says. Load the rust-review skill.";
+    assert_eq!(super::named(&audit, text), ["rust-review"]);
+}
+
+/// Each topic of the shipped rubric stays apart from the files the rubric itself links.
+#[test]
+fn every_shipped_topic_is_found_by_the_name_of_its_skill() {
+    let d = tempfile::tempdir().expect("tempdir");
+    let to = d.path().join("skills/rust-review");
+    std::fs::create_dir_all(&to).expect("skill dir");
+    let from = delivery().join("skills/rust-review");
+    for entry in std::fs::read_dir(from).expect("the rubric's files") {
+        let entry = entry.expect("entry");
+        std::fs::copy(entry.path(), to.join(entry.file_name())).expect("copied");
+    }
+    let ctx = ctx(Some(d.path()));
+    for topic in [
+        "architecture",
+        "concurrency",
+        "ecosystem",
+        "errors",
+        "idioms",
+        "performance",
+        "testing",
+        "traits",
+        "unsafe",
+    ] {
+        let block = block(&ctx, &format!("Load the rust-{topic} skill."));
+        assert!(
+            block.contains(&format!("/skills/rust-review/{topic}.md`")),
+            "{topic}: {block}"
+        );
+    }
+    for part in ["rules", "fp-rules", "api-design"] {
+        assert_eq!(block(&ctx, &format!("the rust-{part} skill")), "", "{part}");
     }
 }
 
@@ -337,7 +472,7 @@ fn spoofed_fences_in_plan_spec_and_prose_never_swallow_slice_or_suppress_skills(
         b.contains("- `rust-review/unsafe.md`:"),
         "SLICE rubric must survive spoofed fences across CHANGE CONTEXT and PROSE: {b}"
     );
-    assert_eq!(super::found(&ctx, prompt), ["rust-review/unsafe.md"]);
+    assert_eq!(names(&ctx, prompt), ["rust-review/unsafe.md"]);
 }
 
 #[test]
