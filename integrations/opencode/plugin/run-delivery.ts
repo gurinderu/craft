@@ -3,7 +3,7 @@
 import type { ToolAnswer } from './host.ts'
 import type { V2Context, V2Storage } from './opencode-v2.js'
 import { PROCESS, type Run } from './process-wide.ts'
-import { dropRecord, strayRecords, type RunRecord } from './run-records.ts'
+import { dropRecord, keptRecord, strayRecords, type RunRecord } from './run-records.ts'
 
 export type Answer = string | ToolAnswer
 export type End = { answer: Answer } | { error: unknown }
@@ -22,8 +22,11 @@ const outputOf = (answer: Answer) => (typeof answer === 'string' ? answer : answ
 
 const KIND: Record<string, string> = { 'triage-findings': 'triage' }
 
-/** The call that goes on with a run, in the tool's form; or that it is to be started anew when its directory is unknown. */
-async function goOn(tool: string, dir: string | undefined): Promise<string> {
+type Cut = Pick<Run, 'id' | 'tool' | 'dir' | 'said'>
+
+/** The call that goes on with a run, in the tool's form; or that it is to be started anew when it is over or its directory unknown. */
+async function goOn({ tool, dir, said }: Cut): Promise<string> {
+  if (said === 'ended') return `This run is over, so there is nothing of it to resume: call the \`${tool}\` tool again as before.`
   if (dir === undefined) return `Its run directory was never named, so there is nothing to resume: call the \`${tool}\` tool again as before.`
   const command = `\`craft ${KIND[tool] ?? tool} run --backend opencode --run '${dir.replaceAll("'", "'\\''")}'\``
   try {
@@ -36,8 +39,15 @@ async function goOn(tool: string, dir: string | undefined): Promise<string> {
 
 type Message = { text: string; title: string }
 
-/** A `<` that opens or closes a tag of the wrapper's name, however it is spelled: blanks, control and format characters let by. */
-const OWN_TAG = /<(?=[\s\p{Cc}\p{Cf}/\\]*background-result(?![\w-]))/giu
+/** A character a reader does not see in a word: a format or default-ignorable one, a variation selector, a combining mark. */
+const UNSEEN = String.raw`\p{Cf}\p{Default_Ignorable_Code_Point}\p{M}`
+
+/**
+ * A `<` that opens or closes a tag of the wrapper's name, however it is spelled: blanks, controls and unseen characters
+ * let by before the name, unseen ones between its letters. No unseen character is a letter of the name, so a long run of
+ * them is read once from each `<`, never tried in many ways.
+ */
+const OWN_TAG = new RegExp(String.raw`<(?=[\s\p{Cc}/\\${UNSEEN}]*${Array.from('background-result').join(`[${UNSEEN}]*`)}(?![\w-]))`, 'giu')
 
 /**
  * `text` with no tag of the wrapper's name in it: such a tag's `<` reads `&lt;`, every other character as it was. An answer,
@@ -61,9 +71,9 @@ ${inert(body)}
   title: inert(title).replace(/\s+/g, ' ').trim(),
 })
 
-/** What a run cut short says: `parts`, and how to go on unless the binary's own answer among them `told` it — or that there is no resume. */
-async function cutShort(run: Pick<Run, 'id' | 'tool' | 'dir'>, state: State, parts: string[], told = false): Promise<Message> {
-  const body = told ? parts : [...parts, await goOn(run.tool, run.dir)]
+/** What a run cut short says: `parts`, and how to go on unless the binary's own answer among them `told` it. */
+async function cutShort(run: Cut, state: State, parts: string[], told = false): Promise<Message> {
+  const body = told ? parts : [...parts, await goOn(run)]
   return message(run, state, body.join('\n\n'))
 }
 
@@ -134,9 +144,20 @@ export async function deliver(ctx: V2Context, storage: V2Storage, record: RunRec
   return true
 }
 
-/** Reports, once each, the runs of this directory that no running process owns: an undelivered end, or that it was lost. */
+/**
+ * Reports, once each, the runs of this directory that no running process owns: an undelivered end, or that it was lost.
+ *
+ * A run of this process may end while the records are scanned or the ones before it reported, so each is looked at again
+ * as its turn comes: that it is not live, then its record as it is by now. A run leaves the registry only after its record
+ * is gone or holds its end, so none of this process that answered is called lost. What stays open is another process's run
+ * taken for dead by mistake: the storage has no conditional remove, so it may still answer between this look and the
+ * report, and both are then said, under ids of their own.
+ */
 export async function reportStray(ctx: V2Context, storage: V2Storage, pace: Pace = PACE): Promise<void> {
-  for (const record of await strayRecords(ctx, storage, id => PROCESS.runs.has(id))) {
+  const live = (id: string) => PROCESS.runs.has(id)
+  for (const { id } of await strayRecords(ctx, storage, live)) {
+    const record = live(id) ? undefined : await keptRecord(storage, id)
+    if (!record) continue
     const { text, title = `craft ${record.tool}` } = record
     if (text === undefined) await deliver(ctx, storage, reportedLost(record), await lostMessage(record), pace)
     else await deliver(ctx, storage, record, { text, title }, pace)

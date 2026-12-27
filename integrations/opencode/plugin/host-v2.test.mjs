@@ -317,23 +317,61 @@ test('a tool spec becomes a JSON Schema tool whose result is text content, a tit
     name: 'probe',
     description: 'd',
     args: { base: { optional: true }, locator: { optional: false } },
-    run: (/** @type {unknown} */ _host, /** @type {Record<string, string | undefined>} */ args, /** @type {import('./host.ts').ToolCall} */ call) => {
-      ran.push([args, call.sessionID])
+    run: (/** @type {unknown} */ host, /** @type {Record<string, string | undefined>} */ args, /** @type {import('./host.ts').ToolCall} */ call) => {
+      ran.push([host, args])
+      handed = call
+      run = [...PROCESS.runs.values()][0]
+      call.progress?.('half')
       return Promise.resolve({ title: 't', output: 'out' })
     },
   }
+  /** @type {import('./host.ts').ToolCall | undefined} */
+  let handed
+  /** @type {import('./process-wide.ts').Run | undefined} */
+  let run
+  /** @type {any[]} */
+  const said = []
   const { ctx } = fakeCtx()
-  const def = v2Tool(ctx, v2Host(ctx), spec)
+  const host = v2Host(ctx)
+  const def = v2Tool(ctx, host, spec, progress => said.push(progress))
   assert.deepEqual(def.input, {
     type: 'object',
     properties: { base: { type: 'string' }, locator: { type: 'string' } },
     required: ['locator'],
     additionalProperties: false,
   })
-  const signal = new AbortController().signal
-  const result = await def.execute({ locator: 'x' }, { sessionID: 's', messageID: 'm', id: 'c', agent: 'build', signal })
+  const user = new AbortController()
+  const result = await def.execute({ locator: 'x' }, { sessionID: 's', messageID: 'm', id: 'c', agent: 'build', signal: user.signal })
   assert.deepEqual(result, { content: [{ type: 'text', text: 'out' }] })
-  assert.deepEqual(ran, [[{ base: undefined, locator: 'x' }, 's']])
+  assert.deepEqual(ran, [[host, { base: undefined, locator: 'x' }]])
+  assert.ok(handed && run)
+  // The whole call the tool's work is given, and the run it is known by.
+  assert.deepEqual(Object.fromEntries(Object.entries(handed).map(([k, v]) => [k, typeof v === 'object' ? v.constructor.name : typeof v])), {
+    sessionID: 'string',
+    signal: 'AbortSignal',
+    stop: 'AbortSignal',
+    begun: 'function',
+    identified: 'function',
+    answered: 'function',
+    progress: 'function',
+  })
+  assert.deepEqual([handed.sessionID, handed.signal?.aborted, handed.stop === run.stop.signal], ['s', false, true])
+  assert.match(run.id, /^probe-[0-9a-f]{6}$/)
+  assert.deepEqual([run.tool, run.sessionID, run.directory], ['probe', 's', '/repo'])
+  assert.deepEqual(
+    said.map(p => [p.sessionID, p.line, p.done, p.run]),
+    [
+      ['s', 'half · 0s', false, run.id],
+      ['s', 't', true, run.id],
+    ],
+  )
+  // The caller's own abort reaches the work of a call it still waits for.
+  spec.run = async (_host, _args, call) => {
+    user.abort()
+    return { title: 't', output: `aborted: ${String(call.signal?.aborted)}` }
+  }
+  const late = await def.execute({ locator: 'x' }, { sessionID: 's', messageID: 'm', id: 'c', agent: 'build', signal: user.signal })
+  assert.equal(late.content[0]?.text, 'aborted: true')
 })
 
 test('setup registers the tools, hooks the prompt, maps the events, and disposes all of it', async () => {
@@ -869,6 +907,7 @@ test('setup says progress on its own channel from then on, and reports what an e
   const kept = new Map([['run:review-1', left]])
   f.ctx.session.synthetic = async m => sent.push(m)
   f.ctx.storage = {
+    get: async k => kept.get(k),
     set: async () => undefined,
     remove: async k => kept.delete(k),
     scan: async () => ({ entries: [...kept].map(([key, value]) => ({ key, value })) }),
@@ -882,6 +921,27 @@ test('setup says progress on its own channel from then on, and reports what an e
     [['ses_old', 'msg_1lost']],
   )
   assert.equal(PROCESS.says.get('/repo'), channel.say)
+})
+
+test('a storage that cannot be scanned is logged and costs the setup nothing', async () => {
+  const f = fakeCtx()
+  const work = { sessionCreated: () => {}, sessionDeleted: () => {}, compacted: async () => {}, message: async () => {} }
+  f.ctx.session.synthetic = async () => assert.fail('nothing to report')
+  const gone = async () => undefined
+  f.ctx.storage = { get: gone, set: gone, remove: gone, scan: () => Promise.reject(new Error('database is locked')) }
+  const log = vi.spyOn(console, 'error').mockImplementation(() => undefined)
+  try {
+    const dispose = await setup(f.ctx, [], work)
+    await vi.waitFor(() => assert.equal(log.mock.calls.length, 1))
+    assert.deepEqual(log.mock.calls, [['craft: the runs an earlier server left could not be reported: database is locked']])
+    assert.deepEqual(
+      f.tools.map(t => t.name),
+      ['craft-run'],
+    )
+    await dispose()
+  } finally {
+    log.mockRestore()
+  }
 })
 
 test("setup's own progress channel is released though another release fails, and a shared one is left to its owner", async () => {

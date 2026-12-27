@@ -225,7 +225,7 @@ first call after an upgrade also waits for the binary's download. The rest comes
   logged and kept for the next time the project is used;
 - ask the model how the run is going, or to stop it: the `craft-run` tool gives the runs' latest progress, age and run
   directory (`action` `status`) and stops one (`action` `stop`, `id` when the session has several). A stopped run files
-  what it has and says how to go on: its resume, or a fresh start for one stopped during its gate. Interrupting the session (Esc) no longer stops a run whose call has returned;
+  what it has and says how to go on: its resume, or a fresh start for one stopped during its gate or already over. Interrupting the session (Esc) no longer stops a run whose call has returned;
 - leave the files under review as they are until the answer is there: the run reads your checkout as it goes (with
   `--pr` from a checkout without the PR's head, craft's own worktree);
 - the run's tasks still nest under your session, and a permission question of one is shown in its prompt, but they no

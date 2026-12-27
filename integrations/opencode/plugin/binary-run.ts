@@ -7,6 +7,7 @@
 // tool's form (craft-run-resume.mjs). integrations/shared/ is loaded
 // from the checkout the plugin is linked from when the tool runs, as the work hook loads its modules: a plugin copy
 // without integrations/shared/ keeps its other tools.
+import type { Outcome } from '../../shared/craft-run.mjs'
 import type { Kind, Progress } from '../../shared/craft-run-events.mjs'
 import { stripInflatedVariant, tierSpec } from './caller-models.ts'
 import type { BinarySaid, Host, ModelRef, ToolAnswer, ToolCall } from './host.ts'
@@ -55,8 +56,15 @@ const heardBy = (call: ToolCall, begun: (p: Progress) => boolean, line: (p: Prog
   },
 })
 
-/** What the binary said as it ended: whether its answer is a finished run's. */
-const saidOf = (answer: string, finished: boolean): BinarySaid => (answer.trim() ? (finished ? 'finished' : 'cut') : 'nothing')
+/**
+ * What the binary said as it ended (host.ts). Its last event says whether the answer names the way to go on
+ * (cli/bin/craft/src/run/events.rs, `says_next`); where that event was lost the answer is taken to, as a stop's does.
+ */
+function saidOf({ answer, result }: Outcome, finished: boolean): BinarySaid {
+  if (!answer.trim()) return 'nothing'
+  if (finished) return 'finished'
+  return result?.['says_next'] === false ? 'ended' : 'cut'
+}
 
 /** What a tool reads its arguments with once integrations/shared/ is loaded. */
 export interface Loaded {
@@ -96,7 +104,7 @@ export async function runOnBinary(host: Host, kind: Kind, call: ToolCall, prepar
     ...heardBy(call, begun, p => progressLine(p, kind)),
     onTask: childTasks(host, call.sessionID, fallback, childCap(flags), kind),
   })
-  call.answered?.(saidOf(outcome.answer, finishedOf(outcome)))
+  call.answered?.(saidOf(outcome, finishedOf(outcome)))
   const answer = inToolForm(answerText(outcome, kind), 'opencode')
   // The word the end is titled by: the review's verdict, the triage's or the audit's end.
   const end = kind === 'review' ? summaryOf(outcome).verdict : endOf(outcome, kind)

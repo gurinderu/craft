@@ -34,6 +34,12 @@ const isRecord = (value: unknown): value is RunRecord => {
   return ['id', 'tool', 'sessionID', 'directory', 'messageID'].every(k => typeof v[k] === 'string') && typeof v['pid'] === 'number'
 }
 
+/** The record of the run `id` as it is kept now, or undefined when it is there no more. */
+export async function keptRecord(storage: V2Storage, id: string): Promise<RunRecord | undefined> {
+  const value = await storage.get(PREFIX + id)
+  return isRecord(value) ? value : undefined
+}
+
 const exists = (pid: number) => {
   try {
     process.kill(pid, 0)
