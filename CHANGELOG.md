@@ -1,5 +1,31 @@
 # Changelog
 
+## [0.71.2](https://github.com/gurinderu/craft/compare/v0.71.1...v0.71.2) (2026-12-27)
+
+
+### Bug Fixes
+
+* fail closed on empty titles, merged same-tool priors, and clippy package placement ([12b45a9](https://github.com/gurinderu/craft/commit/12b45a96821e52e5c84e08ecc6745579bbfc3e1c))
+* fail loud on malformed CLI --prior-decisions and retire clean deterministic gate tool priors ([93b01ef](https://github.com/gurinderu/craft/commit/93b01efcda27b6e870bcce49cb0a101102b737e4))
+* **gate:** place a clippy warning by the file it names on disk ([47a3216](https://github.com/gurinderu/craft/commit/47a321662b405ba458924bca5b9d3532e3333032))
+* **gate:** place a clippy warning by the workspace root where several files fit ([d60fd38](https://github.com/gurinderu/craft/commit/d60fd38d038c232dfe85dac54a58de9fe949e071))
+* **gate:** place a clippy warning named through a symlink on the real file ([deac85e](https://github.com/gurinderu/craft/commit/deac85eeec81cd926dd22002cd5204e1b598ff57))
+* **gate:** place a clippy warning named through a symlink on the real file ([75c0075](https://github.com/gurinderu/craft/commit/75c00759d1b9ad98604f51575ac6180f0acb0a8d))
+* **gate:** place a clippy warning on the file it names ([ee60165](https://github.com/gurinderu/craft/commit/ee6016590655428e1ad852522ba634540e39de50))
+* keep a tool prior that stands for more than one finding or an unplaced warning ([8aa6dc5](https://github.com/gurinderu/craft/commit/8aa6dc55803d86f15a003fc5a7c12185cfefd683))
+* keep clippy priors carried and hold a repeat mark to the sites it covers ([6d6cb31](https://github.com/gurinderu/craft/commit/6d6cb31ec730ad01b772584d9c6c9976e3236e71))
+* keep every clippy prior while a due clippy run did not finish clean ([165b68b](https://github.com/gurinderu/craft/commit/165b68bf2d8845e3850c183d53d8265557613644))
+* resolve exact gate paths and fail closed on merged multi-tool priors ([d4b0532](https://github.com/gurinderu/craft/commit/d4b05320429f8d4507c476b87191295ffb5d0462))
+* retire a tool prior its own tool only reported again ([d720b5f](https://github.com/gurinderu/craft/commit/d720b5f26083cc40bffcc59bae65c6039e2777fe))
+* **review:** add monotonic residual severity, stagnation signal, and prompt hardening ([ca2269d](https://github.com/gurinderu/craft/commit/ca2269d0d3838fcf6d3e15de16a2e8ac89a4cb46))
+* **review:** guard adjudicator severity downgrades with red-team and fix stagnation/prompt findings ([93090e7](https://github.com/gurinderu/craft/commit/93090e75c9ecd9a485ea02dcb0ec1e3ecbbebbcb))
+* **review:** guard Critical-&gt;High downgrades, fail closed on dead/invalid red-team, and render effective severity ([2ce81bd](https://github.com/gurinderu/craft/commit/2ce81bd308dc287f217e64422e29875a7bb5cb29))
+* **review:** judge a finding again on the same commit until a judgement stands ([f3b2e75](https://github.com/gurinderu/craft/commit/f3b2e75555debd45da16d2c77ace24c76a107b2e))
+* **review:** judge an unverified severity lowering again on the same commit ([bc979d1](https://github.com/gurinderu/craft/commit/bc979d18843e6d0ba354fc977b89a4fe30de48ab))
+* **review:** keep what is still broken when a severity lowering goes unverified ([3fbdc92](https://github.com/gurinderu/craft/commit/3fbdc924247f067d7b21682f423d8664b49736d6))
+* **review:** let a re-review lower a severity and judge a failed judgement again ([316a885](https://github.com/gurinderu/craft/commit/316a8857094973221a4c5cc1ca3f7effc53c02ab))
+* **review:** refuse a malformed prior-decisions list and retire fixed tool findings ([2c93717](https://github.com/gurinderu/craft/commit/2c93717e6455ac1f43cd0197b99ddab6b6480439))
+
 ## [0.71.1](https://github.com/gurinderu/craft/compare/v0.71.0...v0.71.1) (2026-12-26)
 
 
