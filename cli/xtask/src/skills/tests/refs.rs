@@ -35,10 +35,23 @@ fn every_reference_under_each_of_craft_s_prefixes_once_as_written() {
 }
 
 #[test]
+fn a_reference_inside_underscore_emphasis_is_read_without_its_underscores() {
+    for text in [
+        "see _craft:ghost_.",
+        "see __craft:ghost__.",
+        "_craft:ghost_",
+        "**_craft:ghost_**",
+        r"'run\n_craft:ghost_'",
+    ] {
+        assert_eq!(own(text), ["craft:ghost"], "{text}");
+    }
+}
+
+#[test]
 fn another_plugin_s_prefix_is_not_craft_s_own() {
     assert_eq!(
         own(
-            "other:review my-craft:review craft-reviewer:x my_craft-review:x Xcraft:x craft-:x craft-review: x"
+            "other:review my-craft:review craft-reviewer:x my_craft-review:x my__craft:x my-_craft:x Xcraft:x craft-:x craft-review: x"
         ),
         Vec::<String>::new()
     );

@@ -37,9 +37,10 @@ impl Refs {
     pub fn new() -> Result<Self, regex::Error> {
         Ok(Self {
             // Before the prefix no character of a name, so `my-craft:` stays another plugin's — but a line-break
-            // escape in an engine's source (`\ncraft:x`) is not the name's.
+            // escape in an engine's source (`\ncraft:x`) is not the name's, nor are the underscores of emphasis
+            // (`_craft:x_`) with no name before them.
             own: Regex::new(&format!(
-                r"(?:^|[^A-Za-z0-9_-]|\\[nrt])({}):([a-z][a-z0-9-]*)",
+                r"(?:^|[^A-Za-z0-9_-]|\\[nrt])_*({}):([a-z][a-z0-9-]*)",
                 plugins::alternatives()
             ))?,
             // JavaScript's `\b` is ASCII.
