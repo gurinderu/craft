@@ -859,8 +859,9 @@ delivery is laid out by the marks yet. `cargo xtask check-skills` (`cli/xtask/sr
 review's prompts and profiles, any prompt template, a string of the binary's non-test code, a shipped host script, a
 shipped agent body and every Markdown file of a `review` or `both` skill. A prompt names a whole skill ("the rust-review
 skill") or one rubric file of it ("the rust-review/unsafe.md rubric"), which `cli/crates/craft-review/src/prompts/skills.rs`
-resolves to its path in the plugin, and the check refuses a named file that is not there, in any of these texts. A
-reference under `craft-review:` or `craft-developer:` is held to the plugin the marks give it to (`carriers.rs`).
+resolves to its path in the plugin, and the check refuses a named file that is not there, in any of these texts but the
+profiles. A reference under `craft-review:` or `craft-developer:` is held to the plugin the marks give it to
+(`carriers.rs`).
 
 The pi package installs at the release tag:
 

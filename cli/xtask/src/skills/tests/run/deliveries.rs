@@ -134,6 +134,11 @@ fn a_file_an_agent_body_names_bare_beside_its_skill_gone_is_refused_in_that_body
             "api-design.md",
             "integrations/claude-code/agents/rust-reviewer.md",
         ),
+        // Another skill the body names, `review-rules`, holds a file of this name.
+        (
+            "fp-rules.md",
+            "integrations/claude-code/agents/rust-reviewer.md",
+        ),
     ] {
         let root = copy_of(&SHIPPED);
         let p = root.path();
@@ -150,7 +155,7 @@ fn a_file_an_agent_body_names_bare_beside_its_skill_gone_is_refused_in_that_body
         assert_eq!(
             got,
             [format!(
-                "FAIL  {agent} :: names the file `{file}`, which no skill it names holds under skills/"
+                "FAIL  {agent} :: names the file `{file}` of the `rust-review` skill, which skills/rust-review/{file} does not hold"
             )]
         );
     }

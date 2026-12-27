@@ -22,7 +22,7 @@ use crate::plugins;
 use text::paragraphs;
 
 mod forms;
-mod text;
+pub(super) mod text;
 
 const TABLE_HEADER: &str = "| Argument | What it does |";
 
