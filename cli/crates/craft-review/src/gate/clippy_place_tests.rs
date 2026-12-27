@@ -1,6 +1,7 @@
 //! Which file a clippy warning is placed at, a stand-in cargo printing the names rustc was seen to
 //! print: from the root of the workspace, above the checkout too, the `..` of a `#[path]` module
-//! left in, or absolute. A name several directories hold: `gate/clippy_root_tests.rs`.
+//! left in, or absolute. A name several directories hold: `gate/clippy_root_tests.rs`; one through a
+//! symlink: `gate/clippy_link_tests.rs`.
 
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -12,13 +13,21 @@ use super::{Status, run};
 use crate::state::Track;
 
 /// A checkout in a directory of its own, `sub` of the one returned, whose last commit adds
-/// `changed`, one line each; `unchanged` were there before.
+/// `changed`, one line each; `unchanged` were there before. `a -> b` among them is a symlink at `a`
+/// to `b`.
 pub(super) fn checkout(unchanged: &[&str], changed: &[&str]) -> (tempfile::TempDir, PathBuf) {
     let dir = tempfile::tempdir().unwrap();
     let d = dir.path().join("sub");
     let write = |files: &[&str]| {
         for f in files {
+            let (f, target) = f
+                .split_once(" -> ")
+                .map_or((*f, None), |(f, t)| (f, Some(t)));
             std::fs::create_dir_all(d.join(f).parent().unwrap()).unwrap();
+            if let Some(target) = target {
+                std::os::unix::fs::symlink(target, d.join(f)).unwrap();
+                continue;
+            }
             let text = if f.ends_with(".toml") {
                 "[package]\n"
             } else {
@@ -102,7 +111,7 @@ fn placed(top: &Path, changed: &[&str], warnings: &[Value]) -> Placed {
 }
 
 /// [`placed`] of one warning at `file` reported in the package `manifest` of the checkout.
-fn one(top: &Path, changed: &[&str], (manifest, file): (&str, &str)) -> Placed {
+pub(super) fn one(top: &Path, changed: &[&str], (manifest, file): (&str, &str)) -> Placed {
     let manifest = top.join(manifest).display().to_string();
     placed(top, changed, &[warning(&manifest, file, "m")])
 }
