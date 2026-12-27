@@ -3,8 +3,9 @@
 //! any prompt template under `content/prompts` (the audit's and the triage's too, which their own
 //! crates embed), a skill a string of the binary's non-test code names ([`super::binary`]), a
 //! skill a host's shipped script names ([`super::host`]), shipped agent bodies, OpenCode commands,
-//! Antigravity CLI delivery files, host wrapper skills, and the review/persistent-`both` skill
-//! bodies themselves.
+//! Antigravity CLI delivery files, host wrapper skills, and the bodies of the `review` and `both`
+//! skills themselves. A name may be one rubric file of a skill (`rust-review/unsafe.md`): it is held
+//! to its skill's mark, and where a scanned text names one the file must be there.
 
 use std::collections::BTreeSet;
 use std::io;
@@ -41,19 +42,6 @@ const HOST_SKILL_DIRS: [&str; 3] = [
     "integrations/opencode/skills",
     "integrations/pi/skills",
 ];
-/// The 9 Rust topic skills currently marked `both` that are excluded from review-link scanning
-/// until they split into `rust-review/<topic>.md` and move to `developer` (realm @nick/craft, #977).
-const RUST_TOPIC_BOTH_DEFERRED: [&str; 9] = [
-    "rust-architecture",
-    "rust-concurrency",
-    "rust-ecosystem",
-    "rust-errors",
-    "rust-idioms",
-    "rust-performance",
-    "rust-testing",
-    "rust-traits",
-    "rust-unsafe",
-];
 /// The prompt templates every kind of run renders its tasks from.
 const PROMPTS: &str = "content/prompts";
 /// Where the review's own list of the skills it loads by name comes from.
@@ -71,6 +59,12 @@ static PATH: LazyLock<Option<Regex>> =
 /// A relative `<skill>/SKILL.md` path (such as `skill_file!("nixos/SKILL.md")`).
 static SKILL_MD_PATH: LazyLock<Option<Regex>> =
     LazyLock::new(|| Regex::new(r"(?:^|[^A-Za-z0-9_.-])([a-z][a-z0-9-]*)/SKILL\.md\b").ok());
+
+/// A file of a skill named by its path under `skills/` (`rust-review/unsafe.md`), the directory
+/// before it none or `skills/`.
+static SKILL_FILE: LazyLock<Option<Regex>> = LazyLock::new(|| {
+    Regex::new(r"(?:^|skills/|[^A-Za-z0-9_./-])([a-z][a-z0-9-]*)/([A-Za-z0-9_-]+\.md)\b").ok()
+});
 
 /// One token in a skill list: optionally wrapped in a matching pair of backticks, single quotes,
 /// or double quotes so separate quoted/backticked spans cannot bridge across a comma.
@@ -94,10 +88,11 @@ pub struct Named {
     pub skill: String,
 }
 
-fn at(place: &str, skills: impl IntoIterator<Item = String>) -> impl Iterator<Item = Named> {
-    skills.into_iter().map(move |skill| Named {
+/// Each of `names` at `place`, a rubric file of a skill (`rust-review/unsafe.md`) as its skill.
+fn at(place: &str, names: impl IntoIterator<Item = String>) -> impl Iterator<Item = Named> {
+    names.into_iter().map(move |name| Named {
         place: place.to_owned(),
-        skill,
+        skill: name.split('/').next().unwrap_or_default().to_owned(),
     })
 }
 
@@ -157,6 +152,7 @@ fn scan_file(
     extract: impl FnOnce(&str) -> Vec<String>,
 ) {
     if let Some(src) = scan.read(rel, place, report) {
+        report.fail(place, absent_files(&src, scan.skills, scan.root));
         let found = joined(
             extract(&src),
             linked_skills(&scan.patterns.refs, rel, &src, scan.skills),
@@ -204,7 +200,7 @@ fn scan_host_surfaces(scan: &Scan<'_>, out: &mut Vec<Named>, report: &mut Report
     }
 }
 
-/// Scans Markdown files of every `review`-marked skill and persistent `both` skill.
+/// Scans Markdown files of every `review` and `both` skill.
 fn scan_review_skills(scan: &Scan<'_>, marks: &Marks, out: &mut Vec<Named>, report: &mut Report) {
     for skill in scan.skills {
         if !should_scan_skill(skill, marks) {
@@ -219,10 +215,27 @@ fn scan_review_skills(scan: &Scan<'_>, marks: &Marks, out: &mut Vec<Named>, repo
 
 /// Whether `skill`'s own Markdown files are scanned for links to `developer`-only skills.
 pub(super) fn should_scan_skill(name: &str, marks: &Marks) -> bool {
-    marks.get(name).is_some_and(|groups| {
-        groups.contains(&"review")
-            || (groups.contains(&"both") && !RUST_TOPIC_BOTH_DEFERRED.contains(&name))
-    })
+    marks
+        .get(name)
+        .is_some_and(|groups| groups.contains(&"review") || groups.contains(&"both"))
+}
+
+/// Each file of a skill of `skills` that `text` names by its path (`rust-review/unsafe.md`) and
+/// `skills/` under `root` lacks: a rubric a reader is sent to and cannot open.
+pub(super) fn absent_files(text: &str, skills: &[String], root: &Path) -> Vec<String> {
+    let Some(re) = SKILL_FILE.as_ref() else {
+        return Vec::new();
+    };
+    let named: BTreeSet<String> = re
+        .captures_iter(text)
+        .filter(|c| skills.iter().any(|s| *s == c[1]))
+        .map(|c| format!("{}/{}", &c[1], &c[2]))
+        .filter(|f| !root.join(SKILLS).join(f).is_file())
+        .collect();
+    named
+        .into_iter()
+        .map(|f| format!("names the rubric file `{f}`, which {SKILLS}/{f} does not hold"))
+        .collect()
 }
 
 /// Direct subdirectory names under a host's `skills/` directory whose `md_files` listing holds a

@@ -1,4 +1,4 @@
-//! A Rust run whose scout picks the lenses that load a topic skill, and where a lens prompt's
+//! A Rust run whose scout picks the lenses that load a topic rubric file, and where a lens prompt's
 //! SKILL FILES block points (realm @nick/craft, node #931).
 #![expect(
     clippy::unwrap_used,
@@ -18,17 +18,14 @@ pub fn delivery() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../integrations/claude-code")
 }
 
-/// Starts a run over a Rust change with plugin root `root` and answers its scout picking `safety`
-/// and `concurrency`. Returns the run directory and the lens step.
-pub fn picked(repo: &Path, out: &Path, root: &Path) -> (PathBuf, Value) {
+/// Starts a run over a Rust change with plugin root `root` and answers its scout picking `lenses`,
+/// at most two as a small plan takes. Returns the run directory and the lens step.
+pub fn picked(repo: &Path, out: &Path, root: &Path, lenses: &[&str]) -> (PathBuf, Value) {
     let mut o = opts(repo, out);
     o.craft_root = Some(root.display().to_string());
     step::start(&o).unwrap();
     let run = out.join("run");
-    let s = submit(
-        &run,
-        json!({"scout-rust": scout("small", &["safety", "concurrency"])}),
-    );
+    let s = submit(&run, json!({"scout-rust": scout("small", lenses)}));
     (run, s)
 }
 
@@ -43,7 +40,7 @@ pub fn prompt(s: &Value, lens: &str) -> String {
     prompt_of(task)
 }
 
-/// The path the SKILL FILES block of `prompt` gives `skill`.
+/// The path the SKILL FILES block of `prompt` gives `skill`, a skill or a rubric file of one.
 pub fn path_of(prompt: &str, skill: &str) -> Option<PathBuf> {
     let (_, block) = prompt.split_once("SKILL FILES")?;
     let line = block

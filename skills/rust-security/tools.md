@@ -55,7 +55,7 @@ cargo geiger                   # table of unsafe usage per dependency
 ```
 
 High counts aren't automatic failure — they tell you which deps warrant a look at their safety
-story (→ `rust-unsafe`). Note: `geiger` can lag toolchain changes; treat it as a signal.
+story (→ `rust-review/unsafe.md`). Note: `geiger` can lag toolchain changes; treat it as a signal.
 
 ## `semgrep` — patterns, taint, and custom rules
 

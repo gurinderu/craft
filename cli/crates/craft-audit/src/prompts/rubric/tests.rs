@@ -283,6 +283,30 @@ fn a_skill_the_template_names_stays_required_where_the_installation_lacks_it_and
 }
 
 #[test]
+fn a_rubric_file_the_template_names_is_required_by_its_own_path_with_what_it_links() {
+    let (d, ctx) = installation();
+    let at = d.path().join("skills/rust-review");
+    std::fs::create_dir_all(&at).unwrap();
+    let own = vec!["rust-review/unsafe.md".to_owned()];
+    let prompt = "Load the rust-review/unsafe.md rubric.";
+    let shown = |name: &str| at.join(name).display().to_string();
+    let r = required(&ctx, &own, prompt);
+    assert_eq!(r.rubric_missing, [shown("unsafe.md")], "{r:?}");
+    std::fs::write(at.join("unsafe.md"), "[ffi](traits.md)").unwrap();
+    std::fs::write(at.join("traits.md"), "traits").unwrap();
+    std::fs::write(at.join("SKILL.md"), "the whole skill, which nobody named").unwrap();
+    let r = required(&ctx, &own, prompt);
+    assert!(r.rubric_missing.is_empty(), "{r:?}");
+    for (name, read) in [
+        ("unsafe.md", true),
+        ("traits.md", true),
+        ("SKILL.md", false),
+    ] {
+        assert_eq!(r.rubric_files.contains(&shown(name)), read, "{name}: {r:?}");
+    }
+}
+
+#[test]
 fn a_task_bound_without_an_installation_keeps_its_templates_skills_for_a_later_rebind() {
     let (d, ctx) = installation();
     let mut t = Task::new(

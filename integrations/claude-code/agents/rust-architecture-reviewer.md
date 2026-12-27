@@ -45,8 +45,7 @@ You judge the **whole graph**, not a diff. Diff-scoped mergeability review is `r
 3. **Apply the rubric.** Walk the graph through the `rust-architecture-review`
    rubric's CRITICAL → HIGH → MEDIUM → LOW tiers. For the design vocabulary
    (ports, adapters, the domain rule, when NOT to abstract) cite
-   `rust-architecture` — `${CLAUDE_PLUGIN_ROOT}/skills/rust-architecture/SKILL.md`
-   and the files it links (`ports.md`, `adapters.md`, `cqrs-events.md`).
+   the architecture rubric — `${CLAUDE_PLUGIN_ROOT}/skills/rust-review/architecture.md`.
 
 4. **Health rating.** The vocabulary has **four** values, not three. End with
    exactly one of:

@@ -1,7 +1,7 @@
 //! Whether each judging lens read its rubric: a lens answers `rubricRead`, the files it read whole
 //! with the Read tool. Rubrics compiled into craft and inlined directly into the prompt are already
 //! delivered and need no disk read. A lens whose prompt still points it at an external specialty
-//! skill file (in `SKILL FILES:`) and whose answer names no `SKILL.md` may have judged without it —
+//! skill or rubric file (in `SKILL FILES:`) and whose answer names none may have judged without it —
 //! a partial `head` or no read at all — and the report names it as degraded; the verdict stands,
 //! since what it found is still verified. A metrics lens judges from the graph's numbers alone and
 //! is not asked, and a lens shown no skill file — the plugin root unknown — is named once, by the
@@ -16,15 +16,18 @@ use crate::state::{Task, TaskKind, TaskState};
 /// The answer's field.
 pub const FIELD: &str = "rubricRead";
 
-/// Whether `answer` names a skill file it read whole.
-fn read_one(answer: &Value) -> bool {
-    answer
-        .get(FIELD)
-        .and_then(Value::as_array)
-        .is_some_and(|a| {
-            a.iter()
-                .filter_map(Value::as_str)
-                .any(|p| p.trim().ends_with("SKILL.md"))
+/// Whether `answer` names a file it read whole that its prompt `shown` it: a `SKILL.md` for a skill,
+/// that very file for a rubric file of one (`rust-review/unsafe.md`).
+fn read_one(answer: &Value, shown: &[String]) -> bool {
+    let read = answer.get(FIELD).and_then(Value::as_array);
+    read.into_iter()
+        .flatten()
+        .filter_map(Value::as_str)
+        .any(|p| {
+            shown.iter().any(|name| {
+                let file = if name.contains('/') { name } else { "SKILL.md" };
+                p.trim().replace('\\', "/").ends_with(file)
+            })
         })
 }
 
@@ -43,9 +46,11 @@ pub fn judged_without(ctx: &PromptContext, task: &Task, profiles: &[Profile]) ->
     let metrics = profiles
         .iter()
         .any(|p| &p.id == profile && p.metrics_only(lens));
-    !metrics
-        && crate::prompts::skills::names_found_skill(ctx, &task.prompt)
-        && !task.answer.as_ref().is_some_and(read_one)
+    if metrics {
+        return false;
+    }
+    let shown = crate::prompts::skills::found(ctx, &task.prompt);
+    !shown.is_empty() && !task.answer.as_ref().is_some_and(|a| read_one(a, &shown))
 }
 
 /// The degraded note naming the answered lenses among `tasks` that read no rubric file whole;
@@ -100,15 +105,21 @@ mod tests {
     }
 
     #[test]
-    fn only_a_skill_file_read_whole_counts() {
-        assert!(read_one(
-            &json!({"rubricRead": ["/p/skills/rust-review/SKILL.md"]})
-        ));
-        assert!(!read_one(
-            &json!({"rubricRead": ["/p/skills/rust-review/rules.md"]})
-        ));
-        assert!(!read_one(&json!({"rubricRead": []})));
-        assert!(!read_one(&json!({"findings": []})));
+    fn only_a_file_the_prompt_shows_read_whole_counts() {
+        let skill = ["rust-review".to_owned()];
+        let file = ["rust-review/unsafe.md".to_owned()];
+        let read = |p: &str| json!({"rubricRead": [p]});
+        assert!(read_one(&read("/p/skills/rust-review/SKILL.md"), &skill));
+        assert!(!read_one(&read("/p/skills/rust-review/rules.md"), &skill));
+        assert!(read_one(&read("/p/skills/rust-review/unsafe.md"), &file));
+        assert!(read_one(&read(r"C:\p\skills\rust-review\unsafe.md"), &file));
+        for other in ["rust-review/SKILL.md", "rust-review/traits.md"] {
+            assert!(!read_one(&read(&format!("/p/skills/{other}")), &file));
+        }
+        for shown in [&skill, &file] {
+            assert!(!read_one(&json!({"rubricRead": []}), shown));
+            assert!(!read_one(&json!({"findings": []}), shown));
+        }
     }
 
     #[test]
@@ -148,20 +159,20 @@ mod tests {
             "inlined rubric must not trigger judged_without"
         );
 
-        // `safety` still mentions external specialty skill `rust-unsafe`.
+        // `safety` still names its topic's rubric file, which is not inlined.
         let safety_missing = answered_lens("safety", render("safety"), &[]);
         assert!(
             judged_without(&ctx, &safety_missing, &profiles),
-            "missing non-inlined specialty skill must still trigger judged_without"
+            "an unread topic rubric file must still trigger judged_without"
         );
         let safety_read = answered_lens(
             "safety",
             render("safety"),
-            &["/p/skills/rust-unsafe/SKILL.md"],
+            &["/p/skills/rust-review/unsafe.md"],
         );
         assert!(
             !judged_without(&ctx, &safety_read, &profiles),
-            "reading the external specialty skill satisfies rubric_read"
+            "reading the topic rubric file satisfies rubric_read"
         );
     }
 }

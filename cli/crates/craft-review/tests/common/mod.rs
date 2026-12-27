@@ -230,9 +230,16 @@ pub fn scout(size: &str, lenses: &[&str]) -> Value {
            "intent": "add f, which never fails", "churn": ["src/lib.rs"], "repoRules": ["AGENTS.md"], "notes": "n"})
 }
 
-/// A lens's answer of `findings`, setting nothing aside.
+/// A lens's answer of `findings`, setting nothing aside, every rubric a lens may be shown read.
 pub fn lens(name: &str, findings: &[Value]) -> Value {
-    json!({"lens": name, "findings": findings, "setAside": [], "rubricRead": ["/plugin/skills/rubric/SKILL.md"]})
+    let read = [
+        "rubric/SKILL",
+        "rust-review/concurrency",
+        "rust-review/performance",
+        "rust-review/unsafe",
+    ]
+    .map(|f| format!("/plugin/skills/{f}.md"));
+    json!({"lens": name, "findings": findings, "setAside": [], "rubricRead": read})
 }
 
 /// Past the completeness critic a large or security-sensitive plan asks: each critic answers that

@@ -11,7 +11,7 @@
     },
     "rubricRead": {
       "type": "array",
-      "description": "the absolute path of each rubric file (each SKILL.md the SKILL FILES block names, and the files beside it you used) that you read WHOLE with the Read tool before judging; empty when you read none",
+      "description": "the absolute path of each rubric file (each file the SKILL FILES block names, and the files beside a SKILL.md you used) that you read WHOLE with the Read tool before judging; empty when you read none",
       "items": {
         "type": "string"
       }

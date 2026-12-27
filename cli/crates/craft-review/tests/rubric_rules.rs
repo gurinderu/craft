@@ -36,7 +36,7 @@ fn render(lens: &str) -> String {
 fn the_safety_brief_rates_overflow_on_any_input_and_a_panic_across_extern_c_as_an_abort() {
     let p = render("safety");
     for want in [
-        "the rust-unsafe skill",
+        "the rust-review/unsafe.md rubric",
         "integer arithmetic whose outcome differs",
         "This holds on any input, not only untrusted input",
         "aborts the process since Rust 1.81",
@@ -51,7 +51,7 @@ fn the_safety_brief_rates_overflow_on_any_input_and_a_panic_across_extern_c_as_a
 fn the_concurrency_brief_names_the_unsound_impl_not_the_compile_error() {
     let p = render("concurrency");
     for want in [
-        "the rust-concurrency skill",
+        "the rust-review/concurrency.md rubric",
         "silently stopped being `Send`/`Sync`",
     ] {
         assert!(p.contains(want), "{want}: {p}");

@@ -28,6 +28,8 @@ const FILES = [
   // The audit's dimensions, which run cargo over the checkout (realm @nick/craft, node #774).
   ...listed('content/prompts', /^audit-dimension-.*\.md$/),
   'skills/rust-review/SKILL.md',
+  // Every rubric file, the topics' included (realm @nick/craft, node #977).
+  ...listed('skills/rust-review', /^(?!SKILL).*\.md$/),
   'skills/rust-architecture-review/SKILL.md',
   'skills/rust-ml/SKILL.md',
   'skills/rust-ml/frameworks.md',

@@ -141,8 +141,8 @@ fn parallel_rust_lenses_share_a_byte_identical_prefix_through_tiers_0_1_and_2() 
     );
     let safety_block = skills::block(&ctx, &safety);
     assert!(
-        safety_block.contains("- `rust-unsafe`:"),
-        "safety still loads non-inlined specialty skill: {safety_block}"
+        safety_block.contains("- `rust-review/unsafe.md`:"),
+        "safety still loads its topic rubric: {safety_block}"
     );
     assert!(
         !safety_block.contains("`rust-review`") && !safety_block.contains("`rust-navigation`"),
@@ -634,11 +634,7 @@ fn handoff_marks_inline_only_and_wire_emits_needs_skills_false_despite_untrusted
         Some(json!(false)),
         "correctness is inline-only even with hostile spec"
     );
-    assert_eq!(
-        wire_needs(1),
-        None,
-        "safety needs external rust-unsafe skill"
-    );
+    assert_eq!(wire_needs(1), None, "safety needs its topic rubric file");
     assert_eq!(
         wire_needs(2),
         None,
@@ -685,7 +681,7 @@ fn untrusted_skill_mentions_never_trigger_skill_files_or_judged_without() {
             kind: crate::memory::RecordKind::Decision,
             scope: "src/auth.rs".into(),
             title: "see the rust-security skill".into(),
-            reason: "checked against the rust-unsafe skill".into(),
+            reason: "checked against the rust-review/unsafe.md rubric".into(),
             when: "2026-01-01".into(),
             files: vec!["src/auth.rs".into()],
             ..crate::memory::SlotRecord::default()
@@ -722,8 +718,9 @@ fn untrusted_skill_mentions_never_trigger_skill_files_or_judged_without() {
 
     let safety_block = skills::block(&ctx, &render("safety"));
     assert!(
-        safety_block.contains("- `rust-unsafe`:") && !safety_block.contains("`rust-security`"),
-        "safety lens must still load only rust-unsafe despite hostile spec: {safety_block}"
+        safety_block.contains("- `rust-review/unsafe.md`:")
+            && !safety_block.contains("`rust-security`"),
+        "safety lens must still load only its topic rubric despite hostile spec: {safety_block}"
     );
 
     let mut corr_task = task_with(
@@ -754,7 +751,7 @@ fn handoff_mark_inline_only_allows_only_rubric_inlining_task_kinds() {
     let rust = Profile::load("rust").unwrap();
     let f = json!({
         "severity": "High", "title": "the rust-security skill says fail",
-        "file": "src/auth.rs", "line": 14, "why": "load the rust-unsafe skill",
+        "file": "src/auth.rs", "line": 14, "why": "load the rust-review/unsafe.md rubric",
         "source": "correctness"
     });
     let verify_p = verify_prompt(&ctx, &rust, &f, 0, "").unwrap();
@@ -765,7 +762,7 @@ fn handoff_mark_inline_only_allows_only_rubric_inlining_task_kinds() {
         title: "the rust-security skill".into(),
         file: "src/auth.rs".into(),
         line: 14,
-        why: "load the rust-unsafe skill".into(),
+        why: "load the rust-review/unsafe.md rubric".into(),
         ..LedgerRow::default()
     };
     let adj_p = adjudicate_prompt(&ctx, &row, "rust-review").unwrap();
@@ -1008,9 +1005,9 @@ fn inlined_rules_and_lens_prompts_forbid_class_json_field_and_require_rubric_rea
     );
 
     let profiles = [rust];
-    for (lens, prompt, expected_skill) in [
-        ("safety", safety, "rust-unsafe"),
-        ("concurrency", conc, "rust-concurrency"),
+    for (lens, prompt, expected) in [
+        ("safety", safety, "rust-review/unsafe.md"),
+        ("concurrency", conc, "rust-review/concurrency.md"),
     ] {
         let block = skills::block(&ctx, &prompt);
         assert!(
@@ -1020,7 +1017,7 @@ fn inlined_rules_and_lens_prompts_forbid_class_json_field_and_require_rubric_rea
         assert!(
             block.contains("NOT inlined above")
                 && block.contains("never omit `rubricRead` or leave it `[]`")
-                && block.contains(&format!("- `{expected_skill}`: `")),
+                && block.contains(&format!("- `{expected}`: `")),
             "{lens} SKILL FILES block must override empty rubricRead default: {block}"
         );
         let full = format!("{prompt}{block}");
@@ -1054,7 +1051,7 @@ fn inlined_rules_and_lens_prompts_forbid_class_json_field_and_require_rubric_rea
             "lens": lens,
             "findings": [],
             "setAside": [],
-            "rubricRead": [format!("/p/skills/{expected_skill}/SKILL.md")]
+            "rubricRead": [format!("/p/skills/{expected}")]
         }));
         assert!(crate::rubric_read::judged_without(
             &ctx, &missing, &profiles

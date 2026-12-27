@@ -80,8 +80,12 @@ fn the_catalogue_keeps_every_id_and_carries_each_correction() {
 }
 
 #[test]
-fn rust_unsafe_says_a_panic_across_extern_c_aborts_and_what_c_unwind_changes() {
-    for rel in ["rust-unsafe/SKILL.md", "rust-unsafe/ffi.md"] {
+fn the_unsafe_texts_say_a_panic_across_extern_c_aborts_and_what_c_unwind_changes() {
+    for rel in [
+        "rust-review/unsafe.md",
+        "rust-unsafe/SKILL.md",
+        "rust-unsafe/ffi.md",
+    ] {
         let text = skill_file(rel);
         assert!(
             text.contains("Rust 1.81") && text.contains("C-unwind"),

@@ -491,9 +491,9 @@ Reading PR threads, and drafting/posting/resolving replies (only after explicit 
 
 ## Boundaries
 
-- *How* to fix a specific problem → topic skills (`rust-errors`, `rust-concurrency`,
+- *How* to fix a specific problem → the topic rubrics (`rust-review/errors.md`, `rust-review/concurrency.md`,
   `rust-security`, …) and the language's ownership, borrowing, and domain conventions.
-- *How* to write the missing test → `rust-testing`.
+- *How* to write the missing test → `rust-review/testing.md`.
 - Findings needing product/spec input → product/spec decision (open question in `memory`).
 - This skill does **not** rewrite for the reviewer and does **not** duplicate the `rust-review`
   rubric or its proof table — it cites them.

@@ -205,9 +205,9 @@ fn assert_reviewed(tmp: &Path, root: &Path) {
     assert!(
         skills
             .iter()
-            .any(|p| p.ends_with("skills/rust-concurrency/SKILL.md")
-                || p.ends_with("skills/rust-unsafe/SKILL.md")),
-        "external specialty skill still resolves under the installed layout: {skills:?}"
+            .any(|p| p.ends_with("skills/rust-review/concurrency.md")
+                || p.ends_with("skills/rust-review/unsafe.md")),
+        "a topic rubric file still resolves under the installed layout: {skills:?}"
     );
     assert!(!prompts.contains("You are a senior Rust reviewer."));
     let records = std::fs::read_dir(home.join(".craft/runs")).unwrap();
@@ -324,7 +324,7 @@ fn agy_runs_the_packaged_review_after_the_source_package_is_gone() {
     let rubric = root.join("craft/skills/rust-review/SKILL.md");
     assert!(rubric.is_file());
     assert!(prompts.contains("=== INLINED RUBRIC: rust-review ==="));
-    let specialty = root.join("craft/skills/rust-unsafe/SKILL.md");
+    let specialty = root.join("craft/skills/rust-review/unsafe.md");
     assert!(specialty.is_file() && prompts.contains(specialty.to_str().unwrap()));
     assert!(root.join("craft/agents/rust-reviewer.md").is_file());
 }

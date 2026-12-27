@@ -42,7 +42,7 @@ sounding dismissal that has repeatedly killed real defects.
 |---|---|
 | **KEEP-001** | **Soundness and security are different axes; both count.** A safe API with unsound internals — a safe `fn` whose contract safe code can break — is real even if no current caller triggers it: that is precisely the class a later refactor turns exploitable. Conversely a pure logic / authz / protocol bug in fully-safe Rust is also real. FP-003 excludes memory-corruption categories only, never logic bugs |
 | **KEEP-002** | *Language-independent — defined in `review-rules` `fp-rules.md`* ("we don't call that path" is not a refutation). In Rust it covers an unsafe-soundness or panic finding on a `pub` API no current caller reaches |
-| **KEEP-003** | **Panic-safety is memory safety inside `unsafe`.** A panic that unwinds through a temporarily-broken invariant in an `unsafe` region — via a callback, a `Drop`, or an allocation — and yields UB, UAF or double-free is a memory-safety finding, not "just a panic". Do not apply the availability-only lens (FP-005) to it. Fix guidance → `rust-unsafe` |
+| **KEEP-003** | **Panic-safety is memory safety inside `unsafe`.** A panic that unwinds through a temporarily-broken invariant in an `unsafe` region — via a callback, a `Drop`, or an allocation — and yields UB, UAF or double-free is a memory-safety finding, not "just a panic". Do not apply the availability-only lens (FP-005) to it. Fix guidance → `rust-review/unsafe.md` |
 | **KEEP-004** | *Language-independent — defined in `review-rules` `fp-rules.md`* (an unverifiable premise is not a refutation — see `SKILL.md` → *Premise grounding*) |
 
 ## Adding a rule
