@@ -26,11 +26,13 @@ fn finished<P: Protocol>(
     run: Option<String>,
 ) -> Answer {
     let checked = craft_triage::step::outcome(&step);
+    let mut says_next = false;
     let (complete, body) = match checked {
         Ok(craft_triage::step::Outcome::Stopped(reason)) => {
             // A stale file named alongside a stop cannot become a plan result event.
             clear_plan(&mut step);
             let record = stop_filed::stop_record(d, &step, r);
+            says_next = r.run.is_some();
             (
                 false,
                 format!(
@@ -84,6 +86,7 @@ fn finished<P: Protocol>(
     Answer {
         text: craft_review::plain::block(&format!("{body}\n\n{}{hint}", r.lost.section())),
         finished: complete,
+        says_next: !complete && (says_next || !hint.is_empty()),
         step: Some(step),
         run,
     }

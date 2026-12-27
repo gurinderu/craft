@@ -50,7 +50,7 @@ pub(crate) enum Caught {
     /// Past its start (a round's tasks stopped, or a resume): a resume picks it up.
     Running,
     /// While the binary opened it, cutting it short; the start's own error when it failed.
-    Starting(Option<String>),
+    Starting(Option<anyhow::Error>),
 }
 
 /// The answer, and whether the run finished with its work whole.
@@ -58,10 +58,22 @@ pub(crate) enum Caught {
 pub(crate) struct Answer {
     pub(crate) text: String,
     pub(crate) finished: bool,
+    /// Whether the text of a run not finished whole says how to go on: a resume, or a start afresh.
+    /// One that says neither has nothing left for a resume to hand out — the binary ended the run,
+    /// or never opened it. Never of a run finished whole.
+    pub(crate) says_next: bool,
     /// The finished step, when the binary finished the run.
     pub(crate) step: Option<Value>,
     /// The run directory, once the run had one.
     pub(crate) run: Option<String>,
+}
+
+/// Whether `why` ends on the hint that resumes the loop's run, as the loop words a stop it leaves
+/// to a resume (`drive.rs`).
+fn hinted<P: Protocol>(d: &Driver<'_, P>, why: &str, r: &Running) -> bool {
+    r.run
+        .as_deref()
+        .is_some_and(|run| why.ends_with(&d.hint(run)))
 }
 
 /// `answer`, then each note that says something — what the agents and the filing said, plain line
@@ -106,6 +118,7 @@ async fn driven<P: Protocol>(
                         run.display()
                     )),
                     finished: false,
+                    says_next: false,
                     step: None,
                     run: Some(run.display().to_string()),
                 },
@@ -124,6 +137,7 @@ fn publish_after<P: Protocol>(d: &Driver<'_, P>, run: &Path) -> (Answer, bool) {
     let stopped = |why: String| Answer {
         text: stopped_answer(&why),
         finished: false,
+        says_next: false,
         step: None,
         run: Some(run.display().to_string()),
     };
@@ -154,6 +168,7 @@ fn publish_after<P: Protocol>(d: &Driver<'_, P>, run: &Path) -> (Answer, bool) {
                 Answer {
                     text: with_notes(&finished_answer(&step, &again), &[r.lost.section()]),
                     finished: true,
+                    says_next: false,
                     run: Some(run.display().to_string()),
                     step: Some(step),
                 },
@@ -184,15 +199,23 @@ pub(crate) fn reviewed<P: Protocol>(d: &Driver<'_, P>, ending: Ending, r: &mut R
             };
             let again = (d.again)(text(&step, "run"));
             let notes = r.lost.settled(&step, &again, &log);
+            // The answer names the resume of a stopped run, the notes the one that files a record
+            // that did not land; any other end names none.
+            let stopped = step.get("stopped").is_some_and(Value::is_object);
+            let filed = step
+                .get("filing")
+                .is_some_and(|f| text(f, "record") == "filed");
             Answer {
                 text: with_notes(&finished_answer(&step, &again), &[said, unlinked(r), notes]),
                 finished: !cut,
+                says_next: cut && (stopped || !filed),
                 step: Some(step),
                 run,
             }
         }
         Ending::Unrecorded(why) => {
             r.lost.note("the run record", &why, &log);
+            let says_next = hinted(d, &why, r);
             let answer = stopped_answer(&format!("review lost the run's last step: {why}"));
             Answer {
                 text: with_notes(
@@ -200,6 +223,7 @@ pub(crate) fn reviewed<P: Protocol>(d: &Driver<'_, P>, ending: Ending, r: &mut R
                     &[said_section(&r.said, &r.blocked), r.lost.section()],
                 ),
                 finished: false,
+                says_next,
                 step: None,
                 run,
             }
@@ -215,12 +239,12 @@ pub(crate) fn reviewed<P: Protocol>(d: &Driver<'_, P>, ending: Ending, r: &mut R
                 .as_deref()
                 .and_then(|run| d.proto.unfinished(run, &not_run));
             note_filed(filed, r, &log);
-            stopped(&why, r, run)
+            stopped(d, &why, r, run)
         }
         // A stop the recovery filed (what did not land noted), or none to file — no run, a resume
         // refused outright —: said as any stop is.
         Ending::Recovered(why, ..) | Ending::NoRun(why) | Ending::Declined(why, _) => {
-            stopped(&why, r, run)
+            stopped(d, &why, r, run)
         }
     }
 }
@@ -248,6 +272,7 @@ fn held<P: Protocol>(
             ],
         ),
         finished: false,
+        says_next: r.run.is_some(),
         step: None,
         run,
     }
@@ -270,7 +295,7 @@ fn unlinked(r: &Running) -> String {
     })
 }
 
-fn stopped(why: &str, r: &Running, run: Option<String>) -> Answer {
+fn stopped<P: Protocol>(d: &Driver<'_, P>, why: &str, r: &Running, run: Option<String>) -> Answer {
     Answer {
         text: with_notes(
             &stopped_answer(why),
@@ -281,6 +306,7 @@ fn stopped(why: &str, r: &Running, run: Option<String>) -> Answer {
             ],
         ),
         finished: false,
+        says_next: hinted(d, why, r),
         step: None,
         run,
     }
@@ -300,7 +326,7 @@ fn signalled<P: Protocol>(d: &Driver<'_, P>, code: u8, caught: &Caught, r: &mut 
         Caught::Running => stopped,
         Caught::Starting(None) => format!("{stopped} while it started"),
         Caught::Starting(Some(error)) => {
-            format!("{stopped} while it started, and the start failed: {error}")
+            format!("{stopped} while it started, and the start failed: {error:#}")
         }
     };
     let run = r.run.as_ref().map(|p| p.display().to_string());
@@ -315,12 +341,14 @@ fn signalled<P: Protocol>(d: &Driver<'_, P>, code: u8, caught: &Caught, r: &mut 
             .as_deref()
             .map_or_default(|run| resume_hint(&(d.again)(run))),
     };
+    let says_next = !resume.is_empty();
     Answer {
         text: with_notes(
             &stopped_answer(&why),
             &[resume, unlinked(r), r.lost.section()],
         ),
         finished: false,
+        says_next,
         step: None,
         run,
     }

@@ -31,7 +31,7 @@ async fn recovery_validates_the_terminal_file_and_never_advertises_an_invalid_pl
             )),
         );
         let a = b.drive(&f).await;
-        assert!(!a.finished);
+        assert!(!a.finished && !a.says_next, "{}", a.text);
         assert!(a.text.contains("Triage incomplete:"));
         assert!(!a.text.contains("The plan is"));
         assert!(a.step.as_ref().unwrap().get("planFile").is_none());
@@ -54,4 +54,22 @@ async fn a_stop_ending_with_a_period_is_said_with_one() {
         a.text
     );
     assert!(!a.text.contains(".."), "{}", a.text);
+}
+
+/// A plan part of whose sources or validations did not run is its run's last word: the triage is
+/// done, so its answer names no way to go on — unless its record did not land, which a resume files.
+#[tokio::test]
+async fn a_plan_that_is_not_complete_names_no_way_to_go_on_but_the_filing_of_its_record() {
+    for (record, says_next) in [("filed", false), ("failed", true)] {
+        let b = Bench::new(HostKind::Codex);
+        let path = plan(&b);
+        let file = json!({"plan_markdown": "body", "summary": "s", "ledger": [], "notRun": ["the PR's comments"]});
+        std::fs::write(&path, file.to_string()).unwrap();
+        let status =
+            json!({"done": true, "planFile": path, "filing": {"record": record, "lost": []}});
+        let a = b.drive(&fake(&b, Some(finished(&status)))).await;
+        assert!(!a.finished, "{record}: {}", a.text);
+        assert!(a.text.contains("The plan is "), "{record}: {}", a.text);
+        assert_eq!(a.says_next, says_next, "{record}: {}", a.text);
+    }
 }

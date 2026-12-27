@@ -35,6 +35,23 @@ fn delegated(bench: &Bench) -> Command {
     cmd
 }
 
+/// [`delegated`]'s run in `run` resumed.
+fn resumed(bench: &Bench, run: &str) -> Command {
+    let mut cmd = Command::new(env!("CARGO_BIN_EXE_craft"));
+    cmd.args(["review", "run", "--backend", "opencode", "--events", "json"])
+        .args(["--delegate", "--agents", "review-task", "--run", run])
+        .arg("--craft-root")
+        .arg(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../.."))
+        .env("HOME", &bench.home)
+        .env("CRAFT_CODE_GRAPH", "")
+        .env_remove("CRAFT_MEMORY")
+        .current_dir(&bench.repo)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    cmd
+}
+
 /// The next event of `kind` on `stderr`, and the phases named and the events seen before it.
 fn event_of(stderr: &mut impl BufRead, kind: &str) -> (Value, Vec<String>) {
     let (mut line, mut before) = (String::new(), Vec::new());
@@ -129,6 +146,8 @@ fn a_reading_host_sees_every_event_whole_up_to_the_result() {
     assert!(rest.is_empty(), "the result is the last event: {rest:?}");
     assert_eq!(result["verdict"], "INCOMPLETE", "{result}");
     assert_eq!(result["exit_code"], 1, "{result}");
+    assert_eq!(result["finished"], false, "{result}");
+    assert_eq!(result["says_next"], true, "the resume: {result}");
     let status = output.status;
     assert!(kinds.contains(&"log".to_owned()), "{kinds:?}");
     assert!(kinds.contains(&"task".to_owned()), "{kinds:?}");
@@ -169,6 +188,43 @@ fn the_stream_says_when_the_run_is_taken_and_then_names_its_directory_before_any
     );
     settled("the run", &mut child, Duration::from_secs(20));
     answer.join().unwrap();
+    // A resume names the same directory once its step took the run: before, it may be refused.
+    let mut child = resumed(&bench, &run).spawn().unwrap();
+    let answer = drained(child.stdout.take().unwrap());
+    let mut stderr = BufReader::new(child.stderr.take().unwrap());
+    let (named, before) = event_of(&mut stderr, "run_identified");
+    assert_eq!(named["run"], run.as_str());
+    assert_eq!(
+        before.iter().filter(|e| e.starts_with("phase")).count(),
+        1,
+        "{before:?}"
+    );
+    assert!(before.contains(&"phase resume".to_owned()), "{before:?}");
+    drop(child.stdin.take());
+    let (kinds, _) = events_up_to_the_result(&mut stderr, || {});
+    assert!(
+        !kinds.contains(&"run_identified".to_owned()),
+        "named once: {kinds:?}"
+    );
+    settled("the resume", &mut child, Duration::from_secs(20));
+    answer.join().unwrap();
+}
+
+/// A review whose work was whole says so in its last event: here one that had nothing to review.
+#[test]
+fn a_real_review_s_last_event_says_it_finished() {
+    let bench = Bench::new();
+    fixture::nothing_to_review(&bench);
+    let mut child = delegated(&bench).stdin(Stdio::piped()).spawn().unwrap();
+    let answer = drained(child.stdout.take().unwrap());
+    let mut stderr = BufReader::new(child.stderr.take().unwrap());
+    let (_, result) = events_up_to_the_result(&mut stderr, || drop(child.stdin.take()));
+    let status = settled("the run", &mut child, Duration::from_secs(20));
+    let answer = answer.join().unwrap();
+    assert_eq!(status.code(), Some(0), "{answer}");
+    assert_eq!(result["verdict"], "INCOMPLETE (empty diff)", "{result}");
+    assert_eq!(result["finished"], true, "{result}");
+    assert_eq!(result["says_next"], false, "{result}");
 }
 
 /// A stop while the gate runs: the run was taken but named no directory yet; its own answer, asking
@@ -198,6 +254,8 @@ fn a_stop_during_the_gate_comes_after_the_run_was_taken_and_answers_with_a_fresh
     settled("the run", &mut child, Duration::from_secs(60));
     let answer = answer.join().unwrap();
     assert!(answer.contains("Start a fresh review"), "{answer}");
+    let (_, result) = events_up_to_the_result(&mut stderr, || {});
+    assert_eq!(result["says_next"], true, "{result}");
     assert!(
         !answer.contains(named["run"].as_str().unwrap()),
         "the directory is no resume here: {answer}"

@@ -45,19 +45,20 @@ use serde_json::Value;
 ///   reply awaited on stdin under `key` (`delegate.rs`).
 /// - `{"type":"task_cancelled","key":n}` — with `--delegate`, a task no longer awaited: stop it.
 /// - `{"type":"result","verdict":…,"report":…|null,"run":…|null,"findings":n,"finished":b,
-///   "exit_code":n}` — the last event: the verdict line, the report file and run directory when
-///   there are, how many findings the answer lists, whether the run finished with its work whole —
-///   a stopping signal that came too late to cut it leaves it so, the exit code still the
-///   signal's —, and the exit code.
+///   "says_next":b,"exit_code":n}` — the last event: the verdict line, the report file and run
+///   directory when there are, how many findings the answer lists, whether the run finished with its
+///   work whole — a stopping signal that came too late to cut it leaves it so, the exit code still
+///   the signal's —, whether the answer of one not finished whole says how to go on — a resume, or a
+///   start afresh: one that says neither has nothing left to resume —, and the exit code.
 /// - `{"type":"triage_result","plan_file":…|null,"summary":…|null,"run":…|null,"stopped":{…}|null,
-///   "finished":b,"exit_code":n}` — `craft triage run`'s last event: the plan file and the summary
-///   the pass made when there are, the run directory when there is one, the binary's stop, whether
-///   it finished (as the review's), and the exit code.
+///   "finished":b,"says_next":b,"exit_code":n}` — `craft triage run`'s last event: the plan file and
+///   the summary the pass made when there are, the run directory when there is one, the binary's
+///   stop, whether it finished and says how to go on (as the review's), and the exit code.
 /// - `{"type":"audit_result","verdict":…|null,"report":…|null,"unread":{"count":n,"file":…}|null,
-///   "unjudged":n|null,"run":…|null,"stopped":{…}|null,"finished":b,"exit_code":n}` — `craft audit
-///   run`'s last event: the finished pass's verdict and report when it established them, what it
-///   left unread and unjudged, the binary's stop, whether it finished (as the review's), and the
-///   exit code.
+///   "unjudged":n|null,"run":…|null,"stopped":{…}|null,"finished":b,"says_next":b,
+///   "exit_code":n}` — `craft audit run`'s last event: the finished pass's verdict and report when it
+///   established them, what it left unread and unjudged, the binary's stop, whether it finished and
+///   says how to go on (as the review's), and the exit code.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub(crate) enum Event {
@@ -120,6 +121,7 @@ pub(crate) enum Event {
         run: Option<String>,
         findings: usize,
         finished: bool,
+        says_next: bool,
         exit_code: u8,
     },
     TriageResult {
@@ -128,6 +130,7 @@ pub(crate) enum Event {
         run: Option<String>,
         stopped: Option<Value>,
         finished: bool,
+        says_next: bool,
         exit_code: u8,
     },
     AuditResult {
@@ -138,6 +141,7 @@ pub(crate) enum Event {
         run: Option<String>,
         stopped: Option<Value>,
         finished: bool,
+        says_next: bool,
         exit_code: u8,
     },
 }
@@ -165,8 +169,20 @@ impl Event {
                 .and_then(Value::as_array)
                 .map_or(0, Vec::len),
             finished,
+            says_next: false,
             exit_code,
         }
+    }
+
+    /// The last event with whether its answer `says` how to go on; any other event as it is.
+    pub(crate) fn saying_next(mut self, says: bool) -> Self {
+        if let Self::Result { says_next, .. }
+        | Self::TriageResult { says_next, .. }
+        | Self::AuditResult { says_next, .. } = &mut self
+        {
+            *says_next = says;
+        }
+        self
     }
 }
 

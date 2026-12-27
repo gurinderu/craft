@@ -7,7 +7,7 @@
 //! a new audit — in another run directory when the start named one — never by a resume.
 use std::process::{Command, Output};
 
-use super::fixture::{Bench, stdout};
+use super::fixture::{Bench, result, stdout};
 use super::gate::{nix, tool};
 use crate::ours;
 
@@ -74,6 +74,9 @@ fn cut(b: &Bench, run_dir: Option<&str>) -> Output {
     );
     b.expect(&out, 143);
     assert!(b.calls().is_empty(), "no lens task over a cut gate");
+    // How to start again is in the answer, and the stream says so.
+    let event = result(&out);
+    assert_eq!(event.get("says_next"), Some(&true.into()), "{event}");
     out
 }
 

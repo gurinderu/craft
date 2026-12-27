@@ -10,8 +10,8 @@ struct Unlinked(Fake);
 
 impl Protocol for Unlinked {
     type Life = super::super::protocol::Review;
-    fn start(&self, cancel: &Cancel) -> Result<Value> {
-        self.0.start(cancel)
+    fn start(&self, cancel: &Cancel, taken: &dyn Fn()) -> Result<Value> {
+        self.0.start(cancel, taken)
     }
     fn submit(&self, run: &Path, said: &Said) -> Stepped<Value> {
         self.0.submit(run, said)
@@ -74,8 +74,8 @@ async fn a_refused_submit_says_its_link_was_not_left_apart_from_telemetry() {
     struct RefusingUnlinked(Fake);
     impl Protocol for RefusingUnlinked {
         type Life = super::super::protocol::Review;
-        fn start(&self, cancel: &Cancel) -> Result<Value> {
-            self.0.start(cancel)
+        fn start(&self, cancel: &Cancel, taken: &dyn Fn()) -> Result<Value> {
+            self.0.start(cancel, taken)
         }
         fn submit(&self, run: &Path, _: &Said) -> Stepped<Value> {
             Err(anyhow::Error::new(crate::run::refiled::Refusal {
@@ -137,7 +137,7 @@ async fn a_finished_stopped_step_says_its_link_was_not_left_apart_from_telemetry
     struct FinishedUnlinked(Fake);
     impl Protocol for FinishedUnlinked {
         type Life = super::super::protocol::Review;
-        fn start(&self, _: &Cancel) -> Result<Value> {
+        fn start(&self, _: &Cancel, _: &dyn Fn()) -> Result<Value> {
             let report = self.0.run.join("report.md");
             std::fs::create_dir_all(&self.0.run)?;
             std::fs::write(&report, "# report\n")?;
@@ -170,7 +170,7 @@ async fn a_finished_stopped_step_says_its_link_was_not_left_apart_from_telemetry
     let fake = FinishedUnlinked(bench.fake(vec![Spec("a", "do a", None)]));
     let answer = bench.drive(&fake).await;
     let text = &answer.text;
-    assert!(!answer.finished, "{text}");
+    assert!(!answer.finished && answer.says_next, "{text}");
     assert!(
         text.contains(&format!(
             "⚠️ {NOT_LEFT}: disk full: the branch's next round builds on an older round."

@@ -62,8 +62,8 @@ struct Held<L> {
 impl<L: Lifecycle> Protocol for Held<L> {
     type Life = L;
 
-    fn start(&self, cancel: &Cancel) -> Result<Value> {
-        self.inner.start(cancel)
+    fn start(&self, cancel: &Cancel, taken: &dyn Fn()) -> Result<Value> {
+        self.inner.start(cancel, taken)
     }
     fn submit(&self, run: &Path, said: &Said) -> Stepped<Value> {
         self.inner.submits.borrow_mut().push(said.clone());
@@ -207,8 +207,8 @@ fn files(dir: &Path) -> Files {
 impl Protocol for Locked<'_> {
     type Life = crate::run::triage::Triage;
 
-    fn start(&self, cancel: &Cancel) -> Result<Value> {
-        self.inner.start(cancel)
+    fn start(&self, cancel: &Cancel, taken: &dyn Fn()) -> Result<Value> {
+        self.inner.start(cancel, taken)
     }
     #[expect(
         clippy::panic_in_result_fn,
@@ -389,6 +389,7 @@ fn a_run_command_exits_75_for_a_run_another_holds_and_as_before_otherwise() {
     let answer = |finished| Answer {
         text: String::new(),
         finished,
+        says_next: false,
         step: None,
         run: None,
     };

@@ -201,6 +201,7 @@ pub(crate) fn incomplete<P: Protocol>(
         .or(short.stop.as_deref())
         .unwrap_or(none);
     let run = r.run.as_ref().map(|p| p.display().to_string());
+    let says_next = hint.is_some();
     let hint = hint.map_or_default(|h| format!("{h}\n\n"));
     let mut name = P::Life::NAME.chars();
     let title: String = name
@@ -215,6 +216,7 @@ pub(crate) fn incomplete<P: Protocol>(
             r.lost.section()
         )),
         finished: false,
+        says_next,
         step: None,
         run,
     }

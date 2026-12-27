@@ -223,6 +223,7 @@ fn terminal_kinds_keep_their_report_and_outcome_and_run_identity() {
                 run: None,
                 findings: 0,
                 finished: code == 0,
+                says_next: false,
                 exit_code: code,
             },
             Event::AuditResult {
@@ -233,6 +234,7 @@ fn terminal_kinds_keep_their_report_and_outcome_and_run_identity() {
                 run: None,
                 stopped: None,
                 finished: code == 0,
+                says_next: false,
                 exit_code: code,
             },
             Event::TriageResult {
@@ -241,6 +243,7 @@ fn terminal_kinds_keep_their_report_and_outcome_and_run_identity() {
                 run: None,
                 stopped: None,
                 finished: code == 0,
+                says_next: false,
                 exit_code: code,
             },
         ];

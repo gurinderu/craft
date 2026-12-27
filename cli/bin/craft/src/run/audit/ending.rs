@@ -52,6 +52,7 @@ fn cut_answer(run: &Path, r: &Running, record: Option<&str>) -> Answer {
             craft_review::plain::block(&r.lost.section())
         ),
         finished: false,
+        says_next: true,
         step: None,
         run: Some(run.display().to_string()),
     }
@@ -61,10 +62,11 @@ pub(crate) fn ended<P: Protocol>(d: &Driver<'_, P>, ending: Ending, r: &mut Runn
     if let Ending::Signalled(code, Caught::Starting(Some(error))) = &ending {
         return Answer {
             text: craft_review::plain::block(&format!(
-                "Audit stopped: a signal (exit {code}) came while it started, and the start ended: {error}.\n\n{START_AGAIN}\n\n{}",
+                "Audit stopped: a signal (exit {code}) came while it started, and the start ended: {error:#}.\n\n{START_AGAIN}\n\n{}",
                 r.lost.section()
             )),
             finished: false,
+            says_next: error.is::<super::StartAgain>(),
             step: None,
             run: r.run.as_ref().map(|p| p.display().to_string()),
         };
@@ -147,6 +149,8 @@ fn finished<P: Protocol>(
     Answer {
         text: craft_review::plain::block(&format!("{body}\n\n{}{refile}", r.lost.section())),
         finished: complete,
+        // Each end short of a complete pass names this command on the run.
+        says_next: !complete && !hint.is_empty(),
         step: Some(step),
         run,
     }

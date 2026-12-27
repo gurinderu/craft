@@ -21,10 +21,10 @@ struct Triage {
 
 impl Protocol for Triage {
     type Life = crate::run::triage::Triage;
-    fn start(&self, cancel: &Cancel) -> Result<Value> {
+    fn start(&self, cancel: &Cancel, taken: &dyn Fn()) -> Result<Value> {
         self.first
             .clone()
-            .map_or_else(|| self.inner.start(cancel), Ok)
+            .map_or_else(|| self.inner.start(cancel, taken), Ok)
     }
     fn submit(&self, _: &Path, said: &Said) -> Stepped<Value> {
         self.calls.borrow_mut().push(said.clone());

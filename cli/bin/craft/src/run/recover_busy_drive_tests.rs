@@ -19,8 +19,8 @@ struct LostThenHeld<L> {
 impl<L: Lifecycle> Protocol for LostThenHeld<L> {
     type Life = L;
 
-    fn start(&self, cancel: &Cancel) -> Result<Value> {
-        self.inner.start(cancel)
+    fn start(&self, cancel: &Cancel, taken: &dyn Fn()) -> Result<Value> {
+        self.inner.start(cancel, taken)
     }
     fn submit(&self, _: &Path, _: &Said) -> Stepped<Value> {
         Err(anyhow::anyhow!("the step's response was lost").into())

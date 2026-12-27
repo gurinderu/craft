@@ -41,6 +41,14 @@ fn reviewed(dir: &Path) {
     git(dir, &["commit", "-qam", "feat: index"]);
 }
 
+/// The bench's branch put back on its base: no change to review.
+pub fn nothing_to_review(bench: &Bench) {
+    git(
+        &bench.repo,
+        &["update-ref", "refs/remotes/origin/main", "HEAD"],
+    );
+}
+
 /// A review run's place: its repository, home, the directory of stand-in tools, and the mark its
 /// processes carry in their environment ([`crate::ours`]).
 pub struct Bench {
