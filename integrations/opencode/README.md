@@ -213,18 +213,19 @@ the audit's and the triage's runs on it are tested against fake hosts only, not 
 
 ## Runs in the background (2.x)
 
-On OpenCode 2.x `review`, `audit` and `triage-findings` return once the run has really started — the binary has named
-its run directory, or five seconds after its launch — so you can go on talking to the model. What stops a run before
-that is still the call's own answer: a wrong argument, a missing profile or agent, a refusal of the binary. The rest
-comes by itself:
+On OpenCode 2.x `review`, `audit` and `triage-findings` return once the run has really started — the binary has taken
+the arguments and begun its gate, or named the run directory — so you can go on talking to the model. What stops a run
+before that is still the call's own answer: a wrong argument, a missing profile or agent, a refusal of the binary; the
+first call after an upgrade also waits for the binary's download. The rest comes by itself:
 
 - the answer arrives as a message in the session that started the run, headed `<background-result
   kind="craft-review" run="…" state="completed">` (`failed`, `stopped` or `lost` for a run cut short, with how to go on
-  with it), and wakes the session. A delivery OpenCode refuses is tried again for about a minute and a half, then
+  with it), and wakes the session. It says first that it is a tool's output; a file name or a title in it that spells the
+  wrapper's own tag is shown with `&lt;`. A delivery OpenCode refuses is tried again for about a minute and a half, then
   logged and kept for the next time the project is used;
 - ask the model how the run is going, or to stop it: the `craft-run` tool gives the runs' latest progress, age and run
   directory (`action` `status`) and stops one (`action` `stop`, `id` when the session has several). A stopped run files
-  what it has and names its resume. Interrupting the session (Esc) no longer stops a run whose call has returned;
+  what it has and says how to go on: its resume, or a fresh start for one stopped during its gate. Interrupting the session (Esc) no longer stops a run whose call has returned;
 - leave the files under review as they are until the answer is there: the run reads your checkout as it goes (with
   `--pr` from a checkout without the PR's head, craft's own worktree);
 - the run's tasks still nest under your session, and a permission question of one is shown in its prompt, but they no

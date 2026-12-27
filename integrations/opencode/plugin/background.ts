@@ -1,15 +1,15 @@
 // craft's long tools on OpenCode 2.x without holding the caller's turn (realm @nick/craft, nodes #1092, #1093): a call
-// returns once its run has really started, and the end comes later as a message that wakes the calling session
-// (run-delivery.ts). Every call is tracked (process-wide.ts), so its progress, state and stop (run-control.ts) follow
-// the run; one that must not return early (`earlyStorage`) is awaited to its end as before.
+// returns once its run has begun — past what the binary can refuse it for — and the end comes later as a message that
+// wakes the calling session (run-delivery.ts). Every call is tracked (process-wide.ts), so its progress, state and stop
+// (run-control.ts) follow the run; one that must not return early (`earlyStorage`) is awaited to its end as before.
 import { randomBytes, randomUUID } from 'node:crypto'
-import type { ToolCall } from './host.ts'
+import type { BinarySaid, ToolCall } from './host.ts'
 import type { V2Context, V2Storage } from './opencode-v2.js'
 import { endsWithItsTurn, startOf } from './process-info.ts'
 import { PROCESS, type Run } from './process-wide.ts'
 import { withProgress, type Say } from './progress-rpc.ts'
 import { keepsChildrenQuiet } from './quiet-child.ts'
-import { deliver, endMessage, messageOf, PACE, type Answer, type End, type Pace } from './run-delivery.ts'
+import { deliver, discard, endMessage, messageOf, PACE, type Answer, type End, type Pace } from './run-delivery.ts'
 import { saveRecord, type RunRecord } from './run-records.ts'
 
 /** The plugin storage of a 2.x that can take a late answer, or undefined. */
@@ -84,9 +84,12 @@ function heldBy(signal: AbortSignal) {
   }
 }
 
-/** The run's work begun: its end, never a rejection, and `underway` once the binary named its run or took `startMs`. */
-function begin(l: Launch, run: Run, signal: AbortSignal, startMs: number) {
-  let timer: ReturnType<typeof setTimeout> | undefined
+/**
+ * The run's work begun: its end, never a rejection, and `underway` once the run has begun, past what the binary can refuse
+ * the call for. No clock says so: a binary still being fetched, or a slow look at a pull request, may end in a refusal,
+ * which is the call's own answer.
+ */
+function begin(l: Launch, run: Run, signal: AbortSignal) {
   let started = () => {}
   const underway = new Promise<undefined>(resolve => {
     started = () => {
@@ -97,14 +100,16 @@ function begin(l: Launch, run: Run, signal: AbortSignal, startMs: number) {
     sessionID: l.sessionID,
     signal,
     stop: run.stop.signal,
-    launched: () => {
-      timer = setTimeout(started, startMs)
+    begun: () => {
+      started()
     },
     identified: (dir: string) => {
       if (run.dir === dir) return
       run.dir = dir
-      started()
       run.named?.()
+    },
+    answered: (said: BinarySaid) => {
+      run.said = said
     },
   }
   const end: Promise<End> = withProgress(run, l.say, progress => l.work({ ...call, progress }))
@@ -113,30 +118,36 @@ function begin(l: Launch, run: Run, signal: AbortSignal, startMs: number) {
       (error: unknown) => ({ error }),
     )
     .finally(() => {
-      clearTimeout(timer)
       run.ended = true
     })
   return { end, underway }
 }
 
-/** What keeps the run's record as the run stands, one write after another; a write that fails is logged, its text with it. */
+/** What keeps the run's record as the run stands, one write after another: whether it was kept. A write that fails is logged. */
 function keeper(storage: V2Storage, run: Run, record: RunRecord, log: Pace['log']) {
-  let last = Promise.resolve()
+  let last = Promise.resolve(true)
   return () => {
     last = last.then(async () => {
       if (run.dir !== undefined) record.dir = run.dir
       try {
         await saveRecord(storage, record)
+        return true
       } catch (e) {
-        log(`craft: the record of ${run.id} could not be kept: ${messageOf(e)}${record.text === undefined ? '' : `\n${record.text}`}`)
+        log(`craft: the record of ${run.id} could not be kept: ${messageOf(e)}`)
+        return false
       }
     })
     return last
   }
 }
 
-/** The rest of a run whose call has returned: its record kept until its end is delivered. It never rejects. */
-async function finish(l: Launch, storage: V2Storage, run: Run, end: Promise<End>, pace: Pace): Promise<void> {
+interface Kept {
+  record: RunRecord
+  keep: () => Promise<boolean>
+}
+
+/** The run's record, stored before its call says it started: a server that dies right after leaves it to be reported. */
+async function recorded(storage: V2Storage, run: Run, log: Pace['log']): Promise<Kept> {
   const record: RunRecord = {
     id: run.id,
     tool: run.tool,
@@ -147,13 +158,23 @@ async function finish(l: Launch, storage: V2Storage, run: Run, end: Promise<End>
     pid: process.pid,
     processStart: await startOf(process.pid),
   }
-  const keep = keeper(storage, run, record, pace.log)
+  const keep = keeper(storage, run, record, log)
   run.named = () => void keep()
   await keep()
+  return { record, keep }
+}
+
+/**
+ * The rest of a run whose call has returned: its end delivered, its record kept until then. A record that could be given no
+ * text would have the next setup call the finished run lost: it is dropped, its text left in the log. It never rejects.
+ */
+async function finish(ctx: V2Context, storage: V2Storage, run: Run, end: Promise<End>, { record, keep }: Kept, pace: Pace): Promise<void> {
   const message = await endMessage(run, await end)
   Object.assign(record, message)
-  await keep()
-  await deliver(l.ctx, storage, record, message, pace)
+  const kept = await keep()
+  if (!kept) pace.log(message.text)
+  if ((await deliver(ctx, storage, record, message, pace)) || kept || (await keep())) return
+  await discard(storage, record.id, pace.log)
 }
 
 /**
@@ -167,13 +188,20 @@ export async function launch(l: Launch): Promise<Answer> {
   PROCESS.runs.set(run.id, run)
   const held = heldBy(l.signal)
   const storage = await earlyStorage(l)
-  const { end, underway } = begin(l, run, held.signal, pace.startMs)
+  const { end, underway } = begin(l, run, held.signal)
   const early = await (storage ? Promise.race([end, underway]) : end)
-  held.release()
   if (early === undefined && storage) {
-    void finish(l, storage, run, end, pace).finally(forget)
-    return startedAnswer(run)
+    const kept = await recorded(storage, run, pace.log)
+    // One that ended or was interrupted meanwhile is still the call's to answer.
+    if (!run.ended && !l.signal.aborted) {
+      held.release()
+      void finish(l.ctx, storage, run, end, kept, pace).finally(forget)
+      return startedAnswer(run)
+    }
+    await end
+    await discard(storage, run.id, pace.log)
   }
+  held.release()
   forget()
   const ended = await end
   if ('error' in ended) throw ended.error

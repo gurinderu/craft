@@ -5,7 +5,7 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { ASKED_AGAIN, START, WAITING_PHASE, advance, progressLine } from './craft-run-events.mjs'
+import { ASKED_AGAIN, START, WAITING_PHASE, advance, begun, progressLine } from './craft-run-events.mjs'
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
 
@@ -37,6 +37,16 @@ test('the run directory is kept once the binary names it, the line unchanged', (
   assert.equal(p.run, '/r/run-1')
   assert.equal(advance(p, { type: 'round', round: 1, phase: 'lenses', tasks: 1 }).run, '/r/run-1')
   assert.equal(progressLine(p), progressLine(START))
+})
+
+test('a run has begun once the binary went past the phases it can refuse in, or named its directory', () => {
+  const after = (/** @type {import('./craft-run-events.mjs').ReviewEvent[]} */ ...events) => begun(events.reduce(advance, START))
+  assert.equal(after(), false)
+  assert.equal(after({ type: 'log', line: 'craft plugin root: /p' }, { type: 'phase', name: 'start' }), false)
+  assert.equal(after({ type: 'phase', name: 'resume' }), false)
+  assert.equal(after({ type: 'phase', name: 'start' }, { type: 'phase', name: 'prepare' }), true)
+  assert.equal(after({ type: 'phase', name: 'resume' }, { type: 'phase', name: WAITING_PHASE }), true)
+  assert.equal(after({ type: 'phase', name: 'start' }, { type: 'run_identified', run: '/r', repo: null }), true)
 })
 
 test('any other failure is counted failed', () => {

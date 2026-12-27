@@ -111,6 +111,27 @@ test('the last line is said again while no event comes, and no more once the run
   assert.equal(said.length, count)
 })
 
+test('progress that comes after the end brings no line back: nothing would clear it', async () => {
+  /** @type {any[]} */
+  const said = []
+  /** @type {((line: string) => void) | undefined} */
+  let late
+  const aborted = withProgress(
+    run(),
+    p => said.push(p),
+    async progress => {
+      late = progress
+      progress('lenses')
+      throw new Error('aborted')
+    },
+  )
+  await assert.rejects(aborted, /aborted/)
+  const count = said.length
+  late?.('filing')
+  assert.equal(said.length, count)
+  assert.equal(said.at(-1).done, true)
+})
+
 test("progress goes to the channel of the directory's newest setup: a reload disposes the one the run began with", async () => {
   /** @type {any[]} */
   const old = []

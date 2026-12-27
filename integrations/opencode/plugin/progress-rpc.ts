@@ -74,17 +74,23 @@ export async function withProgress(
   }
   const ticker = setInterval(again, tickMs)
   ticker.unref()
+  // An aborted call ends before its process does: what that still says would bring the line back, with no end to clear it.
+  let over = false
+  const end = (line: string) => {
+    over = true
+    clearInterval(ticker)
+    if (run.line) tell(line, true)
+  }
   try {
     const answer = await work(line => {
+      if (over) return
       run.line = line
       again()
     })
-    if (run.line) tell(endLine(tool, answer), true)
+    end(endLine(tool, answer))
     return answer
   } catch (error) {
-    if (run.line) tell(`${tool}: stopped — ${error instanceof Error ? error.message : String(error)}`, true)
+    end(`${tool}: stopped — ${error instanceof Error ? error.message : String(error)}`)
     throw error
-  } finally {
-    clearInterval(ticker)
   }
 }

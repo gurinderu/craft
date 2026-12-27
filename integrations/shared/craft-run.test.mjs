@@ -6,7 +6,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { flagWords, runCraft } from './craft-run.mjs'
-import { answerText, endOf, summaryOf } from './craft-run-answer.mjs'
+import { answerText, endOf, finishedOf, summaryOf } from './craft-run-answer.mjs'
 import { delegation, taskOf } from './craft-run-delegation.mjs'
 import { START, advance, progressLine } from './craft-run-events.mjs'
 import { writeExecutable } from './write-executable.mjs'
@@ -442,6 +442,21 @@ test('a triage or an audit that did not finish is never titled or answered as fi
   const silent = await runCraft({ kind: 'audit', backend: 'opencode', args: [], cwd: os.tmpdir(), wrapper: fake("echo 'craft: no binary' >&2; exit 127") })
   assert.equal(endOf(silent, 'audit'), 'INCOMPLETE')
   assert.equal(answerText(silent, 'audit'), '⚠️ INCOMPLETE — the craft audit gave no answer (exit 127):\n\ncraft: no binary')
+})
+
+test('a run that finished before a stop reached it is answered and titled as finished, whatever the signal made its exit', async () => {
+  for (const [kind, event, end] of /** @type {const} */ ([
+    ['triage', PLAN, 'plan ready'],
+    ['audit', AUDIT, 'Warning'],
+  ])) {
+    const run = (/** @type {boolean} */ finished) =>
+      runCraft({ kind, backend: 'opencode', args: [], cwd: os.tmpdir(), wrapper: ending([{ ...event, finished, exit_code: 143 }], 'the end', 143) })
+    const whole = await run(true)
+    assert.deepEqual([finishedOf(whole), endOf(whole, kind), answerText(whole, kind)], [true, end, 'the end'])
+    const cut = await run(false)
+    assert.deepEqual([finishedOf(cut), endOf(cut, kind)], [false, 'INCOMPLETE'])
+    assert.match(answerText(cut, kind), /did not finish/)
+  }
 })
 
 test("a delegated triage's passed-over events are said under its own name", async () => {

@@ -39,6 +39,12 @@ const STEPS = {
 /** The progress after `event`. @param {Progress} p @param {ReviewEvent} event @returns {Progress} */
 export const advance = (p, event) => STEPS[event.type]?.(p, event) ?? p
 
+// The phases the binary names while it may still refuse what it was asked (cli/bin/craft/src/run/drive.rs).
+const OPENING = ['', 'start', 'resume']
+
+/** Whether the run has begun: the binary named its directory, or went past the phases it can refuse the call in. @param {Progress} p */
+export const begun = p => p.run !== undefined || !OPENING.includes(p.phase)
+
 /** The progress as one line. @param {Progress} p @param {Kind} [kind] */
 export function progressLine(p, kind = 'review') {
   const where = `${p.phase || 'starting'}${p.round ? `, round ${p.round}` : ''}`

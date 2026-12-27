@@ -44,8 +44,15 @@ const exists = (pid: number) => {
   }
 }
 
-/** Whether another process that still runs owns the record: its pid is there, started when the record says. */
-const ownedElsewhere = async ({ pid, processStart }: RunRecord): Promise<boolean> => pid !== process.pid && exists(pid) && (await startOf(pid)) === processStart
+/**
+ * Whether another process that still runs owns the record: its pid is there, started when the record says. Where either
+ * start could not be read it counts as the owner: a lost run reported late is better than a live one reported lost.
+ */
+async function ownedElsewhere({ pid, processStart }: RunRecord): Promise<boolean> {
+  if (pid === process.pid || !exists(pid)) return false
+  const start = await startOf(pid)
+  return !start || !processStart || start === processStart
+}
 
 /** The records of `ctx`'s directory whose run `live` does not know and no other running process owns. */
 export async function strayRecords(ctx: V2Context, storage: V2Storage, live: (id: string) => boolean): Promise<RunRecord[]> {

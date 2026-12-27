@@ -879,7 +879,7 @@ test('setup says progress on its own channel from then on, and reports what an e
   await vi.waitFor(() => assert.equal(kept.size, 0))
   assert.deepEqual(
     sent.map(m => [m.sessionID, m.id]),
-    [['ses_old', 'msg_1']],
+    [['ses_old', 'msg_1lost']],
   )
   assert.equal(PROCESS.says.get('/repo'), channel.say)
 })

@@ -1,11 +1,11 @@
 // What the plugin asks of a process by its pid: the words it was started with and when it started, read from /proc
-// where there is one, else from `ps`. Nothing here throws: a process that cannot be read has no words and no start.
+// where there is one, else from `ps`, asked in one zone and one language whoever asks. Nothing here throws: a process that cannot be read has no words and no start.
 import { execFile } from 'node:child_process'
 import { readFile } from 'node:fs/promises'
 
 const ps = (field: string, pid: number) =>
   new Promise<string>(resolve => {
-    execFile('ps', ['-o', `${field}=`, '-p', String(pid)], { timeout: 5000 }, (error, stdout) => {
+    execFile('ps', ['-o', `${field}=`, '-p', String(pid)], { timeout: 5000, env: { ...process.env, TZ: 'UTC', LC_ALL: 'C' } }, (error, stdout) => {
       resolve(error ? '' : stdout.trim())
     })
   })
@@ -19,11 +19,14 @@ export async function wordsOf(pid: number): Promise<string[]> {
   }
 }
 
-/** When the process started, in the host's own form, so a reused pid is told from it; '' when there is none. */
-export async function startOf(pid: number): Promise<string> {
+/**
+ * When the process started, in the host's own form, the same to every process that asks, so a reused pid is told from it;
+ * '' when it cannot be read or there is none.
+ */
+export async function startOf(pid: number, proc = '/proc'): Promise<string> {
   try {
     // Field 22 of /proc/<pid>/stat, counted after the command's closing parenthesis: the command may hold spaces.
-    const stat = await readFile(`/proc/${String(pid)}/stat`, 'utf8')
+    const stat = await readFile(`${proc}/${String(pid)}/stat`, 'utf8')
     return stat.slice(stat.lastIndexOf(')') + 2).split(' ')[19] ?? ''
   } catch {
     return ps('lstart', pid)
