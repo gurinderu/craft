@@ -47,6 +47,17 @@ fn a_source_both_a_root_package_and_a_member_hold_is_the_one_under_the_runs_work
 }
 
 #[test]
+fn a_workspace_root_above_the_checkout_decides_among_several_files() {
+    // The checkout is `sub` of its parent, and holds a `sub` of its own.
+    let changed = ["src/lib.rs", "sub/src/lib.rs"];
+    let (_dir, top) = checkout(&[ROOT, MEMBER], &changed);
+    for (root, file) in [(top.parent().unwrap(), changed[0]), (&*top, changed[1])] {
+        let (placed, _) = member(&top, &changed, "sub/src/lib.rs", &names(&root.join(ROOT)));
+        assert_eq!(placed, at(file), "the workspace of {}", root.display());
+    }
+}
+
+#[test]
 fn a_backslashed_workspace_root_is_read_as_a_slashed_one() {
     let (_dir, top) = checkout(&[MEMBER], &[ROOT]);
     let root = top.join(ROOT).display().to_string().replace('/', r"\\");

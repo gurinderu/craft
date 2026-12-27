@@ -66,6 +66,8 @@ struct Fake {
     run: PathBuf,
     tasks: Vec<Spec>,
     verdict: &'static str,
+    /// What came of the finished run's record.
+    record: &'static str,
     broken: bool,
     /// craft's own worktree the steps name as the run's repo, with its line.
     worktree: Option<PathBuf>,
@@ -90,6 +92,7 @@ impl Fake {
             run: run.to_path_buf(),
             tasks,
             verdict: "Approve",
+            record: "filed",
             broken: false,
             worktree: None,
             submits: RefCell::default(),
@@ -191,7 +194,7 @@ impl Protocol for Fake {
             return Ok(self.pending(&missing));
         }
         Ok(self.placed(
-            json!({"run": run, "done": true, "report": run.join("report.md"), "verdict": self.verdict, "line": format!("{} — fake review", self.verdict), "findings": [{"severity": "High", "file": "src/a.rs", "line": 3, "title": "a fake finding", "tier": "confirmed"}], "filing": {"record": "filed", "lost": []}}),
+            json!({"run": run, "done": true, "report": run.join("report.md"), "verdict": self.verdict, "line": format!("{} — fake review", self.verdict), "findings": [{"severity": "High", "file": "src/a.rs", "line": 3, "title": "a fake finding", "tier": "confirmed"}], "filing": {"record": self.record, "lost": []}}),
         ))
     }
 
@@ -759,6 +762,29 @@ async fn a_run_cut_short_exits_non_zero_and_says_what_the_dead_agents_wrote() {
         ["a=boom", "b=boom"],
         "the binary is told what each dead task wrote (realm @nick/craft, node #666)"
     );
+}
+
+/// A review the binary ended INCOMPLETE whose record did not land has a resume left, the one that
+/// files it; a whole one's answer names it too, and is finished all the same.
+#[tokio::test]
+async fn a_run_cut_short_whose_record_did_not_land_says_how_to_go_on() {
+    for (verdict, cut) in [("Warning (INCOMPLETE)", true), ("Approve", false)] {
+        let bench = Bench::new(HostKind::Pi);
+        let mut fake = bench.fake(vec![Spec("a", "do a", None)]);
+        (fake.verdict, fake.record) = (verdict, "failed");
+        let answer = bench.drive(&fake).await;
+        assert_eq!(
+            (answer.finished, answer.says_next),
+            (!cut, cut),
+            "{}",
+            answer.text
+        );
+        assert!(
+            answer.text.contains("The run record can be filed again: "),
+            "{}",
+            answer.text
+        );
+    }
 }
 
 #[tokio::test]

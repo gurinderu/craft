@@ -23,6 +23,7 @@ fn a_refusal_before_the_host_ends_in_the_event_stream_too() {
     // The refusal is the stream's one event, its answer on stdout: the same end as the review's.
     let event = result(&out);
     assert_eq!(event["exit_code"], 2);
+    assert_eq!(event["says_next"], false, "{event}");
     assert!(event["run"].is_null(), "{event}");
     assert_eq!(
         String::from_utf8_lossy(&out.stderr).lines().count(),
@@ -34,6 +35,26 @@ fn a_refusal_before_the_host_ends_in_the_event_stream_too() {
     assert!(answer.contains("--delegate cannot share stdin"), "{answer}");
     assert!(answer.contains("Nothing ran"), "{answer}");
     assert!(b.calls().is_empty());
+}
+
+/// The last event a triage emits says whether its answer names the way to go on: a stop names the
+/// resume, a plan and a refusal name none.
+#[test]
+fn the_last_event_says_whether_the_answer_names_the_way_to_go_on() {
+    for (mode, code, says_next) in [("limit", 1, true), ("missing", 1, false), ("ok", 0, false)] {
+        let b = Bench::new();
+        let out = b.start("codex", mode);
+        b.expect(&out, code);
+        let event = b.made(&out);
+        assert_eq!(event["says_next"], says_next, "{mode}: {event}");
+        assert_eq!(event["finished"], code == 0, "{mode}: {event}");
+        let answer = String::from_utf8_lossy(&out.stdout);
+        assert_eq!(
+            answer.contains("To resume it"),
+            says_next,
+            "{mode}: {answer}"
+        );
+    }
 }
 
 /// A new triage names its directory on the stream, once: its start has no gate, so nothing before
