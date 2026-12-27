@@ -3,7 +3,7 @@
 // (review-footer.mjs). The host publishes each emit as `rpc.craft.review.progress` on its event stream, which reaches
 // the TUI and not the model's context (observed on opencode 2.2.7, node #503). One definition for both sides.
 
-/** @typedef {{ sessionID: string, line: string, done: boolean }} ReviewProgress */
+/** @typedef {{ sessionID: string, line: string, done: boolean, run?: string }} ReviewProgress  run: which of the session's runs says it, absent for a line of none */
 
 export const REVIEW_RPC = Object.freeze({
   id: 'craft.review',
@@ -17,6 +17,7 @@ export const PROGRESS = 'progress'
 export function asProgress(data) {
   if (typeof data !== 'object' || data === null) return null
   const d = /** @type {Record<string, unknown>} */ (data)
-  const { sessionID, line, done } = d
-  return typeof sessionID === 'string' && typeof line === 'string' && typeof done === 'boolean' ? { sessionID, line, done } : null
+  const { sessionID, line, done, run } = d
+  if (typeof sessionID !== 'string' || typeof line !== 'string' || typeof done !== 'boolean') return null
+  return { sessionID, line, done, ...(typeof run === 'string' ? { run } : {}) }
 }

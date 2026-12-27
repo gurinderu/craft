@@ -217,7 +217,7 @@ fn refused(sink: &Sink, why: &str) -> Result<ExitCode> {
     ended(
         sink,
         &report::stopped_answer(&format!("review: {why}. Nothing ran.")),
-        Event::result(None, None, 2),
+        Event::result(None, None, (false, 2)),
         2,
     )
 }
@@ -229,7 +229,7 @@ fn stopped_before_start(sink: &Sink, code: u8) -> Result<ExitCode> {
         &report::stopped_answer(&format!(
             "review run was stopped by a signal (exit {code}). Nothing ran."
         )),
-        Event::result(None, None, code),
+        Event::result(None, None, (false, code)),
         code,
     )
 }
@@ -492,7 +492,7 @@ async fn drive_review(
     ended(
         sink,
         &answer.text,
-        Event::result(answer.step.as_ref(), answer.run, code),
+        Event::result(answer.step.as_ref(), answer.run, (answer.finished, code)),
         code,
     )
 }

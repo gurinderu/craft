@@ -28,7 +28,7 @@ pub use filing::{landed, own_identity};
 pub use finish::{finished_path, record_path, report_path, unread_path, unverified_path};
 pub use gate::GATE_BUDGET;
 pub use halt::Said;
-pub use open::{StartOptions, check_start, start};
+pub use open::{StartOptions, check_start, start, start_watched};
 pub use status::status;
 
 /// Takes the answers to the pending tasks of the run in `dir` — from their files, or `given` by

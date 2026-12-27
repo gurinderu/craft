@@ -147,6 +147,74 @@ test("the review runs the binary with the opencode backend on the caller's model
   assert.deepEqual(answer, { title: 'craft review: Approve', output: '## Verdict\n\n✅ Approve' })
 })
 
+/** A binary past its profile check that says `events` and then goes on until it is stopped, when it prints `answer`. @param {object[]} events @param {string} answer @param {object} [last] */
+function stoppable(events, answer, last) {
+  fakeBinary()
+  const lines = (/** @type {object[]} */ es) => es.map(e => `echo '${JSON.stringify(e)}' >&2`).join('\n')
+  writeExecutable(
+    process.env['CRAFT_BIN'] ?? '',
+    `#!/bin/sh\nif [ "$1" = init ]; then printf '{"exists":true}\\n'; exit 0; fi\nend() {\n${lines(last ? [last] : [])}\n:\nprintf '%s' '${answer}'\nexit 143\n}\ntrap end TERM\n${lines(events)}\nwhile :; do sleep 0.05; done\n`,
+  )
+}
+
+const NAMED = { type: 'run_identified', run: '/r/run-1', repo: null }
+const phase = (/** @type {string} */ name) => ({ type: 'phase', name })
+
+/** What a call hears of a run stopped once its directory is named, and its answer. @param {string} tool @param {Record<string, string>} args */
+async function heardOf(tool, args) {
+  /** @type {string[]} */
+  const heard = []
+  const stop = new AbortController()
+  const answer = await TOOLS.find(t => t.name === tool)?.run(fakeHost(), args, {
+    sessionID: 'ses',
+    signal: new AbortController().signal,
+    stop: stop.signal,
+    progress: line => heard.push(line),
+    begun: () => heard.push('begun'),
+    answered: said => heard.push(said),
+    identified: dir => {
+      heard.push(dir)
+      stop.abort()
+    },
+  })
+  return { heard, answer }
+}
+
+test('the call hears that the run has begun once the binary went past what it can refuse, then its directory; a stop ends the binary and its answer still comes', async () => {
+  stoppable([phase('start'), phase('prepare'), NAMED], 'stopped')
+  const { heard, answer } = await heardOf('review', {})
+  assert.deepEqual(heard, [
+    'craft review: start — 0 running, 0 done',
+    'begun',
+    'craft review: prepare — 0 running, 0 done',
+    '/r/run-1',
+    'begun',
+    'craft review: prepare — 0 running, 0 done',
+    'cut',
+  ])
+  assert.deepEqual(answer, { title: 'craft review: INCOMPLETE', output: 'stopped' })
+})
+
+test('a run that finished before the stop reached it says so, its answer and title those of any finished run', async () => {
+  const last = { stopped: null, run: '/r/run-1', finished: true, exit_code: 143 }
+  stoppable([phase('start'), NAMED], 'The plan is /r/plan.json.', { type: 'triage_result', plan_file: '/r/plan.json', summary: 's', ...last })
+  const plan = await heardOf('triage-findings', { report: '/f.md' })
+  assert.equal(plan.heard.at(-1), 'finished')
+  assert.deepEqual(plan.answer, { title: 'craft triage: plan ready', output: 'The plan is /r/plan.json.' })
+  // Killed, or silent: nothing of the binary's own.
+  stoppable([phase('start'), NAMED], '')
+  assert.equal((await heardOf('triage-findings', { report: '/f.md' })).heard.at(-1), 'nothing')
+})
+
+test('a stop during the profile check starts no review', async () => {
+  const argv = fakeBinary()
+  const stop = new AbortController()
+  stop.abort()
+  const answer = await TOOLS.find(t => t.name === 'review')?.run(fakeHost(), {}, { signal: new AbortController().signal, stop: stop.signal })
+  assert.match(typeof answer === 'object' ? answer.output : '', /profile could not be checked/)
+  assert.equal(fs.existsSync(argv), false)
+})
+
 test('a review whose run another process held is titled busy, not INCOMPLETE, its verdict block said as it is', async () => {
   fakeBinary()
   const bin = process.env['CRAFT_BIN']

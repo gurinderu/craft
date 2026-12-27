@@ -91,7 +91,7 @@ fn quiet_review_gate_registers_before_agents_and_works_without_event_stream() {
     assert_eq!(found.len(), 1);
     assert_eq!(found[0].status, "running");
     assert_eq!(found[0].snapshot.kind, "review");
-    assert_eq!(found[0].snapshot.phase, "start");
+    assert_eq!(found[0].snapshot.phase, "prepare");
     assert!(found[0].snapshot.attempts.is_empty());
     terminate(child);
     assert_eq!(

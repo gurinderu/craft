@@ -1,10 +1,12 @@
 // The 2.x side of the host against a fake `ctx` shaped as opencode-v2.d.ts pins it (observed on 2.2.7).
-import { afterEach, test } from 'vitest'
+import { afterEach, test, vi } from 'vitest'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { ChildSessionFailed, finishedReply, v2Host, v2Setup, v2Tool } from './host-v2.ts'
+import { PROCESS } from './process-wide.ts'
+import { keepsChildrenQuiet } from './quiet-child.ts'
 import { TOOLS } from './tools.ts'
 
 /** @type {string[]} */
@@ -182,6 +184,28 @@ test("a model's variant goes to the session with it", async () => {
   assert.deepEqual(f.sent[0], ['create', { title: 't', model: { providerID: 'p', id: 'm', variant: 'high' } }])
 })
 
+test('where the host keeps a marked child quiet, a nested child carries the mark under its own id, and one without a parent none', async () => {
+  const f = fakeCtx([answered('x'), answered('y'), answered('z')])
+  f.ctx.app.version = '2.6.6+97df9af'
+  await v2Host(f.ctx, 0).runChild({ title: 't', agent: '', prompt: 'p', parentID: 'ses_parent' })
+  const made = /** @type {any} */ (f.sent[0])[1]
+  assert.match(made.id, /^ses_[0-9a-f]{32}$/)
+  assert.deepEqual(made, {
+    title: 't',
+    parentID: 'ses_parent',
+    id: made.id,
+    metadata: { codemodeAgent: { childID: made.id, structured: false, kind: 'agent' } },
+  })
+  f.sent.length = 0
+  await v2Host(f.ctx, 0).runChild({ title: 't', agent: '', prompt: 'p' })
+  assert.deepEqual(f.sent[0], ['create', { title: 't' }])
+})
+
+test('a host version is read for the mark: 2.5.1 and later keep it quiet, an older or unreadable one is not trusted to', () => {
+  for (const v of ['2.5.1', '2.5.2', '2.6.0', '2.6.6+97df9af', '3.0.0']) assert.equal(keepsChildrenQuiet(v), true, v)
+  for (const v of ['2.4.3', '2.4.9', '2.5.0', '1.19.5', '0.0.0-dev', 'local', '', undefined]) assert.equal(keepsChildrenQuiet(v), false, String(v))
+})
+
 test('the default agent and model are left to the session', async () => {
   const f = fakeCtx([answered('x')])
   await v2Host(f.ctx, 0).runChild({ title: 't', agent: '', prompt: 'p' })
@@ -293,12 +317,13 @@ test('a tool spec becomes a JSON Schema tool whose result is text content, a tit
     name: 'probe',
     description: 'd',
     args: { base: { optional: true }, locator: { optional: false } },
-    run: (/** @type {unknown} */ _host, /** @type {Record<string, string | undefined>} */ args, /** @type {unknown} */ call) => {
-      ran.push([args, call])
+    run: (/** @type {unknown} */ _host, /** @type {Record<string, string | undefined>} */ args, /** @type {import('./host.ts').ToolCall} */ call) => {
+      ran.push([args, call.sessionID])
       return Promise.resolve({ title: 't', output: 'out' })
     },
   }
-  const def = v2Tool(v2Host(fakeCtx().ctx), spec)
+  const { ctx } = fakeCtx()
+  const def = v2Tool(ctx, v2Host(ctx), spec)
   assert.deepEqual(def.input, {
     type: 'object',
     properties: { base: { type: 'string' }, locator: { type: 'string' } },
@@ -308,12 +333,7 @@ test('a tool spec becomes a JSON Schema tool whose result is text content, a tit
   const signal = new AbortController().signal
   const result = await def.execute({ locator: 'x' }, { sessionID: 's', messageID: 'm', id: 'c', agent: 'build', signal })
   assert.deepEqual(result, { content: [{ type: 'text', text: 'out' }] })
-  assert.deepEqual(ran, [
-    [
-      { base: undefined, locator: 'x' },
-      { sessionID: 's', signal },
-    ],
-  ])
+  assert.deepEqual(ran, [[{ base: undefined, locator: 'x' }, 's']])
 })
 
 test('setup registers the tools, hooks the prompt, maps the events, and disposes all of it', async () => {
@@ -352,7 +372,7 @@ test('setup registers the tools, hooks the prompt, maps the events, and disposes
   const dispose = await setup(f.ctx, [spec], work)
   assert.deepEqual(
     f.tools.map(t => t.name),
-    ['probe'],
+    ['probe', 'craft-run'],
   )
   const input = { sessionID: 'p', messageID: 'm', prompt: { text: 'review it' }, delivery: 'steer' }
   await f.hooks['prompt']?.(input)
@@ -651,7 +671,7 @@ test('a subscription that throws lets go of both hooks, and the tools stay', asy
   await setup(f.ctx, [spec], saying('craft: one'))
   assert.deepEqual(
     f.tools.map(t => t.name),
-    ['probe'],
+    ['probe', 'craft-run'],
   )
   assert.equal(f.disposed(), 2, 'the context and the prompt hooks')
 })
@@ -722,7 +742,7 @@ test('a 2.x that refuses the prompt hook keeps the tools, and the context hook i
   const dispose = await setup(f.ctx, [spec], saying('craft: one'))
   assert.deepEqual(
     f.tools.map(t => t.name),
-    ['probe'],
+    ['probe', 'craft-run'],
   )
   assert.equal(f.disposed(), 1, 'the context hook is disposed at once')
   await dispose()
@@ -760,7 +780,7 @@ test('the review, the triage and the audit register on the 2.x entry and run on 
   await setup(f.ctx, TOOLS, { sessionCreated: () => {}, sessionDeleted: () => {}, compacted: async () => {}, message: async () => {} })
   assert.deepEqual(
     f.tools.map(t => t.name),
-    ['triage-findings', 'audit', 'review'],
+    ['triage-findings', 'audit', 'review', 'craft-run'],
   )
   for (const name of ['review', 'triage-findings', 'audit'])
     assert.match(
@@ -831,12 +851,37 @@ test("setup carries a tool's progress to the craft.review channel and disposes i
   const signal = new AbortController().signal
   await f.tools[0].execute({}, { sessionID: 's', messageID: 'm', id: 'c', agent: 'build', signal })
   await new Promise(resolve => setTimeout(resolve, 0))
+  const run = /** @type {any} */ (emitted)[0][1].run
   assert.deepEqual(emitted, [
-    ['progress', { sessionID: 's', line: 'half', done: false }],
-    ['progress', { sessionID: 's', line: 'craft review: Approve', done: true }],
+    ['progress', { sessionID: 's', line: 'half · 0s', done: false, run }],
+    ['progress', { sessionID: 's', line: 'craft review: Approve', done: true, run }],
   ])
+  assert.match(run, /^review-[0-9a-f]{6}$/)
   await dispose()
   assert.equal(rpcDisposed, 1)
+})
+
+test('setup says progress on its own channel from then on, and reports what an earlier server left in its directory', async () => {
+  const f = fakeCtx()
+  /** @type {any[]} */
+  const sent = []
+  const left = { id: 'review-1', tool: 'review', sessionID: 'ses_old', directory: '/repo', messageID: 'msg_1', startedAt: 0, pid: 2 ** 30, processStart: '' }
+  const kept = new Map([['run:review-1', left]])
+  f.ctx.session.synthetic = async m => sent.push(m)
+  f.ctx.storage = {
+    set: async () => undefined,
+    remove: async k => kept.delete(k),
+    scan: async () => ({ entries: [...kept].map(([key, value]) => ({ key, value })) }),
+  }
+  const channel = { say: () => undefined, dispose: async () => undefined }
+  const work = { sessionCreated: () => {}, sessionDeleted: () => {}, compacted: async () => {}, message: async () => {} }
+  await v2Setup(f.ctx, [], work, channel, saidIn(home()))
+  await vi.waitFor(() => assert.equal(kept.size, 0))
+  assert.deepEqual(
+    sent.map(m => [m.sessionID, m.id]),
+    [['ses_old', 'msg_1lost']],
+  )
+  assert.equal(PROCESS.says.get('/repo'), channel.say)
 })
 
 test("setup's own progress channel is released though another release fails, and a shared one is left to its owner", async () => {

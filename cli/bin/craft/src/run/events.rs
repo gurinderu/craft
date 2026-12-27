@@ -24,7 +24,12 @@ use serde_json::Value;
 /// One event, its kind in `type`. The shapes, field for field:
 ///
 /// - `{"type":"log","line":…}` — a progress line, as the text mode prints it.
-/// - `{"type":"phase","name":…}` — the binary moved to a phase.
+/// - `{"type":"phase","name":…}` — the binary moved to a phase: `start` or `resume` first, while it
+///   may still refuse what it was asked; `prepare` once a new review or audit no longer can, its
+///   gate under way.
+/// - `{"type":"run_identified","run":…,"repo":…|null}` — the run is open in the directory `run`,
+///   which a resume takes from then on, and reviews the checkout `repo`: said once, after the start's
+///   gate or a resume's first step, never by a run that was refused.
 /// - `{"type":"round","round":n,"phase":…,"tasks":n}` — a round of `tasks` tasks began.
 /// - `{"type":"task_started","id":…,"label":…,"agent":…|null,"model":…|null,"tier":…}` — a task's
 ///   process started: the host's agent it runs as and the host's model, `null` for the host's own,
@@ -39,16 +44,20 @@ use serde_json::Value;
 ///   with `--delegate`, a task for the delegating process to run in the repository `cwd` names, its
 ///   reply awaited on stdin under `key` (`delegate.rs`).
 /// - `{"type":"task_cancelled","key":n}` — with `--delegate`, a task no longer awaited: stop it.
-/// - `{"type":"result","verdict":…,"report":…|null,"run":…|null,"findings":n,"exit_code":n}` —
-///   the last event: the verdict line, the report file and run directory when there are, how many
-///   findings the answer lists, and the exit code.
+/// - `{"type":"result","verdict":…,"report":…|null,"run":…|null,"findings":n,"finished":b,
+///   "exit_code":n}` — the last event: the verdict line, the report file and run directory when
+///   there are, how many findings the answer lists, whether the run finished with its work whole —
+///   a stopping signal that came too late to cut it leaves it so, the exit code still the
+///   signal's —, and the exit code.
 /// - `{"type":"triage_result","plan_file":…|null,"summary":…|null,"run":…|null,"stopped":{…}|null,
-///   "exit_code":n}` — `craft triage run`'s last event: the plan file and the summary the pass made
-///   when there are, the run directory when there is one, the binary's stop, and the exit code.
+///   "finished":b,"exit_code":n}` — `craft triage run`'s last event: the plan file and the summary
+///   the pass made when there are, the run directory when there is one, the binary's stop, whether
+///   it finished (as the review's), and the exit code.
 /// - `{"type":"audit_result","verdict":…|null,"report":…|null,"unread":{"count":n,"file":…}|null,
-///   "unjudged":n|null,"run":…|null,"stopped":{…}|null,"exit_code":n}` — `craft audit run`'s last
-///   event: the finished pass's verdict and report when it established them, what it left unread
-///   and unjudged, the binary's stop, and the exit code.
+///   "unjudged":n|null,"run":…|null,"stopped":{…}|null,"finished":b,"exit_code":n}` — `craft audit
+///   run`'s last event: the finished pass's verdict and report when it established them, what it
+///   left unread and unjudged, the binary's stop, whether it finished (as the review's), and the
+///   exit code.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub(crate) enum Event {
@@ -110,6 +119,7 @@ pub(crate) enum Event {
         report: Option<String>,
         run: Option<String>,
         findings: usize,
+        finished: bool,
         exit_code: u8,
     },
     TriageResult {
@@ -117,6 +127,7 @@ pub(crate) enum Event {
         summary: Option<String>,
         run: Option<String>,
         stopped: Option<Value>,
+        finished: bool,
         exit_code: u8,
     },
     AuditResult {
@@ -126,13 +137,19 @@ pub(crate) enum Event {
         unjudged: Option<u64>,
         run: Option<String>,
         stopped: Option<Value>,
+        finished: bool,
         exit_code: u8,
     },
 }
 
 impl Event {
-    /// The last event, from the finished step when there is one.
-    pub(crate) fn result(step: Option<&Value>, run: Option<String>, exit_code: u8) -> Self {
+    /// The last event, from the finished step when there is one, `finished` with its work whole or
+    /// not.
+    pub(crate) fn result(
+        step: Option<&Value>,
+        run: Option<String>,
+        (finished, exit_code): (bool, u8),
+    ) -> Self {
         let text = |k: &str| {
             step.and_then(|s| s.get(k))
                 .and_then(Value::as_str)
@@ -147,6 +164,7 @@ impl Event {
                 .and_then(|s| s.get("findings"))
                 .and_then(Value::as_array)
                 .map_or(0, Vec::len),
+            finished,
             exit_code,
         }
     }
@@ -399,11 +417,8 @@ impl Sink {
                 .unwrap_or_else(PoisonError::into_inner)
                 .observe(&event);
         }
-        // Internal location update: the existing host event stream keeps its wire shape.
-        if matches!(
-            event,
-            Event::RunIdentified { .. } | Event::TaskIdentity { .. }
-        ) {
+        // The monitor's alone: no host reads it.
+        if matches!(event, Event::TaskIdentity { .. }) {
             return true;
         }
         match &self.0 {

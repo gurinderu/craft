@@ -66,6 +66,10 @@ impl Protocol for InProcess {
     type Life = Audit;
 
     fn start(&self, cancel: &Cancel) -> Result<Value> {
+        self.start_watched(cancel, &|| {})
+    }
+
+    fn start_watched(&self, cancel: &Cancel, taken: &dyn Fn()) -> Result<Value> {
         let mut start = self
             .start
             .clone()
@@ -78,7 +82,8 @@ impl Protocol for InProcess {
         if let Some(d) = start.dimensions.as_mut() {
             d.cancel = cancel.clone();
         }
-        craft_audit::step::start(&start, &crate::filing_worker::BoundedWriter).map_err(|e| {
+        let w = &crate::filing_worker::BoundedWriter;
+        craft_audit::step::start_watched(&start, w, taken).map_err(|e| {
             // A cut gate left its run directory holding the cut run: say how to start again.
             if let craft_audit::AuditError::GateCut(dir) = &e {
                 let how = self.again(dir);
@@ -131,8 +136,9 @@ impl Protocol for InProcess {
     }
 }
 
-/// The last event: the finished step's verdict and report when it established them.
-fn result(step: Option<&Value>, run: Option<String>, exit_code: u8) -> Event {
+/// The last event: the finished step's verdict and report when it established them, `finished` with
+/// its work whole or not.
+fn result(step: Option<&Value>, run: Option<String>, (finished, exit_code): (bool, u8)) -> Event {
     let text = |key| {
         step.and_then(|s| s.get(key))
             .and_then(Value::as_str)
@@ -146,6 +152,7 @@ fn result(step: Option<&Value>, run: Option<String>, exit_code: u8) -> Event {
         unjudged: step.and_then(|s| s.get("unjudged")).and_then(Value::as_u64),
         run,
         stopped: field("stopped"),
+        finished,
         exit_code,
     }
 }
@@ -155,7 +162,7 @@ fn refused(sink: &Sink, why: &anyhow::Error) -> Result<ExitCode> {
     super::ended(
         sink,
         &format!("Audit refused: {why:#}. Nothing ran."),
-        result(None, None, 2),
+        result(None, None, (false, 2)),
         2,
     )
 }
@@ -165,7 +172,7 @@ fn stopped_before_start(sink: &Sink, code: u8) -> Result<ExitCode> {
     super::ended(
         sink,
         &format!("Audit stopped: audit run was stopped by a signal (exit {code}). Nothing ran."),
-        result(None, None, code),
+        result(None, None, (false, code)),
         code,
     )
 }
@@ -233,7 +240,7 @@ pub(crate) async fn run(args: RunArgs) -> Result<ExitCode> {
     super::ended(
         &sink,
         &answer.text,
-        result(answer.step.as_ref(), answer.run, code),
+        result(answer.step.as_ref(), answer.run, (answer.finished, code)),
         code,
     )
 }

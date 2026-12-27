@@ -7,9 +7,9 @@
 // tool's form (craft-run-resume.mjs). integrations/shared/ is loaded
 // from the checkout the plugin is linked from when the tool runs, as the work hook loads its modules: a plugin copy
 // without integrations/shared/ keeps its other tools.
-import type { Kind } from '../../shared/craft-run-events.mjs'
+import type { Kind, Progress } from '../../shared/craft-run-events.mjs'
 import { stripInflatedVariant, tierSpec } from './caller-models.ts'
-import type { Host, ModelRef, ToolAnswer, ToolCall } from './host.ts'
+import type { BinarySaid, Host, ModelRef, ToolAnswer, ToolCall } from './host.ts'
 import { childCap, childTasks, taskAgents } from './review-children.ts'
 
 const hasModels = (words: string[]) => words.some(w => w === '--models' || w.startsWith('--models='))
@@ -44,6 +44,20 @@ async function callerOf(host: Host, sessionID: string | undefined): Promise<{ mo
   }
 }
 
+/** How the call ends the run, and what it hears of it: its directory once named, that it has begun, and each progress as `line` words it. */
+const heardBy = (call: ToolCall, begun: (p: Progress) => boolean, line: (p: Progress) => string) => ({
+  ...(call.signal ? { signal: call.signal } : {}),
+  ...(call.stop ? { stop: call.stop } : {}),
+  onProgress: (p: Progress) => {
+    if (p.run) call.identified?.(p.run)
+    if (begun(p)) call.begun?.()
+    call.progress?.(line(p))
+  },
+})
+
+/** What the binary said as it ended: whether its answer is a finished run's. */
+const saidOf = (answer: string, finished: boolean): BinarySaid => (answer.trim() ? (finished ? 'finished' : 'cut') : 'nothing')
+
 /** What a tool reads its arguments with once integrations/shared/ is loaded. */
 export interface Loaded {
   flagWords: (text: string) => string[]
@@ -64,8 +78,8 @@ export async function runOnBinary(host: Host, kind: Kind, call: ToolCall, prepar
   if ('refused' in listed) return { title: `craft ${kind}: INCOMPLETE`, output: listed.refused }
   const run = await import('../../shared/craft-run.mjs')
   const { runFlags } = await import('../../shared/craft-run-flags.mjs')
-  const { progressLine } = await import('../../shared/craft-run-events.mjs')
-  const { answerText, endOf, summaryOf } = await import('../../shared/craft-run-answer.mjs')
+  const { begun, progressLine } = await import('../../shared/craft-run-events.mjs')
+  const { answerText, endOf, finishedOf, summaryOf } = await import('../../shared/craft-run-answer.mjs')
   const { inToolForm } = await import('../../shared/craft-run-resume.mjs')
   const prepared = await prepare({ flagWords: run.flagWords, WRAPPER: run.WRAPPER, runFlags })
   if ('answer' in prepared) return prepared.answer
@@ -79,10 +93,10 @@ export async function runOnBinary(host: Host, kind: Kind, call: ToolCall, prepar
     backend: 'opencode',
     args: [...withCallerModel(flags, caller.model, available), '--agents', listed.agents.join(',')],
     cwd: host.directory,
-    ...(call.signal ? { signal: call.signal } : {}),
-    onProgress: p => call.progress?.(progressLine(p, kind)),
+    ...heardBy(call, begun, p => progressLine(p, kind)),
     onTask: childTasks(host, call.sessionID, fallback, childCap(flags), kind),
   })
+  call.answered?.(saidOf(outcome.answer, finishedOf(outcome)))
   const answer = inToolForm(answerText(outcome, kind), 'opencode')
   // The word the end is titled by: the review's verdict, the triage's or the audit's end.
   const end = kind === 'review' ? summaryOf(outcome).verdict : endOf(outcome, kind)

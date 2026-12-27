@@ -1,13 +1,13 @@
 // The TUI side of the review's footer line on OpenCode 2.x (realm @nick/craft, node #512): a TUI plugin that hears the
-// `craft.review` RPC's `progress` (review-rpc.mjs), keeps one line per calling session, draws the line of the session
-// on screen in the prompt's footer, and on the end shows a toast and clears the line. The surface — `t.client.rpc`,
+// `craft.review` RPC's `progress` (review-rpc.mjs), keeps one line per run of a calling session, draws those of the
+// session on screen one under another in the prompt's footer, and on a run's end shows a toast and clears its line. The surface — `t.client.rpc`,
 // `t.ui.slot` on `prompt.footer.status`, `t.ui.toast`, `t.ui.router.current()` — as observed on opencode 2.2.7
 // (node #503); the host supplies @opentui/solid and solid-js, which tui/tui.mjs hands in, so this module imports
 // neither and runs under test. It never throws into the host: any failure costs the line, nothing else.
 import { asProgress, PROGRESS, REVIEW_RPC } from './review-rpc.mjs'
 
 /** @typedef {import('./review-rpc.mjs').ReviewProgress} ReviewProgress */
-/** @typedef {ReadonlyMap<string, string>} Lines  the running line per session */
+/** @typedef {ReadonlyMap<string, { sessionID: string, line: string }>} Lines  the running line per session and run */
 /**
  * What the host's UI runtime gives this module: an element, a reactive child, a reactive property, a signal.
  * @typedef {{
@@ -35,18 +35,22 @@ import { asProgress, PROGRESS, REVIEW_RPC } from './review-rpc.mjs'
 export const SLOT = 'prompt.footer.status'
 const TOAST_MS = 8000
 
-/** The lines after `p`: a running line replaces the session's, the end removes it. @param {Lines} lines @param {ReviewProgress} p @returns {Lines} */
+/** The lines after `p`: a running line replaces its run's, the end removes it. @param {Lines} lines @param {ReviewProgress} p @returns {Lines} */
 export function apply(lines, p) {
   const next = new Map(lines)
-  if (p.done) next.delete(p.sessionID)
-  else next.set(p.sessionID, p.line)
+  const key = `${p.sessionID} ${p.run ?? ''}`
+  if (p.done) next.delete(key)
+  else next.set(key, { sessionID: p.sessionID, line: p.line })
   return next
 }
 
-/** The line to draw on `route`: the running line of the session on screen, or none. @param {Lines} lines @param {Route | undefined} route */
+/** What to draw on `route`: the running lines of the session on screen, or none. @param {Lines} lines @param {Route | undefined} route */
 export function shown(lines, route) {
-  const line = route?.type === 'session' && route.sessionID ? lines.get(route.sessionID) : undefined
-  return line ? `◐ ${line}` : ''
+  if (route?.type !== 'session') return ''
+  return [...lines.values()]
+    .filter(l => l.sessionID === route.sessionID)
+    .map(l => `◐ ${l.line}`)
+    .join('\n')
 }
 
 /** The toast's variant for an end line, by the verdict it names. @param {string} line */

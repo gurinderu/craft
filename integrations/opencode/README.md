@@ -109,7 +109,7 @@ opencode. The links point into this checkout, but a checkout does not change wha
   outside the reviewed repository (`external_directory: allow`): its task's prompt file is in the
   run directory under `~/.craft`, and 1.19.5's `run` stops on the permission question otherwise.
 - **Workflows** — `/craft-review [flags ...]`, `/audit [path ...]` and `/triage-findings <report or PR>`.
-  Each workflow's child sessions nest under the session that called it.
+  Each workflow's child sessions nest under the session that called it. On 2.x the answer comes later, as a message.
 
 ## Review
 
@@ -152,8 +152,9 @@ each task's prompt names the repository it reviews by its absolute path — with
 worktree of the PR — and asks the agent to use absolute paths under it. That is an instruction to the
 model, not an enforced directory.
 
-On 2.x the review shows its progress as a line in the TUI's prompt footer of the session that runs it —
-the same text shown in the TUI notification on 1.x — and on the end clears it and shows the verdict as a toast;
+On 2.x a run does not hold the session: see "Runs in the background" below. It shows its progress as a line in the
+TUI's prompt footer of the session that runs it — the text shown in the TUI notification on 1.x, and how long the run
+has gone, said again every ten seconds —, one line per run, and on the end clears it and shows the verdict as a toast;
 nothing of it reaches the model. The footer is a TUI plugin of its own: `install.sh` links the directory
 `plugin/tui/` as `plugins/craft-review-footer` (2.x loads a TUI plugin only from a directory; 1.x ignores
 directories there). Without that link, or on a 2.x that lacks the plugin RPC, the review runs as before
@@ -181,7 +182,7 @@ the audit's and the triage's runs on it are tested against fake hosts only, not 
   model line and the environment stay. That hook can change the system text only — it is shown no tool
   list and no tool result: on 1.19.5 a subdirectory's rule file still reaches the agent inside the result
   of a `read` under it. The agent's file denies the calls of the tools it names, craft's own `review`,
-  `triage-findings` and `audit` among them — its `"*_*"` reaches a name with an underscore only, so
+  `triage-findings`, `audit` and `craft-run` among them — its `"*_*"` reaches a name with an underscore only, so
   they are named — and on 2.x the hooks remove every offer but the four, and the texts, which a deny does
   not; on 1.19.5 the agent's requests carry five tools: bash, glob, grep, read and todowrite.
 - Models: every tier runs on the calling session's model — the one that session recorded: on 1.x its
@@ -209,6 +210,36 @@ the audit's and the triage's runs on it are tested against fake hosts only, not 
   start, INCOMPLETE, and says to add the package (2.x) or rerun `install.sh`; it never runs a task on another, writable agent.
 - If this OpenCode has no `rust-reviewer` agent, its tasks run on `review-task` with the
   rust-reviewer prompt, and the run is reported as degraded.
+
+## Runs in the background (2.x)
+
+On OpenCode 2.x `review`, `audit` and `triage-findings` return once the run has really started — the binary has taken
+the arguments and begun its gate, or named the run directory — so you can go on talking to the model. What stops a run
+before that is still the call's own answer: a wrong argument, a missing profile or agent, a refusal of the binary; the
+first call after an upgrade also waits for the binary's download. The rest comes by itself:
+
+- the answer arrives as a message in the session that started the run, headed `<background-result
+  kind="craft-review" run="…" state="completed">` (`failed`, `stopped` or `lost` for a run cut short, with how to go on
+  with it), and wakes the session. It says first that it is a tool's output; a file name or a title in it that spells the
+  wrapper's own tag is shown with `&lt;`. A delivery OpenCode refuses is tried again for about a minute and a half, then
+  logged and kept for the next time the project is used;
+- ask the model how the run is going, or to stop it: the `craft-run` tool gives the runs' latest progress, age and run
+  directory (`action` `status`) and stops one (`action` `stop`, `id` when the session has several). A stopped run files
+  what it has and says how to go on: its resume, or a fresh start for one stopped during its gate. Interrupting the session (Esc) no longer stops a run whose call has returned;
+- leave the files under review as they are until the answer is there: the run reads your checkout as it goes (with
+  `--pr` from a checkout without the PR's head, craft's own worktree);
+- the run's tasks still nest under your session, and a permission question of one is shown in its prompt, but they no
+  longer send it a message each. OpenCode offers no setting for that: craft marks them as OpenCode's own Code Mode marks
+  the agents a script awaits, which 2.5.1, 2.6.3 and 2.6.6 were seen to keep quiet and 2.4.3 not;
+- stopping or restarting OpenCode ends the run, as before. The next use of the project says so in that session, once,
+  with the call that resumes it. A reload of the configuration does not touch a run.
+
+The call waits for the end, as it did before, on OpenCode 1.x and on a 2.x before 2.5.1 or without the calls this needs;
+when a subagent makes it, whose "started" its parent would take for the result; and under `opencode run --standalone`,
+whose server ends with its turn. An `opencode run` against the background service cannot be told from the TUI: it prints
+that the run started, and the answer lands in its session (`opencode run --session <id>` reads on there). For a script
+that needs the answer, run it with `CRAFT_OPENCODE_WAIT=1` set for the server: `CRAFT_OPENCODE_WAIT=1 opencode run
+--standalone …`, or in the service's own environment, where it holds for every session.
 
 ## Audit and triage
 
@@ -254,7 +285,7 @@ a model). Tune by task — strongest model + high effort where reasoning is heav
 
 ## Containment
 
-The plugin registers the workflow tools and narrow hooks: craft's hook at the moment of work, and
+The plugin registers the workflow tools, on 2.x `craft-run` beside them, and narrow hooks: craft's hook at the moment of work, and
 the hooks that edit a light agent's model requests in place — `review-task`'s, and on 2.x the four
 Rust review-lens agents': on 2.x `context`, `compaction` and `generate` (`light-agent.ts`), on 1.x
 `experimental.chat.system.transform` (`light-agent-v1.ts`). These light-agent hooks touch no other agent's
@@ -280,7 +311,7 @@ when its session is deleted, or once craft's hook log no longer holds the sessio
 an older craft left group-writable has its write bits for others dropped (0775 becomes 0755); where the directory cannot be trusted (a link, another
 user's, or a home others may write), the session is told from memory only and the model is told once, so it
 can tell you. The plugin's own line about a failed download of the binary goes into the next request only. Silent everywhere else, off with `CRAFT_ROLE_HOOK=0` or a `craft-role-hook: off` line in
-`AGENTS.md` / `CLAUDE.md`. Each firing appends one line to `~/.craft/hooks.jsonl`. No permission
+`AGENTS.md` / `CLAUDE.md`. Each firing appends one line to `~/.craft/hooks.jsonl`. A run in the background keeps one record in OpenCode's plugin storage until its answer is delivered. No permission
 interception, and one tool-call interception, on 2.x only: in the same repos and with the same switch, a shell
 call that replies on a pull request (`gh pr comment`, `gh pr review`, a `gh api` comment or review) is refused
 through the plugin's `execute.before` hook — the call does not run — while the PR's head carries fixes after its

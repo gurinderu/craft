@@ -142,6 +142,19 @@ fn identified(args: &crate::state::Args, dir: &std::path::Path) -> crate::state:
 /// # Errors
 /// When the run is refused, the project cannot be listed, or a file cannot be written.
 pub fn start(opts: &StartOptions, w: &dyn Writer) -> Result<Value, AuditError> {
+    start_watched(opts, w, &|| {})
+}
+
+/// [`start`], calling `taken` once the run can no longer be refused on what it was asked, as its
+/// long part begins: the gate and the dimensions' code graph.
+///
+/// # Errors
+/// As [`start`].
+pub fn start_watched(
+    opts: &StartOptions,
+    w: &dyn Writer,
+    taken: &dyn Fn(),
+) -> Result<Value, AuditError> {
     let root = opened(opts)?;
     // The one listing both the paths' check and the scout read.
     let files = scout::tracked(&root, &opts.args.paths)?;
@@ -171,6 +184,7 @@ pub fn start(opts: &StartOptions, w: &dyn Writer) -> Result<Value, AuditError> {
         stopped: None,
         recovered_stop: None,
     };
+    taken();
     // The dimensions' graph is read beside the gate, as a review reads its consumers list.
     let root = s.cwd.clone();
     let dimensions =

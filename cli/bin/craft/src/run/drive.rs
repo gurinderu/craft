@@ -32,6 +32,11 @@ use super::untaken::Untaken;
 /// three times, and three spare (integrations/shared/cli-review-commands.mjs, `MAX_ROUNDS`).
 pub(crate) const MAX_ROUNDS: usize = 51;
 
+/// The phase named once a start can no longer be refused on what it was asked, its gate under way:
+/// a host whose call returns when the run has begun waits for it, or for the run directory
+/// (integrations/shared/craft-run-events.mjs, `begun`).
+const PREPARE: &str = "prepare";
+
 /// What the loop runs with.
 pub(crate) struct Driver<'a, P> {
     pub(crate) proto: &'a P,
@@ -367,7 +372,12 @@ async fn identified<P: Protocol>(
 /// handed on by a task the runtime's workers run — on a multi-threaded runtime, which `main`'s is;
 /// on a current-thread one the stop is seen only once the start returns.
 fn start<P: Protocol>(d: &Driver<'_, P>) -> anyhow::Result<Value> {
-    stoppable(d, |cancel| d.proto.start(cancel))
+    let taken = || {
+        d.emit(Event::Phase {
+            name: PREPARE.into(),
+        });
+    };
+    stoppable(d, |cancel| d.proto.start_watched(cancel, &taken))
 }
 
 /// `work` run on this thread, a stopping signal meanwhile handed on to it through the cancel it is

@@ -73,6 +73,7 @@ const WRITES = [
   'review',
   'audit',
   'triage-findings',
+  'craft-run',
   'search_and_delete',
   'list_update',
   'web_search',

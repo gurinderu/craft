@@ -21,6 +21,10 @@ yet — a JSON file, a list of the records in the `priorDecisions` shape, for ex
 incomplete. Where this OpenCode lacks the `memory-recall` agent and the project pins an MCP store, the run
 refuses to start without them. A resume takes `run` alone and reuses the saved memory.
 
+The tool may answer only that the run has started (OpenCode 2.x): tell the user so and end your turn, or go on with
+work that leaves the files under review as they are. Do not poll, sleep or call the tool again; the plan
+arrives by itself as a message headed `<background-result kind="craft-triage-findings" …>`, and that message is the answer
+meant below. When the user asks how it is going or to stop it, use the `craft-run` tool.
 Return the tool's answer verbatim: the plan file it names, or what stopped the run and how to resume it —
 the tool called again with `run` alone, as the answer says.
 An answer headed INCOMPLETE is not a finished triage: say so. Read the plan from `plan.json`
