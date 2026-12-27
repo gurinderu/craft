@@ -4,7 +4,8 @@
 //! not it has a Skill tool. A prompt names a whole skill ("the rust-review skill") or one rubric file
 //! of a skill ("the rust-review/unsafe.md rubric"), told apart by the `/` in the name. A name no
 //! path can be found for is said in the prompt, and the report names the run as degraded
-//! ([`unresolved`]).
+//! ([`unresolved`]). A run an earlier craft started names a Rust topic as a skill of its own ("the
+//! rust-<topic> skill"): a plugin without that skill gives the topic's rubric file for it.
 
 use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
@@ -234,12 +235,22 @@ pub fn needs_external_skills(prompt: &str, skills_dir: Option<&Path>) -> bool {
         || skills_dir.is_some_and(|dir| prompt.contains(&dir.display().to_string()))
 }
 
+/// A skill or rubric file a prompt names, with its file.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Found {
+    /// The name the prompt gives it.
+    pub said: String,
+    /// The name its file goes by ([`rel`]): `said`, but for a topic found in the rubric
+    /// ([`topic_file`]).
+    pub name: String,
+    pub file: PathBuf,
+}
+
 /// The skills and rubric files `prompt` names whose file the run found, so its SKILL FILES block
 /// points the agent at each; one named without a file is the report's [`unresolved`] note instead.
 #[must_use]
-pub fn found(ctx: &PromptContext, prompt: &str) -> Vec<String> {
-    let (found, _) = resolve(ctx, prompt);
-    found.into_iter().map(|(name, _)| name).collect()
+pub fn found(ctx: &PromptContext, prompt: &str) -> Vec<Found> {
+    resolve(ctx, prompt).0
 }
 
 /// The plugin root the run knows, `None` when it knows none.
@@ -255,21 +266,41 @@ fn file(root: &Path, name: &str) -> Option<PathBuf> {
     Some(plugin_path(root, &rel(name))).filter(|p| p.is_file())
 }
 
+/// The rubric file a Rust topic's skill would be named as: `rust-review/unsafe.md` for `rust-unsafe`.
+fn topic_of(name: &str) -> Option<String> {
+    let topic = name.strip_prefix("rust-")?;
+    Some(format!("{RUST_RUBRIC}/{topic}.md"))
+}
+
+/// The skill whose directory holds the Rust topics' rubric files.
+const RUST_RUBRIC: &str = "rust-review";
+
+/// The rubric file under `root` of the topic `said`, which an earlier craft's prompt names as a
+/// skill of its own. A file the rubric itself links (`rules.md`) is a part of it, no topic.
+fn topic_file(root: &Path, said: &str) -> Option<Found> {
+    let name = topic_of(said)?;
+    let file = file(root, &name)?;
+    let link = format!("]({}", file.file_name()?.to_str()?);
+    let rubric = std::fs::read_to_string(plugin_path(root, &rel(RUST_RUBRIC))).unwrap_or_default();
+    (!rubric.contains(&link)).then(|| Found {
+        said: said.to_owned(),
+        name,
+        file,
+    })
+}
+
 /// What `prompt` names as skills: each found with its file, and the names left without one. With
 /// a root, a word that names neither a skill of the plugin nor one craft's own content names
 /// ("the owning skill") is no skill; without one, every name is left without a file.
-fn resolve(ctx: &PromptContext, prompt: &str) -> (Vec<(String, PathBuf)>, Vec<String>) {
+fn resolve(ctx: &PromptContext, prompt: &str) -> (Vec<Found>, Vec<String>) {
     resolve_known(ctx, prompt, &KNOWN)
 }
 
 /// [`resolve`], a name the root lacks kept as missing only when the plugin has its directory or
-/// `known` holds it. When `ctx.installed_only` is set (`craft-audit`, realm @nick/craft, #714),
-/// nothing is stripped or excluded as inlined.
-fn resolve_known(
-    ctx: &PromptContext,
-    prompt: &str,
-    known: &[String],
-) -> (Vec<(String, PathBuf)>, Vec<String>) {
+/// `known` holds it, or holds the rubric file of the topic it names. When `ctx.installed_only` is
+/// set (`craft-audit`, realm @nick/craft, #714), nothing is stripped or excluded as inlined, so
+/// text agents and the repository wrote is read too, and no name there is taken for a topic's.
+fn resolve_known(ctx: &PromptContext, prompt: &str, known: &[String]) -> (Vec<Found>, Vec<String>) {
     let names: Vec<String> = if ctx.installed_only {
         mentioned_raw(prompt)
     } else {
@@ -286,11 +317,19 @@ fn resolve_known(
     let skills = plugin_path(root, "skills");
     let mut found = Vec::new();
     let mut missing = Vec::new();
+    let is_known =
+        |name: &String| known.contains(name) || topic_of(name).is_some_and(|t| known.contains(&t));
     for name in names {
-        match file(root, &name) {
-            Some(f) => found.push((name, f)),
-            None if skills.join(&name).exists() || known.contains(&name) => missing.push(name),
-            None => {}
+        if let Some(file) = file(root, &name) {
+            found.push(Found {
+                said: name.clone(),
+                name,
+                file,
+            });
+        } else if let Some(topic) = topic_file(root, &name).filter(|_| !ctx.installed_only) {
+            found.push(topic);
+        } else if skills.join(&name).exists() || is_known(&name) {
+            missing.push(name);
         }
     }
     (found, missing)
@@ -303,7 +342,7 @@ fn resolve_known(
 #[must_use]
 pub fn named(ctx: &PromptContext, prompt: &str) -> Vec<String> {
     let (found, missing) = resolve_known(ctx, prompt, &[]);
-    found.into_iter().map(|(n, _)| n).chain(missing).collect()
+    found.into_iter().map(|f| f.name).chain(missing).collect()
 }
 
 /// What a lens told to read its rubric skills whole is told of their sections written for a whole
@@ -327,13 +366,13 @@ pub fn block(ctx: &PromptContext, prompt: &str) -> String {
     let mut out = String::from(
         "\n\nSKILL FILES: REQUIRED — these skills are NOT inlined above and override any empty-`rubricRead` default. Before judging, you MUST read each listed file WHOLE with the Read tool (no Skill tool is needed; never `head`, `sed -n`, or a partial range), and when your answer schema has `rubricRead`, you MUST list the absolute path of every listed file you read in `rubricRead` (never omit `rubricRead` or leave it `[]`):",
     );
-    for (name, f) in &found {
-        out.push_str(&format!("\n- `{name}`: `{}`", f.display()));
+    for Found { said, name, file } in &found {
+        out.push_str(&format!("\n- `{said}`: `{}`", file.display()));
         // A rubric file is whole by itself; a skill's `SKILL.md` leads to the files beside it.
         if !name.contains('/') {
             out.push_str(&format!(
                 " (the files it names, such as rules.md or fp-rules.md, are in `{}/`)",
-                f.parent().unwrap_or(f).display()
+                file.parent().unwrap_or(file).display()
             ));
         }
     }
