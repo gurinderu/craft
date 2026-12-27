@@ -166,6 +166,15 @@ pub(crate) fn options(a: &StartArgs) -> Result<StartOptions> {
     }
     .and_then(|v| serde_json::from_value(v).map_err(Into::into))
     .map_err(|e| refused(format!("the prior ledger is not a JSON list: {e:#}")))?;
+    let prior_decisions = match (&a.prior_decisions_text, &a.prior_decisions) {
+        (Some(t), _) => Some(inline_json(t, "priorDecisions").map_err(|e| format!("{e:#}"))),
+        (None, Some(p)) => {
+            let read = json_input(p).map_err(|e| format!("{e:#}"));
+            crate::steps::check_prior_decisions(&read).map_err(refused)?;
+            Some(read)
+        }
+        (None, None) => None,
+    };
     let args = Args {
         report: a.report.clone(),
         pr: a.pr.clone(),
@@ -173,12 +182,7 @@ pub(crate) fn options(a: &StartArgs) -> Result<StartOptions> {
         pr_base: a.pr_base.clone(),
         repo: a.repo.clone(),
         prior_ledger,
-        prior_decisions: match (&a.prior_decisions_text, &a.prior_decisions) {
-            (Some(t), _) => Some(inline_json(t, "priorDecisions")),
-            (None, Some(p)) => Some(json_input(p)),
-            (None, None) => None,
-        }
-        .map(|r| r.map_err(|e| format!("{e:#}"))),
+        prior_decisions,
         no_recall: a.no_recall,
         recall_degraded: a.recall_degraded.clone(),
         craft_version: a

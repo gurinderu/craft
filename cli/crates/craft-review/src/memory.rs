@@ -54,7 +54,7 @@ pub(crate) use before::SKIPPED;
 pub use history::History;
 pub use matching::SURE_WINDOW;
 pub use open::{Ask, RecallCut, git_scope};
-pub use record::{PriorDecision, RecordKind};
+pub use record::{PriorDecision, RecordKind, validate_prior_decisions};
 pub use rules::Covered;
 pub(crate) use slot::shows;
 pub use slot::{Slot, SlotRecord, lens_block, lens_shown, requiring_set_aside};

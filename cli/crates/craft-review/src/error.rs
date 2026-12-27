@@ -30,6 +30,30 @@ impl Error {
     /// exits as a refused argument does.
     #[must_use]
     pub fn refuses_argument(&self) -> bool {
-        matches!(self, Self::Step(StepError::DeltaOverBranch { .. }))
+        matches!(
+            self,
+            Self::Step(StepError::DeltaOverBranch { .. } | StepError::Refused(_))
+        )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Error;
+    use crate::step::StepError;
+
+    #[test]
+    fn refused_and_delta_over_branch_refuse_argument_and_other_errors_do_not() {
+        assert!(Error::from(StepError::Refused("bad".into())).refuses_argument());
+        assert!(
+            Error::from(StepError::DeltaOverBranch {
+                base: "b".into(),
+                point: "p".into(),
+                trunk: "t".into(),
+                uncarried: None,
+            })
+            .refuses_argument()
+        );
+        assert!(!Error::from(StepError::NoPlan).refuses_argument());
     }
 }

@@ -378,6 +378,15 @@ pub async fn run(mut args: RunArgs) -> Result<ExitCode> {
     if let Some(why) = resume_refused(&args) {
         return refused(&sink, &why);
     }
+    if args.start.prior_decisions.is_some()
+        && let Some(Err(why)) = args
+            .start
+            .prior_decisions_read
+            .as_ref()
+            .map(crate::steps::check_prior_decisions)
+    {
+        return refused(&sink, &why);
+    }
     let repo = std::path::absolute(&args.start.cwd)?;
     // A resume runs in the plugin root its start saved, unless given another (realm @nick/craft,
     // node #855).

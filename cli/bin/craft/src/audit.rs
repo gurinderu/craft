@@ -156,6 +156,15 @@ pub(crate) fn options(a: &StartArgs) -> Result<StartOptions> {
         Some(d) => d.clone(),
         None => default_run_dir()?,
     };
+    let prior_decisions = if let Some(v) = &a.prior_decisions_value {
+        Some(Ok(v.clone()))
+    } else if let Some(p) = a.prior_decisions.as_deref() {
+        let read = crate::steps::json_input(p).map_err(|e| format!("{e:#}"));
+        crate::steps::check_prior_decisions(&read).map_err(craft_audit::AuditError::Refused)?;
+        Some(read)
+    } else {
+        None
+    };
     let args = Args {
         paths: a.path.clone(),
         batch_bytes: a.batch_bytes.get(),
@@ -172,11 +181,7 @@ pub(crate) fn options(a: &StartArgs) -> Result<StartOptions> {
         }),
         runtime: None,
         driven: None,
-        prior_decisions: a.prior_decisions_value.clone().map(Ok).or_else(|| {
-            a.prior_decisions
-                .as_deref()
-                .map(|p| crate::steps::json_input(p).map_err(|e| format!("{e:#}")))
-        }),
+        prior_decisions,
         no_recall: a.no_recall,
         recall_degraded: a.recall_degraded.clone(),
     };

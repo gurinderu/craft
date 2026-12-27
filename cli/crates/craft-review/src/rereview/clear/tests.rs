@@ -940,3 +940,848 @@ fn does_not_clear_on_non_rescan_unchained_unchanged_exited_or_subdirectory_runs(
     clear_unverified(&mut incomplete, &profiles, &Tracked::default());
     assert_eq!(incomplete.chain.priors[0].fate, Fate::Unverified);
 }
+
+fn tool_prior(file: &str, line: i64, tool: &str, rule: &str, title: &str) -> PriorFinding {
+    PriorFinding {
+        row: LedgerRow {
+            file: file.into(),
+            line,
+            severity: "Low".into(),
+            tier: "unverified".into(),
+            disposition: "open".into(),
+            source: tool.into(),
+            tool_rule: rule.into(),
+            title: title.into(),
+            why: "tool diagnostic".into(),
+            ..LedgerRow::default()
+        },
+        fate: Fate::Unverified,
+        located: false,
+        contradicts: None,
+        downgraded_from: None,
+    }
+}
+
+/// A gate whose tools scanned as `scans` say and no other did.
+fn gate_with_scans(profile: &str, scans: Vec<crate::gate::ToolScan>) -> crate::gate::Gate {
+    crate::gate::Gate {
+        tracks: vec![crate::gate::Track {
+            profile: profile.into(),
+            status: crate::gate::Status::Pass,
+            tool_scans: scans,
+            ..crate::gate::Track::default()
+        }],
+        ..crate::gate::Gate::default()
+    }
+}
+
+#[test]
+fn deterministic_tool_prior_retires_on_fixes_and_rescan_when_clean_and_stays_when_raw_diag_remains()
+{
+    use crate::gate::{ToolDiag, ToolScan};
+
+    let profiles = Profile::all().unwrap();
+    let unwrap = || {
+        tool_prior(
+            "src/lib.rs",
+            42,
+            "semgrep",
+            "rust.no-unwrap",
+            "avoid unwrap",
+        )
+    };
+
+    // 1. On ReScope::Fixes: fix edits line 100 while line 42 STILL has the warning in raw
+    // ToolScan (even though line filtering emitted 0 seeds and even if the message wording
+    // changed while the rule matches) -> MUST stay Unverified!
+    let mut still_present = run_with(vec![unwrap()], vec![]);
+    still_present.context.re_review = ReScope::Fixes;
+    still_present.gate = gate_with_scans(
+        "rust",
+        vec![ToolScan {
+            tool: "semgrep".into(),
+            files: vec!["src/lib.rs".into()],
+            findings: vec![ToolDiag {
+                file: "src/lib.rs".into(),
+                rule: "rust.no-unwrap".into(),
+                title: "reworded diagnostic message".into(),
+            }],
+        }],
+    );
+    clear_unverified(&mut still_present, &profiles, &Tracked::default());
+    assert_eq!(still_present.chain.priors[0].fate, Fate::Unverified);
+
+    // 2. On ReScope::Fixes AND ReScope::Rescan: fix resolves line 42 and semgrep scans
+    // src/lib.rs cleanly (empty findings or only a different rule, even sharing the same title)
+    // -> retires to Cleared!
+    for scope in [ReScope::Fixes, ReScope::Rescan] {
+        let mut resolved = run_with(vec![unwrap()], vec![]);
+        resolved.context.re_review = scope;
+        resolved.gate = gate_with_scans(
+            "rust",
+            vec![ToolScan {
+                tool: "semgrep".into(),
+                files: vec!["src/lib.rs".into()],
+                findings: vec![ToolDiag {
+                    file: "src/lib.rs".into(),
+                    rule: "rust.no-expect".into(),
+                    title: "avoid unwrap".into(),
+                }],
+            }],
+        );
+        clear_unverified(&mut resolved, &profiles, &Tracked::default());
+        assert_eq!(resolved.chain.priors[0].fate, Fate::Cleared, "{scope:?}");
+        // restore_cleared restores tool-cleared priors back to Unverified.
+        restore_cleared(&mut resolved.chain);
+        assert_eq!(resolved.chain.priors[0].fate, Fate::Unverified, "{scope:?}");
+    }
+
+    // 3. When semgrep failed or timed out (no ToolScan of its own, only another tool's, even though
+    // track.status == Pass) -> stays Unverified!
+    let mut no_own_scan = run_with(vec![unwrap()], vec![]);
+    no_own_scan.context.re_review = ReScope::Fixes;
+    no_own_scan.gate = gate_with_scans(
+        "rust",
+        vec![ToolScan {
+            tool: "statix".into(),
+            files: vec!["src/lib.rs".into()],
+            findings: vec![],
+        }],
+    );
+    clear_unverified(&mut no_own_scan, &profiles, &Tracked::default());
+    assert_eq!(no_own_scan.chain.priors[0].fate, Fate::Unverified);
+}
+
+#[test]
+fn mixed_tool_and_llm_prior_is_never_retired_by_clean_tool_scan() {
+    use crate::gate::ToolScan;
+
+    let profiles = Profile::all().unwrap();
+    let mut mixed = tool_prior("src/lib.rs", 10, "semgrep", "rust.no-unwrap", "used unwrap");
+    mixed.row.sources = Some(vec![Value::from("semgrep"), Value::from("errors")]);
+
+    for scope in [ReScope::Fixes, ReScope::Rescan] {
+        let mut run = run_with(vec![mixed.clone()], vec![]);
+        run.context.re_review = scope;
+        run.gate = gate_with_scans(
+            "rust",
+            vec![ToolScan {
+                tool: "semgrep".into(),
+                files: vec!["src/lib.rs".into()],
+                findings: vec![],
+            }],
+        );
+        clear_unverified(&mut run, &profiles, &Tracked::default());
+        assert_eq!(run.chain.priors[0].fate, Fate::Unverified, "{scope:?}");
+    }
+}
+
+#[test]
+fn semgrep_statix_and_deadnix_retire_on_clean_scans_and_keep_unscanned_or_matching_priors() {
+    use crate::gate::{ToolDiag, ToolScan};
+
+    let profiles = Profile::all().unwrap();
+    let mut run = run_with(
+        vec![
+            tool_prior("src/lib.rs", 5, "semgrep", "rust.no-unwrap", "avoid unwrap"),
+            tool_prior(
+                "src/other.rs",
+                5,
+                "semgrep",
+                "rust.no-unwrap",
+                "avoid unwrap",
+            ),
+            tool_prior("a.nix", 2, "statix", "W03", "use inherit"),
+            tool_prior("a.nix", 1, "deadnix", "", "Unused lambda pattern: self"),
+            tool_prior("a.nix", 3, "deadnix", "", "Unused let binding: kept"),
+        ],
+        vec![],
+    );
+    run.context.re_review = ReScope::Fixes;
+    run.gate = crate::gate::Gate {
+        tracks: vec![
+            crate::gate::Track {
+                profile: "rust".into(),
+                status: crate::gate::Status::Pass,
+                tool_scans: vec![ToolScan {
+                    tool: "semgrep".into(),
+                    // src/other.rs was NOT scanned -> must stay Unverified.
+                    files: vec!["src/lib.rs".into()],
+                    findings: vec![],
+                }],
+                ..crate::gate::Track::default()
+            },
+            crate::gate::Track {
+                profile: "nix".into(),
+                status: crate::gate::Status::Pass,
+                tool_scans: vec![
+                    ToolScan {
+                        tool: "statix".into(),
+                        files: vec!["a.nix".into()],
+                        findings: vec![],
+                    },
+                    ToolScan {
+                        tool: "deadnix".into(),
+                        files: vec!["a.nix".into()],
+                        // Only the second deadnix binding still exists (matched by title).
+                        findings: vec![ToolDiag {
+                            file: "a.nix".into(),
+                            rule: String::new(),
+                            title: "unused let binding: kept".into(),
+                        }],
+                    },
+                ],
+                ..crate::gate::Track::default()
+            },
+        ],
+        ..crate::gate::Gate::default()
+    };
+
+    clear_unverified(&mut run, &profiles, &Tracked::default());
+    assert_eq!(
+        run.chain.priors[0].fate,
+        Fate::Cleared,
+        "semgrep scanned clean"
+    );
+    assert_eq!(
+        run.chain.priors[1].fate,
+        Fate::Unverified,
+        "semgrep unscanned file"
+    );
+    assert_eq!(
+        run.chain.priors[2].fate,
+        Fate::Cleared,
+        "statix scanned clean"
+    );
+    assert_eq!(
+        run.chain.priors[3].fate,
+        Fate::Cleared,
+        "deadnix resolved binding"
+    );
+    assert_eq!(
+        run.chain.priors[4].fate,
+        Fate::Unverified,
+        "deadnix binding still present"
+    );
+}
+
+#[test]
+fn deterministic_tool_clearing_respects_all_guards_and_tracked_findings() {
+    use crate::gate::ToolScan;
+
+    let profiles = Profile::all().unwrap();
+    let clean_scan = || {
+        gate_with_scans(
+            "rust",
+            vec![ToolScan {
+                tool: "semgrep".into(),
+                files: vec!["src/lib.rs".into()],
+                findings: vec![],
+            }],
+        )
+    };
+    let semgrep_p = || tool_prior("src/lib.rs", 10, "semgrep", "rust.a", "msg");
+
+    // ReScope::First -> untouched.
+    let mut first = run_with(vec![semgrep_p()], vec![]);
+    first.context.re_review = ReScope::First;
+    first.gate = clean_scan();
+    clear_unverified(&mut first, &profiles, &Tracked::default());
+    assert_eq!(first.chain.priors[0].fate, Fate::Unverified);
+
+    // Author set aside -> untouched.
+    let mut aside = semgrep_p();
+    aside.row.disposition = "rejected".into();
+    let mut run_aside = run_with(vec![aside], vec![]);
+    run_aside.context.re_review = ReScope::Fixes;
+    run_aside.gate = clean_scan();
+    clear_unverified(&mut run_aside, &profiles, &Tracked::default());
+    assert_eq!(run_aside.chain.priors[0].fate, Fate::Unverified);
+
+    // Tracked finding still present -> untouched.
+    let mut run_tracked = run_with(vec![semgrep_p()], vec![]);
+    run_tracked.context.re_review = ReScope::Fixes;
+    run_tracked.gate = clean_scan();
+    let mut current = vec![json!({
+        "file": "src/lib.rs", "line": 10, "severity": "Low",
+        "source": "semgrep", "toolRule": "rust.a", "title": "msg", "why": "still here"
+    })];
+    let (_, tracked) = absorb_tracked(&mut run_tracked.chain, &mut current);
+    clear_unverified(&mut run_tracked, &profiles, &tracked);
+    assert_eq!(run_tracked.chain.priors[0].fate, Fate::Unverified);
+
+    // Non-deterministic tool (semver) -> untouched.
+    let mut run_semver = run_with(
+        vec![tool_prior("src/lib.rs", 10, "semver", "break", "breaking")],
+        vec![],
+    );
+    run_semver.context.re_review = ReScope::Fixes;
+    run_semver.gate = gate_with_scans(
+        "rust",
+        vec![ToolScan {
+            tool: "semver".into(),
+            files: vec!["src/lib.rs".into()],
+            findings: vec![],
+        }],
+    );
+    clear_unverified(&mut run_semver, &profiles, &Tracked::default());
+    assert_eq!(run_semver.chain.priors[0].fate, Fate::Unverified);
+
+    // Empty rule AND empty title -> fail-closed (untouched).
+    let mut run_empty = run_with(
+        vec![tool_prior("src/lib.rs", 10, "semgrep", "", "")],
+        vec![],
+    );
+    run_empty.context.re_review = ReScope::Fixes;
+    run_empty.gate = clean_scan();
+    clear_unverified(&mut run_empty, &profiles, &Tracked::default());
+    assert_eq!(run_empty.chain.priors[0].fate, Fate::Unverified);
+}
+
+#[test]
+fn diag_matches_prior_mixed_rule_fallback_fails_closed_on_empty_titles() {
+    use crate::gate::ToolScan;
+
+    let profiles = Profile::all().unwrap();
+
+    // Mixed ruled prior vs rule-less diag: matches by normalized title, failing closed when
+    // either prior title or diag title is empty.
+    let mut run_mixed_diag = run_with(
+        vec![
+            tool_prior("src/lib.rs", 10, "semgrep", "rust.a", "same warning"),
+            tool_prior("src/lib.rs", 11, "semgrep", "rust.b", "other warning"),
+            tool_prior("src/lib.rs", 12, "semgrep", "rust.c", ""),
+        ],
+        vec![],
+    );
+    run_mixed_diag.context.re_review = ReScope::Fixes;
+    run_mixed_diag.gate = gate_with_scans(
+        "rust",
+        vec![ToolScan {
+            tool: "semgrep".into(),
+            files: vec!["src/lib.rs".into()],
+            findings: vec![crate::gate::ToolDiag {
+                file: "src/lib.rs".into(),
+                rule: String::new(),
+                title: "same warning".into(),
+            }],
+        }],
+    );
+    clear_unverified(&mut run_mixed_diag, &profiles, &Tracked::default());
+    assert_eq!(run_mixed_diag.chain.priors[0].fate, Fate::Unverified);
+    assert_eq!(run_mixed_diag.chain.priors[1].fate, Fate::Cleared);
+    assert_eq!(run_mixed_diag.chain.priors[2].fate, Fate::Unverified);
+
+    // Empty `diag.title` in mixed-rule fallback fails closed even when `prior_title` is non-empty.
+    let mut run_empty_diag_title = run_with(
+        vec![tool_prior(
+            "src/lib.rs",
+            10,
+            "semgrep",
+            "rust.b",
+            "other warning",
+        )],
+        vec![],
+    );
+    run_empty_diag_title.context.re_review = ReScope::Fixes;
+    run_empty_diag_title.gate = gate_with_scans(
+        "rust",
+        vec![ToolScan {
+            tool: "semgrep".into(),
+            files: vec!["src/lib.rs".into()],
+            findings: vec![crate::gate::ToolDiag {
+                file: "src/lib.rs".into(),
+                rule: String::new(),
+                title: String::new(),
+            }],
+        }],
+    );
+    clear_unverified(&mut run_empty_diag_title, &profiles, &Tracked::default());
+    assert_eq!(run_empty_diag_title.chain.priors[0].fate, Fate::Unverified);
+
+    // Rule-less prior vs ruled diag (alone, not masked by a rule-less diag): matches by title.
+    let mut run_ruleless_prior = run_with(
+        vec![
+            tool_prior("src/lib.rs", 13, "semgrep", "", "same warning"),
+            tool_prior("src/lib.rs", 14, "semgrep", "", "different warning"),
+        ],
+        vec![],
+    );
+    run_ruleless_prior.context.re_review = ReScope::Fixes;
+    run_ruleless_prior.gate = gate_with_scans(
+        "rust",
+        vec![ToolScan {
+            tool: "semgrep".into(),
+            files: vec!["src/lib.rs".into()],
+            findings: vec![crate::gate::ToolDiag {
+                file: "src/lib.rs".into(),
+                rule: "some_rule".into(),
+                title: "same warning".into(),
+            }],
+        }],
+    );
+    clear_unverified(&mut run_ruleless_prior, &profiles, &Tracked::default());
+    assert_eq!(run_ruleless_prior.chain.priors[0].fate, Fate::Unverified);
+    assert_eq!(run_ruleless_prior.chain.priors[1].fate, Fate::Cleared);
+}
+
+#[test]
+fn diag_matches_prior_ruleless_fails_closed_on_empty_diag_title() {
+    use crate::gate::{ToolDiag, ToolScan};
+
+    let profiles = Profile::all().unwrap();
+    let mut run = run_with(
+        vec![tool_prior(
+            "a.nix",
+            1,
+            "deadnix",
+            "",
+            "Unused lambda pattern: pkgs",
+        )],
+        vec![],
+    );
+    run.context.re_review = ReScope::Fixes;
+    run.gate = gate_with_scans(
+        "nix",
+        vec![ToolScan {
+            tool: "deadnix".into(),
+            files: vec!["a.nix".into()],
+            findings: vec![ToolDiag {
+                file: "a.nix".into(),
+                rule: String::new(),
+                title: String::new(),
+            }],
+        }],
+    );
+    clear_unverified(&mut run, &profiles, &Tracked::default());
+    assert_eq!(run.chain.priors[0].fate, Fate::Unverified);
+}
+
+#[test]
+fn merged_multi_tool_priors_fail_closed() {
+    use crate::gate::ToolScan;
+
+    let profiles = Profile::all().unwrap();
+
+    // Merged multi-tool priors (`statix`+`deadnix`, `semgrep`+`clippy`, including non-adjacent
+    // repeats) MUST stay Unverified even when every tool scanned cleanly,
+    // because dedup::merge only kept the winning tool's `(toolRule, title)`.
+    let mut statix_deadnix = tool_prior("a.nix", 1, "statix", "W03", "use inherit");
+    statix_deadnix.row.sources = Some(vec![Value::from("statix"), Value::from("deadnix")]);
+
+    let mut semgrep_clippy =
+        tool_prior("src/lib.rs", 5, "semgrep", "rust.no-unwrap", "avoid unwrap");
+    semgrep_clippy.row.sources = Some(vec![Value::from("semgrep"), Value::from("clippy")]);
+
+    let mut repeated = tool_prior("a.nix", 5, "statix", "W04", "use inherit from");
+    repeated.row.sources = Some(vec![
+        Value::from("statix"),
+        Value::from("deadnix"),
+        Value::from("statix"),
+    ]);
+
+    // Unmerged single-tool prior (`sources: None`, no merge marker) still retires cleanly.
+    let unmerged_single = tool_prior(
+        "src/lib.rs",
+        9,
+        "semgrep",
+        "rust.no-return",
+        "unneeded return",
+    );
+
+    let mut run = run_with(
+        vec![statix_deadnix, semgrep_clippy, repeated, unmerged_single],
+        vec![],
+    );
+    run.context.re_review = ReScope::Fixes;
+    run.gate = crate::gate::Gate {
+        tracks: vec![
+            crate::gate::Track {
+                profile: "nix".into(),
+                status: crate::gate::Status::Pass,
+                tool_scans: vec![
+                    ToolScan {
+                        tool: "statix".into(),
+                        files: vec!["a.nix".into()],
+                        findings: vec![],
+                    },
+                    ToolScan {
+                        tool: "deadnix".into(),
+                        files: vec!["a.nix".into()],
+                        findings: vec![],
+                    },
+                ],
+                ..crate::gate::Track::default()
+            },
+            crate::gate::Track {
+                profile: "rust".into(),
+                status: crate::gate::Status::Pass,
+                tool_scans: vec![ToolScan {
+                    tool: "semgrep".into(),
+                    files: vec!["src/lib.rs".into()],
+                    findings: vec![],
+                }],
+                ..crate::gate::Track::default()
+            },
+        ],
+        ..crate::gate::Gate::default()
+    };
+
+    clear_unverified(&mut run, &profiles, &Tracked::default());
+    assert_eq!(run.chain.priors[0].fate, Fate::Unverified);
+    assert_eq!(run.chain.priors[1].fate, Fate::Unverified);
+    assert_eq!(run.chain.priors[2].fate, Fate::Unverified);
+    assert_eq!(run.chain.priors[3].fate, Fate::Cleared);
+}
+
+#[test]
+fn merged_same_tool_deadnix_prior_fails_closed() {
+    use crate::gate::{ToolDiag, ToolScan};
+
+    let profiles = Profile::all().unwrap();
+
+    // Real same-tool `dedup::merge` of two `deadnix` seeds on the same line: keeps only the first
+    // member's title while setting `sources: ["deadnix"]` and `MERGED_BY` in `why`. Even when the
+    // winning binding (`pkgs`) is fixed and `deadnix` only reports the merged-away binding (`self`)
+    // it MUST stay Unverified.
+    let (merged_pool, folded) = crate::dedup::merge(
+        &[
+            json!({
+                "file": "a.nix", "line": 1, "severity": "Low", "source": "deadnix",
+                "title": "Unused lambda pattern: pkgs",
+                "why": "deadnix reports it on a line this change added."
+            }),
+            json!({
+                "file": "a.nix", "line": 1, "severity": "Low", "source": "deadnix",
+                "title": "Unused lambda pattern: self",
+                "why": "deadnix reports it on a line this change added."
+            }),
+        ],
+        None,
+    );
+    assert_eq!(folded, 1);
+    assert_eq!(merged_pool.len(), 1);
+    let mut merged_row = LedgerRow::open(&merged_pool[0]);
+    merged_row.tier = "unverified".into();
+    let merged_deadnix = PriorFinding {
+        row: merged_row,
+        fate: Fate::Unverified,
+        located: false,
+        contradicts: None,
+        downgraded_from: None,
+    };
+
+    // Merged marker via `sources: Some([tool])` alone (even with empty `source` and plain `why`).
+    let mut sources_only_merged = tool_prior("a.nix", 2, "", "", "Unused lambda pattern: other");
+    sources_only_merged.row.sources = Some(vec![Value::from("deadnix")]);
+
+    // Merged marker via `MERGED_BY` in `why` alone (even with `sources: None`).
+    let mut why_only_merged = tool_prior("a.nix", 3, "deadnix", "", "Unused lambda pattern: pkgs");
+    why_only_merged.row.why = format!("deadnix reports it{}deadnix)", crate::dedup::MERGED_BY);
+
+    // Unmerged single-tool `deadnix` prior still retires cleanly when absent from the scan.
+    let unmerged_deadnix = tool_prior("a.nix", 4, "deadnix", "", "Unused lambda pattern: gone");
+
+    let mut run = run_with(
+        vec![
+            merged_deadnix,
+            sources_only_merged,
+            why_only_merged,
+            unmerged_deadnix,
+        ],
+        vec![],
+    );
+    run.context.re_review = ReScope::Fixes;
+    run.gate = gate_with_scans(
+        "nix",
+        vec![ToolScan {
+            tool: "deadnix".into(),
+            files: vec!["a.nix".into()],
+            findings: vec![ToolDiag {
+                file: "a.nix".into(),
+                rule: String::new(),
+                title: "unused lambda pattern: self".into(),
+            }],
+        }],
+    );
+
+    clear_unverified(&mut run, &profiles, &Tracked::default());
+    assert_eq!(run.chain.priors[0].fate, Fate::Unverified);
+    assert_eq!(run.chain.priors[1].fate, Fate::Unverified);
+    assert_eq!(run.chain.priors[2].fate, Fate::Unverified);
+    assert_eq!(run.chain.priors[3].fate, Fate::Cleared);
+}
+
+/// A gate tool's fresh unverified seed on `a.nix`, under the rule id statix and deadnix share.
+fn nix_seed(line: i64, tool: &str, rule: &str, title: &str) -> Value {
+    let mut f = json!({
+        "file": "a.nix", "line": line, "severity": "Low", "tier": "unverified", "source": tool,
+        "ruleId": "MNT-001", "title": title, "why": "seeded by the gate"
+    });
+    if !rule.is_empty() {
+        f["toolRule"] = json!(rule);
+    }
+    f
+}
+
+/// The round after `run`'s: its ledger with `settled`, saved as JSON and read back as the priors.
+fn next_round(run: &RunState, settled: &[Value]) -> RunState {
+    let saved = serde_json::to_string(&ledger(&run.chain, settled)).unwrap();
+    let rows: Vec<LedgerRow> = serde_json::from_str(&saved).unwrap();
+    let priors = rows
+        .into_iter()
+        .map(|row| PriorFinding {
+            row,
+            fate: Fate::Unverified,
+            located: false,
+            contradicts: None,
+            downgraded_from: None,
+        })
+        .collect();
+    let mut next = run_with(priors, vec![]);
+    next.context.re_review = ReScope::Fixes;
+    next
+}
+
+/// Clean scans of `a.nix` by both Nix linters, each of `live` still reported by its tool.
+fn nix_gate(live: &[&Value]) -> crate::gate::Gate {
+    let scan = |tool: &str| crate::gate::ToolScan {
+        tool: tool.into(),
+        files: vec!["a.nix".into()],
+        findings: live
+            .iter()
+            .filter(|f| f["source"] == tool)
+            .map(|f| crate::gate::ToolDiag {
+                file: "a.nix".into(),
+                rule: crate::tool::rule_key(f),
+                title: crate::tool::title_key(f),
+            })
+            .collect(),
+    };
+    gate_with_scans("nix", vec![scan("statix"), scan("deadnix")])
+}
+
+/// Round 1 leaves `host` unverified, a round per `fresh` absorbs it into the host's row, and the
+/// last one finds only `live` still reported: the row's fate there.
+fn fate_after_absorbing(host: &Value, fresh: &[&Value], live: &[&Value]) -> Fate {
+    let first = run_with(vec![], vec![]);
+    let mut run = next_round(&first, std::slice::from_ref(host));
+    for f in fresh {
+        let mut settled = vec![(*f).clone()];
+        let (_, tracked) = absorb_tracked(&mut run.chain, &mut settled);
+        assert!(tracked.holds(f), "absorbed: {f}");
+        run = next_round(&run, &settled);
+        assert_eq!(run.chain.priors.len(), 1, "one row for all");
+    }
+    run.gate = nix_gate(live);
+    clear_unverified(&mut run, &Profile::all().unwrap(), &Tracked::default());
+    run.chain.priors[0].fate
+}
+
+/// The row's own diagnostic is gone, but another tool's was absorbed into it, and only a text on
+/// the row says so.
+#[test]
+fn a_row_another_finding_was_absorbed_into_never_retires_with_its_own_diagnostic() {
+    let binding = nix_seed(1, "deadnix", "", "Unused lambda pattern: pkgs");
+    let lint = nix_seed(20, "statix", "W04", "Assignment instead of inherit from");
+    for (host, fresh) in [(&binding, &lint), (&lint, &binding)] {
+        assert_eq!(
+            fate_after_absorbing(host, &[fresh], &[fresh]),
+            Fate::Unverified,
+            "{host}"
+        );
+    }
+
+    // Nothing absorbed: the same row retires once its diagnostic is gone.
+    for own in [&binding, &lint] {
+        assert_eq!(fate_after_absorbing(own, &[], &[]), Fate::Cleared, "{own}");
+    }
+}
+
+/// The tool reporting the row's own diagnostic again, wherever an edit above moved it, adds nothing
+/// the scan does not judge; one report of another finding, before it or after, does.
+#[test]
+fn a_row_only_its_own_diagnostic_was_absorbed_into_retires_with_it() {
+    let binding = nix_seed(1, "deadnix", "", "Unused lambda pattern: pkgs");
+    let lint = nix_seed(20, "statix", "W04", "Assignment instead of inherit from");
+    for (own, other) in [(&binding, &lint), (&lint, &binding)] {
+        let mut moved = own.clone();
+        moved["line"] = json!(7);
+        for (fresh, live, fate) in [
+            (vec![own], vec![], Fate::Cleared),
+            (vec![&moved, own, &moved], vec![], Fate::Cleared),
+            (vec![&moved], vec![&moved], Fate::Unverified),
+            (vec![&moved, other], vec![other], Fate::Unverified),
+            (vec![other, &moved], vec![other], Fate::Unverified),
+        ] {
+            assert_eq!(
+                fate_after_absorbing(own, &fresh, &live),
+                fate,
+                "{own}: {fresh:?}"
+            );
+        }
+        // Named by its title alone, it may be another rule's.
+        let mut unnamed = lint.clone();
+        unnamed.as_object_mut().unwrap().remove("toolRule");
+        assert_eq!(
+            fate_after_absorbing(&lint, &[&unnamed], &[]),
+            Fate::Unverified
+        );
+    }
+}
+
+/// Another tool's report under the row's rule is not the row's own, nor is a lens's finding a
+/// tool's; the mark goes once anything else is absorbed.
+#[test]
+fn only_a_tools_own_repeat_is_marked_as_one() {
+    use super::super::clear::OWN_REPEATS;
+    let seed = |tool: &str| {
+        let mut f = nix_seed(1, tool, "a", "msg");
+        f["ruleId"] = json!("");
+        f
+    };
+    let marked = |host: &Value, fresh: &[Value]| {
+        let mut run = next_round(&run_with(vec![], vec![]), std::slice::from_ref(host));
+        for f in fresh {
+            let (_, tracked) = absorb_tracked(&mut run.chain, &mut vec![f.clone()]);
+            assert!(tracked.holds(f), "absorbed: {f}");
+        }
+        run.chain.priors[0].row.kept.contains_key(OWN_REPEATS)
+    };
+    let (own, other) = (seed("semgrep"), seed("statix"));
+    assert!(marked(&own, std::slice::from_ref(&own)));
+    assert!(!marked(&other, std::slice::from_ref(&own)));
+    assert!(!marked(&own, &[own.clone(), other]));
+    // One that carries another finding of its own.
+    let mut carrying = own.clone();
+    carrying["why"] = json!(crate::absorbed::absorb_into(
+        "w",
+        &nix_seed(20, "semgrep", "r", "other")
+    ));
+    assert!(!marked(&own, &[carrying]));
+    let mut lens = seed("errors");
+    lens.as_object_mut().unwrap().remove("toolRule");
+    assert!(!marked(&lens, std::slice::from_ref(&lens)));
+}
+
+/// The site names one title, so a merge absorbed under the host's own title hides the other.
+#[test]
+fn a_merge_absorbed_under_the_rows_own_title_keeps_the_row() {
+    let pkgs = nix_seed(1, "deadnix", "", "Unused lambda pattern: pkgs");
+    let own = nix_seed(1, "deadnix", "", "Unused lambda pattern: self");
+    let (merged, folded) = crate::dedup::merge(&[pkgs.clone(), own.clone()], None);
+    assert_eq!((folded, &merged[0]["title"]), (1, &pkgs["title"]));
+    // After the row's own repeat at the merge's line too, whose site then reads the same.
+    for fresh in [vec![&merged[0]], vec![&pkgs, &merged[0]]] {
+        assert_eq!(
+            fate_after_absorbing(&pkgs, &fresh, &[&own]),
+            Fate::Unverified
+        );
+    }
+}
+
+/// The reports past the named sites are only counted, and count as much.
+#[test]
+fn a_row_that_only_counts_its_absorbed_reports_never_retires() {
+    let mut p = tool_prior("a.nix", 1, "deadnix", "", "Unused lambda pattern: pkgs");
+    p.row.why = "tool diagnostic — (+2 more report(s) at this site)".into();
+    let mut run = run_with(vec![p], vec![]);
+    run.context.re_review = ReScope::Fixes;
+    run.gate = nix_gate(&[]);
+    clear_unverified(&mut run, &Profile::all().unwrap(), &Tracked::default());
+    assert_eq!(run.chain.priors[0].fate, Fate::Unverified);
+}
+
+/// One run of the tool vouches for the file while another, which does not, still reports the finding
+/// there, or a diagnostic it does not name.
+#[test]
+fn a_diagnostic_of_a_run_that_did_not_vouch_for_the_file_keeps_the_row() {
+    let diag = |file: &str, rule: &str, title: &str| crate::gate::ToolDiag {
+        file: file.into(),
+        rule: rule.into(),
+        title: title.into(),
+    };
+    for (live, fate) in [
+        (diag("src/lib.rs", "a", "msg"), Fate::Unverified),
+        (diag("src/lib.rs", "", ""), Fate::Unverified),
+        (diag("src/lib.rs", "b", "msg"), Fate::Cleared),
+        (diag("src/other.rs", "a", "msg"), Fate::Cleared),
+    ] {
+        let scan = |files: &[&str], findings: Vec<crate::gate::ToolDiag>| crate::gate::ToolScan {
+            tool: "semgrep".into(),
+            files: files.iter().map(|f| (*f).to_owned()).collect(),
+            findings,
+        };
+        let prior = tool_prior("src/lib.rs", 10, "semgrep", "a", "msg");
+        let mut run = run_with(vec![prior], vec![]);
+        run.context.re_review = ReScope::Fixes;
+        run.gate = gate_with_scans(
+            "rust",
+            vec![scan(&["src/lib.rs"], vec![]), scan(&[], vec![live.clone()])],
+        );
+        clear_unverified(&mut run, &Profile::all().unwrap(), &Tracked::default());
+        assert_eq!(run.chain.priors[0].fate, fate, "{live:?}");
+    }
+}
+
+/// An older binary absorbs a site through `absorb_into` alone and leaves the mark as it was: the
+/// mark covers the sites it was set over and no more, named or only counted.
+#[test]
+fn a_mark_left_over_a_site_it_does_not_cover_keeps_the_row() {
+    use super::super::clear::OWN_REPEATS;
+    let own = nix_seed(1, "deadnix", "", "Unused lambda pattern: pkgs");
+    let foreign = nix_seed(20, "statix", "W04", "Assignment instead of inherit from");
+    for repeats in [1, 3, 5] {
+        let mut run = next_round(&run_with(vec![], vec![]), std::slice::from_ref(&own));
+        for line in 0..repeats {
+            let mut moved = own.clone();
+            moved["line"] = json!(30 + line);
+            drop(absorb_tracked(&mut run.chain, &mut vec![moved]));
+        }
+        let fate = |edit: &dyn Fn(&mut LedgerRow)| {
+            let mut next = next_round(&run, &[]);
+            edit(&mut next.chain.priors[0].row);
+            next.gate = nix_gate(&[&foreign]);
+            clear_unverified(&mut next, &Profile::all().unwrap(), &Tracked::default());
+            next.chain.priors[0].fate
+        };
+        assert_eq!(fate(&|_| ()), Fate::Cleared, "{repeats}");
+        let absorbed = fate(&|row| row.why = crate::absorbed::absorb_into(&row.why, &foreign));
+        assert_eq!(absorbed, Fate::Unverified, "{repeats}");
+        // A mark of any other shape is none.
+        let bare = fate(&|row| {
+            row.kept.insert(OWN_REPEATS.into(), json!(true));
+        });
+        assert_eq!(bare, Fate::Unverified, "{repeats}");
+    }
+}
+
+/// A clean clippy run does not prove it compiled the file, so whatever the gate says of it, the row
+/// is carried on.
+#[test]
+fn a_clippy_row_is_never_retired_by_a_clean_gate_and_stays_carried() {
+    let passes = ["clippy", "clippy-pedantic"];
+    for scope in [ReScope::Fixes, ReScope::Rescan] {
+        let priors = passes
+            .map(|t| tool_prior("src/lib.rs", 10, t, "clippy::a", "msg"))
+            .to_vec();
+        let mut run = run_with(priors, vec![]);
+        run.context.re_review = scope;
+        let clean = passes.map(|t| crate::gate::ToolScan {
+            tool: t.into(),
+            files: vec!["src/lib.rs".into()],
+            findings: vec![],
+        });
+        run.gate = gate_with_scans("rust", clean.to_vec());
+        clear_unverified(&mut run, &Profile::all().unwrap(), &Tracked::default());
+        let fates: Vec<Fate> = run.chain.priors.iter().map(|p| p.fate).collect();
+        assert_eq!(fates, [Fate::Unverified; 2], "{scope:?}");
+        let rows = ledger(&run.chain, &[]);
+        let open: Vec<&str> = rows
+            .iter()
+            .filter(|r| r.disposition == "open")
+            .map(|r| r.source.as_str())
+            .collect();
+        assert_eq!(open, passes, "{scope:?}");
+    }
+}

@@ -12,6 +12,7 @@ mod check;
 mod list;
 
 use check::problem;
+pub use list::validate_prior_decisions;
 pub(super) use list::{Parsed, parse, plain_label};
 
 use super::anchor::{Pull, pulls};

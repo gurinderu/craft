@@ -332,6 +332,15 @@ pub fn start(args: &StartCommand) -> Result<ExitCode> {
 /// The step `start` prints, its telemetry opened when `--record` asks for it.
 pub(crate) fn start_step(args: &StartArgs, cancel: &craft_review::cancel::Cancel) -> Result<Value> {
     let began = Instant::now();
+    let given_prior_decisions = args
+        .prior_decisions_read
+        .clone()
+        .or_else(|| prior_decisions(args));
+    if args.prior_decisions.is_some()
+        && let Some(Err(why)) = given_prior_decisions.as_ref().map(check_prior_decisions)
+    {
+        return Err(craft_review::Error::from(step::StepError::Refused(why)).into());
+    }
     let root = args.craft_root.clone().or_else(find_craft_root);
     let (craft_root, craft_version) = match root {
         Some(r) => match prompts::craft_root_near(&r) {
@@ -374,10 +383,7 @@ pub(crate) fn start_step(args: &StartArgs, cancel: &craft_review::cancel::Cancel
         project_unread: project.err().unwrap_or_default(),
         recall: !args.no_recall,
         recall_degraded: args.recall_degraded.clone(),
-        prior_decisions: args
-            .prior_decisions_read
-            .clone()
-            .or_else(|| prior_decisions(args)),
+        prior_decisions: given_prior_decisions,
         sources: crate::init::sources_setup(),
         gate: (!args.no_gate).then(|| craft_review::gate::GateSetup {
             projects: crate::init::projects_dir(),
@@ -516,12 +522,21 @@ pub(crate) fn installed_copy(config: Option<PathBuf>, home: Option<PathBuf>) -> 
     )
 }
 
-/// The launcher's list `--prior-decisions` names, when it names one: an unreadable list is refused
-/// and named in the report; the review still runs.
+/// The launcher's list `--prior-decisions` names, when it names one.
 pub(crate) fn prior_decisions(args: &StartArgs) -> Option<Result<Value, String>> {
     args.prior_decisions
         .as_deref()
         .map(|p| json_input(p).map_err(|e| format!("{e:#}")))
+}
+
+/// Validates `--prior-decisions` read from the CLI flag: returns the refusal reason when reading
+/// the file failed or its JSON failed [`craft_review::memory::validate_prior_decisions`].
+pub(crate) fn check_prior_decisions(read: &Result<Value, String>) -> Result<(), String> {
+    match read {
+        Err(why) => Err(format!("--prior-decisions could not be read: {why}")),
+        Ok(val) => craft_review::memory::validate_prior_decisions(val)
+            .map_err(|problems| format!("invalid --prior-decisions: {}", problems.join("; "))),
+    }
 }
 
 /// A JSON value the host passes, as a file or `-` for stdin.

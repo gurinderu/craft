@@ -9,7 +9,7 @@
 use serde_json::Value;
 
 use super::judge::field;
-use super::{Chain, Fate, PriorFinding};
+use super::{Chain, Fate, PriorFinding, clear};
 use crate::absorbed;
 use crate::dedup::sev_rank;
 use crate::ledger;
@@ -86,6 +86,28 @@ pub(super) fn route_covers(host: &Value, finding: &Value) -> bool {
         && [false, true].into_iter().all(|light| {
             crate::verify::panel_rank(host, light) >= crate::verify::panel_rank(&f, light)
         })
+}
+
+/// Records `f` on `p`'s rationale, and by [`clear::OWN_REPEATS`], the number of sites it then
+/// carries, that every finding recorded there so far is `p`'s own diagnostic reported again by its
+/// tool, which the site's text alone does not say: one of the same tool and rule standing for nothing else, or, neither naming a rule,
+/// under the same title, as [`crate::tool::distinct`] then holds of any `f` repeating `p`.
+fn record(p: &mut PriorFinding, f: &Value) {
+    let host = p.row.finding();
+    let own = !clear::stands_for_more(&p.row)
+        && !clear::stands_for_more(&ledger::LedgerRow::open(f))
+        && crate::tool::is_tool_finding(f)
+        && field(&host, "source") == field(f, "source")
+        && crate::tool::rule_key(&host) == crate::tool::rule_key(f);
+    p.row.why = absorbed::absorb_into(&p.row.why, f);
+    if own {
+        let count = clear::absorbed_count(&p.row.why);
+        p.row
+            .kept
+            .insert(clear::OWN_REPEATS.into(), Value::from(count));
+    } else {
+        p.row.kept.remove(clear::OWN_REPEATS);
+    }
 }
 
 /// Strips any stale `routedSkip` mark from an unverified ledger row's `kept` map when a re-found
@@ -173,7 +195,7 @@ pub fn absorb_tracked(chain: &mut Chain, settled: &mut Vec<Value>) -> (Vec<Strin
             Landing::Tracked(i) => {
                 if let (Some(p), Some(obj)) = (chain.priors.get_mut(i), f.as_object_mut()) {
                     let raw = Value::Object(obj.clone());
-                    p.row.why = absorbed::absorb_into(&p.row.why, &raw);
+                    record(p, &raw);
                     sync_unverified_marks(&mut p.row.kept, &raw);
                     tracked_priors.record(&raw);
                     obj.insert(LEDGER_DUP.into(), Value::Bool(true));
@@ -183,7 +205,7 @@ pub fn absorb_tracked(chain: &mut Chain, settled: &mut Vec<Value>) -> (Vec<Strin
             }
             Landing::Into(i) => {
                 if let Some(p) = chain.priors.get_mut(i) {
-                    p.row.why = absorbed::absorb_into(&p.row.why, &f);
+                    record(p, &f);
                     chain.absorbed += 1;
                 }
             }

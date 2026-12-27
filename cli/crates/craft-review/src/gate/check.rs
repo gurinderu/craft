@@ -8,7 +8,7 @@ use serde_json::{Value, json};
 
 use super::lines::Lines;
 use super::runner::{Ran, Runner};
-use super::{Status, Track};
+use super::{Status, ToolScan, Track};
 
 /// What the gate judges: a change, whose added lines alone are its own, or a whole scope, every
 /// line of it counted as changed ([`super::run_whole`]); `project` when that scope is the whole
@@ -69,6 +69,29 @@ impl Cx<'_> {
             .map(String::as_str)
     }
 
+    /// Normalizes a tool-reported path to a `/`-separated repo-relative string: replaces `\` with
+    /// `/`, strips `self.top` when absolute, and strips a leading `./`.
+    fn normalize_rel(&self, path: &str) -> String {
+        let top = self.top.display().to_string().replace('\\', "/");
+        let top = top.trim_end_matches('/');
+        let norm = path.replace('\\', "/");
+        let rel = norm
+            .strip_prefix(top)
+            .and_then(|rest| rest.strip_prefix('/'))
+            .unwrap_or(&norm);
+        rel.strip_prefix("./").unwrap_or(rel).to_owned()
+    }
+
+    /// The changed file at the exact repo-relative (or absolute under `self.top`) `path`,
+    /// normalized to `/` separators; `None` for any other file.
+    pub(super) fn exact_changed(&self, path: &str) -> Option<&str> {
+        let rel = self.normalize_rel(path);
+        self.files
+            .iter()
+            .find(|f| f.as_str() == rel)
+            .map(String::as_str)
+    }
+
     /// The changed files of this profile that end in `suffix` and are still on disk.
     pub(super) fn present(&self, suffix: &str) -> Vec<&str> {
         self.files
@@ -119,6 +142,8 @@ pub(super) struct Acc {
     /// relative: what a whole scope's gate checks every package it took was linted by
     /// ([`super::whole_rust`]).
     pub linted: Vec<String>,
+    /// Clean deterministic tool scans over repo-relative files with raw pre-line-filter diagnostics.
+    pub tool_scans: Vec<ToolScan>,
 }
 
 impl Acc {
@@ -256,6 +281,7 @@ impl Acc {
         self.notes.extend(beside.notes);
         self.unanswered.extend(beside.unanswered);
         self.seeds.extend(beside.seeds);
+        self.tool_scans.extend(beside.tool_scans);
     }
 
     /// The track it came to and its seeds.
@@ -271,6 +297,7 @@ impl Acc {
             checks_passed: self.checks_passed,
             seeds: self.seeds.len(),
             dev_shell: self.dev_shell,
+            tool_scans: self.tool_scans,
         };
         (track, self.seeds)
     }
