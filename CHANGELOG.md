@@ -1,5 +1,27 @@
 # Changelog
 
+## [0.72.0](https://github.com/gurinderu/craft/compare/v0.71.2...v0.72.0) (2026-12-27)
+
+
+### Features
+
+* **cli:** say on the event stream when a run is taken, where it is and whether it finished ([e219f43](https://github.com/gurinderu/craft/commit/e219f4337d886a5ff6c24f49b10d1d9b94c5eff6))
+* **opencode:** run review, audit and triage in the background on 2.x ([092755e](https://github.com/gurinderu/craft/commit/092755e586fb8ebdaae57baac2691dd2ed89ec87))
+* **opencode:** run review, audit and triage in the background on 2.x ([4cd88ca](https://github.com/gurinderu/craft/commit/4cd88ca4f9c8c528d204a291696bc0342c4675d0))
+* **review:** give the review its own Rust topic rubrics ([948a1cf](https://github.com/gurinderu/craft/commit/948a1cf8f1e22a61a5a5be001e89b76d61127cce))
+* **review:** load the Rust topics from rust-review's own rubric files ([3737003](https://github.com/gurinderu/craft/commit/373700350af3de342cd1f5071cb5151c3f24ae26))
+* **skills:** move the nine Rust topic skills to the developer delivery ([995806d](https://github.com/gurinderu/craft/commit/995806d656321314d5641d64e54c044b4e8a7131))
+
+
+### Bug Fixes
+
+* **cli:** say in a run's last event whether its answer names the way to go on ([9c16903](https://github.com/gurinderu/craft/commit/9c1690315eb425ba09fe1cc45185b0b52e8c0c53))
+* **opencode:** deliver a background run's end safely and with one way to go on ([f446ba4](https://github.com/gurinderu/craft/commit/f446ba4571e9d07e9e666f8c1d76e5d709f48546))
+* **opencode:** never call an answered background run lost, and say once how to go on ([227ee78](https://github.com/gurinderu/craft/commit/227ee786dd4edde12b8a8be7d45235549fc4e54d))
+* **opencode:** never call an answered background run lost, and say once how to go on ([db5bf18](https://github.com/gurinderu/craft/commit/db5bf182ab564bec1f9b7e1e712614b5e536b008))
+* **review:** find the topic rubric an older run names as a skill ([78fea43](https://github.com/gurinderu/craft/commit/78fea43a1dc8c17a283be1face57d81010b6b58b))
+* **review:** find the topic rubric an older run names as a skill ([46c7da1](https://github.com/gurinderu/craft/commit/46c7da12b6ab06860567e1dfc07f5afbe05f1b2a))
+
 ## [0.71.2](https://github.com/gurinderu/craft/compare/v0.71.1...v0.71.2) (2026-12-27)
 
 
