@@ -2,10 +2,11 @@ use std::path::Path;
 
 use super::super::refs::Refs;
 use super::named::{
-    bare_slugs, host_wrappers, linked_skills, named_in_agent, named_in_host_skill, named_in_js,
-    named_in_string, paths_in, should_scan_skill, unescape_js_delims,
+    absent_files, bare_slugs, host_wrappers, linked_skills, named_in_agent, named_in_host_skill,
+    named_in_js, named_in_string, paths_in, should_scan_skill, unescape_js_delims,
 };
 use super::{Marks, Named, mark_problems, named_problems, read_marks};
+use crate::scratch::put;
 
 fn skills(names: &[&str]) -> Vec<String> {
     names.iter().map(|n| (*n).to_owned()).collect()
@@ -147,10 +148,9 @@ fn a_string_names_a_skill_as_an_agent_body_does_by_its_prefix_or_backticked_in_a
 }
 
 #[test]
-fn skill_body_scanning_covers_review_and_persistent_both_and_skips_deferred_rust_topics_and_developer()
- {
+fn skill_body_scanning_covers_every_review_and_both_skill_and_skips_developer() {
     let (m, form) = read_marks(
-        r#"{"review": ["rust-review"], "both": ["refactoring", "rust-errors", "rust-navigation"], "developer": ["rust-web"]}"#,
+        r#"{"review": ["rust-review"], "both": ["refactoring", "rust-navigation"], "developer": ["rust-errors", "rust-web"]}"#,
     );
     assert!(form.is_empty(), "{form:?}");
     assert!(should_scan_skill("rust-review", &m));
@@ -159,6 +159,37 @@ fn skill_body_scanning_covers_review_and_persistent_both_and_skips_deferred_rust
     assert!(!should_scan_skill("rust-errors", &m));
     assert!(!should_scan_skill("rust-web", &m));
     assert!(!should_scan_skill("unmarked", &m));
+}
+
+#[test]
+fn a_rubric_file_of_a_skill_named_by_its_path_must_be_there() {
+    let root = tempfile::tempdir().unwrap();
+    put(root.path(), "skills/rust-review/unsafe.md", "rubric");
+    let all = skills(&["rust-review"]);
+    let absent = |text: &str| absent_files(text, &all, root.path());
+    for held in [
+        "Load the rust-review/unsafe.md rubric",
+        "`rust-review/unsafe.md`",
+        "`${R}/skills/rust-review/unsafe.md`",
+        // Not a skill's: another directory's file, a template, a longer path.
+        "prompts/rust-review/x.md, other/x.md, `rust-review/<topic>.md`",
+    ] {
+        assert!(absent(held).is_empty(), "{held}: {:?}", absent(held));
+    }
+    for gone in [
+        "Load the rust-review/gone.md rubric",
+        "(→ `rust-review/gone.md`)",
+        "rust-review/gone.md",
+        "`${R}/skills/rust-review/gone.md`",
+    ] {
+        assert_eq!(
+            absent(gone),
+            [
+                "names the rubric file `rust-review/gone.md`, which skills/rust-review/gone.md does not hold"
+            ],
+            "{gone}"
+        );
+    }
 }
 
 #[test]

@@ -51,16 +51,11 @@ fn a_skill_unmarked_marked_twice_or_marked_without_its_directory_is_refused() {
 fn a_skill_a_prompt_a_profile_or_an_agent_loads_marked_developer_only_is_refused_naming_it() {
     let root = copy_of(&SHIPPED);
     let p = root.path();
-    // The audit's rust-contracts dimension loads the rust-errors skill by name; the Rust profile's navigation skill is
+    // The audit's architecture dimension loads the refactoring skill by name; the Rust profile's navigation skill is
     // rust-navigation, which the rust-reviewer agent names too.
     edit_marks(p, |t| {
-        t.replacen("    \"rust-errors\",\n", "", 1)
-            .replacen("    \"rust-navigation\",\n", "", 1)
-            .replacen(
-                "\"rust-embedded\",",
-                "\"rust-embedded\",\n    \"rust-errors\",",
-                1,
-            )
+        t.replacen("[\"refactoring\", \"rust-navigation\"]", "[]", 1)
+            .replacen("\"nixos\",", "\"nixos\",\n    \"refactoring\",", 1)
             .replacen("\"rust-ml\",", "\"rust-ml\",\n    \"rust-navigation\",", 1)
     });
     let tail = "which only the developer delivery carries — a skill the review loads by name is marked review or both in skills/deliveries.json";
@@ -74,34 +69,58 @@ fn a_skill_a_prompt_a_profile_or_an_agent_loads_marked_developer_only_is_refused
                 "FAIL  cli/crates/craft-review/src/rubric_inline.rs (the binary's non-test code) :: names the skill `rust-navigation`, {tail}"
             ),
             format!(
-                "FAIL  content/prompts/audit-dimension-rust-contracts.md :: names the skill `rust-errors`, {tail}"
+                "FAIL  content/prompts/audit-dimension-architecture.md :: names the skill `refactoring`, {tail}"
             ),
             format!(
-                "FAIL  content/prompts/triage-validate.md :: names the skill `rust-errors`, {tail}"
+                "FAIL  content/prompts/audit-dimension-dead-code.md :: names the skill `refactoring`, {tail}"
+            ),
+            format!(
+                "FAIL  content/prompts/audit-dimension-duplication.md :: names the skill `refactoring`, {tail}"
+            ),
+            format!(
+                "FAIL  content/prompts/lens-briefs/general-maintainability.md :: names the skill `refactoring`, {tail}"
+            ),
+            format!(
+                "FAIL  content/prompts/triage-validate.md :: names the skill `refactoring`, {tail}"
             ),
             format!(
                 "FAIL  integrations/claude-code/agents/rust-reviewer.md :: names the skill `rust-navigation`, {tail}"
             ),
-            format!(
-                "FAIL  skills/addressing-findings/SKILL.md :: names the skill `rust-errors`, {tail}"
-            ),
-            format!(
-                "FAIL  skills/addressing-findings/rust.md :: names the skill `rust-errors`, {tail}"
-            ),
-            format!("FAIL  skills/refactoring/SKILL.md :: names the skill `rust-errors`, {tail}"),
-            format!("FAIL  skills/rust-review/SKILL.md :: names the skill `rust-errors`, {tail}"),
+            format!("FAIL  skills/rust-review/SKILL.md :: names the skill `refactoring`, {tail}"),
             format!(
                 "FAIL  skills/rust-review/SKILL.md :: names the skill `rust-navigation`, {tail}"
             ),
+            format!("FAIL  skills/rust-review/rules.md :: names the skill `refactoring`, {tail}"),
             format!(
-                "FAIL  skills/rust-review/api-design.md :: names the skill `rust-errors`, {tail}"
+                "FAIL  the review's prompts and profiles (craft_review::prompts::skills::named_skills) :: names the skill `refactoring`, {tail}"
             ),
-            format!("FAIL  skills/rust-review/rules.md :: names the skill `rust-errors`, {tail}"),
             format!(
                 "FAIL  the review's prompts and profiles (craft_review::prompts::skills::named_skills) :: names the skill `rust-navigation`, {tail}"
             ),
         ]
     );
+}
+
+#[test]
+fn a_topic_rubric_file_gone_is_refused_wherever_the_review_sends_a_reader_to_it() {
+    let root = copy_of(&SHIPPED);
+    let p = root.path();
+    fs::remove_file(p.join("skills/rust-review/unsafe.md")).unwrap();
+    let got = problems(p);
+    for place in [
+        "content/prompts/lens-briefs/rust-safety.md",
+        "content/prompts/audit-dimension-rust-miri.md",
+        "content/prompts/triage-validate.md",
+        "integrations/claude-code/agents/rust-miri.md",
+        "integrations/opencode/agents/rust-miri.md",
+        "skills/addressing-findings/rust.md",
+        "skills/rust-review/rules.md",
+    ] {
+        let want = format!(
+            "FAIL  {place} :: names the rubric file `rust-review/unsafe.md`, which skills/rust-review/unsafe.md does not hold"
+        );
+        assert!(got.contains(&want), "{want}: {got:#?}");
+    }
 }
 
 #[test]
@@ -571,8 +590,13 @@ fn host_commands_agy_host_skills_prompts_and_review_skills_refuse_developer_link
         "content/prompts/lens.md",
         "\nCheck `rust-ownership` and skills/nix-packaging/SKILL.md.\n",
     );
-    // Review-marked skill and persistent `both` skills:
+    // Review-marked skill, a topic rubric file of one, and `both` skills:
     append(p, "skills/nix-review/rules.md", "\nSee `nix-dev-env`.\n");
+    append(
+        p,
+        "skills/rust-review/errors.md",
+        "\nSee `rust-errors` and [design](../rust-traits/dispatch.md).\n",
+    );
     append(p, "skills/refactoring/SKILL.md", "\nSee `rust-fintech`.\n");
     append(
         p,
@@ -580,9 +604,8 @@ fn host_commands_agy_host_skills_prompts_and_review_skills_refuse_developer_link
         "\nSee `codebase-onboarding`.\n",
     );
     // Excluded surfaces must NOT trigger failures:
-    // - developer-marked skill
+    // - developer-marked skills, a Rust topic's included
     append(p, "skills/debugging/SKILL.md", "\nSee `rust-ownership`.\n");
-    // - deferred 9 Rust topic `both` skill
     append(
         p,
         "skills/rust-errors/SKILL.md",
@@ -621,6 +644,8 @@ fn host_commands_agy_host_skills_prompts_and_review_skills_refuse_developer_link
             format!(
                 "FAIL  skills/rust-navigation/SKILL.md :: names the skill `codebase-onboarding`, {tail}"
             ),
+            format!("FAIL  skills/rust-review/errors.md :: names the skill `rust-errors`, {tail}"),
+            format!("FAIL  skills/rust-review/errors.md :: names the skill `rust-traits`, {tail}"),
         ]
     );
 }

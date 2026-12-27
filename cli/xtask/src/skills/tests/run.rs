@@ -55,7 +55,7 @@ pub(super) const SHIPPED: [&str; 16] = [
 ];
 
 /// What the delivery marks read in a scratch checkout, each skill marked review: `skills` and every skill the review's
-/// own content names (`named_skills`, compiled in whatever the root), the latter laid out as skills too, one crate
+/// own content names (`named_skills`, compiled in whatever the root), the latter laid out as skills and rubric files too, one crate
 /// under each of the binary's roots, one script under each host's, one prompt template, one OpenCode agent and
 /// command, the Antigravity delivery files, and one wrapper skill under each host's `skills/`. Returns how many skills
 /// it laid out.
@@ -63,6 +63,10 @@ pub(super) fn deliveries_for(root: &Path, skills: &[&str]) -> usize {
     let named = craft_review::prompts::skills::named_skills().unwrap();
     let mut all: Vec<String> = skills.iter().map(|s| (*s).to_owned()).collect();
     for n in &named {
+        if n.contains('/') {
+            put(root, &format!("skills/{n}"), "rubric\n");
+            continue;
+        }
         let body = if craft_review::rubric_inline::MARKED_SKILLS.contains(&n.as_str()) {
             format!(
                 "---\nname: {n}\ndescription: d\n---\n{}\nrubric\n{}\n",
@@ -105,7 +109,7 @@ pub(super) fn deliveries_for(root: &Path, skills: &[&str]) -> usize {
         "Entry.\n",
     );
     put(root, "integrations/pi/skills/craft/SKILL.md", "Entry.\n");
-    named.len()
+    named.iter().filter(|n| !n.contains('/')).count()
 }
 
 pub(super) fn append(root: &Path, rel: &str, text: &str) {
