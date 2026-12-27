@@ -598,7 +598,13 @@ mod tests {
 
         // defeated=true with residualSeverity="High" raises Critical->Low up to High.
         let mut c = chain_with(vec![high_prior(Fate::Pending, "Critical", None)]);
-        judge(&mut c, &[adj_task(0, adj_ans.clone())]);
+        let adj = [adj_task(0, adj_ans.clone())];
+        let ctx = PromptContext::fixture("/r", "abc");
+        let rt = tasks(&ctx, &c, &adj, Model::Opus).unwrap();
+        assert_eq!(rt.len(), 1);
+        assert_eq!(rt[0].kind, TaskKind::RedTeam { prior: 0 });
+        assert!(rt[0].prompt.contains("FINDING: [Critical] bug"));
+        judge(&mut c, &adj);
         assert_eq!(c.priors[0].downgraded_from.as_deref(), Some("Critical"));
         assert_eq!(c.gating()[0]["severity"], json!("Critical"));
         take(

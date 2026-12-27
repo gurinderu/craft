@@ -83,6 +83,31 @@ fn the_round_after_an_unchanged_one_builds_on_the_round_before_it() {
     assert_eq!(done["reReview"]["unchanged"], json!(null));
 }
 
+/// A round that found nothing changed judged no finding, so it counts none as open for long, though
+/// the round before it did.
+#[test]
+fn an_unchanged_round_marks_no_finding_as_long_open() {
+    let repo = repo();
+    let runs = tempfile::tempdir().unwrap();
+    round_one(repo.path(), runs.path());
+    for (name, n) in [("r2", 2), ("r3", 3)] {
+        let text = format!("pub fn f() -> u8 {{ {n} }}\n");
+        commit(repo.path(), "src/lib.rs", &text);
+        clean_round(&at(repo.path(), runs.path(), name));
+    }
+    let of = |run: &str| std::fs::read_to_string(runs.path().join(run).join("report.md")).unwrap();
+    let said = ["(open for 3 rounds)", "Stagnation warning"];
+    assert!(said.iter().all(|s| of("r3").contains(s)), "{}", of("r3"));
+
+    let done = step::start(&at(repo.path(), runs.path(), "r4")).unwrap();
+    ended_at_once(&done);
+    let text = report(&done);
+    assert!(text.contains("- Still open: **High**"), "{text}");
+    for s in ["(open for", "Stagnation warning"] {
+        assert!(!text.contains(s), "{s}: {text}");
+    }
+}
+
 #[test]
 fn an_unchanged_delta_from_the_prior_head_ends_the_same_way() {
     let repo = repo();

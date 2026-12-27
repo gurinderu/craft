@@ -289,6 +289,21 @@ fn exact_changed_normalizes_backslashes_and_never_aliases_a_nested_file() {
         assert_eq!(cx.exact_changed(input), expected, "{input}");
     }
 
+    // The top as Windows spells it, and one that ends in a separator.
+    for (top, input) in [
+        ("/repo/root/", "/repo/root/src/lib.rs"),
+        (r"C:\repo\root", r"C:\repo\root\src\lib.rs"),
+        (r"C:\repo\root", "C:/repo/root/src/lib.rs"),
+        (r"C:\repo\root\", r"C:\repo\root\src\lib.rs"),
+    ] {
+        let cx = Cx {
+            top: Path::new(top),
+            ..cx
+        };
+        assert_eq!(cx.exact_changed(input), Some("src/lib.rs"), "{top}");
+        assert_eq!(cx.exact_changed("src/lib.rs"), Some("src/lib.rs"), "{top}");
+    }
+
     // When only nested files exist, none of them is the one named.
     let nested_only = vec!["a/default.nix".to_owned(), "apps/src/lib.rs".to_owned()];
     let cx_nested = Cx {
@@ -448,13 +463,14 @@ fn semgrep_exact_paths_prevent_suffix_aliasing_for_scanned_and_findings() {
         "semgrep",
         r#"printf '%s' '{"results":[{"path":"src/lib.rs","check_id":"rust.no-unwrap","start":{"line":1},"extra":{"severity":"WARNING","message":"avoid unwrap"}}],"errors":[]}'"#,
     );
-    let (gate, _) = run(
+    let (gate, seeds) = run(
         repo.path(),
         crate::git::Since::MergeBase("HEAD~1"),
         &rust_track(&["apps/src/lib.rs", "src/lib.rs"]),
         &setup(tools.path(), Duration::from_secs(30)),
         run_dir.path(),
     );
+    assert_eq!(seeded(&seeds), ["src/lib.rs"]);
     let sg = gate.tracks[0]
         .tool_scans
         .iter()
@@ -483,13 +499,14 @@ fn semgrep_normalizes_backslash_paths_and_refuses_unmatched_suffix_alias() {
         "semgrep",
         r#"printf '%s' '{"results":[{"path":"src\\lib.rs","check_id":"rust.no-unwrap","start":{"line":1},"extra":{"severity":"WARNING","message":"avoid unwrap"}}],"errors":[],"paths":{"scanned":["src\\lib.rs"]}}'"#,
     );
-    let (gate, _) = run(
+    let (gate, seeds) = run(
         repo.path(),
         crate::git::Since::MergeBase("HEAD~1"),
         &rust_track(&["apps/src/lib.rs", "src/lib.rs"]),
         &setup(tools.path(), Duration::from_secs(30)),
         run_dir.path(),
     );
+    assert_eq!(seeded(&seeds), ["src/lib.rs"]);
     let sg = gate.tracks[0]
         .tool_scans
         .iter()
@@ -529,6 +546,11 @@ fn semgrep_normalizes_backslash_paths_and_refuses_unmatched_suffix_alias() {
         "{:?}",
         gate.tracks[0].tool_scans
     );
+}
+
+/// The file of each of `seeds`.
+fn seeded(seeds: &[serde_json::Value]) -> Vec<&str> {
+    seeds.iter().map(|s| s["file"].as_str().unwrap()).collect()
 }
 
 /// The files `tool` vouched for over `gate`'s tracks, and the diagnostics it kept.
@@ -579,34 +601,60 @@ fn a_file_statix_could_not_parse_is_seeded_but_not_vouched_for() {
     assert_eq!(scan_of(&gate, "deadnix").0, ["a.nix"]);
 }
 
+/// Which of several reports name no changed file: all of them, or one before or after the changed
+/// file's own.
+const UNPLACED: [[bool; 2]; 3] = [[true, true], [true, false], [false, true]];
+
 #[test]
 fn a_deadnix_report_on_no_changed_file_vouches_for_none() {
-    let (gate, seeds) = nix_scans(
-        "exit 0",
-        r#"printf '%s\n' '{"file":"elsewhere/a.nix","results":[{"column":1,"line":1,"message":"Unused lambda pattern: self"}]}'"#,
-    );
-    assert_eq!(seeds, 0);
-    assert_eq!(scan_of(&gate, "deadnix"), (vec![], vec![]));
-    assert_eq!(scan_of(&gate, "statix").0, ["a.nix"]);
+    let report = |(i, away): (usize, &bool)| {
+        let file = if *away { "elsewhere/a.nix" } else { "a.nix" };
+        format!(
+            r#"{{"file":"{file}","results":[{{"column":1,"line":1,"message":"Unused lambda pattern: b{i}"}}]}}"#
+        )
+    };
+    for reports in [&[true][..], &UNPLACED[0], &UNPLACED[1], &UNPLACED[2]] {
+        let printed: Vec<String> = reports.iter().enumerate().map(report).collect();
+        let (gate, seeds) = nix_scans(
+            "exit 0",
+            &format!("printf '%s\\n' '{}'", printed.join("' '")),
+        );
+        let placed = reports.iter().filter(|away| !**away).count();
+        assert_eq!(seeds, placed, "{reports:?}");
+        assert_eq!(scan_of(&gate, "deadnix"), (vec![], vec![]), "{reports:?}");
+        assert_eq!(scan_of(&gate, "statix").0, ["a.nix"], "{reports:?}");
+    }
 }
 
 #[test]
 fn a_semgrep_result_on_no_changed_file_vouches_for_none() {
     let repo = rust_repo();
     std::fs::create_dir_all(repo.path().join("semgrep")).unwrap();
-    let (tools, run_dir) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
-    tool(tools.path(), "cargo", "exit 0");
-    tool(
-        tools.path(),
-        "semgrep",
-        r#"printf '%s' '{"results":[{"path":"elsewhere/lib.rs","check_id":"r","start":{"line":1},"extra":{"severity":"WARNING","message":"m"}}],"errors":[]}'"#,
-    );
-    let (gate, _) = run(
-        repo.path(),
-        crate::git::Since::MergeBase("HEAD~1"),
-        &rust_track(&["src/lib.rs"]),
-        &setup(tools.path(), Duration::from_secs(30)),
-        run_dir.path(),
-    );
-    assert_eq!(scan_of(&gate, "semgrep"), (vec![], vec![]));
+    let result = |(i, away): (usize, &bool)| {
+        let path = if *away {
+            "elsewhere/lib.rs"
+        } else {
+            "src/lib.rs"
+        };
+        format!(
+            r#"{{"path":"{path}","check_id":"r{i}","start":{{"line":1}},"extra":{{"severity":"WARNING","message":"m"}}}}"#
+        )
+    };
+    for results in [&[true][..], &UNPLACED[0], &UNPLACED[1], &UNPLACED[2]] {
+        let printed: Vec<String> = results.iter().enumerate().map(result).collect();
+        let (tools, run_dir) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+        tool(tools.path(), "cargo", "exit 0");
+        let answer = format!(r#"{{"results":[{}],"errors":[]}}"#, printed.join(","));
+        tool(tools.path(), "semgrep", &format!("printf '%s' '{answer}'"));
+        let (gate, seeds) = run(
+            repo.path(),
+            crate::git::Since::MergeBase("HEAD~1"),
+            &rust_track(&["src/lib.rs"]),
+            &setup(tools.path(), Duration::from_secs(30)),
+            run_dir.path(),
+        );
+        let placed = results.iter().filter(|away| !**away).count();
+        assert_eq!(seeded(&seeds), vec!["src/lib.rs"; placed], "{results:?}");
+        assert_eq!(scan_of(&gate, "semgrep"), (vec![], vec![]), "{results:?}");
+    }
 }

@@ -55,20 +55,26 @@ pub(super) fn warning(manifest: &str, file: &str, message: &str) -> Value {
         "spans": [{"file_name": file, "line_start": 1, "is_primary": true}]}})
 }
 
+/// `w` at `line` instead.
+fn on_line(mut w: Value, line: u32) -> Value {
+    w["message"]["spans"][0]["line_start"] = json!(line);
+    w
+}
+
 /// The files the gate seeded and its Rust track's notes on unplaced warnings.
 pub(super) type Placed = (Vec<String>, Vec<String>);
 
 /// What the gate came to, over `changed` of the checkout at `top`, every clippy run, the pedantic
-/// one too, printing each of `warnings`, and any other cargo call running `other`; and those calls,
-/// one line each.
-pub(super) fn asked(
+/// one too, printing each of `messages`, and any other cargo call running `other`: its Rust track,
+/// what it placed, and those calls, one line each.
+fn track_of(
     top: &Path,
     changed: &[&str],
-    warnings: &[Value],
+    messages: &[Value],
     other: &str,
-) -> (Placed, Vec<String>) {
+) -> (super::Track, Placed, Vec<String>) {
     let tools = tempfile::tempdir().unwrap();
-    let out: Vec<String> = warnings.iter().map(|w| format!("{w}\n")).collect();
+    let out: Vec<String> = messages.iter().map(|m| format!("{m}\n")).collect();
     let printed = tools.path().join("printed");
     std::fs::write(&printed, out.concat()).unwrap();
     let calls = tools.path().join("calls");
@@ -88,19 +94,28 @@ pub(super) fn asked(
         run_dir.path(),
     );
     let track = gate.tracks.remove(0);
-    assert_eq!(track.status, Status::Pass, "{track:?}");
     let mut at: Vec<String> = seeds
         .iter()
         .map(|s| s["file"].as_str().unwrap().to_owned())
         .collect();
     at.sort();
     at.dedup();
-    let notes = track.notes.into_iter();
+    let notes = track.notes.iter().filter(|n| n.contains("warning(s)"));
+    let placed = (at, notes.cloned().collect());
     let calls = std::fs::read_to_string(calls).unwrap_or_default();
-    (
-        (at, notes.filter(|n| n.contains("warning(s)")).collect()),
-        calls.lines().map(str::to_owned).collect(),
-    )
+    (track, placed, calls.lines().map(str::to_owned).collect())
+}
+
+/// [`track_of`] a gate that passes, `warnings` all clippy prints: what it placed, and the calls.
+pub(super) fn asked(
+    top: &Path,
+    changed: &[&str],
+    warnings: &[Value],
+    other: &str,
+) -> (Placed, Vec<String>) {
+    let (track, placed, calls) = track_of(top, changed, warnings, other);
+    assert_eq!(track.status, Status::Pass, "{track:?}");
+    (placed, calls)
 }
 
 /// [`asked`] where one directory at most holds each name, so cargo is asked nothing more.
@@ -211,4 +226,53 @@ fn warnings_at_files_found_nowhere_are_counted_and_named_in_one_note() {
     };
     assert!(note.starts_with("clippy: 4 warning(s) "), "{note}");
     assert!(note.ends_with(": lib.rs, gone/b.rs, …"), "{note}");
+}
+
+/// The one note of a gate whose clippy prints `messages`, none of them at a changed file, and the
+/// status its track came to; `src/lib.rs` is changed.
+fn noted(messages: &[(&str, &str, u32)], error: Option<&str>) -> (Status, String) {
+    let changed = ["src/lib.rs"];
+    let (_dir, top) = checkout(&["Cargo.toml"], &changed);
+    let manifest = top.join("Cargo.toml").display().to_string();
+    let mut printed: Vec<Value> = messages
+        .iter()
+        .map(|(file, message, line)| on_line(warning(&manifest, file, message), *line))
+        .collect();
+    printed.extend(error.map(|code| {
+        let mut e = warning(&manifest, "src/lib.rs", "e");
+        e["message"]["level"] = json!("error");
+        e["message"]["code"]["code"] = json!(code);
+        e
+    }));
+    let (track, (seeded, notes), _) = track_of(&top, &changed, &printed, "exit 1");
+    assert!(seeded.is_empty(), "{seeded:?}");
+    let [note] = notes.as_slice() else {
+        panic!("one note, not {notes:?}");
+    };
+    (track.status, note.clone())
+}
+
+#[test]
+fn an_unplaced_warning_is_noted_on_a_track_that_does_not_pass_too() {
+    // A compile error, and a crate another rustc built, which leaves the build unknown.
+    for (code, status) in [("E0308", Status::Fail), ("E0514", Status::Unknown)] {
+        let (came, note) = noted(&[("gone/b.rs", "m", 1)], Some(code));
+        assert_eq!(came, status, "{code}");
+        assert!(note.starts_with("clippy: 1 warning(s) "), "{code}: {note}");
+        assert!(note.ends_with(": gone/b.rs"), "{code}: {note}");
+    }
+}
+
+#[test]
+fn one_unplaced_warning_on_two_lines_is_two_and_its_file_named_once() {
+    let twice = [("gone/b.rs", "m", 1), ("gone/b.rs", "m", 2)];
+    let (_, note) = noted(&twice, None);
+    assert!(note.starts_with("clippy: 2 warning(s) "), "{note}");
+    assert!(note.ends_with(": gone/b.rs"), "{note}");
+}
+
+#[test]
+fn two_unplaced_files_are_both_named_with_no_more_said() {
+    let (_, note) = noted(&[("gone/b.rs", "m", 1), ("gone/c.rs", "m", 1)], None);
+    assert!(note.ends_with(": gone/b.rs, gone/c.rs"), "{note}");
 }
