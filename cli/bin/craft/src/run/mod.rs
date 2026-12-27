@@ -68,6 +68,10 @@ mod watch;
 #[cfg(test)]
 #[path = "../../../../test-support/exe.rs"]
 pub(crate) mod exe;
+// A checkout cloned without symlinks.
+#[cfg(test)]
+#[path = "../../../../test-support/linkless.rs"]
+mod linkless;
 // A test's own processes, told apart from a pid reused by another.
 #[cfg(all(test, target_os = "linux"))]
 #[path = "../../../../test-support/ours.rs"]

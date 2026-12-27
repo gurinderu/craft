@@ -280,7 +280,23 @@ pub fn plugin_root_at(dir: &Path) -> Option<PathBuf> {
 /// the review's (realm @nick/craft, node #924) — is no installation, as good as none.
 #[must_use]
 pub fn holds_skills(root: &Path) -> bool {
-    plugin_path(root, REVIEW_RULES).is_file()
+    review_rules(root).is_some()
+}
+
+/// The file that marks `root` as the review's, when it is there.
+fn review_rules(root: &Path) -> Option<PathBuf> {
+    Some(plugin_path(root, REVIEW_RULES)).filter(|rules| rules.is_file())
+}
+
+/// The directory the plugin `root`'s skills are read from: the one its review rules are in, so what
+/// takes a root ([`holds_skills`]) and what reads it never name two — a clone made without symlinks
+/// has the delivery's `skills` link as a text file beside the checkout's real directory. A root
+/// without the rules: where `skills` is, as [`plugin_path`] finds it.
+#[must_use]
+pub fn skills_dir(root: &Path) -> PathBuf {
+    review_rules(root)
+        .and_then(|rules| rules.ancestors().nth(2).map(Path::to_path_buf))
+        .unwrap_or_else(|| plugin_path(root, "skills"))
 }
 
 /// Where `rel` (`skills/…`, `agents`, `integrations/shared/…`) really is for the plugin `root`: under `root` itself when

@@ -6,8 +6,12 @@ use std::path::{Path, PathBuf};
 
 use super::{block, mentioned, unresolved};
 use crate::profile::Profile;
-use crate::prompts::{PromptContext, holds_skills};
+use crate::prompts::{PromptContext, holds_skills, plugin_path, skills_dir};
 use crate::state::{Task, TaskKind};
+use linkless::linkless;
+
+#[path = "../../../../test-support/linkless.rs"]
+mod linkless;
 
 /// The checkout's Claude Code delivery, the plugin root a checkout run names.
 fn delivery() -> PathBuf {
@@ -549,4 +553,45 @@ fn resolve_known_filters_inlined_sql_and_runbook_and_never_filters_under_install
             .any(|s| s == "review-rules"),
         "installed_only named() must retain review-rules"
     );
+}
+
+/// The skills directory of a root taken as the review's is the one its rules are in, whatever else
+/// is named `skills` there.
+#[test]
+fn a_clone_without_symlinks_reads_its_skills_where_its_rules_are() {
+    let d = tempfile::tempdir().expect("tempdir");
+    let delivery = linkless(d.path(), true);
+    let skills = d.path().join("skills");
+    std::fs::create_dir(skills.join("half")).expect("a skill with no file");
+    for root in [delivery.as_path(), d.path()] {
+        assert!(holds_skills(root), "{}", root.display());
+        assert_eq!(skills_dir(root), skills, "{}", root.display());
+        let named = super::named(
+            &ctx(Some(root)),
+            "Load the half skill, not the owning skill.",
+        );
+        assert_eq!(named, ["half"], "{}", root.display());
+    }
+}
+
+/// Everywhere else the directory is the one [`plugin_path`] finds, spelled as it spells it.
+#[test]
+fn the_skills_directory_of_every_other_root_is_where_skills_is() {
+    let copy = plugin(&[]);
+    let developer = laid(&[("rust-unsafe/SKILL.md", "how to write it")]);
+    let (none, clone) = (laid(&[]), laid(&[]));
+    let text_alone = linkless(clone.path(), false);
+    let checkout = delivery().join("../..");
+    for root in [
+        copy.path(),
+        &delivery(),
+        &checkout,
+        developer.path(),
+        none.path(),
+        &text_alone,
+    ] {
+        let (got, want) = (skills_dir(root), plugin_path(root, "skills"));
+        assert_eq!(got.as_os_str(), want.as_os_str());
+    }
+    assert!(!holds_skills(&text_alone));
 }

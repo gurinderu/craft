@@ -7,7 +7,7 @@
 use std::collections::BTreeMap;
 use std::path::Path;
 
-use craft_review::prompts::plugin_path;
+use craft_review::prompts::skills_dir;
 use serde_json::Value;
 
 use super::opencode::OWN_AGENTS;
@@ -85,7 +85,7 @@ fn may_read(rules: &[Rule], path: &str) -> bool {
 
 /// A file under the skills of `root`, as a task's prompt names it.
 fn a_skill(root: &Path) -> String {
-    plugin_path(root, "skills")
+    skills_dir(root)
         .join("review-rules")
         .join("SKILL.md")
         .display()
@@ -109,7 +109,7 @@ pub(crate) fn readable(
     for id in &blind {
         log(&format!(
             "⚠️ OpenCode's `{id}` may not read craft's skills under {} (the plugin root this run uses): its tasks run on `review-task` with its prompt body",
-            plugin_path(root, "skills").display()
+            skills_dir(root).display()
         ));
     }
     agents.map(|list| list.into_iter().filter(|a| !blind.contains(&a)).collect())

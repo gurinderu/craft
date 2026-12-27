@@ -71,3 +71,20 @@ fn the_root_is_written_in_and_the_skills_are_named_as_files() {
     assert_eq!(headed("", "task"), "task");
     assert!(headed("body", "task").starts_with("body\n\n---\n\nThe task below is your whole task"));
 }
+
+/// In a clone without symlinks a skill is named where its file is, not under the text file that
+/// stands for the delivery's link.
+#[test]
+fn a_skill_of_a_clone_without_symlinks_is_named_where_it_is() {
+    let d = tempfile::tempdir().unwrap();
+    let root = super::super::linkless::linkless(d.path(), true);
+    let skills = d.path().join("skills").display().to_string();
+    assert_eq!(
+        spell_root(
+            "read ${CLAUDE_PLUGIN_ROOT}/skills/x, ${CLAUDE_PLUGIN_ROOT}",
+            &root
+        ),
+        format!("read {skills}/x, {}", root.display())
+    );
+    assert!(skill_line(&root).contains(&format!("{skills}/<name>/SKILL.md")));
+}

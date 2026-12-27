@@ -366,3 +366,24 @@ async fn a_codex_pi_or_delegated_run_never_asks_for_opencode_s_package() {
     }
     assert_eq!(asked.get(), 0);
 }
+
+/// In a clone without symlinks an own agent is judged by the skills' real directory: one allowed
+/// there keeps its tasks, one that is not is said to lack that directory.
+#[test]
+fn an_agent_is_judged_by_where_a_clone_without_symlinks_has_its_skills() {
+    let d = tempfile::tempdir().unwrap();
+    let root = super::super::linkless::linkless(d.path(), true);
+    let agents = vec!["rust-reviewer".to_owned()];
+    let reads = reads_of(&listed(d.path()));
+    let got = readable(Some(agents.clone()), &reads, &root, &|l| panic!("{l}"));
+    assert_eq!(got, Some(agents.clone()));
+    let heard = RefCell::new(String::new());
+    let elsewhere = reads_of(&listed(Path::new("/elsewhere")));
+    let got = readable(Some(agents), &elsewhere, &root, &|l| {
+        heard.borrow_mut().push_str(l);
+    });
+    assert_eq!(got, Some(Vec::new()));
+    let skills = d.path().join("skills").display().to_string();
+    let said = heard.borrow();
+    assert!(said.contains(&format!("skills under {skills} (")), "{said}");
+}

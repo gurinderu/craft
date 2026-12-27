@@ -93,6 +93,38 @@ fn a_root_holding_only_a_developers_skills_hands_out_no_agent_and_says_what_it_l
     );
 }
 
+/// A clone made without symlinks, its delivery's `skills` a text file, its real skills beside it:
+/// the audit runs over it, each task bound to the real files; without them, no agent is handed out.
+#[test]
+fn a_clone_without_symlinks_is_an_installation_only_with_its_real_skills() {
+    let (d, root) = installation();
+    let delivery = d.path().join("integrations/claude-code");
+    std::fs::create_dir_all(&delivery).unwrap();
+    std::fs::write(delivery.join("skills"), "../../skills").unwrap();
+    let start = || {
+        let s = scratch(&["tool.py"]);
+        let mut a = args(None);
+        a.craft_root = Some(delivery.display().to_string());
+        let step = open(&s, a, &Fake::default());
+        (s, step)
+    };
+    let (s, step) = start();
+    assert!(!ids(&step).is_empty(), "{step}");
+    let skills = Path::new(&root).canonicalize().unwrap().join("skills");
+    for t in crate::state::load(&s.run).unwrap().tasks {
+        assert!(t.marks.rubric_missing.is_empty(), "{:?}", t.marks);
+        assert!(!t.marks.rubric_files.is_empty(), "{}", t.id);
+        for f in &t.marks.rubric_files {
+            assert!(Path::new(f).starts_with(&skills), "{f}");
+        }
+    }
+    std::fs::remove_dir_all(d.path().join("skills")).unwrap();
+    let (_s, step) = start();
+    assert!(ids(&step).is_empty(), "{step}");
+    assert_eq!(step["verdict"], "INCOMPLETE", "{step}");
+    assert!(notes(&step).contains(UNKNOWN), "{step}");
+}
+
 #[test]
 fn an_unknown_root_hands_out_no_verifier_either() {
     let s = scratch(&["tool.py"]);

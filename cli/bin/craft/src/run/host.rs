@@ -166,7 +166,7 @@ impl Host {
         } else if let Some(explicit) = task.needs_skills {
             explicit
         } else {
-            let skills_dir = craft_review::prompts::plugin_path(root, "skills");
+            let skills_dir = craft_review::prompts::skills_dir(root);
             craft_review::prompts::skills::needs_external_skills(&prompt, Some(&skills_dir))
         };
         let (prompt, schema, agent) = match self.kind {
@@ -395,7 +395,7 @@ pub(super) fn agy(command: PathBuf, root: &Path) -> craft_agent::agy::Agy {
     craft_agent::agy::Agy {
         command,
         timeout: std::time::Duration::from_hours(2),
-        skills: craft_review::prompts::plugin_path(root, "skills"),
+        skills: craft_review::prompts::skills_dir(root),
     }
 }
 

@@ -1229,3 +1229,22 @@ fn host_request_with_nonce_populates_agy_extra_read_dirs_only_for_agy() {
         String::from_utf8_lossy(&output.stderr)
     );
 }
+
+/// In a clone without symlinks the skills' real directory is the one a prompt is searched for and
+/// agy is given to read.
+#[test]
+fn a_clone_without_symlinks_gives_its_real_skills_directory() {
+    let d = tempfile::tempdir().unwrap();
+    let root = crate::run::linkless::linkless(d.path(), true);
+    let skills = d.path().join("skills");
+    assert_eq!(agy("agy".into(), &root).skills, skills);
+    let prompt = format!(
+        "=== INLINED RUBRIC: review-rules ===\nrules\n=== END INLINED RUBRIC: review-rules ===\n\nSee `{}/x.md`",
+        skills.display()
+    );
+    let t = task(d.path(), &prompt);
+    let r = host(HostKind::Codex)
+        .request(&t, "", (&root, d.path()))
+        .unwrap();
+    assert!(r.needs_skills, "{}", r.prompt);
+}
