@@ -20,8 +20,8 @@ struct Real<'a> {
 impl Protocol for Real<'_> {
     type Life = crate::run::protocol::Review;
 
-    fn start(&self, cancel: &Cancel) -> Result<Value> {
-        self.inner.start(cancel)
+    fn start(&self, cancel: &Cancel, taken: &dyn Fn()) -> Result<Value> {
+        self.inner.start(cancel, taken)
     }
     fn submit(&self, _: &Path, said: &Said) -> Stepped<Value> {
         self.inner.submits.borrow_mut().push(said.clone());

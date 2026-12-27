@@ -15,8 +15,8 @@ struct Publishing {
 impl Protocol for Publishing {
     type Life = crate::run::protocol::Review;
 
-    fn start(&self, cancel: &Cancel) -> Result<Value> {
-        self.inner.start(cancel)
+    fn start(&self, cancel: &Cancel, taken: &dyn Fn()) -> Result<Value> {
+        self.inner.start(cancel, taken)
     }
     fn submit(&self, run: &Path, said: &Said) -> Stepped<Value> {
         self.inner.submit(run, said)

@@ -983,8 +983,8 @@ impl CarriedDegraded {
 impl Protocol for CarriedDegraded {
     type Life = crate::run::protocol::Review;
 
-    fn start(&self, cancel: &Cancel) -> Result<Value> {
-        self.inner.start(cancel)
+    fn start(&self, cancel: &Cancel, taken: &dyn Fn()) -> Result<Value> {
+        self.inner.start(cancel, taken)
     }
 
     fn submit(&self, run: &Path, said: &Said) -> Stepped<Value> {
@@ -1069,7 +1069,7 @@ async fn a_resumed_run_emits_carried_over_degraded_notes_once_without_duplicatin
             carried,
             on_pending,
         );
-        proto.start(&Cancel::default()).unwrap();
+        proto.start(&Cancel::default(), &|| {}).unwrap();
         if answered_before {
             std::fs::create_dir_all(run.join("answers")).unwrap();
             std::fs::write(run.join("answers/a.json"), r#"{"answer":"ok"}"#).unwrap();
@@ -1118,7 +1118,7 @@ async fn a_resumed_run_recovered_as_finished_emits_carried_over_degraded_notes_o
         })));
         let mut proto = CarriedDegraded::new(fake, vec![note.clone()], on_pending);
         proto.fail_on_submit = Some(fail_on_submit);
-        proto.start(&Cancel::default()).unwrap();
+        proto.start(&Cancel::default(), &|| {}).unwrap();
         let answer = bench.drive_from(&proto, Some(&run)).await;
         assert!(answer.finished, "{}", answer.text);
         assert_eq!(
@@ -1142,8 +1142,8 @@ struct FailingUnderLock(Fake);
 impl Protocol for FailingUnderLock {
     type Life = crate::run::protocol::Review;
 
-    fn start(&self, cancel: &Cancel) -> Result<Value> {
-        self.0.start(cancel)
+    fn start(&self, cancel: &Cancel, taken: &dyn Fn()) -> Result<Value> {
+        self.0.start(cancel, taken)
     }
 
     fn submit(&self, run: &Path, _said: &Said) -> Stepped<Value> {

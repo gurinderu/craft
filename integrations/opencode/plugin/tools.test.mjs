@@ -206,6 +206,23 @@ test('a run that finished before the stop reached it says so, its answer and tit
   assert.equal((await heardOf('triage-findings', { report: '/f.md' })).heard.at(-1), 'nothing')
 })
 
+test("whether a cut run's answer says how to go on is the binary's last event's to say, and taken so where that event was lost", async () => {
+  const last = { type: 'result', verdict: 'Warning (INCOMPLETE)', report: null, run: '/r/run-1', findings: 0, finished: false, exit_code: 143 }
+  /** @type {[string, object | undefined, string][]} */
+  const cases = [
+    ['it says so', { ...last, says_next: true }, 'cut'],
+    ['it names no way', { ...last, says_next: false }, 'ended'],
+    ['no last event', undefined, 'cut'],
+  ]
+  for (const [name, event, said] of cases) {
+    stoppable([phase('start'), NAMED], 'its answer', event)
+    assert.equal((await heardOf('review', {})).heard.at(-1), said, name)
+  }
+  // No answer at all is none, whatever the event says.
+  stoppable([phase('start'), NAMED], '', { ...last, says_next: true })
+  assert.equal((await heardOf('review', {})).heard.at(-1), 'nothing')
+})
+
 test('a stop during the profile check starts no review', async () => {
   const argv = fakeBinary()
   const stop = new AbortController()

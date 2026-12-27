@@ -25,8 +25,8 @@ struct Watched {
 impl Protocol for Watched {
     type Life = super::super::protocol::Review;
 
-    fn start(&self, cancel: &Cancel) -> Result<Value> {
-        self.inner.start(cancel)
+    fn start(&self, cancel: &Cancel, taken: &dyn Fn()) -> Result<Value> {
+        self.inner.start(cancel, taken)
     }
 
     fn submit(&self, run: &Path, said: &Said) -> Stepped<Value> {
@@ -68,7 +68,7 @@ async fn a_resume_s_submit_and_every_round_s_are_watched() {
         held: false,
     };
     // The run laid out as its start left it, then resumed.
-    f.inner.start(&Cancel::default()).unwrap();
+    f.inner.start(&Cancel::default(), &|| {}).unwrap();
     let answer = bench.drive_from(&f, Some(&bench.path("run"))).await;
     let submits = f.inner.submits.borrow();
     assert!(submits.first().is_some_and(|s| s.resume), "{}", answer.text);
@@ -84,7 +84,7 @@ async fn a_resume_that_finished_the_run_while_a_signal_came_is_answered_finished
         watched: Cell::new(0),
         held: true,
     };
-    f.inner.start(&Cancel::default()).unwrap();
+    f.inner.start(&Cancel::default(), &|| {}).unwrap();
     let answer = bench.drive_from(&f, Some(&bench.path("run"))).await;
     assert!(answer.finished, "{}", answer.text);
     assert!(!answer.text.contains("signal"), "{}", answer.text);

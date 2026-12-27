@@ -15,8 +15,8 @@ struct Absent<L> {
 impl<L: Lifecycle> Protocol for Absent<L> {
     type Life = L;
 
-    fn start(&self, cancel: &Cancel) -> Result<Value> {
-        self.inner.start(cancel)
+    fn start(&self, cancel: &Cancel, taken: &dyn Fn()) -> Result<Value> {
+        self.inner.start(cancel, taken)
     }
     fn submit(&self, run: &Path, said: &Said) -> Stepped<Value> {
         self.inner.submits.borrow_mut().push(said.clone());

@@ -135,3 +135,22 @@ async fn a_stop_ending_with_a_period_is_said_with_one() {
     );
     assert!(!a.text.contains(".."), "{}", a.text);
 }
+
+/// A signal while the audit started: its answer names the way to go on when the start's own error
+/// says how to start again, as a cut gate's does, and none when it ended on anything else.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_start_a_signal_met_names_a_way_to_go_on_only_when_its_own_error_does() {
+    let mut b = Bench::new(HostKind::Codex);
+    b.stop_after = Some((Duration::from_millis(50), 143));
+    let mut f = audit(&b);
+    f.inner.slow_start = Some(std::cell::Cell::new(false));
+    f.inner.start_fails = Some("writing the state: disk full");
+    let a = b.drive(&f).await;
+    assert!(!a.finished && !a.says_next, "{}", a.text);
+    assert!(
+        a.text
+            .contains("the start ended: writing the state: disk full."),
+        "{}",
+        a.text
+    );
+}

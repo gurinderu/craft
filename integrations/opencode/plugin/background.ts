@@ -104,7 +104,8 @@ function begin(l: Launch, run: Run, signal: AbortSignal) {
       started()
     },
     identified: (dir: string) => {
-      if (run.dir === dir) return
+      // A process that outlives its interrupted call may still name it: the run is over, its record dropped.
+      if (run.ended || run.dir === dir) return
       run.dir = dir
       run.named?.()
     },
@@ -123,27 +124,33 @@ function begin(l: Launch, run: Run, signal: AbortSignal) {
   return { end, underway }
 }
 
-/** What keeps the run's record as the run stands, one write after another: whether it was kept. A write that fails is logged. */
-function keeper(storage: V2Storage, run: Run, record: RunRecord, log: Pace['log']) {
-  let last = Promise.resolve(true)
-  return () => {
-    last = last.then(async () => {
-      if (run.dir !== undefined) record.dir = run.dir
-      try {
-        await saveRecord(storage, record)
-        return true
-      } catch (e) {
-        log(`craft: the record of ${run.id} could not be kept: ${messageOf(e)}`)
-        return false
-      }
-    })
-    return last
-  }
-}
-
 interface Kept {
   record: RunRecord
+  // Keeps the record as the run stands: whether it was kept.
   keep: () => Promise<boolean>
+  // Removes the record for good, after every write asked for before.
+  drop: () => Promise<void>
+}
+
+/** What keeps the run's record and drops it, one after another. A write that fails is logged. */
+function keeper(storage: V2Storage, run: Run, record: RunRecord, log: Pace['log']): Kept {
+  let last: Promise<unknown> = Promise.resolve()
+  const next = <T>(work: () => Promise<T>) => {
+    const done = last.then(work)
+    last = done
+    return done
+  }
+  const save = async () => {
+    if (run.dir !== undefined) record.dir = run.dir
+    try {
+      await saveRecord(storage, record)
+      return true
+    } catch (e) {
+      log(`craft: the record of ${run.id} could not be kept: ${messageOf(e)}`)
+      return false
+    }
+  }
+  return { record, keep: () => next(save), drop: () => next(() => discard(storage, run.id, log)) }
 }
 
 /** The run's record, stored before its call says it started: a server that dies right after leaves it to be reported. */
@@ -158,23 +165,23 @@ async function recorded(storage: V2Storage, run: Run, log: Pace['log']): Promise
     pid: process.pid,
     processStart: await startOf(process.pid),
   }
-  const keep = keeper(storage, run, record, log)
-  run.named = () => void keep()
-  await keep()
-  return { record, keep }
+  const kept = keeper(storage, run, record, log)
+  run.named = () => void kept.keep()
+  await kept.keep()
+  return kept
 }
 
 /**
  * The rest of a run whose call has returned: its end delivered, its record kept until then. A record that could be given no
  * text would have the next setup call the finished run lost: it is dropped, its text left in the log. It never rejects.
  */
-async function finish(ctx: V2Context, storage: V2Storage, run: Run, end: Promise<End>, { record, keep }: Kept, pace: Pace): Promise<void> {
+async function finish(ctx: V2Context, storage: V2Storage, run: Run, end: Promise<End>, { record, keep, drop }: Kept, pace: Pace): Promise<void> {
   const message = await endMessage(run, await end)
   Object.assign(record, message)
   const kept = await keep()
   if (!kept) pace.log(message.text)
   if ((await deliver(ctx, storage, record, message, pace)) || kept || (await keep())) return
-  await discard(storage, record.id, pace.log)
+  await drop()
 }
 
 /**
@@ -199,7 +206,7 @@ export async function launch(l: Launch): Promise<Answer> {
       return startedAnswer(run)
     }
     await end
-    await discard(storage, run.id, pace.log)
+    await kept.drop()
   }
   held.release()
   forget()

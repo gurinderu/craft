@@ -12,8 +12,8 @@ struct Triage(Fake);
 
 impl Protocol for Triage {
     type Life = crate::run::triage::Triage;
-    fn start(&self, cancel: &Cancel) -> Result<Value> {
-        self.0.start(cancel)
+    fn start(&self, cancel: &Cancel, taken: &dyn Fn()) -> Result<Value> {
+        self.0.start(cancel, taken)
     }
     fn submit(&self, run: &Path, said: &Said) -> Stepped<Value> {
         self.0.submit(run, said)

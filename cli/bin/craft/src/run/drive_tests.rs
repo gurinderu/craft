@@ -146,7 +146,7 @@ impl Fake {
 impl Protocol for Fake {
     type Life = super::protocol::Review;
 
-    fn start(&self, cancel: &Cancel) -> Result<Value> {
+    fn start(&self, cancel: &Cancel, _: &dyn Fn()) -> Result<Value> {
         if let Some(stopped) = &self.slow_start {
             let began = std::time::Instant::now();
             while !cancel.is_cancelled() && began.elapsed() < Duration::from_secs(30) {
@@ -467,16 +467,20 @@ impl Bench {
                 stop
             },
         };
-        drive(
-            &Driver {
-                proto: fake,
-                round,
-                again: &again,
-            },
-            resume,
-            comment,
-        )
-        .await
+        let driver = Driver {
+            proto: fake,
+            round,
+            again: &again,
+        };
+        let (answer, code) = drive(&driver, resume, comment).await;
+        // Whatever the ending, the answer says it names the way to go on exactly when it does.
+        assert_eq!(
+            answer.says_next,
+            !answer.finished && names_next(&answer.text),
+            "{}",
+            answer.text
+        );
+        (answer, code)
     }
 
     fn calls(&self) -> Vec<String> {
@@ -500,6 +504,17 @@ impl Bench {
         )
         .unwrap()
     }
+}
+
+/// Whether `text` names the way to go on with its run: the command on it, or a start afresh.
+fn names_next(text: &str) -> bool {
+    [
+        " run --backend codex --run '",
+        "Start a fresh review",
+        "Start a new audit",
+    ]
+    .iter()
+    .any(|way| text.contains(way))
 }
 
 /// How many tasks' processes wrote their `call-` file in `log`.
@@ -731,6 +746,11 @@ async fn a_run_cut_short_exits_non_zero_and_says_what_the_dead_agents_wrote() {
     fake.verdict = "Warning (INCOMPLETE)";
     let answer = bench.drive(&fake).await;
     assert!(!answer.finished);
+    assert!(
+        !answer.says_next,
+        "the binary ended it, no resume left: {}",
+        answer.text
+    );
     assert!(answer.text.contains("## What the agents said\n\nThe tasks that gave no answer last wrote:\n\n- 6 task(s): `boom`"), "{}", answer.text);
     let mut died: Vec<String> = fake.submits.borrow()[0].died.clone();
     died.sort();

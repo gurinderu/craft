@@ -44,14 +44,10 @@ pub(crate) trait Protocol {
     /// and is resumed ([`Review`] for the review).
     type Life: Lifecycle;
     /// Opens the run: its first step; a stop asked through `cancel` cuts its gate, sources and
-    /// consumers list short, each saying so.
-    fn start(&self, cancel: &Cancel) -> Result<Value>;
-    /// [`Protocol::start`], calling `taken` once the start can no longer be refused on what it was
-    /// asked and its long part begins — the gate, of a kind that has one; a kind whose start has no
-    /// long part says nothing, its run directory coming at once.
-    fn start_watched(&self, cancel: &Cancel, _taken: &dyn Fn()) -> Result<Value> {
-        self.start(cancel)
-    }
+    /// consumers list short, each saying so. `taken` is called once the start can no longer be
+    /// refused on what it was asked and its long part begins — the gate, of a kind that has one; a
+    /// kind whose start has no long part never calls it, its run directory coming at once.
+    fn start(&self, cancel: &Cancel, taken: &dyn Fn()) -> Result<Value>;
     /// Hands in the step's answers: the next step; a step that failed under the run's lock fails
     /// still holding it ([`super::lock::Failed`]), for its recovery to take over.
     fn submit(&self, run: &Path, said: &Said) -> Stepped<Value>;
@@ -162,11 +158,7 @@ pub(crate) struct InProcess<'a> {
 impl Protocol for InProcess<'_> {
     type Life = Review;
 
-    fn start(&self, cancel: &Cancel) -> Result<Value> {
-        self.start_watched(cancel, &|| {})
-    }
-
-    fn start_watched(&self, cancel: &Cancel, taken: &dyn Fn()) -> Result<Value> {
+    fn start(&self, cancel: &Cancel, taken: &dyn Fn()) -> Result<Value> {
         start_step(&self.start, cancel, taken)
     }
 

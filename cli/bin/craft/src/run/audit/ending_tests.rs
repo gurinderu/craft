@@ -17,8 +17,8 @@ pub(super) struct Audit {
 impl Protocol for Audit {
     type Life = crate::run::audit::Audit;
 
-    fn start(&self, cancel: &Cancel) -> Result<Value> {
-        self.inner.start(cancel)
+    fn start(&self, cancel: &Cancel, taken: &dyn Fn()) -> Result<Value> {
+        self.inner.start(cancel, taken)
     }
     fn submit(&self, _: &Path, said: &Said) -> Stepped<Value> {
         self.calls.borrow_mut().push(said.clone());

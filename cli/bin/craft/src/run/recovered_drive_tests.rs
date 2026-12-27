@@ -29,7 +29,7 @@ async fn a_lost_submit_of_a_run_finished_with_no_step_kept_is_unrecorded_and_fil
     fake.broken = true;
     fake.ended = Some(unrecorded("Block", "/r/report.md", ""));
     let answer = bench.drive(&fake).await;
-    assert!(!answer.finished, "{}", answer.text);
+    assert!(!answer.finished && !answer.says_next, "{}", answer.text);
     assert!(
         answer
             .text

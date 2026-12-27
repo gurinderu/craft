@@ -25,8 +25,8 @@ struct Real<'a, L> {
 impl<L: Lifecycle> Protocol for Real<'_, L> {
     type Life = L;
 
-    fn start(&self, cancel: &Cancel) -> Result<Value> {
-        self.inner.start(cancel)
+    fn start(&self, cancel: &Cancel, taken: &dyn Fn()) -> Result<Value> {
+        self.inner.start(cancel, taken)
     }
     fn submit(&self, _: &Path, said: &Said) -> Stepped<Value> {
         self.inner.submits.borrow_mut().push(said.clone());

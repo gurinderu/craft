@@ -492,7 +492,8 @@ async fn drive_review(
     ended(
         sink,
         &answer.text,
-        Event::result(answer.step.as_ref(), answer.run, (answer.finished, code)),
+        Event::result(answer.step.as_ref(), answer.run, (answer.finished, code))
+            .saying_next(answer.says_next),
         code,
     )
 }

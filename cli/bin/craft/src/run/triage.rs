@@ -44,7 +44,7 @@ struct InProcess {
 impl Protocol for InProcess {
     type Life = Triage;
 
-    fn start(&self, _cancel: &Cancel) -> Result<Value> {
+    fn start(&self, _cancel: &Cancel, _: &dyn Fn()) -> Result<Value> {
         let start = self
             .start
             .as_ref()
@@ -100,6 +100,7 @@ fn refused(sink: &Sink, why: &anyhow::Error) -> Result<ExitCode> {
             run: None,
             stopped: None,
             finished: false,
+            says_next: false,
             exit_code: 2,
         },
         2,
@@ -117,6 +118,7 @@ fn stopped_before_start(sink: &Sink, code: u8) -> Result<ExitCode> {
             run: None,
             stopped: None,
             finished: false,
+            says_next: false,
             exit_code: code,
         },
         code,
@@ -198,6 +200,7 @@ pub(crate) async fn run(args: RunArgs) -> Result<ExitCode> {
             run: answer.run,
             stopped: last.and_then(|s| s.get("stopped")).cloned(),
             finished: answer.finished,
+            says_next: answer.says_next,
             exit_code: code,
         },
         code,

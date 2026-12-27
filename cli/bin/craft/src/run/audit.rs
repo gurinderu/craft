@@ -47,6 +47,18 @@ struct InProcess {
     craft_root: PathBuf,
 }
 
+/// A start a stop cut short during its gate, its words saying how to start again.
+#[derive(Debug)]
+struct StartAgain(String);
+
+impl std::fmt::Display for StartAgain {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+impl std::error::Error for StartAgain {}
+
 impl InProcess {
     /// How to start again after a start a stop cut short during its gate, which left its run
     /// directory holding the cut run.
@@ -65,11 +77,7 @@ impl InProcess {
 impl Protocol for InProcess {
     type Life = Audit;
 
-    fn start(&self, cancel: &Cancel) -> Result<Value> {
-        self.start_watched(cancel, &|| {})
-    }
-
-    fn start_watched(&self, cancel: &Cancel, taken: &dyn Fn()) -> Result<Value> {
+    fn start(&self, cancel: &Cancel, taken: &dyn Fn()) -> Result<Value> {
         let mut start = self
             .start
             .clone()
@@ -88,7 +96,7 @@ impl Protocol for InProcess {
             if let craft_audit::AuditError::GateCut(dir) = &e {
                 let how = self.again(dir);
                 let sep = if how.starts_with(':') { "" } else { " " };
-                return anyhow::anyhow!("{e}{sep}{how}");
+                return StartAgain(format!("{e}{sep}{how}")).into();
             }
             e.into()
         })
@@ -137,7 +145,7 @@ impl Protocol for InProcess {
 }
 
 /// The last event: the finished step's verdict and report when it established them, `finished` with
-/// its work whole or not.
+/// its work whole or not; its answer names no way to go on unless told ([`Event::saying_next`]).
 fn result(step: Option<&Value>, run: Option<String>, (finished, exit_code): (bool, u8)) -> Event {
     let text = |key| {
         step.and_then(|s| s.get(key))
@@ -153,6 +161,7 @@ fn result(step: Option<&Value>, run: Option<String>, (finished, exit_code): (boo
         run,
         stopped: field("stopped"),
         finished,
+        says_next: false,
         exit_code,
     }
 }
@@ -240,7 +249,8 @@ pub(crate) async fn run(args: RunArgs) -> Result<ExitCode> {
     super::ended(
         &sink,
         &answer.text,
-        result(answer.step.as_ref(), answer.run, (answer.finished, code)),
+        result(answer.step.as_ref(), answer.run, (answer.finished, code))
+            .saying_next(answer.says_next),
         code,
     )
 }

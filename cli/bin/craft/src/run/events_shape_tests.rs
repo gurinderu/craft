@@ -130,9 +130,10 @@ fn ends() -> Vec<(Event, Value)> {
                 run: Some(s("/r")),
                 findings: 0,
                 finished: false,
+                says_next: true,
                 exit_code: 1,
             },
-            json!({"type": "result", "verdict": "INCOMPLETE", "report": "/r/report.md", "run": "/r", "findings": 0, "finished": false, "exit_code": 1}),
+            json!({"type": "result", "verdict": "INCOMPLETE", "report": "/r/report.md", "run": "/r", "findings": 0, "finished": false, "says_next": true, "exit_code": 1}),
         ),
         (
             Event::TriageResult {
@@ -141,9 +142,10 @@ fn ends() -> Vec<(Event, Value)> {
                 run: Some(s("/r")),
                 stopped: Some(json!({"cause": "limit", "text": "the limit"})),
                 finished: true,
+                says_next: false,
                 exit_code: 0,
             },
-            json!({"type": "triage_result", "plan_file": "/r/plan.json", "summary": "SUM", "run": "/r", "stopped": {"cause": "limit", "text": "the limit"}, "finished": true, "exit_code": 0}),
+            json!({"type": "triage_result", "plan_file": "/r/plan.json", "summary": "SUM", "run": "/r", "stopped": {"cause": "limit", "text": "the limit"}, "finished": true, "says_next": false, "exit_code": 0}),
         ),
         (
             Event::AuditResult {
@@ -154,9 +156,10 @@ fn ends() -> Vec<(Event, Value)> {
                 run: Some(s("/r")),
                 stopped: None,
                 finished: false,
+                says_next: true,
                 exit_code: 1,
             },
-            json!({"type": "audit_result", "verdict": "Approve", "report": "/r/report.md", "unread": {"count": 1, "file": "/r/unread.txt"}, "unjudged": 2, "run": "/r", "stopped": null, "finished": false, "exit_code": 1}),
+            json!({"type": "audit_result", "verdict": "Approve", "report": "/r/report.md", "unread": {"count": 1, "file": "/r/unread.txt"}, "unjudged": 2, "run": "/r", "stopped": null, "finished": false, "says_next": true, "exit_code": 1}),
         ),
     ]
 }
@@ -210,9 +213,10 @@ fn unset() -> Vec<(Event, Value)> {
                 run: None,
                 findings: 0,
                 finished: false,
+                says_next: false,
                 exit_code: 1,
             },
-            json!({"type": "result", "verdict": "INCOMPLETE", "report": null, "run": null, "findings": 0, "finished": false, "exit_code": 1}),
+            json!({"type": "result", "verdict": "INCOMPLETE", "report": null, "run": null, "findings": 0, "finished": false, "says_next": false, "exit_code": 1}),
         ),
         (
             Event::TriageResult {
@@ -221,9 +225,10 @@ fn unset() -> Vec<(Event, Value)> {
                 run: None,
                 stopped: None,
                 finished: false,
+                says_next: false,
                 exit_code: 1,
             },
-            json!({"type": "triage_result", "plan_file": null, "summary": null, "run": null, "stopped": null, "finished": false, "exit_code": 1}),
+            json!({"type": "triage_result", "plan_file": null, "summary": null, "run": null, "stopped": null, "finished": false, "says_next": false, "exit_code": 1}),
         ),
         (
             Event::AuditResult {
@@ -234,9 +239,10 @@ fn unset() -> Vec<(Event, Value)> {
                 run: None,
                 stopped: None,
                 finished: false,
+                says_next: false,
                 exit_code: 1,
             },
-            json!({"type": "audit_result", "verdict": null, "report": null, "unread": null, "unjudged": null, "run": null, "stopped": null, "finished": false, "exit_code": 1}),
+            json!({"type": "audit_result", "verdict": null, "report": null, "unread": null, "unjudged": null, "run": null, "stopped": null, "finished": false, "says_next": false, "exit_code": 1}),
         ),
     ]
 }
@@ -309,10 +315,24 @@ fn the_result_reads_the_finished_step_or_says_incomplete() {
         json!({"verdict": "Approve", "report": "/r/report.md", "run": "/r", "findings": [{}, {}]});
     round_trip(
         &Event::result(Some(&step), None, (true, 0)),
-        &json!({"type": "result", "verdict": "Approve", "report": "/r/report.md", "run": "/r", "findings": 2, "finished": true, "exit_code": 0}),
+        &json!({"type": "result", "verdict": "Approve", "report": "/r/report.md", "run": "/r", "findings": 2, "finished": true, "says_next": false, "exit_code": 0}),
     );
     round_trip(
         &Event::result(None, Some("/q".into()), (false, 1)),
-        &json!({"type": "result", "verdict": "INCOMPLETE", "report": null, "run": "/q", "findings": 0, "finished": false, "exit_code": 1}),
+        &json!({"type": "result", "verdict": "INCOMPLETE", "report": null, "run": "/q", "findings": 0, "finished": false, "says_next": false, "exit_code": 1}),
     );
+}
+
+#[test]
+fn each_last_event_says_whether_its_answer_names_the_way_to_go_on() {
+    for (event, mut wire) in unset()
+        .into_iter()
+        .filter(|(_, w)| w.get("says_next").is_some())
+    {
+        round_trip(&event.clone().saying_next(false), &wire);
+        wire["says_next"] = json!(true);
+        round_trip(&event.saying_next(true), &wire);
+    }
+    let log = Event::Log { line: "l".into() };
+    assert_eq!(log.clone().saying_next(true), log);
 }

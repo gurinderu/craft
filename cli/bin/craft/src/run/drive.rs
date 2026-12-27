@@ -189,7 +189,7 @@ async fn run_steps<P: Protocol>(
     };
     let step = match (first, signalled) {
         (Ok(s), _) => s,
-        (Err(Failed { error: e, .. }), Some(code)) => return ending(code, Some(format!("{e:#}"))),
+        (Err(Failed { error: e, .. }), Some(code)) => return ending(code, Some(e)),
         (Err(Failed { error: e, held }), None) => {
             // A resume whose response was lost is recovered as any lost step is, whatever the
             // kind, unless another process's lock kept it from running at all.
@@ -377,7 +377,7 @@ fn start<P: Protocol>(d: &Driver<'_, P>) -> anyhow::Result<Value> {
             name: PREPARE.into(),
         });
     };
-    stoppable(d, |cancel| d.proto.start_watched(cancel, &taken))
+    stoppable(d, |cancel| d.proto.start(cancel, &taken))
 }
 
 /// `work` run on this thread, a stopping signal meanwhile handed on to it through the cancel it is

@@ -135,6 +135,8 @@ export interface V2RpcRegistration extends V2Registration {
 }
 
 export interface V2Storage {
+  // Undefined when nothing is kept under the key (read from the 2.5.1, 2.6.3 and 2.6.6 binaries).
+  get(key: string): Promise<unknown>
   set(key: string, value: unknown): Promise<unknown>
   remove(key: string): Promise<unknown>
   scan(input: { prefix: string; after?: string; limit?: number }): Promise<{ entries: { key: string; value: unknown }[]; next?: string }>
