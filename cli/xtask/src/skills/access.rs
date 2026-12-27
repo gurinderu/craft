@@ -9,10 +9,9 @@ use std::path::Path;
 use regex::Regex;
 
 use crate::js;
+use crate::plugins::PLUGINS;
 
 const ROOT_VAR: &str = "${CLAUDE_PLUGIN_ROOT}/";
-/// The plugins whose prefix names a skill: today's `craft`, and the two it splits into (realm @nick/craft, node #924).
-const PLUGINS: [&str; 3] = ["craft", "craft-review", "craft-developer"];
 
 pub struct Access {
     skill_tool: Regex,

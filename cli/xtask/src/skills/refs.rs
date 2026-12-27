@@ -1,18 +1,33 @@
-//! The references a body carries: `craft:<slug>` cross-references, `<plugin>:<slug>` references to a plugin craft
-//! must stay decoupled from, a manifest's dependencies on one, and relative Markdown links.
+//! The references a body carries: cross-references under one of craft's prefixes (`craft:<slug>`),
+//! `<plugin>:<slug>` references to a plugin craft must stay decoupled from, a manifest's dependencies on one, and relative Markdown links.
 
 use std::collections::BTreeSet;
+use std::fmt;
 
 use regex::Regex;
 use serde_json::Value;
 
 use crate::js;
+use crate::plugins;
 
 /// Plugins craft must stay decoupled from: craft declares no plugin dependencies and names no other plugin's skills.
 pub const FOREIGN: [&str; 1] = ["superpowers"];
 
+/// One reference to a skill, an agent or a workflow of craft's, as written: `<plugin>:<slug>`.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+pub struct Ref {
+    pub plugin: String,
+    pub slug: String,
+}
+
+impl fmt::Display for Ref {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{}:{}", self.plugin, self.slug)
+    }
+}
+
 pub struct Refs {
-    craft: Regex,
+    own: Regex,
     plugin: Regex,
     link: Regex,
     scheme: Regex,
@@ -21,7 +36,13 @@ pub struct Refs {
 impl Refs {
     pub fn new() -> Result<Self, regex::Error> {
         Ok(Self {
-            craft: Regex::new(r"craft:([a-z][a-z0-9-]*)")?,
+            // Before the prefix no character of a name, so `my-craft:` stays another plugin's — but a line-break
+            // escape in an engine's source (`\ncraft:x`) is not the name's, nor are the underscores of emphasis
+            // (`_craft:x_`) with no name before them.
+            own: Regex::new(&format!(
+                r"(?:^|[^A-Za-z0-9_-]|\\[nrt])_*({}):([a-z][a-z0-9-]*)",
+                plugins::alternatives()
+            ))?,
             // JavaScript's `\b` is ASCII.
             plugin: Regex::new(r"(?-u:\b)([a-z][a-z0-9-]*):([a-z][a-z0-9-]*)")?,
             link: Regex::new(r"\]\(([^)]+?)\)")?,
@@ -29,11 +50,14 @@ impl Refs {
         })
     }
 
-    /// Every `craft:<slug>` in `text`, the slugs.
-    pub fn craft(&self, text: &str) -> BTreeSet<String> {
-        self.craft
+    /// Every reference in `text` under one of craft's own prefixes, each once.
+    pub fn own(&self, text: &str) -> BTreeSet<Ref> {
+        self.own
             .captures_iter(text)
-            .filter_map(|m| m.get(1).map(|s| s.as_str().to_owned()))
+            .map(|m| Ref {
+                plugin: m[1].to_owned(),
+                slug: m[2].to_owned(),
+            })
             .collect()
     }
 
@@ -68,11 +92,6 @@ impl Refs {
             .collect();
         found.into_iter().collect()
     }
-}
-
-/// Which of `refs` are not in `known`, sorted.
-pub fn unresolved(refs: &BTreeSet<String>, known: &BTreeSet<String>) -> Vec<String> {
-    refs.difference(known).cloned().collect()
 }
 
 /// A dependency's text as JavaScript's `String(d)` gives it, for the values a manifest holds.

@@ -25,6 +25,7 @@ mod justfile;
 mod keys;
 mod materialize;
 mod mutation_floor;
+mod plugins;
 #[cfg(test)]
 mod repo_justfile;
 #[cfg(test)]

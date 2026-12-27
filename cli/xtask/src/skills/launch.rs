@@ -1,12 +1,14 @@
 //! The prose half of the launch-name check (realm @nick/craft, node #83): a skill or agent body that tells the model to
 //! launch one of this plugin's workflows or agents must name it as the harness registers it, under the plugin prefix.
-//! The engine half is `crate::workflows::launch`, run by check-workflows.
+//! Any of the plugins' prefixes counts (`crate::plugins`): which of them carries the id is the references' check
+//! (`super::carriers`), which reads the same bodies. The engine half is `crate::workflows::launch`, run by check-workflows.
 
 use std::collections::BTreeSet;
 
 use regex::Regex;
 
 use crate::js;
+use crate::plugins::PLUGINS;
 
 /// What a launch may name: the plugin's name and the ids it ships.
 pub struct Known {
@@ -36,7 +38,7 @@ pub fn prose_pattern() -> Result<Regex, regex::Error> {
 }
 
 /// Every place `text` names one of `known`'s workflows or agents as the thing to launch: a code-spanned id followed
-/// by "workflow" or "agent". Unprefixed, it is a problem; another plugin's prefix is not this plugin's id at all.
+/// by "workflow" or "agent". Unprefixed, it is a problem; another plugin's prefix is not craft's id at all.
 pub fn prose_sites(pattern: &Regex, text: &str, known: &Known) -> Vec<Site> {
     let mut sites = Vec::new();
     for m in pattern.captures_iter(text) {
@@ -45,7 +47,7 @@ pub fn prose_sites(pattern: &Regex, text: &str, known: &Known) -> Vec<Site> {
         };
         let prefix = m.get(1).map(|p| p.as_str());
         let (name, kind) = (name.as_str(), word.as_str());
-        if prefix.is_some_and(|p| p != known.plugin) {
+        if prefix.is_some_and(|p| !PLUGINS.contains(&p)) {
             continue;
         }
         let ids = if kind == "workflow" {

@@ -1,9 +1,10 @@
 use std::path::Path;
 
 use super::super::refs::Refs;
+use super::files::{absent_bare_files, absent_files};
 use super::named::{
-    absent_files, bare_slugs, host_wrappers, linked_skills, named_in_agent, named_in_host_skill,
-    named_in_js, named_in_string, paths_in, should_scan_skill, unescape_js_delims,
+    bare_slugs, host_wrappers, linked_skills, named_in_agent, named_in_host_skill, named_in_js,
+    named_in_string, paths_in, should_scan_skill, unescape_js_delims,
 };
 use super::{Marks, Named, mark_problems, named_problems, read_marks};
 use crate::scratch::put;
@@ -190,6 +191,113 @@ fn a_rubric_file_of_a_skill_named_by_its_path_must_be_there() {
             "{gone}"
         );
     }
+}
+
+/// What [`absent_bare_files`] says of `body` in a checkout of three skills, where `fp-rules.md` is `review-rules`'s
+/// alone.
+fn bare(body: &str) -> Vec<String> {
+    let root = tempfile::tempdir().unwrap();
+    for held in [
+        "skills/rust-review/rules.md",
+        "skills/review-rules/rules.md",
+        "skills/review-rules/fp-rules.md",
+        "skills/memory/backends.md",
+    ] {
+        put(root.path(), held, "rubric");
+    }
+    let all = skills(&["memory", "review-rules", "rust-review"]);
+    absent_bare_files(body, &all, root.path())
+}
+
+fn gone_from(skill: &str, file: &str) -> String {
+    format!(
+        "names the file `{file}` of the `{skill}` skill, which skills/{skill}/{file} does not hold"
+    )
+}
+
+#[test]
+fn a_bare_file_is_held_to_the_nearest_skill_named_before_it_in_its_paragraph() {
+    for held in [
+        "Read `${R}/skills/rust-review/SKILL.md`\nand the files beside it (`rules.md`).",
+        "The `rust-review` skill, then the review-rules skill's `rules.md` and `fp-rules.md`.",
+        "The `rust-review` skill, then `memory/SKILL.md` and `backends.md`.",
+        "The `rust-review` skill, then `memory/backends.md`, again `backends.md`.",
+    ] {
+        assert_eq!(bare(held), Vec::<String>::new(), "{held}");
+    }
+    for gone in [
+        "Read `${R}/skills/rust-review/SKILL.md`\nand the files beside it (`rules.md`, `fp-rules.md`).\n\nThe root holds `<root>/skills/review-rules`.",
+        "The `review-rules` skill, then the `rust-review` skill's `fp-rules.md`, not the `review-rules` skill.",
+    ] {
+        assert_eq!(
+            bare(gone),
+            [gone_from("rust-review", "fp-rules.md")],
+            "{gone}"
+        );
+    }
+}
+
+#[test]
+fn a_bare_file_is_held_to_the_skill_named_for_it_right_after_it() {
+    let before = "By the `rust-review` skill. ";
+    for held in [
+        "`fp-rules.md` in the `review-rules` skill's directory",
+        "`fp-rules.md` beside `SKILL.md` in the\n`review-rules` skill's directory",
+        "`fp-rules.md` and `rules.md` of the review-rules skill",
+        "(`fp-rules.md`) in the `craft-review:review-rules` skill",
+        // No skill's name: the nearest one before stands.
+        "`rules.md` in the same skill",
+    ] {
+        let body = format!("{before}{held}");
+        assert_eq!(bare(&body), Vec::<String>::new(), "{body}");
+    }
+    let before = "By the `review-rules` skill. ";
+    for (gone, skill) in [
+        (
+            "`fp-rules.md` in the `rust-review` skill's directory",
+            "rust-review",
+        ),
+        (
+            "`fp-rules.md` beside `SKILL.md` in the `rust-review` skill's directory",
+            "rust-review",
+        ),
+        (
+            "`fp-rules.md`, `rules.md` in the Rust-Review skill",
+            "rust-review",
+        ),
+        (
+            "`fp-rules.md` in the `rust-reviw` skill's directory",
+            "rust-reviw",
+        ),
+    ] {
+        let body = format!("{before}{gone}");
+        assert_eq!(bare(&body), [gone_from(skill, "fp-rules.md")], "{body}");
+    }
+}
+
+#[test]
+fn a_bare_file_with_no_skill_named_beside_it_is_the_body_s_one_skill_s_or_is_asked_for_by_path() {
+    assert_eq!(
+        bare("The `review-rules` skill.\n\nRead `fp-rules.md`."),
+        Vec::<String>::new()
+    );
+    assert_eq!(
+        bare("The `rust-review` skill.\n\nRead `fp-rules.md`."),
+        [gone_from("rust-review", "fp-rules.md")]
+    );
+    let ask = |file: &str| {
+        format!(
+            "names the file `{file}` and not which skill's it is — name it by its path (`<skill>/{file}`)"
+        )
+    };
+    // Both skills hold the one, one of them the other: which is meant is told by neither.
+    assert_eq!(
+        bare(
+            "The `rust-review` skill and the `review-rules` skill.\n\nRead `rules.md` and `fp-rules.md`."
+        ),
+        [ask("fp-rules.md"), ask("rules.md")]
+    );
+    assert_eq!(bare("Read `rules.md`."), [ask("rules.md")]);
 }
 
 #[test]

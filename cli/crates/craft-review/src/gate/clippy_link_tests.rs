@@ -74,8 +74,11 @@ fn a_parent_directory_after_a_symlink_is_the_one_the_file_system_takes() {
     for (changed, unchanged, placed) in [(theirs, own, at(theirs)), (own, theirs, NOWHERE)] {
         let there = [ROOT, "deep/real/z.rs", "link -> deep/real", unchanged];
         let (_dir, top) = checkout(&there, &[changed]);
-        let got = one(&top, &[changed], (ROOT, "link/../x.rs"));
-        assert_eq!(got, placed, "{changed} changed");
+        let absolute = top.join("link/../x.rs").display().to_string();
+        for file in ["link/../x.rs", &absolute] {
+            let got = one(&top, &[changed], (ROOT, file));
+            assert_eq!(got, placed, "{changed} changed, {file}");
+        }
     }
 }
 

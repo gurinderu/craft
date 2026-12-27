@@ -150,9 +150,10 @@ fn opencode(dir: &Path, pkg: &Path) -> PathBuf {
     path
 }
 
-/// The host and root `review run --backend opencode` takes in the repository `repo` with
-/// `--craft-root root`, or with none, no root above the executable, OpenCode's cached package found
-/// by `package` and Claude Code's copy at `installed`.
+/// The host and root `review run --backend opencode` takes in the repository `repo` with the root
+/// `root` given, or with none, no root above the executable, OpenCode's cached package found by
+/// `package` and Claude Code's copy at `installed`. The root is handed over as it is, never through
+/// the arguments, which take the caller's `CRAFT_ROOT` where no `--craft-root` is.
 async fn ready_with(
     oc: &Path,
     root: Option<&Path>,
@@ -160,16 +161,13 @@ async fn ready_with(
     (package, installed): (&super::super::args::FindPackage<'_>, Option<&Path>),
 ) -> (super::super::host::Host, PathBuf) {
     use clap::Parser;
-    let mut argv = vec![
+    let argv = [
         "craft",
         "--backend",
         "opencode",
         "--host-bin",
         oc.to_str().unwrap(),
     ];
-    if let Some(r) = root {
-        argv.extend(["--craft-root", r.to_str().unwrap()]);
-    }
     let cli = Cli::try_parse_from(argv).unwrap();
     let nowhere = || None;
     let installed = || installed.map(Path::to_path_buf);
@@ -181,7 +179,7 @@ async fn ready_with(
     let (_tx, stop) = tokio::sync::watch::channel(None);
     let (_, host, root) = super::super::ready_among(
         &cli.run.host,
-        (cli.run.start.craft_root.as_deref(), None),
+        (root, None),
         repo,
         &Sink::new(false),
         (&super::super::models::TIERS, &stop),

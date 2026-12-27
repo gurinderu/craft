@@ -1189,6 +1189,26 @@ fn deterministic_tool_clearing_respects_all_guards_and_tracked_findings() {
     clear_unverified(&mut first, &profiles, &Tracked::default());
     assert_eq!(first.chain.priors[0].fate, Fate::Unverified);
 
+    // Judged, carried or already settled, so not unverified -> untouched.
+    for fate in [
+        Fate::Pending,
+        Fate::StillOpen,
+        Fate::Regressed,
+        Fate::Resolved,
+        Fate::Carried,
+        Fate::Deferred,
+        Fate::Covered,
+        Fate::Reverify,
+    ] {
+        let mut settled = semgrep_p();
+        settled.fate = fate;
+        let mut run = run_with(vec![settled], vec![]);
+        run.context.re_review = ReScope::Fixes;
+        run.gate = clean_scan();
+        clear_unverified(&mut run, &profiles, &Tracked::default());
+        assert_eq!(run.chain.priors[0].fate, fate);
+    }
+
     // Author set aside -> untouched.
     let mut aside = semgrep_p();
     aside.row.disposition = "rejected".into();
@@ -1725,7 +1745,9 @@ fn a_diagnostic_of_a_run_that_did_not_vouch_for_the_file_keeps_the_row() {
 }
 
 /// An older binary absorbs a site through `absorb_into` alone and leaves the mark as it was: the
-/// mark covers the sites it was set over and no more, named or only counted.
+/// mark covers the sites it was set over and no more, named or only counted. The known limit: a
+/// finding of exactly the file, line and title of a site already named adds no site, so the mark
+/// still covers them all and the row retires with its own diagnostic, the other one still live.
 #[test]
 fn a_mark_left_over_a_site_it_does_not_cover_keeps_the_row() {
     use super::super::clear::OWN_REPEATS;
@@ -1748,6 +1770,12 @@ fn a_mark_left_over_a_site_it_does_not_cover_keeps_the_row() {
         assert_eq!(fate(&|_| ()), Fate::Cleared, "{repeats}");
         let absorbed = fate(&|row| row.why = crate::absorbed::absorb_into(&row.why, &foreign));
         assert_eq!(absorbed, Fate::Unverified, "{repeats}");
+        // The known limit, as it is: another tool's finding that reads as the first site does.
+        let mut alike = foreign.clone();
+        alike["line"] = json!(30);
+        alike["title"] = own["title"].clone();
+        let hidden = fate(&|row| row.why = crate::absorbed::absorb_into(&row.why, &alike));
+        assert_eq!(hidden, Fate::Cleared, "{repeats}: the known limit");
         // A mark of any other shape is none.
         let bare = fate(&|row| {
             row.kept.insert(OWN_REPEATS.into(), json!(true));

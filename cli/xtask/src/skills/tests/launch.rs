@@ -78,14 +78,15 @@ fn each_prose_launch_name_unprefixed_alone_is_red_at_its_own_line() {
 }
 
 #[test]
-fn only_this_plugin_s_ids_followed_by_workflow_or_agent_count_and_another_plugin_s_prefix_is_not_ours()
- {
+fn only_craft_s_ids_followed_by_workflow_or_agent_count_and_another_plugin_s_prefix_is_not_ours() {
     let (re, known) = (prose_pattern().unwrap(), known());
     let lines = [
         "run the `review` workflow",
         "the `rust-miri` agent",
         "the `craft:review` workflow",
         "the `other:review` workflow",
+        "the `craft-review:review` workflow",
+        "the `craft-developer:review` workflow",
         "the `review` lens",
         "the `rust-testing` workflow",
         "`triage-findings`) workflows",
@@ -101,7 +102,13 @@ fn only_this_plugin_s_ids_followed_by_workflow_or_agent_count_and_another_plugin
                 .count()
         })
         .collect();
-    assert_eq!(red, [1, 1, 0, 0, 0, 0, 1, 1, 0]);
+    assert_eq!(red, [1, 1, 0, 0, 0, 0, 0, 0, 1, 1, 0]);
+    // Read as launch names, not passed over: which plugin carries the id is the references' check.
+    let sites: Vec<usize> = lines
+        .iter()
+        .map(|l| prose_sites(&re, l, &known).len())
+        .collect();
+    assert_eq!(sites, [1, 1, 1, 0, 1, 1, 0, 0, 1, 1, 0]);
 }
 
 #[test]

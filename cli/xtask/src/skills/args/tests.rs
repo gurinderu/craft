@@ -1,7 +1,7 @@
 use super::Args;
 
 fn problems(text: &str) -> Vec<String> {
-    Args::new().unwrap().problems(text)
+    Args::new().unwrap().read(text).problems
 }
 
 /// The keys each problem names, with its line.
@@ -165,4 +165,31 @@ fn a_bare_name_opens_with_a_letter_or_an_underscore() {
     );
     // A span opening with a digit or a sign is no bare name: not read.
     assert!(problems("The `craft:review` workflow: add `1x`, `-x` or `+x`.").is_empty());
+}
+
+#[test]
+fn a_launch_under_any_of_craft_s_prefixes_is_held_and_another_plugin_s_is_not() {
+    for prefix in ["craft", "craft-review", "craft-developer"] {
+        let name = format!("{prefix}:review");
+        for text in [
+            format!("Run the `{name}` workflow with `{{ base: x, intent: y }}`."),
+            format!("Run the `{name}` workflow; add `repo` and `intent`."),
+            format!("Continue with `{name} run=<dir> intent=x`."),
+            format!(
+                "The `{name}` workflow:\n\n| Argument | What it does |\n|---|---|\n| `intent` | x |\n"
+            ),
+        ] {
+            let said = problems(&text);
+            assert_eq!(said.len(), 1, "{text}: {said:?}");
+            assert!(
+                said[0].contains(&format!("the `{name}` workflow takes")),
+                "{said:?}"
+            );
+        }
+        // Another of craft's names ends the attribution, whatever its prefix.
+        let other =
+            format!("The `craft:review` workflow; the `{prefix}:memory` skill: `intent=x`.");
+        assert!(problems(&other).is_empty(), "{other}");
+    }
+    assert!(problems("Run the `other:review` workflow with `intent=x`.").is_empty());
 }
