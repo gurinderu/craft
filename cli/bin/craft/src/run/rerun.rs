@@ -31,14 +31,18 @@ pub(super) fn review_repo(run: Option<&Path>) -> Option<PathBuf> {
 
 /// What a resume notes in its run when it runs its tasks in another plugin root than the one its
 /// start `saved`: which, and why — one `given` (`--craft-root`, `CRAFT_ROOT`), or the saved one no
-/// longer a plugin root; `None` when it runs in the saved one, or the run saved none.
+/// longer a plugin root, or one without the review's skills; `None` when it runs in the saved one,
+/// or the run saved none.
 pub(super) fn root_note(root: &Path, saved: Option<&Path>, given: bool) -> Option<String> {
     let saved = saved?;
-    if plugin_root_at(saved).as_deref() == Some(root) {
+    let held = plugin_root_at(saved);
+    if held.as_deref() == Some(root) {
         return None;
     }
     let why = if given {
         "another was named (--craft-root or CRAFT_ROOT)"
+    } else if held.is_some() {
+        "it holds none of the review's skills"
     } else {
         "it is no longer a craft plugin root"
     };

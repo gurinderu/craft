@@ -108,3 +108,36 @@ fn its_resume_line_copied_as_it_is_goes_on_with_the_run() {
         "the resume runs the start's model: {last}"
     );
 }
+
+/// An audit whose saved root became the developer plugin goes on, with no flag, in the installed
+/// copy that holds the review, to a verdict, and says it moved; with no such copy it is refused,
+/// no agent asked.
+#[test]
+fn a_resume_leaves_a_saved_root_without_the_review_for_the_installed_copy() {
+    let b = Bench::new();
+    let exe = crate::fetched::fetched(&b.path(""));
+    let root = checkout_plugin();
+    let root = root.to_str().unwrap();
+    b.expect(&start(&b, &exe, "unjudged", &["--craft-root", root]), 1);
+    let saved = crate::moved::developer(&b.path("developer"));
+    let file = b.path("run/state.json");
+    let mut state = read(&file);
+    state["args"]["craftRoot"] = saved.to_str().unwrap().into();
+    std::fs::write(&file, state.to_string()).unwrap();
+    let asked = b.calls().len();
+    let resume = || {
+        let mut c = b.command_at(&exe, "codex", "medium");
+        c.arg("--run").arg(b.path("run")).output().unwrap()
+    };
+    let out = resume();
+    b.expect(&out, 2);
+    assert!(stdout(&out).contains("no craft plugin root is known"));
+    assert_eq!(b.calls().len(), asked);
+    let copy = crate::moved::installed(&b.path("home"));
+    b.expect(&resume(), 0);
+    let state = read(&file);
+    assert_eq!(state["args"]["craftRoot"], copy.to_str().unwrap());
+    let notes = state["notes"].as_array().unwrap();
+    let moved = crate::moved::note(&copy, &saved);
+    assert!(notes.contains(&moved.into()), "{notes:?}");
+}

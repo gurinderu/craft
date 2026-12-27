@@ -145,6 +145,12 @@ fn a_resume_in_another_root_than_its_saved_one_notes_it() {
         saved.display()
     );
     assert_eq!(root_note(&other, Some(&saved), true), Some(named));
+    let lacking = format!(
+        "this resume ran its tasks in the craft plugin root {}, not {} its start saved: it holds none of the review's skills",
+        other.display(),
+        saved.display()
+    );
+    assert_eq!(root_note(&other, Some(&saved), false), Some(lacking));
     std::fs::remove_dir_all(&saved).unwrap();
     let gone = format!(
         "this resume ran its tasks in the craft plugin root {}, not {} its start saved: it is no longer a craft plugin root",

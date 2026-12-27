@@ -115,17 +115,25 @@ fn all_lenses_is_a_start_flag_the_hosts_run_takes() {
     assert!(!plain.run.start.all_lenses);
 }
 
+/// The file that marks a plugin as the review's.
+const RULES: &str = "skills/review-rules/SKILL.md";
+
+/// A plugin root at `p`, the files `held` beside its manifest.
+fn plugin_at(p: &Path, held: &[&str]) -> PathBuf {
+    for file in [".claude-plugin/plugin.json"].iter().chain(held) {
+        let at = p.join(file);
+        std::fs::create_dir_all(at.parent().unwrap()).unwrap();
+        std::fs::write(at, "{}").unwrap();
+    }
+    p.to_owned()
+}
+
 /// The root given wins; absent, a resume takes the one its run saved, when it is still a plugin
 /// root (realm @nick/craft, node #855).
 #[test]
 fn a_resume_runs_in_the_root_its_run_saved_unless_given_another() {
     let d = tempfile::tempdir().unwrap();
-    let plugin = |name: &str| {
-        let p = d.path().join(name);
-        std::fs::create_dir_all(p.join(".claude-plugin")).unwrap();
-        std::fs::write(p.join(".claude-plugin/plugin.json"), "{}").unwrap();
-        p
-    };
+    let plugin = |name: &str| plugin_at(&d.path().join(name), &[RULES]);
     let (given, saved) = (plugin("given"), plugin("saved"));
     assert_eq!(
         root_among(Some(&given), Some(&saved), None, FOUND),
@@ -153,12 +161,7 @@ fn a_resume_runs_in_the_root_its_run_saved_unless_given_another() {
 #[test]
 fn the_host_s_package_is_taken_only_where_no_root_is_given_saved_or_above() {
     let d = tempfile::tempdir().unwrap();
-    let plugin = |name: &str| {
-        let p = d.path().join(name);
-        std::fs::create_dir_all(p.join(".claude-plugin")).unwrap();
-        std::fs::write(p.join(".claude-plugin/plugin.json"), "{}").unwrap();
-        p
-    };
+    let plugin = |name: &str| plugin_at(&d.path().join(name), &[RULES]);
     let (given, saved, package, claude) = (
         plugin("given"),
         plugin("saved"),
@@ -191,14 +194,87 @@ fn the_host_s_package_is_taken_only_where_no_root_is_given_saved_or_above() {
         root_among(None, None, None, found(nothing_above)),
         Ok(claude.clone())
     );
+    let root_above = plugin("above");
     let above = Finders {
-        above: &|| Some(PathBuf::from("/above")),
+        above: &|| Some(root_above.clone()),
         ..found(nothing_above)
     };
     assert_eq!(
         root_among(None, None, Some(&|_| {}), above),
-        Ok(PathBuf::from("/above"))
+        Ok(root_above.clone())
     );
+}
+
+/// A root craft finds by itself — saved, above the executable, the host's package — is passed
+/// over when it holds none of the review's skills, be it an empty plugin or the developer's, for
+/// the next that does; with none left, the run is refused naming the flag. A root the user names
+/// is taken by its manifest alone.
+#[test]
+fn a_found_root_without_the_review_s_skills_does_not_end_the_search() {
+    let d = tempfile::tempdir().unwrap();
+    let empty = plugin_at(&d.path().join("empty"), &[]);
+    let developer = plugin_at(
+        &d.path().join("developer"),
+        &["skills/rust-unsafe/SKILL.md"],
+    );
+    let review = plugin_at(&d.path().join("review"), &[RULES]);
+    let said = std::cell::RefCell::new(String::new());
+    let log: &dyn Fn(&str) = &|l| l.clone_into(&mut said.borrow_mut());
+    for lacking in [&empty, &developer] {
+        let (nothing, held) = (|| None, || Some(review.clone()));
+        let lacks = || Some(lacking.clone());
+        let (no_package, package) = (
+            |_: &dyn Fn(&str)| None,
+            |_: &dyn Fn(&str)| Some(review.clone()),
+        );
+        let lacking_package = |_: &dyn Fn(&str)| Some(lacking.clone());
+        let nowhere = Finders {
+            above: &nothing,
+            package: &no_package,
+            installed: &nothing,
+        };
+        let installed = Finders {
+            installed: &held,
+            ..nowhere
+        };
+        let taken =
+            |saved: Option<&Path>, found: Finders<'_>| root_among(None, saved, Some(log), found);
+        let saved = Some(lacking.as_path());
+        assert_eq!(taken(saved, installed), Ok(review.clone()), "saved");
+        let above = Finders {
+            above: &held,
+            ..nowhere
+        };
+        assert_eq!(taken(saved, above), Ok(review.clone()), "saved, then above");
+        let above = Finders {
+            above: &lacks,
+            package: &package,
+            ..nowhere
+        };
+        assert_eq!(taken(None, above), Ok(review.clone()), "above");
+        let packaged = Finders {
+            package: &lacking_package,
+            ..installed
+        };
+        assert_eq!(taken(None, packaged), Ok(review.clone()), "the package");
+        let passed_over = format!(
+            "{} is not taken as the plugin root: it holds none",
+            lacking.display()
+        );
+        assert!(said.borrow().contains(&passed_over), "{said:?}");
+        let all = Finders {
+            above: &lacks,
+            package: &lacking_package,
+            ..nowhere
+        };
+        let why = taken(saved, all).unwrap_err();
+        assert!(why.contains("--craft-root"), "{why}");
+        assert_eq!(
+            root_among(Some(lacking), Some(&review), Some(log), installed),
+            Ok(lacking.clone()),
+            "named by the user"
+        );
+    }
 }
 
 /// Set in the test binary run again by [`a_gone_saved_root_is_passed_over_for_an_installed_copy`]:
