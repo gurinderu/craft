@@ -3,7 +3,7 @@
 
 /** @typedef {'review' | 'triage' | 'audit'} Kind  the binary's command whose `run` the host drives */
 /** @typedef {{ type: string } & Record<string, unknown>} ReviewEvent */
-/** @typedef {{ phase: string, round: number, running: number, done: number, failed: number, retried: number, line: string }} Progress */
+/** @typedef {{ phase: string, round: number, running: number, done: number, failed: number, retried: number, line: string, run?: string }} Progress  run: the run directory, once the binary named it */
 
 /** The last event of each kind's run. @type {Record<Kind, string>} */
 export const RESULT = { review: 'result', triage: 'triage_result', audit: 'audit_result' }
@@ -27,6 +27,7 @@ function taskFailed(p, e) {
 /** What each event changes in the progress. @type {Record<string, (p: Progress, e: ReviewEvent) => Progress>} */
 const STEPS = {
   phase: (p, e) => ({ ...p, phase: String(e['name']), line: '' }),
+  run_identified: (p, e) => ({ ...p, run: String(e['run']) }),
   round: (p, e) => ({ ...p, phase: String(e['phase']), round: Number(e['round']) }),
   task_started: p => ({ ...p, running: p.running + 1 }),
   task_finished: p => ({ ...p, running: Math.max(0, p.running - 1), done: p.done + 1 }),

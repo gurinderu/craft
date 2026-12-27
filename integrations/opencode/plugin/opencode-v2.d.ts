@@ -134,6 +134,12 @@ export interface V2RpcRegistration extends V2Registration {
   events: { emit(event: string, data: unknown): Promise<void> }
 }
 
+export interface V2Storage {
+  set(key: string, value: unknown): Promise<unknown>
+  remove(key: string): Promise<unknown>
+  scan(input: { prefix: string; after?: string; limit?: number }): Promise<{ entries: { key: string; value: unknown }[]; next?: string }>
+}
+
 type V2Transform<Editor> = (edit: (editor: Editor) => void) => Promise<V2Registration>
 
 export interface V2Context {
@@ -166,7 +172,16 @@ export interface V2Context {
   session: {
     // A child (`parentID`) is made where its parent is: the plugin's `create` passes a `location` only to a session with
     // no parent (read from the 2.2.7 binary, realm @nick/craft, node #627), so no child can be put in another directory.
-    create(input: { title?: string; agent?: string; model?: V2ModelRef; parentID?: string }): Promise<V2Session>
+    // An `id` of the caller's choice (`ses_…`) and `metadata` are taken with or without a parent (observed on 2.4.3 to
+    // 2.6.6); a child inherits its parent's metadata and permission rules unless given its own (read from 2.6.6).
+    create(input: {
+      title?: string
+      agent?: string
+      model?: V2ModelRef
+      parentID?: string
+      id?: string
+      metadata?: Record<string, unknown>
+    }): Promise<V2Session>
     get(input: { sessionID: string }): Promise<V2Session>
     // Admits the input and schedules the agent loop (`resume: false` admits it without running the loop).
     prompt(input: { sessionID: string; text: string; resume?: boolean; delivery?: string }): Promise<unknown>
@@ -175,12 +190,20 @@ export interface V2Context {
     // Stops the session's agent loop; `{ interrupted: false }` when it was idle (observed).
     interrupt(input: { sessionID: string }): Promise<unknown>
     context(input: { sessionID: string }): Promise<V2Message[]>
+    // Adds a message the model reads as the user's: it wakes an idle session and lands after the current step of a busy
+    // one. `id` begins `msg_`, and the same one twice adds one message; `description` is the label the transcript shows.
+    // A missing session rejects with `_tag` `SessionNotFoundError`. It works on after the plugin that holds this context
+    // was reloaded. Observed on 2.4.3, 2.5.1, 2.6.3 and 2.6.6; optional here: an older 2.x was not run.
+    synthetic?(input: { sessionID: string; id?: string; text: string; description?: string; metadata?: Record<string, unknown> }): Promise<unknown>
     hook(name: 'prompt', callback: (input: V2PromptHookInput) => Promise<void> | void): Promise<V2Registration>
     // Experimental in 2.2.7: the agent's own model requests (`context`), the request that summarizes a session for the
     // agent (`compaction`) and a request the session is asked outside its steps (`generate`), before they go out, changed
     // in place; the summarizer's instruction is appended after the hook (light-agent.ts, node #697).
     hook(name: 'context' | 'compaction' | 'generate', callback: (input: V2ContextHookInput) => Promise<void> | void): Promise<V2Registration>
   }
+  // Kept over a restart, one store per plugin across every project of the user (observed on 2.6.6). A `scan` answers a page
+  // and, when there is more, the key to go on `after`. Optional here: an older 2.x was not run.
+  storage?: V2Storage
   event: {
     // Returned synchronously; an async iterable of the location's events, filtered by type.
     subscribe(options: { types: string[] }): AsyncIterable<V2Event>

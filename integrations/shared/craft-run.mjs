@@ -32,13 +32,49 @@ export function flagWords(text) {
   return words
 }
 
+/** How long a process asked to stop may take to file its unfinished run before it is killed. */
+const STOP_MS = 60_000
+
+/**
+ * Asks `child` to end once `stop` aborts, its tasks given up by `giveUp`; the returned function stops listening.
+ * @param {import('node:child_process').ChildProcess} child @param {AbortSignal | undefined} stop @param {() => void} giveUp @param {number} stopMs
+ */
+function stopped(child, stop, giveUp, stopMs) {
+  /** @type {ReturnType<typeof setTimeout> | undefined} */
+  let late
+  const ask = () => {
+    child.kill('SIGTERM')
+    giveUp()
+    late = setTimeout(() => child.kill('SIGKILL'), stopMs)
+  }
+  if (stop?.aborted) ask()
+  else stop?.addEventListener('abort', ask, { once: true })
+  return () => {
+    clearTimeout(late)
+    stop?.removeEventListener('abort', ask)
+  }
+}
+
 /**
  * The run of `kind` (the review unless named) to its end. `onProgress` hears each change; an abort of `signal` stops
- * the process and rejects. `onTask`, when given, runs each task the binary delegates.
- * @param {{ kind?: Kind, backend: string, args: string[], cwd: string, env?: NodeJS.ProcessEnv, signal?: AbortSignal, onProgress?: (p: Progress) => void, onTask?: RunTask, wrapper?: string }} o
+ * the process and rejects. An abort of `stop` asks the process to stop and still waits for its answer, which names the
+ * resume (killed when it does not end in `stopMs`). `onTask`, when given, runs each task the binary delegates.
+ * @param {{ kind?: Kind, backend: string, args: string[], cwd: string, env?: NodeJS.ProcessEnv, signal?: AbortSignal, stop?: AbortSignal, onProgress?: (p: Progress) => void, onTask?: RunTask, wrapper?: string, stopMs?: number }} o
  * @returns {Promise<Outcome>}
  */
-export function runCraft({ kind = 'review', backend, args, cwd, env = process.env, signal, onProgress = () => {}, onTask, wrapper = WRAPPER }) {
+export function runCraft({
+  kind = 'review',
+  backend,
+  args,
+  cwd,
+  env = process.env,
+  signal,
+  stop,
+  onProgress = () => {},
+  onTask,
+  wrapper = WRAPPER,
+  stopMs = STOP_MS,
+}) {
   return new Promise((resolve, reject) => {
     const delegated = onTask ? ['--delegate'] : []
     const child = spawn('sh', [wrapper, kind, 'run', '--backend', backend, '--events', 'json', ...delegated, ...args], {
@@ -85,11 +121,14 @@ export function runCraft({ kind = 'review', backend, args, cwd, env = process.en
       out.rest = lines.pop() ?? ''
       lines.forEach(take)
     })
+    const unlisten = stopped(child, stop, () => tasks?.stop(), stopMs)
     child.on('error', e => {
+      unlisten()
       tasks?.stop()
       reject(e)
     })
     child.on('close', code => {
+      unlisten()
       take(out.rest)
       tasks?.stop()
       resolve({ code: code ?? 1, answer: out.answer, result: out.result, said: out.said, progress: out.progress })

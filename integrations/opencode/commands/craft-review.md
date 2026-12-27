@@ -23,6 +23,10 @@ set it up or continue without it. On setup, load `review-init` and run its steps
 path named by the tool, not the session's current directory; complete it with the user, then call `review`
 again with the original arguments. On continuing without setup, call `review` with `--without-profile`
 and the original arguments. Never select for the user. If the profile check fails, report the error.
+The tool may answer only that the run has started (OpenCode 2.x): tell the user so and end your turn, or go on with
+work that leaves the files under review as they are. Do not poll, sleep or call the tool again; the `## Verdict` block
+arrives by itself as a message headed `<background-result kind="craft-review" …>`, and that message is the answer
+meant below. When the user asks how it is going or to stop it, use the `craft-run` tool.
 Return the tool's answer verbatim — its `## Verdict` block, or
 what stopped the run and how to resume it. Do not edit any code yourself: the review reports, it does not fix.
 Never submit a GitHub review verdict (`gh pr review --approve` or `--request-changes`), approve or

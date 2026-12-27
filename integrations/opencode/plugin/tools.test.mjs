@@ -147,6 +147,45 @@ test("the review runs the binary with the opencode backend on the caller's model
   assert.deepEqual(answer, { title: 'craft review: Approve', output: '## Verdict\n\n✅ Approve' })
 })
 
+test('the call hears the launch once every check passed, then the run directory; a stop ends the binary and its answer still comes', async () => {
+  fakeBinary()
+  const bin = process.env['CRAFT_BIN']
+  assert.ok(bin)
+  const named = JSON.stringify({ type: 'run_identified', run: '/r/run-1', repo: null })
+  writeExecutable(
+    bin,
+    `#!/bin/sh\nif [ "$1" = init ]; then printf '{"exists":true}\\n'; exit 0; fi\ntrap 'echo stopped; exit 143' TERM\necho '${named}' >&2\nwhile :; do sleep 0.05; done\n`,
+  )
+  /** @type {string[]} */
+  const heard = []
+  const stop = new AbortController()
+  const answer = await TOOLS.find(t => t.name === 'review')?.run(
+    { ...fakeHost(), callerModel: () => (heard.push('checked'), Promise.resolve(undefined)) },
+    {},
+    {
+      sessionID: 'ses',
+      signal: new AbortController().signal,
+      stop: stop.signal,
+      launched: () => heard.push('launched'),
+      identified: dir => {
+        heard.push(dir)
+        stop.abort()
+      },
+    },
+  )
+  assert.deepEqual(heard, ['checked', 'launched', '/r/run-1'])
+  assert.deepEqual(answer, { title: 'craft review: INCOMPLETE', output: 'stopped' })
+})
+
+test('a stop during the profile check starts no review', async () => {
+  const argv = fakeBinary()
+  const stop = new AbortController()
+  stop.abort()
+  const answer = await TOOLS.find(t => t.name === 'review')?.run(fakeHost(), {}, { signal: new AbortController().signal, stop: stop.signal })
+  assert.match(typeof answer === 'object' ? answer.output : '', /profile could not be checked/)
+  assert.equal(fs.existsSync(argv), false)
+})
+
 test('a review whose run another process held is titled busy, not INCOMPLETE, its verdict block said as it is', async () => {
   fakeBinary()
   const bin = process.env['CRAFT_BIN']

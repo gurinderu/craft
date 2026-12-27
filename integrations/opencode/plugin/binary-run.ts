@@ -7,7 +7,7 @@
 // tool's form (craft-run-resume.mjs). integrations/shared/ is loaded
 // from the checkout the plugin is linked from when the tool runs, as the work hook loads its modules: a plugin copy
 // without integrations/shared/ keeps its other tools.
-import type { Kind } from '../../shared/craft-run-events.mjs'
+import type { Kind, Progress } from '../../shared/craft-run-events.mjs'
 import { stripInflatedVariant, tierSpec } from './caller-models.ts'
 import type { Host, ModelRef, ToolAnswer, ToolCall } from './host.ts'
 import { childCap, childTasks, taskAgents } from './review-children.ts'
@@ -44,6 +44,16 @@ async function callerOf(host: Host, sessionID: string | undefined): Promise<{ mo
   }
 }
 
+/** How the call ends the run, and what it hears of it: its directory once named, and each progress as `line` words it. */
+const heardBy = (call: ToolCall, line: (p: Progress) => string) => ({
+  ...(call.signal ? { signal: call.signal } : {}),
+  ...(call.stop ? { stop: call.stop } : {}),
+  onProgress: (p: Progress) => {
+    if (p.run) call.identified?.(p.run)
+    call.progress?.(line(p))
+  },
+})
+
 /** What a tool reads its arguments with once integrations/shared/ is loaded. */
 export interface Loaded {
   flagWords: (text: string) => string[]
@@ -74,13 +84,13 @@ export async function runOnBinary(host: Host, kind: Kind, call: ToolCall, prepar
   const explicit = hasExplicitModels(flags)
   const available = caller.model && !explicit ? await availableModels(host) : []
   const fallback = !explicit && caller.model ? stripInflatedVariant(caller.model) : caller.model
+  call.launched?.()
   const outcome = await run.runCraft({
     kind,
     backend: 'opencode',
     args: [...withCallerModel(flags, caller.model, available), '--agents', listed.agents.join(',')],
     cwd: host.directory,
-    ...(call.signal ? { signal: call.signal } : {}),
-    onProgress: p => call.progress?.(progressLine(p, kind)),
+    ...heardBy(call, p => progressLine(p, kind)),
     onTask: childTasks(host, call.sessionID, fallback, childCap(flags), kind),
   })
   const answer = inToolForm(answerText(outcome, kind), 'opencode')

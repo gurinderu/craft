@@ -14,6 +14,7 @@ tools:
   review: false
   triage-findings: false
   audit: false
+  craft-run: false
   execute: false
   experimental_image_generate: false
 ---

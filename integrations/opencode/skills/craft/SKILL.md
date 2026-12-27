@@ -17,9 +17,27 @@ are the plugin's tools, each with a command of its own; call them in this sessio
 | A re-review of fix commits | step 7 of the `addressing-findings` skill: it checks for a merge since the reviewed commit, then calls the `review` tool with the re-review flags |
 | Triage of findings into a fix plan | the `triage-findings` tool (`/triage-findings`), called in this session as the `addressing-findings` skill says ("Who triages"); it recalls a pinned MCP store itself, on craft's `memory-recall` agent, and takes records you already recalled as `prior-decisions` with `recall` "false" (and `recall-degraded` when that recall failed or was cut short) |
 | An audit of a whole project as it stands | the `audit` tool (`/audit`); load the `audit` skill first for its arguments and how to read its report |
+| How a run is going, or stopping one, when the user asks | the `craft-run` tool (OpenCode 2.x) |
 | The reviewer profile — integration points, CI map, lenses | the `review-init` skill |
 | Project memory — decisions, rules, open questions, lessons | the `memory` skill |
 | A retro of craft's reviews in this repository | the `retro` skill |
+
+## A run's answer may come later
+
+On OpenCode 2.x the `review`, `audit` and `triage-findings` tools return as soon as the run has
+started, and say so. That is not the answer: the verdict, the report or the plan arrives by itself as
+a message headed `<background-result kind="craft-…" …>`, which wakes this session. Until it is there:
+
+- do not poll, sleep, start the run again or say what it found; tell the user it is running and end
+  the turn, or go on with work that leaves the files under review as they are — the run reads the
+  checkout as it goes, so no fix and no switch of branch;
+- take no step that needs the answer: a fix, a memory write, a reply on the PR, a merge;
+- when the message comes, go on from where the answer was needed, as if the tool had returned it.
+  One whose `state` is `failed`, `stopped` or `lost` is no verdict: say so, with the way it names to
+  go on.
+
+A subagent's call, a headless run whose server ends with it, and OpenCode 1.x still wait for the
+answer and return it.
 
 ## Handing work to subagents
 

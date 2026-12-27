@@ -76,6 +76,12 @@ export interface Host {
 export interface ToolCall {
   sessionID?: string
   signal?: AbortSignal
+  // Asks the run to stop and waits for its answer, where `signal` drops the answer (runs.ts).
+  stop?: AbortSignal
+  // Called as the binary is launched, every check before it passed.
+  launched?(): void
+  // Called with the run directory once the binary named it: the run has really started.
+  identified?(run: string): void
   progress?(title: string): void
 }
 

@@ -32,6 +32,13 @@ test('a task asked again for the request rate is counted retried, never failed, 
   ])
 })
 
+test('the run directory is kept once the binary names it, the line unchanged', () => {
+  const p = advance(START, { type: 'run_identified', run: '/r/run-1', repo: null })
+  assert.equal(p.run, '/r/run-1')
+  assert.equal(advance(p, { type: 'round', round: 1, phase: 'lenses', tasks: 1 }).run, '/r/run-1')
+  assert.equal(progressLine(p), progressLine(START))
+})
+
 test('any other failure is counted failed', () => {
   const said = lines([
     { type: 'task_started', id: 'a' },

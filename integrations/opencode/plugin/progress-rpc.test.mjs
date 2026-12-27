@@ -1,7 +1,8 @@
 // The review's footer line, server side, against a fake `ctx.rpc` shaped as opencode-v2.d.ts pins it (2.2.7).
-import { test } from 'vitest'
+import { afterEach, test } from 'vitest'
 import assert from 'node:assert/strict'
-import { progressChannel, withProgress } from './progress-rpc.ts'
+import { age, progressChannel, withProgress } from './progress-rpc.ts'
+import { PROCESS } from './process-wide.ts'
 import { REVIEW_RPC } from './review-rpc.mjs'
 
 /** @param {{ refuse?: boolean, emitThrows?: boolean }} [o] */
@@ -51,58 +52,111 @@ test('a 2.x without ctx.rpc, a refused registration and a failed emit are silent
   await new Promise(resolve => setTimeout(resolve, 0))
 })
 
-test('a call says each progress line under its session, then its title as the end', async () => {
+/** A run as background.ts keeps one. @param {Partial<import('./process-wide.ts').Run>} [o] @returns {import('./process-wide.ts').Run} */
+const run = o => ({
+  id: 'r1',
+  tool: 'review',
+  sessionID: 'ses',
+  directory: '/repo',
+  startedAt: Date.now(),
+  line: '',
+  stop: new AbortController(),
+  ended: false,
+  ...o,
+})
+afterEach(() => PROCESS.says.clear())
+
+test("a run says each progress line with its age under its session and id, then its answer's title as the end", async () => {
   /** @type {unknown[]} */
   const said = []
+  const r = run({ startedAt: Date.now() - 125_000 })
   const answer = await withProgress(
-    'review',
+    r,
     p => said.push(p),
-    'ses',
     async progress => {
-      progress?.('a')
-      progress?.('b')
+      progress('a')
+      assert.equal(r.line, 'a', 'the latest line is kept on the run')
+      progress('b')
       return { title: 'craft review: Approve', output: 'o' }
     },
   )
   assert.deepEqual(answer, { title: 'craft review: Approve', output: 'o' })
   assert.deepEqual(said, [
-    { sessionID: 'ses', line: 'a', done: false },
-    { sessionID: 'ses', line: 'b', done: false },
-    { sessionID: 'ses', line: 'craft review: Approve', done: true },
+    { sessionID: 'ses', line: 'a · 2m 5s', done: false, run: 'r1' },
+    { sessionID: 'ses', line: 'b · 2m 5s', done: false, run: 'r1' },
+    { sessionID: 'ses', line: 'craft review: Approve', done: true, run: 'r1' },
   ])
+})
+
+test('the last line is said again while no event comes, and no more once the run ended', async () => {
+  /** @type {any[]} */
+  const said = []
+  const r = run()
+  await withProgress(
+    r,
+    p => said.push(p),
+    async progress => {
+      progress('lenses')
+      r.line = 'lenses'
+      await new Promise(resolve => setTimeout(resolve, 60))
+      return 'end'
+    },
+    10,
+  )
+  const lines = said.filter(p => !p.done)
+  assert.ok(lines.length >= 3, `said ${String(lines.length)} times`)
+  assert.ok(lines.every(p => p.line.startsWith('lenses · ')))
+  const count = said.length
+  await new Promise(resolve => setTimeout(resolve, 40))
+  assert.equal(said.length, count)
+})
+
+test("progress goes to the channel of the directory's newest setup: a reload disposes the one the run began with", async () => {
+  /** @type {any[]} */
+  const old = []
+  /** @type {any[]} */
+  const fresh = []
+  await withProgress(
+    run(),
+    p => old.push(p.line),
+    async progress => {
+      progress('a')
+      PROCESS.says.set('/repo', p => fresh.push(p.line))
+      progress('b')
+      return { title: 'end', output: '' }
+    },
+  )
+  assert.deepEqual([old, fresh], [['a · 0s'], ['b · 0s', 'end']])
+})
+
+test('an age reads in seconds, minutes and hours', () => {
+  assert.deepEqual([0, 59_999, 60_000, 725_000, 3_720_000].map(age), ['0s', '59s', '1m 0s', '12m 5s', '1h 2m'])
 })
 
 test('a string answer ends on its first line, a failure on why it stopped, and silence says no end', async () => {
   /** @type {any[]} */
   const said = []
   const say = (/** @type {unknown} */ p) => said.push(p)
-  await withProgress('t', say, 'ses', async progress => {
-    progress?.('x')
+  await withProgress(run(), say, async progress => {
+    progress('x')
     return '\n## Verdict\nmore'
   })
   assert.equal(said.at(-1).line, '## Verdict')
   await assert.rejects(
-    withProgress('review', say, 'ses', async progress => {
-      progress?.('x')
+    withProgress(run(), say, async progress => {
+      progress('x')
       throw new Error('aborted')
     }),
     /aborted/,
   )
-  assert.deepEqual(said.at(-1), { sessionID: 'ses', line: 'review: stopped — aborted', done: true })
+  assert.deepEqual(said.at(-1), { sessionID: 'ses', line: 'review: stopped — aborted', done: true, run: 'r1' })
   const before = said.length
-  await withProgress('t', say, 'ses', async () => 'quiet')
+  await withProgress(run(), say, async () => 'quiet')
   assert.equal(said.length, before, 'no progress, no end line')
 })
 
-test('without a channel or a session the call runs with no progress callback', async () => {
-  /** @type {unknown[]} */
-  const got = []
-  await withProgress('t', undefined, 'ses', async progress => (got.push(progress), ''))
-  await withProgress(
-    't',
-    () => undefined,
-    undefined,
-    async progress => (got.push(progress), ''),
-  )
-  assert.deepEqual(got, [undefined, undefined])
+test('without a channel the run still keeps its latest line', async () => {
+  const r = run()
+  await withProgress(r, undefined, async progress => (progress('x'), ''))
+  assert.equal(r.line, 'x')
 })

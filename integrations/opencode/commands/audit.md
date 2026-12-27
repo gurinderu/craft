@@ -21,6 +21,10 @@ Follow the audit skill's Decision memory section only to add records (`prior-dec
 path>`, with `recall="false"` when you already recalled in this session, and `recall-degraded=<reason>`
 when that recall failed); where this OpenCode lacks the `memory-recall` agent and the project pins an MCP
 store, the run refuses to start without them. A resume takes `run` alone and reuses the saved memory.
+The tool may answer only that the run has started (OpenCode 2.x): tell the user so and end your turn, or go on with
+work that leaves the files under review as they are. Do not poll, sleep or call the tool again; the verdict
+arrives by itself as a message headed `<background-result kind="craft-audit" …>`, and that message is the answer
+meant below. When the user asks how it is going or to stop it, use the `craft-run` tool.
 Return the tool's answer verbatim — the verdict and the absolute path of `report.md`, what it left unread
 or unjudged, or what stopped it and how to go on: the `audit` tool called again with `run` alone, as the
 answer says. An answer headed INCOMPLETE is not a clean audit: say so.

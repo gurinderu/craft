@@ -2,7 +2,7 @@
 import { test } from 'vitest'
 import assert from 'node:assert/strict'
 import { apply, footerPlugin, shown, SLOT, variantOf } from './review-footer.mjs'
-import { REVIEW_RPC } from './review-rpc.mjs'
+import { asProgress, REVIEW_RPC } from './review-rpc.mjs'
 
 // A fake runtime: an element is a record, `insert` keeps the text accessor, a signal is a plain cell.
 /** @type {import('./review-footer.mjs').Solid} */
@@ -65,26 +65,34 @@ const event = (/** @type {string} */ sessionID, /** @type {string} */ line, done
   data: { sessionID, line, done },
 })
 
-test('lines are kept per session and the end removes one', () => {
-  let lines = apply(new Map(), { sessionID: 'a', line: '1', done: false })
-  lines = apply(lines, { sessionID: 'b', line: '2', done: false })
-  lines = apply(lines, { sessionID: 'a', line: '3', done: false })
-  assert.deepEqual(
-    [...lines],
-    [
-      ['a', '3'],
-      ['b', '2'],
-    ],
-  )
-  assert.deepEqual([...apply(lines, { sessionID: 'a', line: 'end', done: true })], [['b', '2']])
+test('lines are kept per session and run, and an end removes its own alone', () => {
+  let lines = apply(new Map(), { sessionID: 'a', line: '1', done: false, run: 'r1' })
+  lines = apply(lines, { sessionID: 'b', line: '2', done: false, run: 'r2' })
+  lines = apply(lines, { sessionID: 'a', line: '3', done: false, run: 'r3' })
+  lines = apply(lines, { sessionID: 'a', line: '4', done: false, run: 'r1' })
+  const text = (/** @type {import('./review-footer.mjs').Lines} */ l) => [...l.values()].map(v => `${v.sessionID} ${v.line}`)
+  assert.deepEqual(text(lines), ['a 4', 'b 2', 'a 3'])
+  assert.deepEqual(text(apply(lines, { sessionID: 'a', line: 'end', done: true, run: 'r1' })), ['b 2', 'a 3'])
+  assert.deepEqual(text(apply(lines, { sessionID: 'a', line: 'a notice of no run', done: true })), ['a 4', 'b 2', 'a 3'])
+  const bare = apply(new Map(), { sessionID: 'a', line: 'no run', done: false })
+  assert.deepEqual(text(apply(bare, { sessionID: 'a', line: 'end', done: true })), [], 'an event without a run still works')
 })
 
-test('only the session on screen shows its line', () => {
-  const lines = new Map([['a', 'craft review: x']])
+test('only the session on screen shows its lines, one per run', () => {
+  let lines = apply(new Map(), { sessionID: 'a', line: 'craft review: x', done: false, run: 'r1' })
   assert.equal(shown(lines, { type: 'session', sessionID: 'a' }), '◐ craft review: x')
+  lines = apply(lines, { sessionID: 'a', line: 'craft audit: y', done: false, run: 'r2' })
+  assert.equal(shown(lines, { type: 'session', sessionID: 'a' }), '◐ craft review: x\n◐ craft audit: y')
   assert.equal(shown(lines, { type: 'session', sessionID: 'b' }), '')
   assert.equal(shown(lines, { type: 'home' }), '')
   assert.equal(shown(lines, undefined), '')
+})
+
+test('an event says its run only as a string', () => {
+  const p = { sessionID: 'a', line: 'l', done: false }
+  assert.deepEqual(asProgress({ ...p, run: 'r1' }), { ...p, run: 'r1' })
+  assert.deepEqual(asProgress(p), p)
+  assert.deepEqual(asProgress({ ...p, run: 3 }), p)
 })
 
 test('the toast variant follows the verdict', () => {

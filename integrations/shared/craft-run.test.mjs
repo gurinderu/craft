@@ -75,6 +75,38 @@ test('an abort stops the run', async () => {
   await assert.rejects(running, /abort/i)
 })
 
+test('a stop ends the process and still waits for the answer it prints, its tasks given up', async () => {
+  const wrapper = fake(`trap 'echo "stopped, resume with --run /r"; exit 143' TERM\necho '${JSON.stringify(TASK)}' >&2\nwhile :; do sleep 0.05; done`)
+  const stop = new AbortController()
+  // What each task heard as the stop was asked: given up at once, not once the process is gone.
+  /** @type {boolean[]} */
+  const given = []
+  const got = await runCraft({
+    backend: 'opencode',
+    args: [],
+    cwd: os.tmpdir(),
+    wrapper,
+    stop: stop.signal,
+    onTask: (_t, signal) => {
+      stop.abort()
+      given.push(signal.aborted)
+      return new Promise(() => {})
+    },
+  })
+  assert.equal(got.code, 143)
+  assert.equal(got.answer, 'stopped, resume with --run /r\n')
+  assert.deepEqual(given, [true])
+})
+
+test('a process that does not end when asked to stop is killed, and one stopped before it began is too', async () => {
+  const wrapper = fake(`trap '' TERM\necho '{"type":"phase","name":"start"}' >&2\nwhile :; do sleep 0.05; done`)
+  const stop = new AbortController()
+  const got = await runCraft({ backend: 'pi', args: [], cwd: os.tmpdir(), wrapper, stop: stop.signal, stopMs: 50, onProgress: () => stop.abort() })
+  assert.equal(got.answer, '')
+  const early = await runCraft({ backend: 'pi', args: [], cwd: os.tmpdir(), wrapper: fake('exec sleep 30'), stop: stop.signal })
+  assert.notEqual(early.code, 0)
+})
+
 test('flags split as a shell splits words, quotes kept together', () => {
   assert.deepEqual(flagWords(` --base main  --path "a b" --optional='x y'z `), ['--base', 'main', '--path', 'a b', '--optional=x yz'])
   assert.deepEqual(flagWords(''), [])
