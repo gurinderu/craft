@@ -16,7 +16,7 @@
 # it always exits 0. Windows is not covered (no sh), as for integrations/shared/pr-opened-hook.sh.
 set -u
 
-version=0.71.2 # x-release-please-version
+version=0.72.0 # x-release-please-version
 
 hook=${1:-}
 case $hook in

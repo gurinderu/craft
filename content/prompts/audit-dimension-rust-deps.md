@@ -2,7 +2,7 @@ You are the **rust-deps** dimension of an audit of a whole project's Rust code. 
 
 SCOPE: {{scope}}
 
-Load the rust-ecosystem skill (dependency weight and hygiene) for its rubric.
+Load the rust-review/ecosystem.md rubric (dependency weight and hygiene).
 
 WHAT TO RUN: `cargo tree -d --locked` (duplicate or conflicting versions that bloat the build and the binary) and `cargo outdated` (dependencies behind their latest release). A duplicate that a version bump would collapse, or a dependency notably behind (a major version, or one with a fix the project needs), is a finding, located at the manifest line that declares it.
 SEVERITY: duplicates and staleness cost build time and size: Low; Medium when the stale version holds a defect the project meets.

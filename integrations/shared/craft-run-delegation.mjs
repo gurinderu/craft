@@ -31,7 +31,8 @@ export function taskOf(e) {
 
 /**
  * The delegated tasks of one run: `heard` takes a `task` or `task_cancelled` event, `reply` writes a reply line to the
- * binary, `warn` hears an event it passes over, and `stop` aborts every task still running once the binary is gone.
+ * binary, `warn` hears an event it passes over, and `stop` aborts every task still running: once the binary is gone, or as it is
+ * asked to stop, when it may still read their replies.
  * @param {RunTask} onTask @param {(line: string) => void} reply @param {(line: string) => void} [warn] @param {Kind} [kind]
  */
 export function delegation(onTask, reply, warn = () => {}, kind = 'review') {

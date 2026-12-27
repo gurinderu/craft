@@ -6,7 +6,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { flagWords, runCraft } from './craft-run.mjs'
-import { answerText, endOf, summaryOf } from './craft-run-answer.mjs'
+import { answerText, endOf, finishedOf, summaryOf } from './craft-run-answer.mjs'
 import { delegation, taskOf } from './craft-run-delegation.mjs'
 import { START, advance, progressLine } from './craft-run-events.mjs'
 import { writeExecutable } from './write-executable.mjs'
@@ -73,6 +73,38 @@ test('an abort stops the run', async () => {
   const running = runCraft({ backend: 'pi', args: [], cwd: os.tmpdir(), wrapper, signal: stop.signal })
   stop.abort()
   await assert.rejects(running, /abort/i)
+})
+
+test('a stop ends the process and still waits for the answer it prints, its tasks given up', async () => {
+  const wrapper = fake(`trap 'echo "stopped, resume with --run /r"; exit 143' TERM\necho '${JSON.stringify(TASK)}' >&2\nwhile :; do sleep 0.05; done`)
+  const stop = new AbortController()
+  // What each task heard as the stop was asked: given up at once, not once the process is gone.
+  /** @type {boolean[]} */
+  const given = []
+  const got = await runCraft({
+    backend: 'opencode',
+    args: [],
+    cwd: os.tmpdir(),
+    wrapper,
+    stop: stop.signal,
+    onTask: (_t, signal) => {
+      stop.abort()
+      given.push(signal.aborted)
+      return new Promise(() => {})
+    },
+  })
+  assert.equal(got.code, 143)
+  assert.equal(got.answer, 'stopped, resume with --run /r\n')
+  assert.deepEqual(given, [true])
+})
+
+test('a process that does not end when asked to stop is killed, and one stopped before it began is too', async () => {
+  const wrapper = fake(`trap '' TERM\necho '{"type":"phase","name":"start"}' >&2\nwhile :; do sleep 0.05; done`)
+  const stop = new AbortController()
+  const got = await runCraft({ backend: 'pi', args: [], cwd: os.tmpdir(), wrapper, stop: stop.signal, stopMs: 50, onProgress: () => stop.abort() })
+  assert.equal(got.answer, '')
+  const early = await runCraft({ backend: 'pi', args: [], cwd: os.tmpdir(), wrapper: fake('exec sleep 30'), stop: stop.signal })
+  assert.notEqual(early.code, 0)
 })
 
 test('flags split as a shell splits words, quotes kept together', () => {
@@ -410,6 +442,21 @@ test('a triage or an audit that did not finish is never titled or answered as fi
   const silent = await runCraft({ kind: 'audit', backend: 'opencode', args: [], cwd: os.tmpdir(), wrapper: fake("echo 'craft: no binary' >&2; exit 127") })
   assert.equal(endOf(silent, 'audit'), 'INCOMPLETE')
   assert.equal(answerText(silent, 'audit'), '⚠️ INCOMPLETE — the craft audit gave no answer (exit 127):\n\ncraft: no binary')
+})
+
+test('a run that finished before a stop reached it is answered and titled as finished, whatever the signal made its exit', async () => {
+  for (const [kind, event, end] of /** @type {const} */ ([
+    ['triage', PLAN, 'plan ready'],
+    ['audit', AUDIT, 'Warning'],
+  ])) {
+    const run = (/** @type {boolean} */ finished) =>
+      runCraft({ kind, backend: 'opencode', args: [], cwd: os.tmpdir(), wrapper: ending([{ ...event, finished, exit_code: 143 }], 'the end', 143) })
+    const whole = await run(true)
+    assert.deepEqual([finishedOf(whole), endOf(whole, kind), answerText(whole, kind)], [true, end, 'the end'])
+    const cut = await run(false)
+    assert.deepEqual([finishedOf(cut), endOf(cut, kind)], [false, 'INCOMPLETE'])
+    assert.match(answerText(cut, kind), /did not finish/)
+  }
 })
 
 test("a delegated triage's passed-over events are said under its own name", async () => {

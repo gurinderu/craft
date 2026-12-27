@@ -2,7 +2,7 @@ You are the **rust-contracts** dimension of an audit of a whole project's Rust c
 
 SCOPE: {{scope}}
 
-Load the rust-review skill (the api-design pass), the rust-errors skill (error contracts), and the rust-traits skill (trait laws) for their rubrics.
+Load the rust-review skill (the api-design pass), the rust-review/errors.md rubric (error contracts), and the rust-review/traits.md rubric (trait laws).
 
 BUILD THE EDGE LIST: locate the workspaces owning the audited Rust files, including nested ones. For each, use `cargo metadata --locked --format-version 1`. If that refuses because Cargo.lock is missing or stale, use `cargo metadata --no-deps --format-version 1`; it does not resolve dependencies or rewrite the lockfile. With the latter, a member's dependency whose `path` identifies another member is an edge. Include normal, build and dev dependencies and feature/target-conditioned edges; resolve dependency aliases to the package they name. Never run metadata without one of those two flags. Enumerate every intra-workspace dependency edge as caller → callee, where both ends are workspace members and caller depends on callee. A failed or partial graph is not an empty graph: name any edges or workspaces you could not establish or inspect.
 

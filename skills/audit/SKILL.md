@@ -120,6 +120,9 @@ skill says. In OpenCode the `audit` tool (`/audit`) runs the same audit through 
 craft binary (`craft audit run --backend opencode`), each task a child session of the calling session;
 its arguments are the binary's flags by name — `path` (space-separated), `batch-bytes`, `lens-agents`,
 `cwd`, `run`, and `dimensions` (`false` for `--no-dimensions`) — and it answers with the binary's own lines (below).
+On OpenCode 2.x the call may say only that the run started: the answer then arrives by itself as a
+`<background-result kind="craft-audit" …>` message — do not poll or call again, and leave the audited files as they
+are until it is there.
 In pi the `craft_audit` tool runs it the same way (`craft audit run --backend pi`), each task its own `pi -p`
 process, with the same arguments and pi's own `thinking`. The workflow's arguments, all optional:
 

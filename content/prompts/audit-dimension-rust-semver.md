@@ -2,7 +2,7 @@ You are the **rust-semver** dimension of an audit of a whole project's Rust code
 
 SCOPE: {{scope}}
 
-Load the rust-ecosystem skill (semver and publishing) for its rubric.
+Load the rust-review/ecosystem.md rubric (semver and publishing).
 
 {{facts}}
 WHAT TO RUN: `cargo semver-checks check-release -p <crate>` for each crate above. Each breaking change against the published baseline that the crate's next version does not allow for is a finding, located at the item's line.

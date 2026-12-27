@@ -55,7 +55,7 @@ main                                 process_request
 - **Impact before a rename/signature change.** Run `findReferences` on the item *first* — that
   set is the blast radius. Feed it to `refactoring` (change under green tests, one site at a time).
 - **"Who implements this trait?"** `goToImplementation` on the trait answers the dispatch question
-  directly; pair with `rust-traits` when deciding static vs `dyn` vs enum dispatch.
+  directly; it is the evidence when deciding static vs `dyn` vs enum dispatch.
 
 ## When there's no LSP
 
@@ -79,6 +79,6 @@ the site.
 - This skill covers symbol-level LSP navigation, not whole-repo onboarding methodology (mapping
   entry points and tracing end-to-end flows).
 - Acting on a `findReferences` set safely → `refactoring`.
-- Static vs dynamic vs enum dispatch once you've found the impls → `rust-traits`.
+- Static vs dynamic vs enum dispatch once you've found the impls is a trait-design decision, not navigation.
 - Finding the *commit* that introduced a behavior (rather than locating a symbol) is a
   root-cause debugging task (`git bisect`).
