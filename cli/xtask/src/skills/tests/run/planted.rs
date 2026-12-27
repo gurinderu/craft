@@ -110,7 +110,7 @@ fn an_agent_without_the_skill_tool_and_a_manifest_that_is_no_json_fail() {
     put(
         p,
         "integrations/claude-code/agents/a.md",
-        "---\nname: a\ndescription: d\ntools: Read\nmodel: opus\n---\nLoad the `s` skill.\n",
+        "---\nname: a\ndescription: d\ntools: Read\nmodel: opus\n---\nLoad the `s` skill for `craft:review`.\n",
     );
     super::deliveries_for(p, &["s"]);
     let r = check(run, p, &[]);

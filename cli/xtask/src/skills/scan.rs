@@ -1,23 +1,25 @@
 //! The scan itself: each skill with every Markdown file under it, each agent, each authored engine, and the prose
 //! docs and manifests the decoupling from other plugins covers.
 
-use std::collections::{BTreeSet, VecDeque};
+use std::collections::VecDeque;
 use std::io;
 use std::path::{Path, PathBuf};
 
+use super::carriers::Carriers;
 use super::frontmatter::{BODY_MAX_LINES, lint_agent, lint_skill};
 use super::inventory::names;
 use super::launch::{Known, prose_sites};
-use super::refs::{FOREIGN, unresolved};
+use super::refs::FOREIGN;
+use super::seen::{self, ARGUMENT, LAUNCH, REFERENCE};
 use super::{AGENTS, Patterns, Report, SKILLS};
 use crate::js;
 
-const ENGINES: &str = "integrations/claude-code/src";
+pub const ENGINES: &str = "integrations/claude-code/src";
 
 pub struct Scan<'a> {
     pub root: &'a Path,
     pub patterns: &'a Patterns,
-    pub known: &'a BTreeSet<String>,
+    pub carriers: &'a Carriers<'a>,
     pub launch: &'a Known,
     pub skills: &'a [String],
 }
@@ -50,6 +52,7 @@ impl Scan<'_> {
             self.agent(a, report);
         }
         self.engines(report);
+        seen::check(report);
         super::docs::check(self, report);
         super::entry::check(self, report);
         super::deliveries::check(self, report);
@@ -62,12 +65,34 @@ impl Scan<'_> {
             .ok()
     }
 
-    pub fn dangling(&self, src: &str) -> Vec<String> {
-        let refs = self.patterns.refs.craft(src);
-        unresolved(&refs, self.known)
-            .into_iter()
-            .map(|r| format!("dangling craft:{r}"))
-            .collect()
+    /// Each reference `src` makes under one of craft's prefixes that names nothing craft ships, or names it under a
+    /// plugin that does not carry it; how many it makes is told too.
+    pub fn references(&self, src: &str) -> (usize, Vec<String>) {
+        let refs = self.patterns.refs.own(src);
+        let problems = refs.iter().filter_map(|r| self.carriers.problem(r));
+        (refs.len(), problems.collect())
+    }
+
+    /// The references of a text under `dir`, their problems reported at `place`.
+    fn refer(&self, dir: &'static str, place: &str, src: &str, report: &mut Report) {
+        let (found, problems) = self.references(src);
+        report.seen.add(dir, REFERENCE, found);
+        report.fail(place, problems);
+    }
+
+    /// The launch names and arguments of a body under `dir`: a workflow or agent it tells the model to launch carries
+    /// the plugin prefix (realm @nick/craft, #83), and the arguments are ones the binary takes (#945).
+    fn launches(&self, dir: &'static str, place: &str, src: &str, report: &mut Report) {
+        let sites = prose_sites(&self.patterns.prose, src, self.launch);
+        report.seen.add(dir, LAUNCH, sites.len());
+        let bare = sites.into_iter();
+        report.fail(
+            place,
+            bare.filter_map(|s| s.problem.map(|p| format!("line {}: {p}", s.line))),
+        );
+        let args = self.patterns.args.read(src);
+        report.seen.add(dir, ARGUMENT, args.named);
+        report.fail(place, args.problems);
     }
 
     pub fn foreign(&self, src: &str) -> Vec<String> {
@@ -75,15 +100,6 @@ impl Scan<'_> {
         found
             .into_iter()
             .map(|r| format!("foreign plugin ref {r} (craft is self-contained)"))
-            .collect()
-    }
-
-    /// A workflow or agent a body tells the model to launch carries the plugin prefix (realm @nick/craft, #83).
-    fn bare_launches(&self, src: &str) -> Vec<String> {
-        let sites = prose_sites(&self.patterns.prose, src, self.launch);
-        sites
-            .into_iter()
-            .filter_map(|s| s.problem.map(|p| format!("line {}: {p}", s.line)))
             .collect()
     }
 
@@ -104,8 +120,7 @@ impl Scan<'_> {
         if lines > BODY_MAX_LINES {
             report.fail(&place, [format!("SKILL.md too long ({lines} > {BODY_MAX_LINES} lines — keep the body lean, split into sub-files)")]);
         }
-        report.fail(&place, self.dangling(&src));
-        // Every Markdown file of the skill, nested ones included: no foreign ref, no bare launch, no dead link.
+        // Every Markdown file of the skill, nested ones included: its references, launches and links.
         let mds = md_files(&self.root.join(&dir));
         let mds = mds.map_err(|e| report.fail(&place, [format!("cannot be walked: {e}")]));
         for md in mds.unwrap_or_default() {
@@ -114,9 +129,9 @@ impl Scan<'_> {
             let Some(body) = self.read(&file, &place, report) else {
                 continue;
             };
+            self.refer(SKILLS, &place, &body, report);
             report.fail(&place, self.foreign(&body));
-            report.fail(&place, self.bare_launches(&body));
-            report.fail(&place, self.patterns.args.problems(&body));
+            self.launches(SKILLS, &place, &body, report);
             let parent = self.root.join(&file);
             let parent = parent.parent().unwrap_or(self.root);
             let dead = self.patterns.refs.md_links(&body).into_iter();
@@ -144,10 +159,9 @@ impl Scan<'_> {
                 .access
                 .problems(&body, tools, self.skills, &[&delivery, self.root]);
         report.fail(&place, access);
-        report.fail(&place, self.dangling(&src));
+        self.refer(AGENTS, &place, &src, report);
         report.fail(&place, self.foreign(&src));
-        report.fail(&place, self.bare_launches(&src));
-        report.fail(&place, self.patterns.args.problems(&src));
+        self.launches(AGENTS, &place, &src, report);
     }
 
     /// The engines as authored: their comments are read too, which the shipped workflows no longer carry.
@@ -164,7 +178,7 @@ impl Scan<'_> {
             let Some(src) = self.read(&Path::new(ENGINES).join(&f), &place, report) else {
                 continue;
             };
-            report.fail(&place, self.dangling(&src));
+            self.refer(ENGINES, &place, &src, report);
             report.fail(&place, self.foreign(&src));
         }
     }

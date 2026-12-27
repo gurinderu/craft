@@ -11,6 +11,8 @@ use serde_json::Value;
 
 use super::Report;
 use super::scan::Scan;
+use crate::js;
+use crate::plugins;
 
 mod binary;
 mod host;
@@ -23,8 +25,22 @@ pub use named::Named;
 pub const MARKS: &str = "skills/deliveries.json";
 /// The groups a skill is marked by, in the file's order.
 pub const GROUPS: [&str; 3] = ["review", "both", "developer"];
+/// The group only the review plugin carries.
+const REVIEW: &str = "review";
 /// The group only the developer plugin carries: no skill the review loads by name may be in it.
 const DEVELOPER: &str = "developer";
+
+/// The plugins that carry a skill of `groups`.
+pub fn plugins_of(groups: &[&str]) -> Vec<&'static str> {
+    let mut out = Vec::new();
+    if groups.iter().any(|g| *g != DEVELOPER) {
+        out.push(plugins::REVIEW);
+    }
+    if groups.iter().any(|g| *g != REVIEW) {
+        out.push(plugins::DEVELOPER);
+    }
+    out
+}
 
 /// Each skill's groups as the file lists them, a skill listed twice in one group counted twice.
 pub type Marks = BTreeMap<String, Vec<&'static str>>;
@@ -65,6 +81,11 @@ pub fn read_marks(text: &str) -> (Marks, Vec<String>) {
         }
     }
     (marks, problems)
+}
+
+/// The marks the checkout at `root` holds, none where they cannot be read: [`check`] says so.
+pub fn marks(root: &Path) -> Marks {
+    js::read(&root.join(MARKS)).map_or_default(|text| read_marks(&text).0)
 }
 
 /// Every skill marked exactly once, and every mark a skill's.

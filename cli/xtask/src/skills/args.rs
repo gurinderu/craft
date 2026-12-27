@@ -3,9 +3,10 @@
 //! keys are the binary's own lists (`craft_step::claude::args::taken`).
 //!
 //! An engine is named for a launch as `` `craft:<id>` workflow ``, or as one code span with its arguments,
-//! `` `craft:review run=<dir>` ``; one of another id than `review`, `triage-findings` or `audit` names none. Each form
-//! below is read in a paragraph (lines up to a blank one) and held to the nearest `craft:<id>` span before it there —
-//! one that names no launch (`` the `craft:audit` skill ``) holds it to none:
+//! `` `craft:review run=<dir>` ``, under any of the plugins' prefixes (`crate::plugins`); one of another id than
+//! `review`, `triage-findings` or `audit` names none. Each form below is read in a paragraph (lines up to a blank
+//! one) and held to the nearest `craft:<id>` span before it there — one that names no launch (`` the `craft:audit`
+//! skill ``) holds it to none:
 //! - a code span holding an object, `` `{ base: <ref>, fresh: true }` ``, its top-level keys (a shorthand `{ pr }`
 //!   too) — a span with no `key:` is no object (`{0}`, `{:?}`);
 //! - a code span opening with `key=`, `` `path=` `` — never `key: ` alone, which names a record's field as often;
@@ -17,6 +18,7 @@
 
 use regex::Regex;
 
+use crate::plugins;
 use text::paragraphs;
 
 mod forms;
@@ -38,16 +40,29 @@ pub struct Args {
 #[derive(Debug, PartialEq, Eq)]
 struct Named {
     at: usize,
+    /// As written, its prefix included.
     engine: String,
     key: String,
+}
+
+/// The arguments the binary takes for the engine `name`, written with its prefix; `None` when it is none.
+fn taken(name: &str) -> Option<Vec<&'static str>> {
+    craft_step::claude::args::taken(plugins::unprefixed(name))
+}
+
+/// What one body's launches name: how many arguments were read, and the problems among them.
+pub struct Read {
+    pub named: usize,
+    pub problems: Vec<String>,
 }
 
 impl Args {
     pub fn new() -> Result<Self, regex::Error> {
         Ok(Self {
-            engine: Regex::new(
-                r"`craft:([a-z][a-z0-9-]*)((?:[ \t][^`\n]*)?)`([ \t\n]+workflow(?-u:\b))?",
-            )?,
+            engine: Regex::new(&format!(
+                r"`((?:{}):[a-z][a-z0-9-]*)((?:[ \t][^`\n]*)?)`([ \t\n]+workflow(?-u:\b))?",
+                plugins::alternatives()
+            ))?,
             object: Regex::new(r"`\{([^`]*)\}`")?,
             assign: Regex::new(r"`(_?[A-Za-z][A-Za-z0-9]*)=[^`]*`")?,
             listed: Regex::new(
@@ -59,23 +74,29 @@ impl Args {
         })
     }
 
-    /// Each argument `text` names for an engine that the engine does not take, as `line N: …`.
-    pub fn problems(&self, text: &str) -> Vec<String> {
-        self.named(text)
+    /// The arguments `text` names for an engine: how many, and as `line N: …` each that the engine does not take.
+    pub fn read(&self, text: &str) -> Read {
+        let named = self.named(text);
+        let count = named.len();
+        let problems = named
             .into_iter()
             .filter_map(|n| {
-                let taken = craft_step::claude::args::taken(&n.engine)?;
+                let taken = taken(&n.engine)?;
                 (!taken.contains(&n.key.as_str())).then(|| {
                     let line = text.get(..n.at).unwrap_or_default().matches('\n').count() + 1;
                     format!(
-                        "line {line}: `{}` is not an argument the `craft:{}` workflow takes — the binary refuses the launch (it takes {})",
+                        "line {line}: `{}` is not an argument the `{}` workflow takes — the binary refuses the launch (it takes {})",
                         n.key,
                         n.engine,
                         taken.join(", ")
                     )
                 })
             })
-            .collect()
+            .collect();
+        Read {
+            named: count,
+            problems,
+        }
     }
 
     fn named(&self, text: &str) -> Vec<Named> {

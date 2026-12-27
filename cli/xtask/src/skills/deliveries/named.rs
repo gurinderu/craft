@@ -22,6 +22,7 @@ use super::super::scan::{Scan, md_files};
 use super::super::{Report, SKILLS};
 use super::{Marks, binary, host};
 use crate::js;
+use crate::plugins;
 
 /// The shipped agents of every host, whose bodies name skills.
 const AGENT_DIRS: [&str; 2] = [
@@ -68,15 +69,20 @@ static SKILL_FILE: LazyLock<Option<Regex>> = LazyLock::new(|| {
 
 /// One token in a skill list: optionally wrapped in a matching pair of backticks, single quotes,
 /// or double quotes so separate quoted/backticked spans cannot bridge across a comma.
-const LIST_TOKEN: &str = r#"(?:`(?:(?:craft|craft-review|craft-developer):)?[A-Za-z0-9_.-]+`|'(?:(?:craft|craft-review|craft-developer):)?[A-Za-z0-9_.-]+'|"(?:(?:craft|craft-review|craft-developer):)?[A-Za-z0-9_.-]+"|(?:(?:craft|craft-review|craft-developer):)?[A-Za-z0-9_.-]+)"#;
+static LIST_TOKEN: LazyLock<String> = LazyLock::new(|| {
+    let name = format!("(?:(?:{}):)?[A-Za-z0-9_.-]+", plugins::alternatives());
+    format!("(?:`{name}`|'{name}'|\"{name}\"|{name})")
+});
 
 /// Separator between tokens in a skill list: `/`, `|`, `+`, `,`, `, and/or`/`and`/`or`, or bare
 /// `and/or`/`and`/`or` (case-insensitive, with optional horizontal spaces and line wraps).
 const LIST_SEP: &str = r"(?:[ \t]*[/|+][ \t\r\n]*|[ \t]*,[ \t\r\n]*(?:(?i:and/or|and|or)[ \t\r\n]+)?|[ \t\r\n]+(?i:and/or|and|or)[ \t\r\n]+)";
 
 /// A `/`, `|`, `+`, `,`, or `and`/`or`-separated skill list of two or more tokens.
-static SKILL_LIST: LazyLock<Option<Regex>> =
-    LazyLock::new(|| Regex::new(&format!(r"{LIST_TOKEN}(?:{LIST_SEP}{LIST_TOKEN})+")).ok());
+static SKILL_LIST: LazyLock<Option<Regex>> = LazyLock::new(|| {
+    let token = LIST_TOKEN.as_str();
+    Regex::new(&format!("{token}(?:{LIST_SEP}{token})+")).ok()
+});
 
 /// Splits a [`SKILL_LIST`] match back into its individual tokens.
 static SKILL_LIST_SEP: LazyLock<Option<Regex>> = LazyLock::new(|| Regex::new(LIST_SEP).ok());
@@ -463,11 +469,7 @@ fn bare_skill_lists(text: &str, skills: &[String], out: &mut Vec<String>) {
             let tok = part
                 .trim_matches(|c| matches!(c, '`' | '\'' | '"'))
                 .trim_end_matches('.');
-            let tok = tok
-                .strip_prefix("craft:")
-                .or_else(|| tok.strip_prefix("craft-review:"))
-                .or_else(|| tok.strip_prefix("craft-developer:"))
-                .unwrap_or(tok);
+            let tok = plugins::unprefixed(tok);
             if skills.iter().any(|s| s == tok) && !hits.contains(&tok) {
                 hits.push(tok);
             }

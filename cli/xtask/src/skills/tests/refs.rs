@@ -1,9 +1,8 @@
-use std::collections::BTreeSet;
 use std::fs;
 
 use serde_json::json;
 
-use super::super::refs::{FOREIGN, Refs, foreign_dependencies, unresolved};
+use super::super::refs::{FOREIGN, Refs, foreign_dependencies};
 use super::super::scan::md_files;
 use crate::scratch::{dir, put};
 
@@ -11,29 +10,37 @@ fn refs() -> Refs {
     Refs::new().unwrap()
 }
 
-fn set(ids: &[&str]) -> BTreeSet<String> {
-    ids.iter().map(|s| (*s).to_owned()).collect()
+fn own(text: &str) -> Vec<String> {
+    refs().own(text).iter().map(ToString::to_string).collect()
 }
 
 #[test]
-fn every_craft_slug_once() {
+fn every_reference_under_each_of_craft_s_prefixes_once_as_written() {
     assert_eq!(
-        refs().craft("see craft:rust-reviewer and craft:rust-miri and craft:rust-reviewer again"),
-        set(&["rust-miri", "rust-reviewer"])
+        own(
+            "see craft:rust-reviewer and `craft-review:rust-miri`, (craft-developer:nixos) and craft:rust-reviewer again"
+        ),
+        [
+            "craft:rust-reviewer",
+            "craft-developer:nixos",
+            "craft-review:rust-miri"
+        ]
     );
+    assert_eq!(
+        own("craft-review:a/craft-developer:b"),
+        ["craft-developer:b", "craft-review:a"]
+    );
+    // A line-break escape in an engine's source is no part of the name.
+    assert_eq!(own(r"'run\ncraft-review:review'"), ["craft-review:review"]);
 }
 
 #[test]
-fn unresolved_refs_are_those_absent_from_the_known_sorted() {
-    let known = set(&["rust-review", "rust-reviewer"]);
+fn another_plugin_s_prefix_is_not_craft_s_own() {
     assert_eq!(
-        unresolved(&set(&["rust-reviewer", "ghost"]), &known),
-        ["ghost"]
-    );
-    assert!(unresolved(&set(&["rust-review"]), &known).is_empty());
-    assert_eq!(
-        unresolved(&set(&["zeta", "alpha"]), &set(&[])),
-        ["alpha", "zeta"]
+        own(
+            "other:review my-craft:review craft-reviewer:x my_craft-review:x Xcraft:x craft-:x craft-review: x"
+        ),
+        Vec::<String>::new()
     );
 }
 

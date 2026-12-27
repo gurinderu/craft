@@ -1,7 +1,7 @@
 //! The forms a body names an engine's arguments in, read from one paragraph (the module's doc).
 
 use super::text::top_level;
-use super::{Args, Named};
+use super::{Args, Named, taken};
 
 impl Args {
     /// Each `craft:<id>` span, with its engine — `None` for an id that is none or a span that names no launch —, and
@@ -14,7 +14,7 @@ impl Args {
     ) -> Vec<(usize, Option<String>)> {
         let mut mentions = Vec::new();
         for m in self.engine.captures_iter(para) {
-            let (Some(whole), Some(id)) = (m.get(0), m.get(1)) else {
+            let (Some(whole), Some(name)) = (m.get(0), m.get(1)) else {
                 continue;
             };
             let tail = m.get(2).filter(|t| !t.as_str().trim().is_empty());
@@ -24,8 +24,7 @@ impl Args {
                 mentions.push((at, None));
                 continue;
             }
-            let engine =
-                craft_step::claude::args::taken(id.as_str()).map(|_| id.as_str().to_owned());
+            let engine = taken(name.as_str()).map(|_| name.as_str().to_owned());
             if let (Some(engine), Some(tail)) = (&engine, tail) {
                 out.extend(self.word.captures_iter(tail.as_str()).filter_map(|w| {
                     let key = w.get(1)?.as_str().to_owned();

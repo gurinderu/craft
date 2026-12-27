@@ -1,0 +1,161 @@
+//! The prefixes of the plugins craft splits into (realm @nick/craft, #924), over a copy of this checkout whose texts
+//! are rewritten to them: each wrong reference planted is named, and a prefix the check does not know is no pass.
+#![cfg(unix)]
+
+use std::fs;
+use std::path::Path;
+
+use tempfile::TempDir;
+
+use super::super::super::run;
+use super::super::super::scan::md_files;
+use super::{SHIPPED, append, copy_of};
+use crate::cli::{FAILED, PASSED};
+use crate::scratch::{put, run as check};
+
+const AGENTS: &str = "integrations/claude-code/agents";
+const ENGINES: &str = "integrations/claude-code/src";
+const MANIFEST: &str = "integrations/claude-code/.claude-plugin/plugin.json";
+const PI: &str = "integrations/pi/skills/craft/SKILL.md";
+const MISCONFIGURED: &str = "nothing was checked (this is a misconfiguration, not a pass)";
+
+/// Every text under `dir` that the references are read from, `craft:` replaced by `to`.
+fn rename(root: &Path, dir: &str, to: &str) {
+    let mut files = md_files(&root.join(dir)).unwrap();
+    if dir == ENGINES {
+        files = crate::skills::inventory::names(&root.join(dir), ".js", false).unwrap();
+    }
+    for f in files {
+        let rel = format!("{dir}/{f}");
+        let text = fs::read_to_string(root.join(&rel)).unwrap();
+        if text.contains("craft:") {
+            put(root, &rel, &text.replace("craft:", to));
+        }
+    }
+}
+
+/// A copy of this checkout as the switch leaves it: the manifest names `craft-review`, and no text says `craft:`.
+fn switched() -> TempDir {
+    let root = copy_of(&SHIPPED);
+    let p = root.path();
+    for dir in ["skills", AGENTS, ENGINES, "integrations/pi/skills"] {
+        rename(p, dir, "craft-review:");
+    }
+    let manifest = fs::read_to_string(p.join(MANIFEST)).unwrap();
+    let renamed = manifest.replacen("\"name\": \"craft\"", "\"name\": \"craft-review\"", 1);
+    assert_ne!(manifest, renamed, "premise: the manifest names craft");
+    put(p, MANIFEST, &renamed);
+    root
+}
+
+fn problems(root: &Path) -> Vec<String> {
+    let r = check(run, root, &[]);
+    assert_eq!(r.code, FAILED, "{}", r.out);
+    let mut got: Vec<String> = r.err.lines().map(str::to_owned).collect();
+    got.sort_unstable();
+    got
+}
+
+#[test]
+fn a_checkout_in_the_new_prefixes_alone_passes_with_each_skill_under_a_plugin_that_carries_it() {
+    let root = switched();
+    let p = root.path();
+    append(
+        p,
+        "skills/nix-flakes/SKILL.md",
+        "\ncraft-developer:nixos, craft-developer:refactoring, craft-review:refactoring, craft-review:memory, craft-review:rust-miri, other:nixos.\n",
+    );
+    let r = check(run, p, &[]);
+    assert_eq!((r.code, r.err.as_str()), (PASSED, ""));
+}
+
+#[test]
+fn a_wrong_reference_of_each_kind_in_the_new_prefixes_is_named_at_its_place() {
+    let root = switched();
+    let p = root.path();
+    append(
+        p,
+        "skills/nix-flakes/SKILL.md",
+        "\ncraft-review:nixos and craft-developer:no-such-skill, then craft:memory.\n",
+    );
+    put(
+        p,
+        "skills/nix-flakes/sub/deep.md",
+        "craft-developer:memory\n\nRun the `review` workflow.\n\nThe `craft-review:review` workflow with `intent=x`.\n\nThe `craft-developer:audit` workflow with `intent=x`.\n",
+    );
+    append(
+        p,
+        &format!("{AGENTS}/rust-miri.md"),
+        "\ncraft-developer:rust-reviewer, craft-review:no-such-agent\n",
+    );
+    append(
+        p,
+        &format!("{ENGINES}/review.js"),
+        "\n// craft-developer:review\n",
+    );
+    append(p, PI, "\ncraft-developer:memory\n");
+    let mut got = problems(p);
+    // The arguments' lines end in the list the binary takes.
+    for l in &mut got {
+        if let Some(at) = l.find(" — the binary refuses") {
+            l.truncate(at);
+        }
+    }
+    let launched = "names the wrong plugin — `craft-review` carries every workflow and agent";
+    let memory = "craft-developer:memory names the wrong plugin — skills/deliveries.json gives the skill to `craft-review`";
+    assert_eq!(
+        got,
+        [
+            format!("FAIL  {AGENTS}/rust-miri :: craft-developer:rust-reviewer {launched}"),
+            format!("FAIL  {AGENTS}/rust-miri :: dangling craft-review:no-such-agent"),
+            format!("FAIL  {ENGINES}/review.js :: craft-developer:review {launched}"),
+            format!("FAIL  {PI} :: {memory}"),
+            "FAIL  skills/nix-flakes/SKILL.md :: craft-review:nixos names the wrong plugin — skills/deliveries.json gives the skill to `craft-developer`".to_owned(),
+            "FAIL  skills/nix-flakes/SKILL.md :: craft:memory is written under the plugin's old name — this checkout ships `craft-review`".to_owned(),
+            "FAIL  skills/nix-flakes/SKILL.md :: dangling craft-developer:no-such-skill".to_owned(),
+            format!("FAIL  skills/nix-flakes/sub/deep.md :: craft-developer:audit {launched}"),
+            format!("FAIL  skills/nix-flakes/sub/deep.md :: {memory}"),
+            "FAIL  skills/nix-flakes/sub/deep.md :: line 3: `review` workflow named without the plugin prefix — the harness registers it only as `craft-review:review`".to_owned(),
+            "FAIL  skills/nix-flakes/sub/deep.md :: line 5: `intent` is not an argument the `craft-review:review` workflow takes".to_owned(),
+            "FAIL  skills/nix-flakes/sub/deep.md :: line 7: `intent` is not an argument the `craft-developer:audit` workflow takes".to_owned(),
+        ]
+    );
+}
+
+#[test]
+fn a_directory_renamed_to_a_prefix_the_check_does_not_know_is_no_pass() {
+    let read = |dir: &str, kind: &str| {
+        format!(
+            "FAIL  {dir}/ :: no {kind} under `craft:`, `craft-review:`, `craft-developer:` read — {MISCONFIGURED}"
+        )
+    };
+    for (dir, want) in [
+        (
+            "skills",
+            vec![
+                read("skills", "launch argument"),
+                read("skills", "launch name"),
+                read("skills", "reference"),
+            ],
+        ),
+        (AGENTS, vec![read(AGENTS, "reference")]),
+        (ENGINES, vec![read(ENGINES, "reference")]),
+    ] {
+        let root = copy_of(&SHIPPED);
+        rename(root.path(), dir, "crafted:");
+        assert_eq!(problems(root.path()), want);
+    }
+}
+
+#[test]
+fn a_manifest_naming_a_plugin_no_reference_is_read_by_is_refused() {
+    let root = copy_of(&SHIPPED);
+    let p = root.path();
+    put(p, MANIFEST, r#"{"name": "crafted", "version": "1.0.0"}"#);
+    assert_eq!(
+        problems(p),
+        [format!(
+            "FAIL  {MANIFEST} :: names the plugin `crafted`, whose prefix no reference is read by (cli/xtask/src/plugins.rs)"
+        )]
+    );
+}
