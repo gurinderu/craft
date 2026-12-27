@@ -12,7 +12,7 @@ INSTRUCTIONS:
 
 CHANGE CONTEXT:
 Diff base: {{base}}. Review with `git diff {{range}} -- {{pathspec}}`.
-YOUR SLICE: `{{key}}` — {{count}} changed file(s) of a larger diff. Sibling lenses hold the other {{noun}}s, and overlapping findings are de-duplicated downstream.
+YOUR SLICE: `{{key}}` — {{count}} changed file(s) of a larger diff. Sibling lenses hold the other {{noun}}s, and overlapping findings are de-duplicated downstream. If a finding depends on another {{noun}} emitting an unseen state, list it in `questions` rather than assuming a synthetic state.
 EFFICIENCY: pull your slice's diff ONCE, in one command.
 {{unitRule}}
 {{reReview}}

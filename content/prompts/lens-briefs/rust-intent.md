@@ -1,1 +1,1 @@
-Rust's forms of these claims: "never fails on X" contradicted by a function that returns `Err` on a transient or non-NotFound error; the claims inside the diff include each `# Safety` and `# Panics` section and each test's docstring.
+Rust's forms of these claims: "never fails on X" contradicted by a function that returns `Err` on a transient or non-NotFound error; the claims inside the diff include each `# Safety` and `# Panics` section and each test's docstring (a test docstring mismatch when production code behaves correctly is test strength and capped at Low).
