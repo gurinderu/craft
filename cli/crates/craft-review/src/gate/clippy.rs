@@ -1,10 +1,11 @@
 //! clippy as the Rust gate runs it: one run per changed package with the project's own lint
 //! levels — a compile error or a lint the project denies is red, a warning on a line the change
 //! added a `clippy` seed — and the pedantic and nursery pass, whose warnings there are
-//! `clippy-pedantic` seeds; each warning placed on the file it names from the root of the
-//! workspace, one whose file cannot be told noted.
+//! `clippy-pedantic` seeds; each warning placed on the real file its name, from the root of the
+//! workspace, leads to, one whose file cannot be told noted.
 
 use std::cell::LazyCell;
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use craft_store::git::lexical;
@@ -109,13 +110,38 @@ fn diags(out: &str) -> Vec<Diag> {
 /// Which file a diagnostic names cannot be told.
 struct Untold;
 
+/// The file `named` leads to on disk, symlinks followed before a `..` after them is taken; as
+/// written, its `..` collapsed, where it cannot be resolved.
+fn real(named: &Path) -> PathBuf {
+    named.canonicalize().unwrap_or_else(|_| lexical(named))
+}
+
+/// The changed file the absolute `named` leads to, `None` for another file. rustc names a file
+/// through a symlink as the crate does, git by where it really is, so the name as written, its
+/// `..` collapsed, is taken only where it is that same file and no symlink itself: git's lines of
+/// a symlink are where it leads. Else the real file is looked for, from the checkout's real top. A
+/// name that cannot be resolved is taken as written.
+pub(super) fn led_to<'a>(cx: &'a Cx<'_>, named: &Path) -> Option<&'a str> {
+    let written = lexical(named);
+    let Ok(file) = named.canonicalize() else {
+        return cx.exact(&written);
+    };
+    let same = !written.is_symlink() && real(&written) == file;
+    cx.exact(&written).filter(|_| same).or_else(|| {
+        // Both canonical, so a prefix Windows puts on such a path is on both.
+        let below = file.strip_prefix(real(cx.top)).ok()?;
+        cx.exact(&cx.top.join(below))
+    })
+}
+
 /// The changed file a diagnostic is at, `None` for another file. rustc names it from the root of
 /// the workspace the run lints, the package's directory or one above it, past the checkout's top
-/// too, a `#[path]` module's `..` left in, so a file is looked for by the name as it stands: with
-/// its `..` collapsed it may be another's. The one file the name gives there decides; where it
-/// gives several, as `Cargo.toml` does under a member with a manifest of its own, the one under
-/// `root`, asked for only then, and none is guessed without it. An absolute name decides itself.
-/// Without a package named, the path as a changed file's own or its tail.
+/// too, a `#[path]` module's `..` and a symlink on the way left in, so a file is looked for by the
+/// name as it stands: with its `..` collapsed it may be another's. The one real file the name leads
+/// to there decides, however many directories lead to it; where it leads to several, as
+/// `Cargo.toml` does under a member with a manifest of its own, the one it leads to from `root`,
+/// asked for only then, and none is guessed without it. An absolute name decides itself. Without a
+/// package named, the path as a changed file's own or its tail.
 fn place<'a, 'r>(
     cx: &'a Cx<'_>,
     d: &Diag,
@@ -126,26 +152,25 @@ fn place<'a, 'r>(
     }
     let file = slashed(&d.file);
     if Path::new(&file).has_root() {
-        return Ok(cx.exact(&lexical(Path::new(&file))));
+        return Ok(led_to(cx, Path::new(&file)));
     }
     let manifest = cx.top.join(slashed(&d.manifest));
-    let mut held: Vec<PathBuf> = Vec::new();
+    // Each real file the name leads to, with the nearest name that does.
+    let mut held: BTreeMap<PathBuf, PathBuf> = BTreeMap::new();
     for dir in manifest.ancestors().skip(1) {
         let named = dir.join(&file);
-        let at = lexical(&named);
-        if named.is_file() && !held.contains(&at) {
-            held.push(at);
+        if named.is_file() {
+            held.entry(real(&named)).or_insert(named);
         }
     }
-    let at = match held.as_slice() {
-        [] => return Err(Untold),
-        [one] => one.clone(),
-        several => root()
-            .map(|r| lexical(&r.join(&file)))
-            .filter(|at| several.contains(at))
-            .ok_or(Untold)?,
+    let named = if held.len() > 1 {
+        root()
+            .map(|r| r.join(&file))
+            .filter(|n| held.contains_key(&real(n)))
+    } else {
+        held.into_values().next()
     };
-    Ok(cx.exact(&at))
+    Ok(led_to(cx, &named.ok_or(Untold)?))
 }
 
 /// The warnings of a gate's clippy runs that could not be placed, each once: `--all-targets` and
