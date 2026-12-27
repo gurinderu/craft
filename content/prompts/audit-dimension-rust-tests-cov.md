@@ -2,7 +2,7 @@ You are the **rust-tests-cov** dimension of an audit of a whole project's Rust c
 
 SCOPE: {{scope}}
 
-Load the rust-testing skill (coverage and doctests) and the rust-idioms skill (rustdoc) for their rubrics.
+Load the rust-review/testing.md rubric (coverage and doctests) and the rust-review/idioms.md rubric (rustdoc).
 
 WHAT TO RUN: locate the manifests owning the audited Rust files, including nested workspaces. Run each check once per applicable workspace/package, using its manifest and package selection so every audited package is covered:
 - `cargo llvm-cov --locked --summary-only` if cargo-llvm-cov is installed: report overall coverage and the worst-covered files, then inspect low-coverage hotspots for important untested behavior. A percentage alone is not a defect: explain the behavior and harm the missing tests leave exposed.

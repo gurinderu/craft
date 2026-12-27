@@ -3,7 +3,7 @@
 
 /** @typedef {'review' | 'triage' | 'audit'} Kind  the binary's command whose `run` the host drives */
 /** @typedef {{ type: string } & Record<string, unknown>} ReviewEvent */
-/** @typedef {{ phase: string, round: number, running: number, done: number, failed: number, retried: number, line: string }} Progress */
+/** @typedef {{ phase: string, round: number, running: number, done: number, failed: number, retried: number, line: string, run?: string }} Progress  run: the run directory, once the binary named it */
 
 /** The last event of each kind's run. @type {Record<Kind, string>} */
 export const RESULT = { review: 'result', triage: 'triage_result', audit: 'audit_result' }
@@ -27,6 +27,7 @@ function taskFailed(p, e) {
 /** What each event changes in the progress. @type {Record<string, (p: Progress, e: ReviewEvent) => Progress>} */
 const STEPS = {
   phase: (p, e) => ({ ...p, phase: String(e['name']), line: '' }),
+  run_identified: (p, e) => ({ ...p, run: String(e['run']) }),
   round: (p, e) => ({ ...p, phase: String(e['phase']), round: Number(e['round']) }),
   task_started: p => ({ ...p, running: p.running + 1 }),
   task_finished: p => ({ ...p, running: Math.max(0, p.running - 1), done: p.done + 1 }),
@@ -37,6 +38,12 @@ const STEPS = {
 
 /** The progress after `event`. @param {Progress} p @param {ReviewEvent} event @returns {Progress} */
 export const advance = (p, event) => STEPS[event.type]?.(p, event) ?? p
+
+// The phases the binary names while it may still refuse what it was asked (cli/bin/craft/src/run/drive.rs).
+const OPENING = ['', 'start', 'resume']
+
+/** Whether the run has begun: the binary named its directory, or went past the phases it can refuse the call in. @param {Progress} p */
+export const begun = p => p.run !== undefined || !OPENING.includes(p.phase)
 
 /** The progress as one line. @param {Progress} p @param {Kind} [kind] */
 export function progressLine(p, kind = 'review') {

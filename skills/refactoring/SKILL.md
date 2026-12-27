@@ -47,7 +47,7 @@ Small steps make mistakes cheap: when a step goes red, you revert seconds of wor
 
 Refactoring legacy code with no tests? Don't trust your reading of it — pin its *actual* current
 behavior with tests first (even ugly ones, even snapshot/`insta` tests of the output), then
-refactor under them. The safety net is the precondition, not an afterthought (→ `rust-testing`).
+refactor under them. The safety net is the precondition, not an afterthought.
 
 ## Named transformations
 
@@ -56,11 +56,10 @@ Refactor by recognizable moves, not freehand edits:
 - **Extract function / variable** — name a chunk of logic or a sub-expression.
 - **Inline** — the reverse, when the indirection costs more than it gives.
 - **Rename** — make the name tell the truth (the cheapest, highest-value refactor).
-- **Introduce type** — replace a primitive/`bool`/stringly-typed value with a newtype/enum (→
-  `rust-traits`, `rust-idioms`).
+- **Introduce type** — replace a primitive/`bool`/stringly-typed value with a newtype/enum.
 - **Replace conditional with dispatch** — a sprawling `match`/`if` on a tag → enum dispatch or a
-  trait (→ `rust-traits`).
-- **Extract trait / module** — pull a seam so the unit becomes testable (→ `rust-architecture`).
+  trait.
+- **Extract trait / module** — pull a seam so the unit becomes testable.
 - **Slide statements / split loop** — group related code; one loop per concern.
 
 ## Rust-specific
@@ -68,15 +67,15 @@ Refactor by recognizable moves, not freehand edits:
 - Let the compiler drive: rename/extract and lean on `rustc`'s errors to find every call site —
   the type system makes many refactors mechanically safe.
 - `cargo clippy` *suggests* refactors (needless clones, complex matches) — `--fix` applies the
-  safe ones (→ `rust-idioms`).
+  safe ones.
 - Restructuring to satisfy the borrow checker (split borrows, ownership moves) is its own kind of
   refactor — keep ownership and lifetime changes separate from behavior edits.
 - Keep behavior identical: don't "improve" an error type or a public signature mid-refactor —
-  that's a behavior/API change, do it separately (→ `rust-errors`, semver in `rust-ecosystem`).
+  that's a behavior/API change, do it separately (a public signature has semver obligations).
 
 ## Boundaries
 
-- The test safety net (characterization, snapshot, property) → `rust-testing`; written
+- The test safety net (characterization, snapshot, property) → the project's testing conventions; written
   specifications serve as the behavior contract.
-- Which smells to target / the Good→Bad catalog → `rust-idioms` (anti-patterns).
-- Extracting seams/ports as a larger structural move → `rust-architecture`.
+- Which smells to target / the Good→Bad catalog → the language's idioms and anti-patterns.
+- Extracting seams/ports as a larger structural move → the project's architecture.

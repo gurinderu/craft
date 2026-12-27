@@ -3,10 +3,15 @@
 // and the work hook's `prompt` and `context` hooks plus `ctx.event` are host-v2-work.ts's.
 import { homedir } from 'node:os'
 import path from 'node:path'
-import { ChildSessionFailed, stringArgs, type ChildRequest, type Host, type ModelRef, type ToolSpec, type WorkHook } from './host.ts'
+import { ChildSessionFailed, stringArgs, type ChildRequest, type Host, type ModelRef, type ToolAnswer, type ToolSpec, type WorkHook } from './host.ts'
 import type { V2Context, V2Message, V2ModelRef, V2ToolDefinition } from './opencode-v2.js'
 import { shellIn } from './shell.mjs'
-import { progressChannel, withProgress, type ProgressChannel, type Say } from './progress-rpc.ts'
+import { launch, lateStorage } from './background.ts'
+import { progressChannel, type ProgressChannel, type Say } from './progress-rpc.ts'
+import { PROCESS } from './process-wide.ts'
+import { keepsChildrenQuiet, quietChild } from './quiet-child.ts'
+import { reportStray } from './run-delivery.ts'
+import { RUN_CONTROL } from './tools.ts'
 import { observeIdentity } from './child-identity.ts'
 import { UNKNOWN, sessionSpend } from './child-spend.ts'
 import { field } from './host-v1-read.ts'
@@ -140,12 +145,12 @@ function stopOnAbort(ctx: V2Context, sessionID: string, signal: AbortSignal | un
 /** A model as 2.x names it, its variant kept. */
 const v2Model = (m: ModelRef): V2ModelRef => ({ providerID: m.providerID, id: m.modelID, ...(m.variant ? { variant: m.variant } : {}) })
 
-/** What `session.create` is given for a child: only what the request names. */
-const createInput = (req: ChildRequest) => ({
+/** What `session.create` is given for a child: what the request names, and what keeps a nested one from waking its parent. */
+const createInput = (req: ChildRequest, version: string) => ({
   title: req.title,
   ...(req.agent ? { agent: req.agent } : {}),
   ...(req.model ? { model: v2Model(req.model) } : {}),
-  ...(req.parentID ? { parentID: req.parentID } : {}),
+  ...(req.parentID ? { parentID: req.parentID, ...(keepsChildrenQuiet(version) ? quietChild() : {}) } : {}),
 })
 
 /** Validated `ModelRef`s from a 2.x `model.list()` response, skipping non-list shapes or malformed entries. */
@@ -171,7 +176,7 @@ export function v2Host(ctx: V2Context, pollMs = POLL_MS, polling: Partial<Omit<P
     async runChild(req) {
       // A task already given up is never started; one given up while its session was made is never prompted.
       if (req.signal?.aborted) throw new Error(STOPPED)
-      const session = await ctx.session.create(createInput(req))
+      const session = await ctx.session.create(createInput(req, ctx.app.version))
       req.onSession?.(session.id)
       if (req.signal?.aborted) throw new Error(STOPPED)
       const unlisten = stopOnAbort(ctx, session.id, req.signal)
@@ -203,23 +208,38 @@ export function v2Host(ctx: V2Context, pollMs = POLL_MS, polling: Partial<Omit<P
   }
 }
 
-// `say` carries the call's progress to the TUI's footer (progress-rpc.ts; realm @nick/craft, node #512).
-export function v2Tool(host: Host, spec: ToolSpec, say?: Say): V2ToolDefinition {
-  const properties = Object.fromEntries(Object.keys(spec.args).map(k => [k, { type: 'string' }]))
+const textAnswer = (answer: string | ToolAnswer) => ({ content: [{ type: 'text' as const, text: typeof answer === 'string' ? answer : answer.output }] })
+
+/** A tool as 2.x takes it, `execute` its call. */
+function definition(spec: ToolSpec, execute: V2ToolDefinition['execute']): V2ToolDefinition {
+  const properties = Object.fromEntries(
+    Object.entries(spec.args).map(([k, a]) => [k, { type: 'string', ...(a.description ? { description: a.description } : {}) }]),
+  )
   const required = Object.entries(spec.args)
     .filter(([, a]) => !a.optional)
     .map(([k]) => k)
-  return {
-    name: spec.name,
-    description: spec.description,
-    input: { type: 'object', properties, required, additionalProperties: false },
-    execute: async (input, call) => {
-      const answer = await withProgress(spec.name, say, call.sessionID, progress =>
-        spec.run(host, stringArgs(spec, input), { sessionID: call.sessionID, signal: call.signal, ...(progress ? { progress } : {}) }),
-      )
-      return { content: [{ type: 'text', text: typeof answer === 'string' ? answer : answer.output }] }
-    },
-  }
+  return { name: spec.name, description: spec.description, input: { type: 'object', properties, required, additionalProperties: false }, execute }
+}
+
+// A tool that runs the binary: its call returns once the run has started, where the answer can come later (background.ts).
+// `say` carries the run's progress to the TUI's footer (progress-rpc.ts; realm @nick/craft, node #512).
+export function v2Tool(ctx: V2Context, host: Host, spec: ToolSpec, say?: Say): V2ToolDefinition {
+  return definition(spec, async (input, { sessionID, signal }) =>
+    textAnswer(await launch({ ctx, tool: spec.name, sessionID, signal, say, work: call => spec.run(host, stringArgs(spec, input), call) })),
+  )
+}
+
+/** The runs' state and stop as a tool: answered at once. */
+const controlTool = (host: Host) =>
+  definition(RUN_CONTROL, async (input, { sessionID }) => textAnswer(await RUN_CONTROL.run(host, stringArgs(RUN_CONTROL, input), { sessionID })))
+
+/** The ends an earlier server left undelivered in this directory, put into their sessions; not waited for, never thrown. */
+function reportEarlier(ctx: V2Context): void {
+  const storage = lateStorage(ctx)
+  if (!storage) return
+  reportStray(ctx, storage).catch((e: unknown) => {
+    console.error(`craft: the runs an earlier server left could not be reported: ${e instanceof Error ? e.message : String(e)}`)
+  })
 }
 
 /**
@@ -237,8 +257,11 @@ export async function v2Setup(
   const host = v2Host(ctx)
   const channel = shared ?? (await progressChannel(ctx))
   const toolReg = await ctx.tool.transform(editor => {
-    for (const spec of tools) editor.add(v2Tool(host, spec, channel.say))
+    for (const spec of tools) editor.add(v2Tool(ctx, host, spec, channel.say))
+    editor.add(controlTool(host))
   })
+  PROCESS.says.set(ctx.location.directory, channel.say)
+  reportEarlier(ctx)
   const unhook = await hookWork(ctx, work, saidDir).catch(() => async () => {})
   return () => releaseAll([() => toolReg.dispose(), unhook, ...(shared ? [] : [() => channel.dispose()])])
 }

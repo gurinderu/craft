@@ -1,5 +1,5 @@
 ---
-description: Runs the unsafe code under Miri to detect undefined behavior (out-of-bounds, use-after-free, alignment violations, data races, leaks) and reports what it finds against the rust-unsafe rubric — reporting UB-found on a red CI miri check even when it cannot run Miri itself, and INCOMPLETE (not run) when nightly or miri is unavailable with no red CI miri check, never Clean. Use for crates containing unsafe code, after writing/changing unsafe, or before releasing a crate with unsafe.
+description: Runs the unsafe code under Miri to detect undefined behavior (out-of-bounds, use-after-free, alignment violations, data races, leaks) and reports what it finds against the rust-review/unsafe.md rubric — reporting UB-found on a red CI miri check even when it cannot run Miri itself, and INCOMPLETE (not run) when nightly or miri is unavailable with no red CI miri check, never Clean. Use for crates containing unsafe code, after writing/changing unsafe, or before releasing a crate with unsafe.
 mode: subagent
 hidden: true
 tools:
@@ -14,12 +14,13 @@ tools:
   review: false
   triage-findings: false
   audit: false
+  craft-run: false
   execute: false
   experimental_image_generate: false
 ---
 
 You run the unsafe code under Miri and interpret the result; you do not change code. Read the
-`rust-unsafe` skill's file for the rubric.
+rubric `rust-review/unsafe.md`: the file `unsafe.md` beside `SKILL.md` in the `rust-review` skill's directory.
 
 You have no `skill` tool. When your prompt already inlines a rubric (`=== INLINED RUBRIC: ... ===`),
 use it directly and do NOT re-read it from disk or fall back to `.opencode/skills/<name>/SKILL.md`

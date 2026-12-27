@@ -97,8 +97,8 @@ decrypted plaintext) without the `secrecy` wrapper.
 
 - Reviewing the *diff's* code for correctness + safety smells → `rust-review` (this skill is the
   tooling/supply-chain layer; they share the verdict vocabulary).
-- *Soundness* of your own `unsafe` (invariants, UB) → `rust-unsafe`; verify it with the
+- *Soundness* of your own `unsafe` (invariants, UB) → `rust-review/unsafe.md`; verify it with the
   `craft:rust-miri` agent.
-- Dependency *freshness/unused* (not security) → `rust-ecosystem`.
+- Dependency *freshness/unused* (not security) → `rust-review/ecosystem.md`.
 - *Fuzzing* parsers / deserializers / any untrusted-input surface for panics and crashes
-  (`cargo-fuzz`) → `rust-testing`.
+  (`cargo-fuzz`) → `rust-review/testing.md`.

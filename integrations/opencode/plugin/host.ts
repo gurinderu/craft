@@ -70,12 +70,26 @@ export interface Host {
   models?(): Promise<readonly ModelRef[]>
 }
 
+/**
+ * What the binary said as it ended: the answer of a run finished whole; that of one cut short, saying how to go on
+ * (`cut`) or saying no way, its run over (`ended`); or nothing.
+ */
+export type BinarySaid = 'finished' | 'cut' | 'ended' | 'nothing'
+
 // The tool call as the runtime hands it over: the session that called the tool, the signal that aborts the call, and
 // where a running tool says how far it got (1.x shows a renewed TUI notification, host-v1-progress.ts;
 // 2.x a line in the TUI's footer, progress-rpc.ts).
 export interface ToolCall {
   sessionID?: string
   signal?: AbortSignal
+  // Asks the run to stop and waits for its answer, where `signal` drops the answer (run-control.ts, background.ts).
+  stop?: AbortSignal
+  // Called with the run directory once the binary named it: a resume takes it from then on.
+  identified?(run: string): void
+  // Called once the run has begun: the binary can no longer refuse what it was asked. It may come again.
+  begun?(): void
+  // Called as the binary ended, with what it said.
+  answered?(said: BinarySaid): void
   progress?(title: string): void
 }
 

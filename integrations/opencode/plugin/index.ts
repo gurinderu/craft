@@ -4,7 +4,8 @@
 //                       same tools and hook through ctx.tool /
 //                       ctx.session / ctx.event (host-v2.ts)
 // CONTAINED:
-//   • registers craft's workflow tools (tools.ts)
+//   • registers craft's workflow tools (tools.ts); on 2.x their runs go on in the background (background.ts), one record
+//     each in the plugin storage until the answer is delivered, and `craft-run` tells their state and stops them
 //   • and craft's hook at the moment of work (work-hook.ts): it only remembers subagent sessions, logs
 //     compactions, and adds lines to a review request in a repo that declares its roles or work rules — on 1.x a
 //     synthetic part of the message, on 2.x the system text of the session's model requests, never its message —

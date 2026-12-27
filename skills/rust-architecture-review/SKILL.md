@@ -6,7 +6,7 @@ description: >-
 
 # Rust Architecture Review
 
-The rubric for auditing a Rust project's **whole-graph structure** — not a diff. Build the dependency graph, judge it against the severity tiers, then issue a health rating. This is the knowledge; the `craft:rust-architecture-reviewer` agent applies it to an actual codebase and reports back. The design vocabulary it leans on (ports, adapters, domain core, the criticism of cargo-culting) lives in the `rust-architecture` skill.
+The rubric for auditing a Rust project's **whole-graph structure** — not a diff. Build the dependency graph, judge it against the severity tiers, then issue a health rating. This is the knowledge; the `craft:rust-architecture-reviewer` agent applies it to an actual codebase and reports back. The design vocabulary it leans on (ports, adapters, domain core, the criticism of cargo-culting) lives in the `rust-review/architecture.md` rubric.
 
 ## When to Use
 
@@ -18,7 +18,7 @@ This judges structure, not changes. For diff/PR review use `rust-review`.
 
 ## Judging philosophy — appropriateness, both directions
 
-Structure should match the project's real complexity. The upper tiers catch broken structure (leaks, cycles); the lower tiers catch needless structure (abstractions with one implementor, layering a 300-line crate doesn't need). Take the `rust-architecture` criticism section seriously: "hell is full of single-implementation abstractions." Do not reward indirection for its own sake.
+Structure should match the project's real complexity. The upper tiers catch broken structure (leaks, cycles); the lower tiers catch needless structure (abstractions with one implementor, layering a 300-line crate doesn't need). Take the `rust-review/architecture.md` criticism section seriously: "hell is full of single-implementation abstractions." Do not reward indirection for its own sake.
 
 ## Step 1 — Build the graph (hybrid)
 
@@ -50,7 +50,7 @@ Report findings as `severity · location · what · why · fix`. A finding witho
 ### CRITICAL — integrity broken
 
 - **Dependency cycle** between modules or crates (objective, straight from the graph).
-- **Inverted dependency direction** — a domain/core module imports infrastructure: `sqlx`, `axum`, `reqwest`, `tokio::net`, `hyper`, a concrete DB/HTTP client. The domain must not know the outside world (dependency rule → `rust-architecture`).
+- **Inverted dependency direction** — a domain/core module imports infrastructure: `sqlx`, `axum`, `reqwest`, `tokio::net`, `hyper`, a concrete DB/HTTP client. The domain must not know the outside world (dependency rule → `rust-review/architecture.md`).
 
 ### HIGH — significant structural debt
 
@@ -81,6 +81,6 @@ Thresholds (fan-in > 8, > 500 LOC) are tunable defaults — apply judgment aroun
 
 ## Boundaries
 
-- *How* to introduce a port, lay out a domain, or decide whether to abstract → `rust-architecture` (this rubric only judges the existing graph).
+- *How* to introduce a port, lay out a domain, or decide whether to abstract → `rust-review/architecture.md` (this rubric only judges the existing graph).
 - Diff-scoped / mergeability review → `rust-review`.
 - This skill judges; it does not rewrite. Propose the fix, let the author apply it.

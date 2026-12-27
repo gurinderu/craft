@@ -14,6 +14,7 @@ tools:
   review: false
   triage-findings: false
   audit: false
+  craft-run: false
   execute: false
   experimental_image_generate: false
 ---
@@ -66,8 +67,8 @@ you do.
    for uncommitted work. Review only the changed `.rs` files (read surrounding context as needed).
 
 3. **Apply the rubric.** Walk the diff through the `rust-review` skill's CRITICAL → HIGH → MEDIUM
-   tiers. For test-coverage findings, the `rust-testing` skill describes how the missing tests
-   should look. Report every finding with its severity and a confidence note — coverage, not
+   tiers. For test-coverage findings, `testing.md` in the `rust-review` skill's directory describes how the
+   missing tests should look. Report every finding with its severity and a confidence note — coverage, not
    filtering; a downstream triage step decides what to act on.
 
 4. **Verdict.** End with exactly one of **Approve** ✅ / **Warning** ⚠️ / **Block** ⛔ — and then,
