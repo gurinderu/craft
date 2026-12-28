@@ -18,6 +18,19 @@ fn name(of: &Value) -> &str {
     of.get("name").and_then(Value::as_str).unwrap_or_default()
 }
 
+fn delivery_source(rel: &str, entry: &Value) -> bool {
+    let source = &entry["source"];
+    match rel {
+        ".claude-plugin/marketplace.json" => {
+            source["source"] == "url"
+                && source["url"] == "https://github.com/gurinderu/craft.git"
+                && source["ref"] == "claude-code-plugin"
+        }
+        ".agents/plugins/marketplace.json" => source["source"] == "local" && source["path"] == ".",
+        _ => false,
+    }
+}
+
 pub fn problems(rel: &str, src: &str, shipped: &str) -> Vec<String> {
     let manifest: Value = match serde_json::from_str(src) {
         Ok(manifest) => manifest,
@@ -31,11 +44,13 @@ pub fn problems(rel: &str, src: &str, shipped: &str) -> Vec<String> {
             .and_then(Value::as_array)
             .into_iter()
             .flatten()
+            .filter(|entry| delivery_source(rel, entry))
             .map(name)
             .collect()
     };
     // An invalid Claude Code name is reported by the inventory check.
-    if PLUGINS.contains(&shipped) && !names.contains(&shipped) {
+    if PLUGINS.contains(&shipped) && (names.is_empty() || names.iter().any(|name| *name != shipped))
+    {
         return vec![format!(
             "does not name the plugin `{shipped}`, which {MANIFEST} ships"
         )];

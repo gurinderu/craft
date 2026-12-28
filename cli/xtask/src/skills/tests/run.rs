@@ -70,7 +70,11 @@ pub(super) fn deliveries_for(root: &Path, skills: &[&str]) -> usize {
         ".claude-plugin/marketplace.json",
         ".agents/plugins/marketplace.json",
     ] {
-        put(root, rel, r#"{"plugins": [{"name": "craft"}]}"#);
+        put(
+            root,
+            rel,
+            &fs::read_to_string(crate::root().join(rel)).unwrap(),
+        );
     }
     let named = craft_review::prompts::skills::named_skills().unwrap();
     let mut all: Vec<String> = skills.iter().map(|s| (*s).to_owned()).collect();

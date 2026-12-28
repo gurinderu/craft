@@ -21,15 +21,16 @@ fn document(root: &Path, rel: &str) -> Value {
     serde_json::from_str(&fs::read_to_string(root.join(rel)).unwrap()).unwrap()
 }
 
-fn change_name(root: &Path, rel: &str, name: &str) {
-    let mut doc = document(root, rel);
-    let slot = if rel == CODEX {
-        &mut doc["name"]
+fn with_unrelated(mut doc: Value, rel: &str, name: &str, first: bool) -> Value {
+    let source = if rel == MARKETS[0] {
+        json!({"source": "url", "url": "https://example.invalid/unrelated.git"})
     } else {
-        &mut doc["plugins"][0]["name"]
+        json!({"source": "local", "path": "./unrelated"})
     };
-    *slot = name.into();
-    put(root, rel, &doc.to_string());
+    let entries = doc["plugins"].as_array_mut().unwrap();
+    let position = if first { 0 } else { entries.len() };
+    entries.insert(position, json!({"name": name, "source": source}));
+    doc
 }
 
 fn disagreements(rel: &str) {
@@ -40,16 +41,28 @@ fn disagreements(rel: &str) {
         (switched(), "craft-review", "craft"),
     ] {
         let p = root.path();
+        let original = document(p, rel);
         for wrong in [stale, "crafted"] {
-            change_name(p, rel, wrong);
-            let r = check(run, p, &[]);
-            got.push((r.code, r.err));
-            want.push((
-                FAILED,
-                format!(
+            let mut doc = original.clone();
+            if rel == CODEX {
+                doc["name"] = wrong.into();
+            } else {
+                doc["plugins"][0]["name"] = wrong.into();
+            }
+            let mut cases = vec![doc.clone()];
+            if rel != CODEX {
+                for first in [false, true] {
+                    cases.push(with_unrelated(doc.clone(), rel, shipped, first));
+                }
+            }
+            for case in cases {
+                put(p, rel, &case.to_string());
+                let r = check(run, p, &[]);
+                got.push((r.code, r.err));
+                want.push((FAILED, format!(
                     "FAIL  {rel} :: does not name the plugin `{shipped}`, which {MANIFEST} ships\n"
-                ),
-            ));
+                )));
+            }
         }
     }
     assert_eq!(got, want, "{rel}");
@@ -61,28 +74,28 @@ fn codex_name_must_match() {
 }
 
 #[test]
-fn claude_marketplace_must_include_the_shipped_name() {
+fn claude_marketplace_must_match_its_source_entry() {
     disagreements(MARKETS[0]);
 }
 
 #[test]
-fn codex_marketplace_must_include_the_shipped_name() {
+fn codex_marketplace_must_match_its_source_entry() {
     disagreements(MARKETS[1]);
 }
 
 #[test]
 fn consistent_old_and_new_trees_allow_unrelated_marketplace_names_and_entries() {
     for root in [copy_of(&SHIPPED), switched()] {
-        for rel in MARKETS {
-            let mut doc = document(root.path(), rel);
-            doc["name"] = "unrelated-marketplace".into();
-            let entries = doc["plugins"].as_array_mut().unwrap();
-            entries.insert(0, json!({"name": "unrelated-plugin"}));
-            entries.push(json!({"name": "craft-developer"}));
-            put(root.path(), rel, &doc.to_string());
+        let originals = MARKETS.map(|rel| document(root.path(), rel));
+        for first in [false, true] {
+            for (rel, original) in MARKETS.into_iter().zip(&originals) {
+                let mut doc = with_unrelated(original.clone(), rel, "unrelated-plugin", first);
+                doc["name"] = "unrelated-marketplace".into();
+                put(root.path(), rel, &doc.to_string());
+            }
+            let r = check(run, root.path(), &[]);
+            assert_eq!((r.code, r.err.as_str()), (PASSED, ""));
         }
-        let r = check(run, root.path(), &[]);
-        assert_eq!((r.code, r.err.as_str()), (PASSED, ""));
     }
 }
 

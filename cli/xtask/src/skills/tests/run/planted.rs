@@ -22,11 +22,11 @@ fn each_defect_planted_in_a_clean_copy_is_named_at_its_place() {
         "\nRun the `review` workflow.\n",
     );
     put(root.path(), "README.md", "superpowers:brainstorming\n");
-    put(
-        root.path(),
-        ".claude-plugin/marketplace.json",
-        r#"{"plugins": [{"name": "craft", "dependencies": ["superpowers@x"]}]}"#,
-    );
+    let rel = ".claude-plugin/marketplace.json";
+    let mut marketplace: serde_json::Value =
+        serde_json::from_str(&fs::read_to_string(root.path().join(rel)).unwrap()).unwrap();
+    marketplace["plugins"][0]["dependencies"] = serde_json::json!(["superpowers@x"]);
+    put(root.path(), rel, &marketplace.to_string());
     put(
         root.path(),
         "skills/long/SKILL.md",
