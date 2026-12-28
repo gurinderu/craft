@@ -3,6 +3,7 @@
 //! and `integrations/shared/review-verify.mjs` compute for the same template — what is chosen or joined is chosen
 //! here and passed in.
 
+use craft_step::claude::plugin;
 use craft_store::js::JsStr;
 use std::path::{Path, PathBuf};
 
@@ -60,6 +61,8 @@ pub use verify::{batch_verify_prompt, verify_prompt};
 
 /// The skill directory an audit (`installed_only`) reads from its installation on disk.
 const REVIEW_RULES_DIR: &str = "skills/review-rules";
+/// The file that marks a root as the review's.
+const REVIEW_RULES: &str = "skills/review-rules/SKILL.md";
 /// How much of a model-authored field enters a prompt, as `flattenField` caps it.
 const FIELD_MAX: usize = 500;
 /// How much of the commit log stands in for the stated spec.
@@ -232,9 +235,10 @@ fn plugin_candidates(ctx: &PromptContext, file: &str) -> String {
     if !ctx.installed_only {
         c.push(format!("${{CLAUDE_PLUGIN_ROOT}}/{file}"));
         if let Some(v) = ctx.craft_version.as_deref() {
-            c.push(format!(
-                "${{CLAUDE_CONFIG_DIR:-$HOME/.claude}}/plugins/cache/craft/craft/{v}/{file}"
-            ));
+            c.extend(
+                plugin::installed(v)
+                    .map(|copy| format!("${{CLAUDE_CONFIG_DIR:-$HOME/.claude}}/{copy}/{file}")),
+            );
         }
     }
     c.iter()
@@ -271,11 +275,28 @@ pub fn plugin_root_at(dir: &Path) -> Option<PathBuf> {
         .find(|d| d.join(".claude-plugin/plugin.json").is_file())
 }
 
-/// Whether the plugin `root` holds the installation's skills: a root without them is no
-/// installation, as good as none.
+/// Whether the plugin `root` holds the review's skills, told by the rules every review delivery
+/// carries: a root without them — an empty plugin, or `craft-developer`'s, whose skills are none of
+/// the review's (realm @nick/craft, node #924) — is no installation, as good as none.
 #[must_use]
 pub fn holds_skills(root: &Path) -> bool {
-    plugin_path(root, "skills").is_dir()
+    review_rules(root).is_some()
+}
+
+/// The file that marks `root` as the review's, when it is there.
+fn review_rules(root: &Path) -> Option<PathBuf> {
+    Some(plugin_path(root, REVIEW_RULES)).filter(|rules| rules.is_file())
+}
+
+/// The directory the plugin `root`'s skills are read from: the one its review rules are in, so what
+/// takes a root ([`holds_skills`]) and what reads it never name two — a clone made without symlinks
+/// has the delivery's `skills` link as a text file beside the checkout's real directory. A root
+/// without the rules: where `skills` is, as [`plugin_path`] finds it.
+#[must_use]
+pub fn skills_dir(root: &Path) -> PathBuf {
+    review_rules(root)
+        .and_then(|rules| rules.ancestors().nth(2).map(Path::to_path_buf))
+        .unwrap_or_else(|| plugin_path(root, "skills"))
 }
 
 /// Where `rel` (`skills/…`, `agents`, `integrations/shared/…`) really is for the plugin `root`: under `root` itself when

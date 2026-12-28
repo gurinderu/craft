@@ -6,7 +6,7 @@
 
 use std::path::{Path, PathBuf};
 
-use craft_review::prompts::plugin_path;
+use craft_review::prompts::{plugin_path, skills_dir};
 use serde_json::Value;
 
 /// A task as the step hands it out.
@@ -121,7 +121,7 @@ pub(crate) fn rubric_of(task: &Task, root: &Path, repo: &Path) -> Rubric {
 }
 
 /// Every literal `${CLAUDE_PLUGIN_ROOT}` in `text` spelled out: followed by a path, as where that
-/// path really is ([`plugin_path`]); alone, as the root itself.
+/// path really is ([`plugin_path`], a skill's in [`skills_dir`]); alone, as the root itself.
 pub(crate) fn spell_root(text: &str, root: &Path) -> String {
     const VAR: &str = "${CLAUDE_PLUGIN_ROOT}";
     let mut parts = text.split(VAR);
@@ -134,7 +134,12 @@ pub(crate) fn spell_root(text: &str, root: &Path) -> String {
         });
         if let Some(top) = rel.filter(|r| !r.is_empty()) {
             let after = part.strip_prefix('/').and_then(|p| p.strip_prefix(top));
-            out.push_str(&plugin_path(root, top).display().to_string());
+            let at = if top == "skills" {
+                skills_dir(root)
+            } else {
+                plugin_path(root, top)
+            };
+            out.push_str(&at.display().to_string());
             out.push_str(after.unwrap_or_default());
         } else {
             out.push_str(&root.display().to_string());
@@ -147,7 +152,7 @@ pub(crate) fn spell_root(text: &str, root: &Path) -> String {
 /// The line that ends a task's message when external (non-inlined) skills are needed: a host loads
 /// none of craft's skills, so an additional skill named in the prompt is read from the plugin's file.
 pub(crate) fn skill_line(root: &Path) -> String {
-    let file = plugin_path(root, "skills").join("<name>").join("SKILL.md");
+    let file = skills_dir(root).join("<name>").join("SKILL.md");
     format!(
         "Any additional skill named in the prompt or guidance that is not already inlined above is the file {}: read it from there.",
         file.display()

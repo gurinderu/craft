@@ -6,7 +6,7 @@ use std::collections::BTreeMap;
 
 use super::memo::Memo;
 use super::observed::{Event, Got, Observed, On};
-use super::plan::{TASK_AGENT, is_shipped};
+use super::plan::{is_shipped, is_task_agent};
 use super::words;
 
 /// What observations come to.
@@ -49,7 +49,7 @@ fn round(r: &Observed, memo: &Memo, d: &mut Derived) {
             .get(agent)
             .or_else(|| d.last_failure.get(agent))
             .map(String::as_str);
-        if agent == TASK_AGENT {
+        if is_task_agent(agent) {
             d.log.push(words::quiet(r.round, count, agent, why));
         } else if is_shipped(agent) {
             d.notes.push(words::shipped(r.round, count, agent, why));

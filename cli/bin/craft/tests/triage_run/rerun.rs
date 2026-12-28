@@ -135,3 +135,25 @@ fn a_resume_whose_saved_root_is_gone_notes_the_root_it_ran_in() {
     assert_eq!(state["notes"], json!([note]), "{state}");
     assert_eq!(state["args"]["craftRoot"], json!(root));
 }
+
+/// A triage whose saved root became the developer plugin goes on, with no flag, in the installed
+/// copy that holds the review, and says it moved.
+#[cfg(unix)]
+#[test]
+fn a_resume_leaves_a_saved_root_without_the_review_for_the_installed_copy() {
+    let b = Bench::new();
+    let exe = crate::fetched::fetched(&b.path(""));
+    let saved = crate::moved::developer(&b.path("developer"));
+    let mut first = started(&b);
+    first.extend(words(&["--craft-root", saved.to_str().unwrap()]));
+    b.expect(&triage(&b, &exe, "limit", &first), 1);
+    let state = read(&b.path("run/state.json"));
+    assert_eq!(state["args"]["craftRoot"], json!(saved), "named, so taken");
+    let copy = crate::moved::installed(&b.path("home"));
+    let run = b.path("run").display().to_string();
+    b.expect(&triage(&b, &exe, "limit", &words(&["--run", &run])), 1);
+    let state = read(&b.path("run/state.json"));
+    assert_eq!(state["args"]["craftRoot"], json!(copy));
+    let moved = crate::moved::note(&copy, &saved);
+    assert_eq!(state["notes"], json!([moved]), "{state}");
+}

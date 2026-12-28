@@ -21,16 +21,21 @@ afterEach(() => {
   rmSync(TMP, { recursive: true, force: true })
 })
 
+const RULES = 'skills/review-rules'
+
 /**
- * A plugin root holding the shared POSIX entry and its fetch helpers, its stamp set to `version`.
+ * A plugin root holding the shared POSIX entry and its fetch helpers, its stamp set to `version`, and one skill.
  * @param {string} version @param {string} [name]  its directory under the scratch root
+ * @param {string} [skill]  the skill's, the review's rules unless given
  */
-function pluginRoot(version, name = 'plugin') {
+function pluginRoot(version, name = 'plugin', skill = RULES) {
   const root = join(TMP, name)
   mkdirSync(join(root, 'integrations/shared'), { recursive: true })
   for (const f of ['craft-fetch.sh', 'craft-fetch-http.sh']) cpSync(join(SHARED, f), join(root, 'integrations/shared', f))
   const cli = readFileSync(join(SHARED, 'craft-cli.sh'), 'utf8').replace(/^version=\S+ /m, `version=${version} `)
   writeFileSync(join(root, 'integrations/shared/craft-cli.sh'), cli)
+  mkdirSync(join(root, skill), { recursive: true })
+  writeFileSync(join(root, skill, 'SKILL.md'), '')
   return root
 }
 
@@ -41,7 +46,7 @@ function pluginRoot(version, name = 'plugin') {
  */
 async function resolve(craftRoot, env = {}) {
   const repo = join(TMP, 'repo')
-  mkdirSync(repo)
+  mkdirSync(repo, { recursive: true })
   const home = join(TMP, 'home')
   const bin = join(home, '.craft/bin', VERSION, 'craft')
   mkdirSync(dirname(bin), { recursive: true })
@@ -78,6 +83,33 @@ posix('a candidate stamped with another version is skipped and the next one take
   const { bin, out } = await resolve(other, { CLAUDE_PLUGIN_ROOT: right })
   assert.equal(out.status, 0, out.stderr)
   assert.equal(out.stdout, `root=${right}\nbin=${bin}\n`)
+})
+
+posix('the installed copy taken is the one that holds the review, whichever name its plugin is under', async () => {
+  const cache = 'config/plugins/cache/craft'
+  const config = { CLAUDE_CONFIG_DIR: join(TMP, 'config') }
+  /** @param {string} root @param {string} why @param {string} [craftRoot] */
+  const takes = async (root, why, craftRoot = '') => {
+    const { bin, out } = await resolve(craftRoot, config)
+    assert.equal(out.stdout, `root=${root}\nbin=${bin}\n`, `${why}: ${out.stderr}`)
+  }
+  const old = pluginRoot(VERSION, `${cache}/craft/${VERSION}`)
+  await takes(old, "today's install")
+  // After the split `craft` may stay as an empty plugin.
+  rmSync(old, { recursive: true })
+  mkdirSync(join(old, '.claude-plugin'), { recursive: true })
+  const { out } = await resolve('', config)
+  assert.equal(out.status, 1)
+  assert.match(out.stderr, /no file at \S+\/craft\/craft-review\/.*no file at \S+\/craft\/craft\//, 'an empty craft alone')
+  const review = pluginRoot(VERSION, `${cache}/craft-review/${VERSION}`)
+  await takes(review, 'beside an empty craft')
+  pluginRoot(VERSION, `${cache}/craft/${VERSION}`)
+  await takes(review, "the review's own name first")
+  const developer = pluginRoot(VERSION, 'developer', 'skills/rust-unsafe')
+  await takes(review, 'a root with no review does not end the search', developer)
+  const refused = await resolve(developer)
+  assert.equal(refused.out.status, 1)
+  assert.match(refused.out.stderr, /craftRoot: its plugin holds no skills\/review-rules\/SKILL\.md \(/)
 })
 
 posix('with no candidate of this version the step refuses, naming each one', async () => {

@@ -6,8 +6,12 @@ use std::path::{Path, PathBuf};
 
 use super::{block, mentioned, unresolved};
 use crate::profile::Profile;
-use crate::prompts::PromptContext;
+use crate::prompts::{PromptContext, holds_skills, plugin_path, skills_dir};
 use crate::state::{Task, TaskKind};
+use linkless::linkless;
+
+#[path = "../../../../test-support/linkless.rs"]
+mod linkless;
 
 /// The checkout's Claude Code delivery, the plugin root a checkout run names.
 fn delivery() -> PathBuf {
@@ -170,10 +174,7 @@ fn named_keeps_the_plugins_skills_and_drops_a_word_naming_none() {
 
 #[test]
 fn a_skill_craft_names_and_the_root_lacks_is_missing_in_the_block_but_not_named_for_the_audit() {
-    let d = tempfile::tempdir().expect("tempdir");
-    let rubric = d.path().join("skills/rust-review");
-    std::fs::create_dir_all(&rubric).expect("skill dir");
-    std::fs::write(rubric.join("SKILL.md"), "rubric").expect("skill file");
+    let d = plugin(&[("rust-review/SKILL.md", "rubric")]);
     let ctx = ctx(Some(d.path()));
     let text = "Load the rust-review skill (load the rust-review/unsafe.md rubric, then the sql-review skill); the owning skill decides, as the notes/own.md rubric says.";
     let block = block(&ctx, text);
@@ -268,8 +269,14 @@ fn a_topic_named_as_an_earlier_craft_named_it_is_still_found() {
     }
 }
 
-/// A plugin root whose skills are the files `held`, each given with its text.
+/// A review plugin's root, whose skills are the files `held`, each given with its text, beside the
+/// review's rules.
 fn plugin(held: &[(&str, &str)]) -> tempfile::TempDir {
+    laid(&[&[("review-rules/SKILL.md", "rules")], held].concat())
+}
+
+/// A root whose skills are the files `held` alone.
+fn laid(held: &[(&str, &str)]) -> tempfile::TempDir {
     let d = tempfile::tempdir().expect("tempdir");
     for (file, text) in held {
         let at = d.path().join("skills").join(file);
@@ -304,6 +311,29 @@ fn a_topic_skill_the_plugin_holds_is_its_own_skill_file() {
         block.contains("/skills/rust-unsafe/SKILL.md`") && !block.contains("rust-review"),
         "{block}"
     );
+}
+
+#[test]
+fn a_root_without_the_reviews_rules_is_as_good_as_none() {
+    // The developer plugin's, an empty `craft`'s with a bare `skills/`, and one with none at all.
+    let developer = laid(&[("rust-unsafe/SKILL.md", "how to write it")]);
+    let empty = laid(&[]);
+    let bare = laid(&[]);
+    std::fs::create_dir(bare.path().join("skills")).expect("skills");
+    let prompt = "Load the rust-unsafe skill and the rust-review/unsafe.md rubric.";
+    for root in [&developer, &empty, &bare] {
+        assert!(!holds_skills(root.path()));
+        let ctx = ctx(Some(root.path()));
+        assert_eq!(names(&ctx, prompt), [] as [&str; 0]);
+        let block = block(&ctx, prompt);
+        assert_eq!(
+            block.matches("no absolute path is known").count(),
+            2,
+            "{block}"
+        );
+    }
+    assert!(holds_skills(plugin(&[]).path()));
+    assert!(holds_skills(&delivery()));
 }
 
 #[test]
@@ -366,7 +396,7 @@ fn a_topic_skill_named_in_text_the_audit_reads_raw_asks_for_no_file() {
 /// Each topic of the shipped rubric stays apart from the files the rubric itself links.
 #[test]
 fn every_shipped_topic_is_found_by_the_name_of_its_skill() {
-    let d = tempfile::tempdir().expect("tempdir");
+    let d = plugin(&[]);
     let to = d.path().join("skills/rust-review");
     std::fs::create_dir_all(&to).expect("skill dir");
     let from = delivery().join("skills/rust-review");
@@ -523,4 +553,45 @@ fn resolve_known_filters_inlined_sql_and_runbook_and_never_filters_under_install
             .any(|s| s == "review-rules"),
         "installed_only named() must retain review-rules"
     );
+}
+
+/// The skills directory of a root taken as the review's is the one its rules are in, whatever else
+/// is named `skills` there.
+#[test]
+fn a_clone_without_symlinks_reads_its_skills_where_its_rules_are() {
+    let d = tempfile::tempdir().expect("tempdir");
+    let delivery = linkless(d.path(), true);
+    let skills = d.path().join("skills");
+    std::fs::create_dir(skills.join("half")).expect("a skill with no file");
+    for root in [delivery.as_path(), d.path()] {
+        assert!(holds_skills(root), "{}", root.display());
+        assert_eq!(skills_dir(root), skills, "{}", root.display());
+        let named = super::named(
+            &ctx(Some(root)),
+            "Load the half skill, not the owning skill.",
+        );
+        assert_eq!(named, ["half"], "{}", root.display());
+    }
+}
+
+/// Everywhere else the directory is the one [`plugin_path`] finds, spelled as it spells it.
+#[test]
+fn the_skills_directory_of_every_other_root_is_where_skills_is() {
+    let copy = plugin(&[]);
+    let developer = laid(&[("rust-unsafe/SKILL.md", "how to write it")]);
+    let (none, clone) = (laid(&[]), laid(&[]));
+    let text_alone = linkless(clone.path(), false);
+    let checkout = delivery().join("../..");
+    for root in [
+        copy.path(),
+        &delivery(),
+        &checkout,
+        developer.path(),
+        none.path(),
+        &text_alone,
+    ] {
+        let (got, want) = (skills_dir(root), plugin_path(root, "skills"));
+        assert_eq!(got.as_os_str(), want.as_os_str());
+    }
+    assert!(!holds_skills(&text_alone));
 }

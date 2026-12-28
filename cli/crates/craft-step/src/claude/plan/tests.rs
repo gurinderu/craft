@@ -175,8 +175,19 @@ fn shipped_names_the_plugins_agents_and_nothing_else() {
         "craft:rust-architecture-reviewer",
     ] {
         assert!(is_shipped(name), "{name}");
+        // Notes a run kept while the plugin went by its other name.
+        let other = name.replacen("craft:", "craft-review:", 1);
+        assert!(is_shipped(&other), "{other}");
     }
-    for name in ["rust-reviewer", "no-such-agent", "team.reviewer"] {
+    for name in [
+        "rust-reviewer",
+        "no-such-agent",
+        "team.reviewer",
+        "craft-review:no-such-agent",
+        "craft-reviewer:rust-reviewer",
+        "my-craft-review:rust-reviewer",
+        "craft-developer:rust-reviewer",
+    ] {
         assert!(!is_shipped(name), "{name}");
     }
 }

@@ -57,6 +57,7 @@ fn package_at(dir: &Path) {
     )
     .unwrap();
     std::fs::create_dir_all(dir.join("skills/review-rules")).unwrap();
+    std::fs::write(dir.join("skills/review-rules/SKILL.md"), "rules").unwrap();
     std::fs::write(dir.join("package.json"), r#"{"name": "craft-opencode"}"#).unwrap();
 }
 

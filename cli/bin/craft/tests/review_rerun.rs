@@ -12,6 +12,8 @@
 mod common;
 #[path = "common/fetched.rs"]
 mod fetched;
+#[path = "common/moved.rs"]
+mod moved;
 
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
@@ -160,6 +162,27 @@ fn a_driven_review_resumes_in_its_saved_root_naming_its_latest_command() {
     state.as_object_mut().unwrap().remove("driven");
     std::fs::write(b.path("run/state.json"), state.to_string()).unwrap();
     b.stopped_naming(&resumed("3"), "3");
+}
+
+/// A review whose saved root became the developer plugin goes on, with no flag, in the installed
+/// copy that holds the review, and says it moved.
+#[test]
+fn a_resume_leaves_a_saved_root_without_the_review_for_the_installed_copy() {
+    let (b, run) = Bench::started();
+    let saved = moved::developer(&b.path("developer"));
+    let mut state = b.state();
+    state["context"]["craftRoot"] = json!(saved);
+    std::fs::write(b.path("run/state.json"), state.to_string()).unwrap();
+    let copy = moved::installed(&b.path("home"));
+    let resume = words(&["--run", run.to_str().unwrap(), "--concurrency", "2"]);
+    b.stopped_naming(&b.review(&resume), "2");
+    let state = b.state();
+    assert_eq!(state["context"]["craftRoot"], json!(copy));
+    let notes = state["notes"].as_array().unwrap();
+    assert!(
+        notes.contains(&json!(moved::note(&copy, &saved))),
+        "{notes:?}"
+    );
 }
 
 /// A publication of a run by `--comment` runs no task: the run keeps the command that drove it

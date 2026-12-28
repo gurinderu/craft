@@ -50,9 +50,21 @@ fn reviewers_are_those_that_review_and_cannot_edit() {
             "",
         ),
         def("craft:reviewer", "Reviews code.", "Read", ""),
+        def("craft-review:reviewer", "Reviews code.", "Read", ""),
+        def("Craft-Review:Nix", "Reviews code.", "Read", ""),
+        def("craft-reviewer:own", "Reviews code.", "Read", ""),
+        def("my-craft-review:own", "Reviews code.", "Read", ""),
         def("reader", "Finds files.", "Read", ""),
     ];
-    assert_eq!(pick_reviewers(&defs), ["reviewer", "critic"]);
+    assert_eq!(
+        pick_reviewers(&defs),
+        [
+            "reviewer",
+            "critic",
+            "craft-reviewer:own",
+            "my-craft-review:own"
+        ]
+    );
     assert!(may_edit("*", "") && may_edit("", "Edit") && !may_edit("Read", ""));
 }
 

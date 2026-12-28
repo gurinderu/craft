@@ -3,7 +3,7 @@
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
-use craft_review::prompts::{PromptContext, plugin_path, skills};
+use craft_review::prompts::{PromptContext, plugin_path, skills, skills_dir};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -101,7 +101,7 @@ fn required(ctx: &PromptContext, own: &[String], prompt: &str) -> Rubric {
     for name in ["severity", "classes", "sweeps"] {
         files.push(plugin_path(root, &format!("skills/review-rules/{name}.md")));
     }
-    let skills = plugin_path(root, "skills");
+    let skills = skills_dir(root);
     let allowed = skills.canonicalize().unwrap_or(skills);
     Rubric {
         rubric_skills: own.to_vec(),

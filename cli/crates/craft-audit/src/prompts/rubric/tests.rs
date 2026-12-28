@@ -5,6 +5,10 @@ use serde_json::json;
 use super::{bind, block, required};
 use crate::kind::AuditKind;
 use crate::state::Task;
+use linkless::linkless;
+
+#[path = "../../../../../test-support/linkless.rs"]
+mod linkless;
 
 fn installation() -> (tempfile::TempDir, PromptContext) {
     let dir = tempfile::tempdir().unwrap();
@@ -327,4 +331,24 @@ fn a_task_bound_without_an_installation_keeps_its_templates_skills_for_a_later_r
     super::rebind(&ctx, &mut t);
     let absent = d.path().join("skills/rust-navigation/SKILL.md");
     assert_eq!(t.marks.rubric_missing, [absent.display().to_string()]);
+}
+
+/// A root whose `skills` link a clone without symlinks left as a text file: its rubrics are the
+/// real files, none refused as outside the installation.
+#[test]
+fn a_clone_without_symlinks_binds_the_real_rubrics() {
+    let d = tempfile::tempdir().unwrap();
+    let ctx = PromptContext {
+        craft_root: Some(linkless(d.path(), true).display().to_string()),
+        installed_only: true,
+        ..PromptContext::default()
+    };
+    let r = required(&ctx, &[], "Load the review-rules skill.");
+    assert!(r.rubric_missing.is_empty(), "{r:?}");
+    let rules = d.path().canonicalize().unwrap().join("skills/review-rules");
+    let files = ["SKILL.md", "classes.md", "severity.md", "sweeps.md"];
+    assert_eq!(
+        r.rubric_files,
+        files.map(|f| rules.join(f).display().to_string())
+    );
 }

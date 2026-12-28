@@ -4,7 +4,7 @@
 use std::num::NonZeroUsize;
 use std::path::{Path, PathBuf};
 
-use craft_review::prompts::plugin_root_at;
+use craft_review::prompts::{holds_skills, plugin_root_at};
 use regex::Regex;
 
 use super::host::Host;
@@ -137,7 +137,9 @@ pub(super) const FOUND: Finders<'static> = Finders {
 /// its start, so a resume needs no flag its start was given; else the one above the executable;
 /// else, for an OpenCode run (`opencode`, the log a copy passed over is said in), OpenCode's own
 /// copy of this version, which its own agents may read (node #953); else this version's copy Claude Code installed — a binary run by
-/// hand from craft's cache has no plugin above it (realm @nick/craft, nodes #524, #855).
+/// hand from craft's cache has no plugin above it (realm @nick/craft, nodes #524, #855). One craft
+/// finds by itself is passed over when it holds none of the review's skills ([`holds_skills`]); the
+/// one given is taken by its manifest alone.
 pub(super) fn root_among(
     given: Option<&Path>,
     saved: Option<&Path>,
@@ -149,8 +151,20 @@ pub(super) fn root_among(
         Some(Err(e)) => return Err(format!("--craft-root cannot be resolved: {e}")),
         None => saved
             .and_then(plugin_root_at)
-            .or_else(found.above)
-            .or_else(|| opencode.and_then(|log| (found.package)(log)))
+            .filter(|r| holds_skills(r))
+            .or_else(|| (found.above)().filter(|r| holds_skills(r)))
+            .or_else(|| {
+                let log = opencode?;
+                let package = (found.package)(log)?;
+                if holds_skills(&package) {
+                    return Some(package);
+                }
+                log(&format!(
+                    "⚠️ OpenCode's cached craft package in {} is not taken as the plugin root: it holds none of the review's skills",
+                    craft_review::plain::visible(&package.display().to_string())
+                ));
+                None
+            })
             .or_else(found.installed),
     };
     near.ok_or_else(|| "no craft plugin root is known: pass --craft-root <the plugin's directory or a craft checkout>, or set CRAFT_ROOT".into())

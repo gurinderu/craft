@@ -69,6 +69,62 @@ fn a_started_root_holding_no_skills_hands_out_no_agent_and_the_report_says_so() 
     assert!(report.contains(UNKNOWN), "{report}");
 }
 
+/// The developer plugin's root: skills, none of the review's.
+fn developer() -> tempfile::TempDir {
+    let d = tempfile::tempdir().unwrap();
+    let skill = d.path().join("skills/rust-unsafe");
+    std::fs::create_dir_all(&skill).unwrap();
+    std::fs::write(skill.join("SKILL.md"), "how to write it").unwrap();
+    d
+}
+
+#[test]
+fn a_root_holding_only_a_developers_skills_hands_out_no_agent_and_says_what_it_lacks() {
+    let s = scratch(&["tool.py"]);
+    let developer = developer();
+    let mut a = args(None);
+    a.craft_root = Some(developer.path().display().to_string());
+    let step = open(&s, a, &Fake::default());
+    assert!(ids(&step).is_empty(), "{step}");
+    assert_eq!(step["verdict"], "INCOMPLETE", "{step}");
+    assert!(
+        notes(&step).contains("holds no `skills/review-rules/SKILL.md`"),
+        "{step}"
+    );
+}
+
+/// A clone made without symlinks, its delivery's `skills` a text file, its real skills beside it:
+/// the audit runs over it, each task bound to the real files; without them, no agent is handed out.
+#[test]
+fn a_clone_without_symlinks_is_an_installation_only_with_its_real_skills() {
+    let (d, root) = installation();
+    let delivery = d.path().join("integrations/claude-code");
+    std::fs::create_dir_all(&delivery).unwrap();
+    std::fs::write(delivery.join("skills"), "../../skills").unwrap();
+    let start = || {
+        let s = scratch(&["tool.py"]);
+        let mut a = args(None);
+        a.craft_root = Some(delivery.display().to_string());
+        let step = open(&s, a, &Fake::default());
+        (s, step)
+    };
+    let (s, step) = start();
+    assert!(!ids(&step).is_empty(), "{step}");
+    let skills = Path::new(&root).canonicalize().unwrap().join("skills");
+    for t in crate::state::load(&s.run).unwrap().tasks {
+        assert!(t.marks.rubric_missing.is_empty(), "{:?}", t.marks);
+        assert!(!t.marks.rubric_files.is_empty(), "{}", t.id);
+        for f in &t.marks.rubric_files {
+            assert!(Path::new(f).starts_with(&skills), "{f}");
+        }
+    }
+    std::fs::remove_dir_all(d.path().join("skills")).unwrap();
+    let (_s, step) = start();
+    assert!(ids(&step).is_empty(), "{step}");
+    assert_eq!(step["verdict"], "INCOMPLETE", "{step}");
+    assert!(notes(&step).contains(UNKNOWN), "{step}");
+}
+
 #[test]
 fn an_unknown_root_hands_out_no_verifier_either() {
     let s = scratch(&["tool.py"]);
@@ -207,24 +263,25 @@ fn a_resume_hands_its_pending_tasks_out_again_bound_to_the_moved_root() {
 }
 
 #[test]
-fn a_named_root_holding_no_skills_keeps_the_saved_one() {
+fn a_named_root_holding_no_review_skills_keeps_the_saved_one() {
     let s = scratch(&["tool.py"]);
     let w = Fake::default();
     let step = open(&s, args(None), &w);
     let saved = args(None).craft_root;
-    let empty = tempfile::tempdir().unwrap();
-    let nowhere = empty.path().display().to_string();
-    let again = next(
-        &s.run,
-        &w,
-        &Said {
-            resume: true,
-            craft_root: Some(&nowhere),
-            ..Said::default()
-        },
-    );
-    assert_eq!(ids(&again), ids(&step), "{again}");
-    assert_eq!(crate::state::load(&s.run).unwrap().args.craft_root, saved);
+    for other in [tempfile::tempdir().unwrap(), developer()] {
+        let named = other.path().display().to_string();
+        let again = next(
+            &s.run,
+            &w,
+            &Said {
+                resume: true,
+                craft_root: Some(&named),
+                ..Said::default()
+            },
+        );
+        assert_eq!(ids(&again), ids(&step), "{again}");
+        assert_eq!(crate::state::load(&s.run).unwrap().args.craft_root, saved);
+    }
 }
 
 #[test]

@@ -516,18 +516,16 @@ pub(crate) fn filing_root(given: Option<&Path>) -> Option<String> {
     ])
 }
 
-/// This binary's version of the plugin as Claude Code installs it, under `config` (the session's
-/// `CLAUDE_CONFIG_DIR`) else `home`'s `.claude`: the last place every plugin script is looked for
+/// This binary's version of the review's plugin as Claude Code installs it, under `config` (the
+/// session's `CLAUDE_CONFIG_DIR`) else `home`'s `.claude`: the last place every plugin script is looked for
 /// (integrations/shared/plugin-script.mjs), so a fetched binary under no plugin finds its root without the engine's
-/// locate step (realm @nick/craft, node #524). The cache layout is the harness's (realm @nick/craft,
-/// node #48), so a miss is ordinary.
+/// locate step (realm @nick/craft, node #524). The first of the plugin's names whose copy holds the
+/// review's skills: an empty plugin under one does not end the search. A miss is ordinary.
 pub(crate) fn installed_copy(config: Option<PathBuf>, home: Option<PathBuf>) -> Option<PathBuf> {
     let config = config.or_else(|| home.map(|h| h.join(".claude")))?;
-    Some(
-        config
-            .join("plugins/cache/craft/craft")
-            .join(env!("CARGO_PKG_VERSION")),
-    )
+    craft_step::claude::plugin::installed(env!("CARGO_PKG_VERSION"))
+        .map(|copy| config.join(copy))
+        .find(|copy| prompts::plugin_root_at(copy).is_some_and(|r| prompts::holds_skills(&r)))
 }
 
 /// The launcher's list `--prior-decisions` names, when it names one.
@@ -776,7 +774,7 @@ fn mutants_setup(cwd: &std::path::Path) -> Option<craft_review::gate::mutants::M
 
 #[cfg(test)]
 mod tests {
-    use std::path::PathBuf;
+    use std::path::{Path, PathBuf};
 
     use clap::Parser;
 
@@ -826,16 +824,60 @@ mod tests {
         drop(run_dir_in(None).unwrap_err());
     }
 
+    /// A plugin of this version installed as `name` under the config directory `config`, its files
+    /// `held` beside its manifest.
+    fn install(config: &Path, name: &str, held: &[&str]) -> PathBuf {
+        let root = config
+            .join("plugins/cache/craft")
+            .join(name)
+            .join(env!("CARGO_PKG_VERSION"));
+        for file in [".claude-plugin/plugin.json"].iter().chain(held) {
+            let at = root.join(file);
+            std::fs::create_dir_all(at.parent().unwrap()).unwrap();
+            std::fs::write(at, "{}").unwrap();
+        }
+        root
+    }
+
+    const RULES: &str = "skills/review-rules/SKILL.md";
+
     #[test]
     fn the_installed_copy_is_under_the_config_dir_else_home_and_names_this_version() {
-        let at = |p: &str| {
-            PathBuf::from(p)
-                .join("plugins/cache/craft/craft")
-                .join(env!("CARGO_PKG_VERSION"))
-        };
-        let (config, home) = (Some(PathBuf::from("/c")), Some(PathBuf::from("/h")));
-        assert_eq!(installed_copy(config, home.clone()), Some(at("/c")));
-        assert_eq!(installed_copy(None, home), Some(at("/h/.claude")));
+        let (c, h) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+        let config = Some(c.path().to_path_buf());
+        let home = Some(h.path().to_path_buf());
+        assert_eq!(installed_copy(config.clone(), home.clone()), None);
+        let in_config = install(c.path(), "craft", &[RULES]);
+        let in_home = install(&h.path().join(".claude"), "craft", &[RULES]);
+        assert_eq!(installed_copy(config, home.clone()), Some(in_config));
+        assert_eq!(installed_copy(None, home), Some(in_home));
         assert_eq!(installed_copy(None, None), None);
+    }
+
+    #[test]
+    fn the_installed_copy_is_the_one_that_holds_the_review_whichever_name_it_is_under() {
+        let c = tempfile::tempdir().unwrap();
+        let found = || installed_copy(Some(c.path().to_path_buf()), None);
+        install(
+            c.path(),
+            "craft-developer",
+            &["skills/rust-unsafe/SKILL.md"],
+        );
+        install(c.path(), "craft", &[]);
+        assert_eq!(found(), None, "a developer-only and an empty plugin");
+        let review = install(c.path(), "craft-review", &[RULES]);
+        assert_eq!(found(), Some(review.clone()));
+        let old = install(c.path(), "craft", &[RULES]);
+        assert_eq!(
+            found(),
+            Some(review.clone()),
+            "the review's own comes first"
+        );
+        std::fs::remove_file(review.join(RULES)).unwrap();
+        assert_eq!(
+            found(),
+            Some(old),
+            "one with no review does not end the search"
+        );
     }
 }
