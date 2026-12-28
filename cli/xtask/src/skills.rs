@@ -29,6 +29,7 @@ mod entry;
 mod frontmatter;
 pub mod inventory;
 pub mod launch;
+mod manifests;
 mod refs;
 mod scan;
 mod seen;

@@ -25,7 +25,7 @@ fn each_defect_planted_in_a_clean_copy_is_named_at_its_place() {
     put(
         root.path(),
         ".claude-plugin/marketplace.json",
-        r#"{"plugins": [{"dependencies": ["superpowers@x"]}]}"#,
+        r#"{"plugins": [{"name": "craft", "dependencies": ["superpowers@x"]}]}"#,
     );
     put(
         root.path(),

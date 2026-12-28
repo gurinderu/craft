@@ -35,16 +35,29 @@ fn rename(root: &Path, dir: &str, to: &str) {
 }
 
 /// A copy of this checkout as the switch leaves it: the manifest names `craft-review`, and no text says `craft:`.
-fn switched() -> TempDir {
+pub(super) fn switched() -> TempDir {
     let root = copy_of(&SHIPPED);
     let p = root.path();
     for dir in ["skills", AGENTS, ENGINES, "integrations/pi/skills"] {
         rename(p, dir, "craft-review:");
     }
-    let manifest = fs::read_to_string(p.join(MANIFEST)).unwrap();
-    let renamed = manifest.replacen("\"name\": \"craft\"", "\"name\": \"craft-review\"", 1);
-    assert_ne!(manifest, renamed, "premise: the manifest names craft");
-    put(p, MANIFEST, &renamed);
+    for rel in [
+        MANIFEST,
+        ".codex-plugin/plugin.json",
+        ".claude-plugin/marketplace.json",
+        ".agents/plugins/marketplace.json",
+    ] {
+        let text = fs::read_to_string(p.join(rel)).unwrap();
+        let mut manifest: serde_json::Value = serde_json::from_str(&text).unwrap();
+        let plugin = if rel.ends_with("marketplace.json") {
+            &mut manifest["plugins"][0]["name"]
+        } else {
+            &mut manifest["name"]
+        };
+        assert_eq!(plugin, "craft", "premise: {rel} names craft");
+        *plugin = "craft-review".into();
+        put(p, rel, &manifest.to_string());
+    }
     root
 }
 

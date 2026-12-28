@@ -4,6 +4,7 @@ use super::frontmatter::Keys;
 mod access;
 mod launch;
 mod lint;
+mod manifests;
 mod refs;
 mod run;
 

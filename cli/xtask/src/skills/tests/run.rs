@@ -13,6 +13,7 @@ use super::super::run;
 
 mod deliveries;
 mod entry;
+mod manifests;
 mod planted;
 mod prefixes;
 mod routes;
@@ -36,7 +37,7 @@ pub(super) fn copy_of(dirs: &[&str]) -> TempDir {
     root
 }
 
-pub(super) const SHIPPED: [&str; 16] = [
+pub(super) const SHIPPED: [&str; 18] = [
     "skills",
     "content/prompts",
     "cli/bin",
@@ -53,6 +54,8 @@ pub(super) const SHIPPED: [&str; 16] = [
     "integrations/claude-code/workflows",
     "integrations/claude-code/.claude-plugin",
     ".claude-plugin",
+    ".codex-plugin",
+    ".agents/plugins",
 ];
 
 /// What the delivery marks read in a scratch checkout, each skill marked review: `skills` and every skill the review's
@@ -62,6 +65,13 @@ pub(super) const SHIPPED: [&str; 16] = [
 /// name and argument the scan must find in a skill and an engine — of the workflow `review`, which the caller lays. Returns how many skills
 /// it laid out.
 pub(super) fn deliveries_for(root: &Path, skills: &[&str]) -> usize {
+    put(root, ".codex-plugin/plugin.json", r#"{"name": "craft"}"#);
+    for rel in [
+        ".claude-plugin/marketplace.json",
+        ".agents/plugins/marketplace.json",
+    ] {
+        put(root, rel, r#"{"plugins": [{"name": "craft"}]}"#);
+    }
     let named = craft_review::prompts::skills::named_skills().unwrap();
     let mut all: Vec<String> = skills.iter().map(|s| (*s).to_owned()).collect();
     for n in &named {
@@ -189,11 +199,14 @@ fn directories_that_yield_nothing_fail_as_a_misconfiguration() {
          FAIL  integrations/claude-code/src/ :: no reference under `craft:`, `craft-review:`, `craft-developer:` read — nothing was checked (this is a misconfiguration, not a pass)\n\
          FAIL  skills/ :: no launch name under `craft:`, `craft-review:`, `craft-developer:` read — nothing was checked (this is a misconfiguration, not a pass)\n\
          FAIL  skills/ :: no launch argument under `craft:`, `craft-review:`, `craft-developer:` read — nothing was checked (this is a misconfiguration, not a pass)\n\
+         FAIL  .codex-plugin/plugin.json :: cannot be read: No such file or directory (os error 2)\n\
+         FAIL  .claude-plugin/marketplace.json :: cannot be read: No such file or directory (os error 2)\n\
+         FAIL  .agents/plugins/marketplace.json :: cannot be read: No such file or directory (os error 2)\n\
          FAIL  skills/deliveries.json :: cannot be read: No such file or directory (os error 2)\n"
     );
     assert_eq!(
         r.out,
-        "checked 0 skills, 0 agents, 0 workflows\n\n10 problem(s)\n"
+        "checked 0 skills, 0 agents, 0 workflows\n\n13 problem(s)\n"
     );
     let gone = check(run, &root.path().join("nowhere"), &[]);
     assert_eq!(gone.code, FAILED);
