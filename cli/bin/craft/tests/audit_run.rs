@@ -56,6 +56,9 @@ mod listing;
 mod lost;
 #[path = "audit_run/memory.rs"]
 mod memory;
+#[cfg(unix)]
+#[path = "common/moved.rs"]
+mod moved;
 #[cfg(target_os = "linux")]
 #[path = "../../../test-support/ours.rs"]
 mod ours;

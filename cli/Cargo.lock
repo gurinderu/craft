@@ -461,6 +461,7 @@ dependencies = [
 name = "craft-engine-map"
 version = "0.72.0"
 dependencies = [
+ "craft-step",
  "proptest",
  "regex",
  "serde",

@@ -22,6 +22,8 @@ mod common;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
+use craft_review::prompts::holds_skills;
+
 /// Stand-in `codex exec` and `agy`: append the prompt to `FAKE_LOG` and return a minimal
 /// schema-shaped answer in the output file or stream respectively.
 const SCHEMA_HOST: &str = r"#!/usr/bin/env node
@@ -184,6 +186,7 @@ fn named(prompts: &str, root: &Path) -> Vec<PathBuf> {
 /// A finished review over `root`: a verdict, skills that exist, the Rust rubric named by its file
 /// (a lens runs on the host's task agent, no reviewer agent's body), a filed record.
 fn assert_reviewed(tmp: &Path, root: &Path) {
+    assert!(holds_skills(root), "the delivery is taken as the review's");
     let (answer, prompts, home) = review(tmp, root);
     // A light round never approves: a clean one is a Warning naming that cap.
     assert!(
@@ -321,6 +324,7 @@ fn agy_runs_the_packaged_review_after_the_source_package_is_gone() {
     );
     let prompts = std::fs::read_to_string(log).unwrap();
     assert!(prompts.contains("Reply with the single word OK"));
+    assert!(holds_skills(&root.join("craft")), "taken as the review's");
     let rubric = root.join("craft/skills/rust-review/SKILL.md");
     assert!(rubric.is_file());
     assert!(prompts.contains("=== INLINED RUBRIC: rust-review ==="));

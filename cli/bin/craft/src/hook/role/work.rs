@@ -3,6 +3,7 @@
 //! neither the moment the human asks for review work nor a subagent's brief. Same repo test and
 //! off switch as the start hook (#275, #264); the words follow the harness (#293).
 
+use craft_step::claude::plugin::unprefixed;
 use serde_json::{Map, Value};
 
 use super::brief::Brief;
@@ -29,9 +30,10 @@ const CRAFT_AGENTS: [&str; 8] = [
     "rust-security-scanner",
 ];
 
-/// An agent whose brief craft itself writes (an engine's lens, a skill's dispatch).
+/// An agent whose brief craft itself writes (an engine's lens, a skill's dispatch), whichever name
+/// its plugin is installed under.
 pub fn craft_agent(agent: &str) -> bool {
-    agent.starts_with("craft:") || CRAFT_AGENTS.contains(&agent) || agent == ENGINE_AGENT
+    unprefixed(agent).is_some() || CRAFT_AGENTS.contains(&agent) || agent == ENGINE_AGENT
 }
 
 fn decide(fields: &Map<String, Value>, ctx: &Ctx, event: &str) -> (Entry, Harness) {

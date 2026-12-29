@@ -151,7 +151,7 @@ fn a_fetched_binary_given_the_root_names_the_real_catalogue_paths() {
         "the root and its version are kept in state.json for submit"
     );
     assert!(
-        given.contains(&format!("`{root}/skills/distributed-races/catalogue.md`, `${{CLAUDE_PLUGIN_ROOT}}/skills/distributed-races/catalogue.md`, `${{CLAUDE_CONFIG_DIR:-$HOME/.claude}}/plugins/cache/craft/craft/1.2.3/skills/distributed-races/catalogue.md`")),
+        given.contains(&format!("`{root}/skills/distributed-races/catalogue.md`, `${{CLAUDE_PLUGIN_ROOT}}/skills/distributed-races/catalogue.md`, `${{CLAUDE_CONFIG_DIR:-$HOME/.claude}}/plugins/cache/craft/craft-review/1.2.3/skills/distributed-races/catalogue.md`, `${{CLAUDE_CONFIG_DIR:-$HOME/.claude}}/plugins/cache/craft/craft/1.2.3/skills/distributed-races/catalogue.md`")),
         "{given}"
     );
 }
@@ -365,19 +365,30 @@ fn a_binary_given_no_root_stamps_the_harness_plugin_when_it_is_one() {
 #[test]
 fn a_binary_under_no_plugin_stamps_its_own_versions_installed_copy() {
     let home = tempfile::tempdir().unwrap();
-    let copy = home
-        .path()
-        .join(".claude/plugins/cache/craft/craft")
-        .join(env!("CARGO_PKG_VERSION"));
-    plugin_with_writer(&copy, true);
-    let (started, submitted, prompts_root) = filing_roots_in(home.path(), None, None, None);
-    let copy = Value::from(copy.display().to_string());
-    assert_eq!((started, submitted), (copy.clone(), copy));
-    assert_eq!(
-        prompts_root,
-        Value::Null,
-        "the prompts keep the binary's own root"
-    );
+    let cache = home.path().join(".claude/plugins/cache/craft");
+    let copy = |name: &str, reviews: bool| {
+        let root = cache.join(name).join(env!("CARGO_PKG_VERSION"));
+        plugin_with_writer(&root, true);
+        if reviews {
+            std::fs::create_dir_all(root.join("skills/review-rules")).unwrap();
+            std::fs::write(root.join("skills/review-rules/SKILL.md"), "rules").unwrap();
+        }
+        Value::from(root.display().to_string())
+    };
+    let stamped = |copy: Value| {
+        let (started, submitted, prompts_root) = filing_roots_in(home.path(), None, None, None);
+        assert_eq!((started, submitted), (copy.clone(), copy));
+        assert_eq!(
+            prompts_root,
+            Value::Null,
+            "the prompts keep the binary's own root"
+        );
+    };
+    stamped(copy("craft", true));
+    // After the split: the review under its own name, `craft` an empty plugin beside it.
+    std::fs::remove_dir_all(cache.join("craft")).unwrap();
+    let _empty = copy("craft", false);
+    stamped(copy("craft-review", true));
 }
 
 /// OpenCode's cached copy of craft's package of this version, as OpenCode 2.x lays it under

@@ -20,7 +20,8 @@ names it, or during a manual review with no inlined rubric — read
 `${CLAUDE_PLUGIN_ROOT}/skills/<name>/SKILL.md` and the files it links before you judge. If a path
 still reads `${CLAUDE_PLUGIN_ROOT}` literally, find the plugin root as the review does: the root a
 path in your brief names (its REVIEW RULES directory is `<root>/skills/review-rules`), else
-`$CLAUDE_PLUGIN_ROOT` in your shell, else `${CLAUDE_CONFIG_DIR:-$HOME/.claude}/plugins/cache/craft/craft/<version>/`
+`$CLAUDE_PLUGIN_ROOT` in your shell, else `${CLAUDE_CONFIG_DIR:-$HOME/.claude}/plugins/cache/craft/craft-review/<version>/`,
+else `${CLAUDE_CONFIG_DIR:-$HOME/.claude}/plugins/cache/craft/craft/<version>/`
 (the version your brief names, else the newest there). If no rubric file can be read, start your
 answer with `rubric not read: <path>` and do not judge as if you had read it.
 

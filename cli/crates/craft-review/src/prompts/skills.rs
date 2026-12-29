@@ -12,7 +12,7 @@ use std::sync::LazyLock;
 
 use regex::Regex;
 
-use super::{PromptContext, holds_skills, plugin_candidates, plugin_path};
+use super::{PromptContext, holds_skills, plugin_candidates, plugin_path, skills_dir};
 use crate::state::Task;
 
 /// A skill named in prose ("the rust-review skill", "Load the sql-review skill"), or one rubric file
@@ -310,11 +310,11 @@ fn resolve_known(ctx: &PromptContext, prompt: &str, known: &[String]) -> (Vec<Fo
             .filter(|name| !inlined.iter().any(|s| s == name))
             .collect()
     };
-    // A root that holds no skills at all is as good as none: every name is left without a file.
+    // A root that holds none of the review's skills is as good as none: every name is left without a file.
     let Some(root) = root(ctx).filter(|r| holds_skills(r)) else {
         return (Vec::new(), names);
     };
-    let skills = plugin_path(root, "skills");
+    let skills = skills_dir(root);
     let mut found = Vec::new();
     let mut missing = Vec::new();
     let is_known =

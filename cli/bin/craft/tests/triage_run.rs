@@ -40,6 +40,9 @@ mod lines_within;
 mod lost;
 #[path = "triage_run/memory.rs"]
 mod memory;
+#[cfg(unix)]
+#[path = "common/moved.rs"]
+mod moved;
 #[path = "triage_run/nonempty.rs"]
 mod nonempty;
 // A test's own processes, told apart from a pid reused by another.

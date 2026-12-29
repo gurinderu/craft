@@ -5,6 +5,8 @@
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+use super::plugin::unprefixed;
+
 /// craft's lean task agent (`integrations/claude-code/agents/review-task.md`): no Skill or MCP
 /// tool and no consumer CLAUDE.md, so a task's prompt is all it loads; a task it fails runs the
 /// same prompt on the default agent, only costlier.
@@ -86,10 +88,23 @@ pub fn shipped(token: &str) -> Option<&'static str> {
     SHIPPED.iter().find(|(t, _)| *t == token).map(|(_, a)| *a)
 }
 
+/// The agent of this plugin's that `agent` names, as a plan names it now: the notes a run keeps
+/// hold the name of then, under whichever of the plugin's names it was installed.
+fn own(agent: &str) -> Option<&'static str> {
+    let bare = unprefixed(agent)?;
+    agents().find(|a| unprefixed(a) == Some(bare))
+}
+
 /// Whether `agent` is one this plugin ships, its lean task agent included.
 #[must_use]
 pub fn is_shipped(agent: &str) -> bool {
-    agent == TASK_AGENT || SHIPPED.iter().any(|(_, a)| *a == agent)
+    own(agent).is_some()
+}
+
+/// Whether `agent` is the plugin's lean task agent.
+#[must_use]
+pub fn is_task_agent(agent: &str) -> bool {
+    own(agent) == Some(TASK_AGENT)
 }
 
 /// Every Claude Code agent a plan can name of this plugin's own, its lean task agent first.
