@@ -54,6 +54,7 @@ impl Scan<'_> {
         self.engines(report);
         seen::check(report);
         super::docs::check(self, report);
+        super::manifests::check(self, report);
         super::entry::check(self, report);
         super::deliveries::check(self, report);
     }
