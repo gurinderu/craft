@@ -826,6 +826,7 @@ async fn settle_and_check_orphan(pidfile: &Path, mark: &str, require_pid: bool) 
     let _ = (pidfile, mark, require_pid);
 }
 
+#[cfg(not(target_os = "linux"))]
 #[tokio::test]
 async fn agy_models_inherited_stdout_and_slow_timeout_kill_process_group() {
     let tmp = tempfile::tempdir().unwrap();
@@ -880,6 +881,194 @@ async fn agy_models_inherited_stdout_and_slow_timeout_kill_process_group() {
         started.elapsed()
     );
     settle_and_check_orphan(&slow_pid, &slow_mark, true).await;
+}
+
+#[cfg(target_os = "linux")]
+mod timeout_readiness {
+    use std::io::Write;
+
+    use super::*;
+    use crate::run::ours::{self, Seen};
+
+    const DEADLINE: Duration = Duration::from_millis(200);
+    const SETUP_BOUND: Duration = Duration::from_secs(10);
+
+    struct Fixture {
+        dir: tempfile::TempDir,
+        bin: PathBuf,
+        mark: String,
+    }
+
+    impl Fixture {
+        fn new(before_child: &str, after_child: &str) -> Self {
+            let dir = tempfile::tempdir().unwrap();
+            let body = format!(
+                "echo $$ > leader.tmp && mv leader.tmp leader.pid\n\
+                 {before_child}\n\
+                 sleep 60 &\n\
+                 echo $! > grandchild.tmp && mv grandchild.tmp grandchild.pid\n\
+                 {after_child}\n"
+            );
+            let (bin, mark) = write_marked_agy(dir.path(), "agy", &body);
+            Self { dir, bin, mark }
+        }
+
+        fn lookup(
+            &self,
+            stop: Option<watch::Receiver<Option<u8>>>,
+        ) -> tokio::task::JoinHandle<Option<Vec<String>>> {
+            let (bin, dir) = (self.bin.clone(), self.dir.path().to_owned());
+            tokio::spawn(async move {
+                list_models_within(&bin, &dir, DEADLINE, LIST_STDOUT_LIMIT, stop.as_ref()).await
+            })
+        }
+
+        async fn live(&self, name: &str) -> i32 {
+            let until = Instant::now() + SETUP_BOUND;
+            loop {
+                if let Ok(raw) = std::fs::read_to_string(self.dir.path().join(name)) {
+                    let pid: i32 = raw.trim().parse().expect("SETUP: invalid PID");
+                    assert!(pid > 1, "SETUP: invalid PID {pid}");
+                    assert_eq!(
+                        ours::seen(pid, &self.mark).expect("SETUP: identity unreadable"),
+                        Seen::Ours,
+                        "SETUP: child must be live and marked"
+                    );
+                    writeln!(
+                        std::io::stderr().lock(),
+                        "LIVE {name} pid={pid} mark={}",
+                        self.mark
+                    )
+                    .unwrap();
+                    return pid;
+                }
+                assert!(
+                    Instant::now() < until,
+                    "SETUP: {name} was not published within {SETUP_BOUND:?}"
+                );
+                runnable_tick().await;
+            }
+        }
+
+        async fn leader_exited(&self) {
+            let raw = std::fs::read_to_string(self.dir.path().join("leader.pid"))
+                .expect("SETUP: leader PID missing");
+            let pid = raw.trim().parse().expect("SETUP: invalid leader PID");
+            let until = Instant::now() + SETUP_BOUND;
+            while ours::seen(pid, &self.mark).expect("SETUP: leader identity unreadable")
+                != Seen::Gone
+            {
+                assert!(Instant::now() < until, "SETUP: stdout leader did not exit");
+                runnable_tick().await;
+            }
+        }
+    }
+
+    impl Drop for Fixture {
+        fn drop(&mut self) {
+            for name in ["grandchild.pid", "leader.pid"] {
+                if let Ok(raw) = std::fs::read_to_string(self.dir.path().join(name))
+                    && let Ok(pid) = raw.trim().parse::<i32>()
+                    && pid > 1
+                {
+                    let _stopped = ours::stop_if_ours(pid, &self.mark);
+                }
+            }
+        }
+    }
+
+    // Keep a runnable task: paused Tokio must not jump to the lookup deadline during real setup.
+    async fn runnable_tick() {
+        std::thread::sleep(Duration::from_millis(1));
+        tokio::task::yield_now().await;
+    }
+
+    async fn returned(query: tokio::task::JoinHandle<Option<Vec<String>>>) -> Option<Vec<String>> {
+        let until = Instant::now() + SETUP_BOUND;
+        while !query.is_finished() {
+            assert!(
+                Instant::now() < until,
+                "DEADLINE: lookup did not return after cancellation"
+            );
+            runnable_tick().await;
+        }
+        query.await.unwrap()
+    }
+
+    async fn gone(pid: i32, mark: &str) {
+        tokio::task::spawn_blocking(craft_agent::settle_stops)
+            .await
+            .unwrap();
+        let outlived = ours::outliving_after(&[pid], mark, Duration::from_secs(3));
+        assert!(outlived.is_empty(), "ORPHAN: {outlived:?}");
+    }
+
+    async fn timeout_after_ready(after_child: &str, leader_exits: bool) {
+        let fixture = Fixture::new("", after_child);
+        let frozen = tokio::time::Instant::now();
+        let query = fixture.lookup(None);
+        let pid = fixture.live("grandchild.pid").await;
+        if leader_exits {
+            fixture.leader_exited().await;
+        }
+        assert_eq!(
+            ours::seen(pid, &fixture.mark).unwrap(),
+            Seen::Ours,
+            "SETUP: child must remain live before advance"
+        );
+        assert_eq!(
+            tokio::time::Instant::now(),
+            frozen,
+            "SETUP: deadline advanced before LIVE"
+        );
+        assert!(
+            !query.is_finished(),
+            "SETUP: lookup ended before its deadline"
+        );
+        tokio::time::advance(DEADLINE).await;
+        let got = returned(query).await;
+        gone(pid, &fixture.mark).await;
+        assert_eq!(got, None, "deadline must cancel the actual lookup");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn agy_models_inherited_stdout_timeout_after_live_child() {
+        timeout_after_ready(
+            "printf 'gemini-4-neon-high\\tGemini Neon (High)\\n'\nexit 0",
+            true,
+        )
+        .await;
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn agy_models_slow_timeout_after_live_child() {
+        timeout_after_ready("wait", false).await;
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn agy_models_cancel_before_child_ready() {
+        let fixture = Fixture::new("read -r release < gate", "wait");
+        assert!(
+            std::process::Command::new("mkfifo")
+                .arg(fixture.dir.path().join("gate"))
+                .status()
+                .unwrap()
+                .success()
+        );
+        let (tx, rx) = watch::channel(None);
+        let frozen = tokio::time::Instant::now();
+        let query = fixture.lookup(Some(rx));
+        let pid = fixture.live("leader.pid").await;
+        assert_eq!(tokio::time::Instant::now(), frozen);
+        tx.send(Some(143)).unwrap();
+        let got = returned(query).await;
+        gone(pid, &fixture.mark).await;
+        assert_eq!(got, None);
+        assert!(
+            !fixture.dir.path().join("grandchild.pid").exists(),
+            "cancelled before intended-child creation"
+        );
+    }
 }
 
 #[tokio::test]
