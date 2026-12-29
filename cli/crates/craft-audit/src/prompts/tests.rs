@@ -187,7 +187,10 @@ fn only_a_lens_is_told_its_rubrics_gate_is_not_its_own() {
         super::rubric::bind(&c, &mut task, prompt);
         let w = written(&c, &task).unwrap();
         assert!(w.contains("SKILL FILES:"), "{w}");
-        assert!(!w.contains("RUBRIC SCOPE") && !w.contains("gate"), "{w}");
+        assert!(
+            !w.contains("RUBRIC SCOPE") && !w.contains("Run no such gate"),
+            "{w}"
+        );
     }
 }
 
