@@ -25,6 +25,8 @@ pub fn installed(version: &str) -> impl Iterator<Item = String> {
 
 #[cfg(test)]
 mod tests {
+    use std::path::PathBuf;
+
     use super::{NAMES, installed};
 
     fn read(rel: &str) -> String {
@@ -37,6 +39,18 @@ mod tests {
         let list = NAMES.map(|n| format!("'{n}'")).join(", ");
         let js = read("shared/plugin-names.mjs");
         assert!(js.contains(&format!("PLUGIN_NAMES = [{list}]")), "{js}");
+    }
+
+    #[test]
+    fn installed_paths_are_review_then_legacy_for_the_requested_version() {
+        let paths: Vec<_> = installed("1.2.3").map(PathBuf::from).collect();
+        assert_eq!(
+            paths,
+            [
+                PathBuf::from("plugins/cache/craft/craft-review/1.2.3"),
+                PathBuf::from("plugins/cache/craft/craft/1.2.3"),
+            ]
+        );
     }
 
     #[test]
