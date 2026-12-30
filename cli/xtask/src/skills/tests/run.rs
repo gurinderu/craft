@@ -38,12 +38,19 @@ pub(super) fn copy_of(dirs: &[&str]) -> TempDir {
     root
 }
 
-pub(super) const SHIPPED: [&str; 20] = [
+pub(super) const SHIPPED: [&str; 27] = [
     "skills",
+    "README.md",
+    "docs",
+    "evals",
+    "content/profiles",
     "content/prompts",
+    "content/schemas",
     "cli/bin",
     "cli/crates",
     "integrations/agy",
+    "integrations/codex/README.md",
+    "integrations/opencode/README.md",
     "integrations/opencode/agents",
     "integrations/opencode/skills",
     "integrations/opencode/commands",
@@ -64,7 +71,8 @@ pub(super) const SHIPPED: [&str; 20] = [
 /// What the delivery marks read in a scratch checkout, each skill marked review: `skills` and every skill the review's
 /// own content names (`named_skills`, compiled in whatever the root), the latter laid out as skills and rubric files too, one crate
 /// under each of the binary's roots, one script under each host's, one prompt template, one OpenCode agent and
-/// command, the Antigravity delivery files, the hosts' docs, and one wrapper skill under each host's `skills/`; the reference, launch
+/// command, the Antigravity delivery files, the docs and data read for their references, and one wrapper skill under
+/// each host's `skills/`; the reference, launch
 /// name and argument the scan must find in each source — of the workflow `review`, which the caller lays; and each
 /// exception's file. Returns how many skills it laid out.
 pub(super) fn deliveries_for(root: &Path, skills: &[&str]) -> usize {
@@ -134,6 +142,19 @@ pub(super) fn deliveries_for(root: &Path, skills: &[&str]) -> usize {
     put(root, "integrations/agy/README.md", "craft.\n");
     put(root, "integrations/opencode/install.sh", "#!/bin/sh\n");
     put(root, "integrations/pi/README.md", "craft.\n");
+    for doc in [
+        "README.md",
+        "docs/a.md",
+        "integrations/codex/README.md",
+        "integrations/opencode/README.md",
+        "evals/evals.json",
+        "evals/README.md",
+        "content/profiles/a.json",
+        "content/schemas/a.json",
+        "cli/crates/craft-store/src/store-readme.md",
+    ] {
+        put(root, doc, "craft:review\n");
+    }
     put(
         root,
         "integrations/agy/skills/craft-review/SKILL.md",
@@ -195,19 +216,31 @@ fn directories_that_yield_nothing_fail_as_a_misconfiguration() {
         "integrations/claude-code/agents",
         "integrations/claude-code/src",
         "integrations/claude-code/workflows",
+        "docs",
+        "content/schemas",
     ] {
         fs::create_dir_all(root.path().join(d)).unwrap();
     }
     let r = check(run, root.path(), &[]);
     assert_eq!(r.code, FAILED);
-    // three empty directories, no manifest to name the plugin a launch must be prefixed with nor any other, no marks,
-    // and no name of any kind read — the only word on the empty engine sources and on the texts read with the marks
+    // three empty directories, no manifest to name the plugin a launch must be prefixed with, no text read for its
+    // references alone, no other manifest, no marks, and no name of any kind read — the only word on the empty engine
+    // sources and on the texts read with the marks
     assert_eq!(
         r.err,
         "FAIL  skills/ :: no entries found — nothing was checked (this is a misconfiguration, not a pass)\n\
          FAIL  integrations/claude-code/agents/ :: no entries found — nothing was checked (this is a misconfiguration, not a pass)\n\
          FAIL  integrations/claude-code/workflows/ :: no entries found — nothing was checked (this is a misconfiguration, not a pass)\n\
          FAIL  integrations/claude-code/.claude-plugin/plugin.json :: no plugin name — launch names in bodies cannot be checked (this is a misconfiguration, not a pass)\n\
+         FAIL  README.md :: cannot be read: No such file or directory (os error 2)\n\
+         FAIL  integrations/codex/README.md :: cannot be read: No such file or directory (os error 2)\n\
+         FAIL  integrations/opencode/README.md :: cannot be read: No such file or directory (os error 2)\n\
+         FAIL  evals/evals.json :: cannot be read: No such file or directory (os error 2)\n\
+         FAIL  evals/README.md :: cannot be read: No such file or directory (os error 2)\n\
+         FAIL  cli/crates/craft-store/src/store-readme.md :: cannot be read: No such file or directory (os error 2)\n\
+         FAIL  docs/ :: no files found — nothing was checked (this is a misconfiguration, not a pass)\n\
+         FAIL  content/profiles/ :: cannot be read: No such file or directory (os error 2)\n\
+         FAIL  content/schemas/ :: no files found — nothing was checked (this is a misconfiguration, not a pass)\n\
          FAIL  .codex-plugin/plugin.json :: cannot be read: No such file or directory (os error 2)\n\
          FAIL  .claude-plugin/marketplace.json :: cannot be read: No such file or directory (os error 2)\n\
          FAIL  .agents/plugins/marketplace.json :: cannot be read: No such file or directory (os error 2)\n\
@@ -218,12 +251,16 @@ fn directories_that_yield_nothing_fail_as_a_misconfiguration() {
          FAIL  content/prompts/ :: no reference under `craft:`, `craft-review:`, `craft-developer:` read — nothing was checked (this is a misconfiguration, not a pass)\n\
          FAIL  the binary's non-test code :: no reference under `craft:`, `craft-review:`, `craft-developer:` read — nothing was checked (this is a misconfiguration, not a pass)\n\
          FAIL  shipped host code :: no reference under `craft:`, `craft-review:`, `craft-developer:` read — nothing was checked (this is a misconfiguration, not a pass)\n\
+         FAIL  README.md :: no reference under `craft:`, `craft-review:`, `craft-developer:` read — nothing was checked (this is a misconfiguration, not a pass)\n\
+         FAIL  docs/ :: no reference under `craft:`, `craft-review:`, `craft-developer:` read — nothing was checked (this is a misconfiguration, not a pass)\n\
+         FAIL  integrations/codex/README.md :: no reference under `craft:`, `craft-review:`, `craft-developer:` read — nothing was checked (this is a misconfiguration, not a pass)\n\
+         FAIL  evals/evals.json :: no reference under `craft:`, `craft-review:`, `craft-developer:` read — nothing was checked (this is a misconfiguration, not a pass)\n\
          FAIL  skills/ :: no launch name under `craft:`, `craft-review:`, `craft-developer:` read — nothing was checked (this is a misconfiguration, not a pass)\n\
          FAIL  skills/ :: no launch argument under `craft:`, `craft-review:`, `craft-developer:` read — nothing was checked (this is a misconfiguration, not a pass)\n"
     );
     assert_eq!(
         r.out,
-        "checked 0 skills, 0 agents, 0 workflows\n\n16 problem(s)\n"
+        "checked 0 skills, 0 agents, 0 workflows\n\n29 problem(s)\n"
     );
     let gone = check(run, &root.path().join("nowhere"), &[]);
     assert_eq!(gone.code, FAILED);

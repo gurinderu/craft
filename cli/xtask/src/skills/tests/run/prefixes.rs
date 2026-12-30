@@ -229,6 +229,10 @@ fn a_checkout_that_holds_its_exceptions_and_open_prefixes_alone_is_no_pass() {
         "content/prompts/",
         "the binary's non-test code",
         "shipped host code",
+        "README.md",
+        "docs/",
+        "integrations/codex/README.md",
+        "evals/evals.json",
     ]
     .map(|source| unread(source, "reference"))
     .to_vec();

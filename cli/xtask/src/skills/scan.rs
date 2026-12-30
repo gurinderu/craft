@@ -1,5 +1,5 @@
-//! The scan itself: each skill with every Markdown file under it, each agent, each authored engine, the prose docs and
-//! manifests the decoupling from other plugins covers, and the other shipped texts, whose references
+//! The scan itself: each skill with every Markdown file under it, each agent, each authored engine, the docs, data
+//! and manifests `super::docs` reads, and the other shipped texts, whose references
 //! `super::deliveries` reads through [`Scan::refer`].
 
 use std::collections::VecDeque;

@@ -7,8 +7,8 @@
 //! skills themselves. A name may be one rubric file of a skill (`rust-review/unsafe.md`): it is held
 //! to its skill's mark, and where a scanned text names one the file must be there ([`super::files`]). The references
 //! of the same texts under craft's prefixes are resolved here too ([`Scan::refer`]), with those of the docs [`HOST_DOCS`]
-//! lists, but for the profiles', which are not read, and the skills', the Claude Code agents' and the engines', which the
-//! scan reads itself.
+//! lists, but for the profiles', which `super::super::docs` reads, and the skills', the Claude Code agents' and the
+//! engines', which the scan reads itself.
 
 use std::collections::BTreeSet;
 use std::io;
@@ -39,7 +39,7 @@ const AGY_FILES: [&str; 3] = [
     "integrations/agy/run.sh",
 ];
 /// Texts a host's user reads, for their references alone: Antigravity's and pi's READMEs and OpenCode's installer. The
-/// OpenCode and Codex READMEs are not read yet (realm @nick/craft, #1097).
+/// OpenCode and Codex READMEs are read in `super::super::docs`.
 const HOST_DOCS: [&str; 3] = [
     "integrations/agy/README.md",
     "integrations/opencode/install.sh",
@@ -315,7 +315,7 @@ pub(super) fn linked_skills(
 }
 
 /// `dir`'s files by `list`; one that cannot be read or holds none is a misconfiguration, not a pass.
-fn listed(
+pub fn listed(
     scan: &Scan<'_>,
     dir: &str,
     list: impl Fn(&Path) -> io::Result<Vec<String>>,
