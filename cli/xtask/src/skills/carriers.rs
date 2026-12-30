@@ -16,8 +16,8 @@ pub struct Carriers<'a> {
 }
 
 impl Carriers<'_> {
-    /// Why `r`, a reference or an open prefix, is not written under a plugin the manifest ships, `None` when it is: all
-    /// that can be said of a prefix whose name is not literal.
+    /// Why `r`, a reference, an open prefix or an install command's plugin, is not written under a plugin the manifest
+    /// ships, `None` when it is: all that can be said of the latter two.
     pub fn unshipped(&self, r: &Ref) -> Option<String> {
         match (r.plugin == WHOLE, self.launch.plugin.as_str()) {
             (true, REVIEW) => Some(format!(

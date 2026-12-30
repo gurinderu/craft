@@ -4,8 +4,9 @@
 //! string or the help text of the binary or a shipped script under one of craft's prefixes (`craft:<slug>`;
 //! `craft-review:` and `craft-developer:`, `crate::plugins`) is written under a plugin the manifest ships and resolves to a skill, agent or workflow, under a new
 //! prefix to one that plugin carries (`carriers`, #924); a prefix with no literal name after it (`craft:{engine}`) in the
-//! same texts is held to a plugin the manifest ships alone, what it names being unknown; what `exceptions` lists stays; a
-//! scan that read no reference (neither an exception nor a prefix with no literal name is one), launch name or argument
+//! same texts is held to a plugin the manifest ships alone, what it names being unknown, and so is a plugin before
+//! craft's marketplace in an install command (`craft@craft`); what `exceptions` lists stays; a
+//! scan that read no reference (an exception, a prefix with no literal name and an install command are none), launch name or argument
 //! at all is a problem (`seen`); no body or manifest names a plugin craft must stay decoupled from; every relative `.md` link in a skill resolves; each host's body of the entry skill opens with its switch's
 //! frontmatter (#854); a body names this plugin's workflows and agents to launch under the
 //! plugin prefix (realm @nick/craft, node #83); an agent without the Skill tool reaches each skill it names by its

@@ -742,7 +742,8 @@ module over the repository root with its tests beside it: `check-js-boundary` an
 `check-skills` also compares the Codex plugin name and both marketplaces' source-selected delivery entries with the Claude Code manifest
 in `cli/xtask/src/skills/manifests.rs`; parser cases live in `skills/tests/manifests.rs`, complete-checkout probes in
 `skills/tests/run/manifests.rs`. Marketplace names and unrelated plugin entries do not constrain that agreement. A rename left half done in
-the texts is probed in `skills/tests/run/half_done.rs`: one literal name left behind, or renamed too early, in each class of text.
+the texts is probed in `skills/tests/run/half_done.rs`: one literal name left behind, or renamed too early, in each class of text, and
+the README's install command left behind.
 
 `npm run test:mutation` runs Stryker over `integrations/shared/` (`integrations/shared/config/stryker.config.mjs`; in place, so it
 rewrites `integrations/shared/` while it runs — nothing else alongside), and the weekly `mutation` workflow
@@ -874,7 +875,7 @@ READMEs, `evals/evals.json` and `evals/README.md`, `content/profiles`, `content/
 (`docs.rs`). Of the binary that is every string of its non-test code, one in an attribute included, and the
 doc comments clap prints (`deliveries/binary/above.rs`), no other comment. A prefix with no literal name after
 it (`craft:{engine}`) in the same texts is refused under a plugin the manifest does not ship; under one it ships it passes,
-since what it names is unknown.
+since what it names is unknown. A plugin before craft's marketplace in an install command (`craft@craft`) is judged the same way.
 
 The pi package installs at the release tag:
 

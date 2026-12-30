@@ -1,6 +1,6 @@
 //! What a shipped text keeps on purpose under one of craft's prefixes though the check would refuse it, now or once the
-//! plugin is renamed, each with its reason: a literal name, or a prefix with none after it. A place is one file and the
-//! name as [`super::refs::Refs`] reads it there; one that no longer occurs is refused, so the list never outlives what
+//! plugin is renamed, each with its reason: a literal name, a prefix with none after it, or an install command's plugin.
+//! A place is one file and the name as [`super::refs::Refs`] reads it there; one that no longer occurs is refused, so the list never outlives what
 //! it excuses.
 
 use super::Report;
