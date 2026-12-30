@@ -5,6 +5,7 @@
 
 use super::Report;
 use super::deliveries::{BINARY, HOST};
+use super::docs::DOCS_DIR;
 use super::seen::REFERENCE;
 
 #[derive(Debug, PartialEq, Eq)]
@@ -16,7 +17,7 @@ pub struct Exception {
     pub reason: &'static str,
 }
 
-pub static EXCEPTIONS: [Exception; 3] = [
+pub static EXCEPTIONS: [Exception; 4] = [
     Exception {
         source: BINARY,
         file: "cli/bin/craft/src/runs/render/retro/cycles.rs",
@@ -34,6 +35,12 @@ pub static EXCEPTIONS: [Exception; 3] = [
         file: "integrations/opencode/plugin/plugin-content.ts",
         name: "craft:",
         reason: "the word a log line opens with, told in a comment, and no plugin's prefix",
+    },
+    Exception {
+        source: DOCS_DIR,
+        file: "docs/observability.md",
+        name: "craft:develop",
+        reason: "the retired skill whose cycles older records hold, by the name it had",
     },
 ];
 

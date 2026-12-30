@@ -18,7 +18,7 @@ const HOST: &str = " (shipped host code)";
 
 /// One text of each class a name is read from: its file, what its line in the report adds to that, and a name of the
 /// old prefix, the file's own where it holds one.
-const PLACES: [(&str, &str, &str); 24] = [
+const PLACES: [(&str, &str, &str); 35] = [
     ("skills/craft/claude-code.md", "", "craft:review-init"),
     ("integrations/claude-code/src/review.js", "", "craft:audit"),
     (
@@ -76,6 +76,21 @@ const PLACES: [(&str, &str, &str); 24] = [
     ("integrations/opencode/plugin/tools.ts", HOST, "craft:audit"),
     ("integrations/pi/run-tool.mjs", HOST, "craft:review"),
     ("integrations/shared/pr-reply-hook.sh", HOST, "craft:review"),
+    ("README.md", "", "craft:audit"),
+    ("docs/LESSONS.md", "", "craft:review"),
+    ("docs/cli.md", "", "craft:review-init"),
+    ("docs/observability.md", "", "craft:retro"),
+    ("integrations/codex/README.md", "", "craft:craft"),
+    ("integrations/opencode/README.md", "", "craft:review"),
+    ("evals/evals.json", "", "craft:audit"),
+    ("evals/README.md", "", "craft:review"),
+    ("content/profiles/rust.json", "", "craft:review"),
+    ("content/schemas/findings.schema.json", "", "craft:review"),
+    (
+        "cli/crates/craft-store/src/store-readme.md",
+        "",
+        "craft:review",
+    ),
 ];
 
 /// The places that say the prefix with no literal name after it, as each writes it.
@@ -118,10 +133,15 @@ fn too_early(name: &str) -> String {
     )
 }
 
-/// Appends `text` to `rel` where that file's reader takes it: a string of a Rust file, else a comment or prose.
+/// Appends `text` to `rel` where that file's reader takes it: a string of a Rust file, a JSON
+/// string that quotes it with a line break for each space, else a comment or prose.
 fn plant(root: &Path, rel: &str, text: &str) {
     let line = match rel.rsplit_once('.').map_or("", |(_, ext)| ext) {
         "rs" => format!("\npub const PLANTED: &str = \"{text}\";\n"),
+        "json" => format!(
+            "\n{}\n",
+            serde_json::json!(format!("\"{}\"", text.replace(' ', "\n")))
+        ),
         "md" => format!("\n{text}\n"),
         "sh" => format!("\n# {text}\n"),
         _ => format!("\n// {text}\n"),
@@ -188,6 +208,12 @@ fn while_the_manifest_says_craft_a_renamed_or_a_dangling_name_in_each_text_is_re
         want.extend(early.map(|name| line(rel, reader, &too_early(name))));
         want.push(line(rel, reader, "dangling craft:no-such"));
     }
+    // A doc may name a developer skill, and a rubric file that is not there: its prefixes alone are judged.
+    plant(
+        p,
+        "README.md",
+        "The craft:nixos skill, `rust-web` and `rust-review/gone.md`.",
+    );
     want.sort_unstable();
     assert_eq!(problems(p), want);
 }

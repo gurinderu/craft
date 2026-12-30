@@ -21,7 +21,7 @@ fn each_defect_planted_in_a_clean_copy_is_named_at_its_place() {
         "integrations/claude-code/agents/rust-miri.md",
         "\nRun the `review` workflow.\n",
     );
-    put(root.path(), "README.md", "superpowers:brainstorming\n");
+    append(root.path(), "README.md", "superpowers:brainstorming\n");
     let rel = ".claude-plugin/marketplace.json";
     let mut marketplace: serde_json::Value =
         serde_json::from_str(&fs::read_to_string(root.path().join(rel)).unwrap()).unwrap();
