@@ -1,6 +1,7 @@
-//! The strings of the binary's non-test code: every string literal in each crate's `src/` under `cli/bin` and
-//! `cli/crates`, outside a file a `#[cfg(test)]` module declaration brings in (and its module's own files) and outside
-//! an item under `#[cfg(test)]`. Module declarations are read at a file's top level only, unindented as rustfmt writes
+//! The strings of the binary's non-test code: every string literal, one inside an attribute included, and every doc
+//! comment clap prints as help ([`above`]), in each crate's `src/` under `cli/bin` and `cli/crates`, outside a file a
+//! `#[cfg(test)]` module declaration brings in (and its module's own files) and outside an item under `#[cfg(test)]`.
+//! Any other comment and rustdoc is not read: it may name what was retired. Module declarations are read at a file's top level only, unindented as rustfmt writes
 //! them: one inside an inline module block is not read, so a test file it brings in is read as non-test code — a
 //! stricter check, never a looser one.
 
@@ -13,8 +14,10 @@ use tree_sitter::{Node, Parser, Tree};
 
 use super::named::may_reference;
 
+mod above;
 mod modules;
 mod unescape;
+use above::Above;
 use modules::{test_files, under_any};
 
 /// The workspace directories whose crates make up the binary.
@@ -23,7 +26,7 @@ pub const ROOTS: [&str; 2] = ["cli/bin", "cli/crates"];
 /// A `cfg` attribute, spaces removed, with what it holds.
 static CFG: LazyLock<Option<Regex>> = LazyLock::new(|| Regex::new(r"^#!?\[cfg\((.*)\)\]$").ok());
 
-/// One decoded string literal, with the file it is in, relative to the checkout.
+/// One decoded string literal or help text, with the file it is in, relative to the checkout.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Literal {
     pub file: String,
@@ -33,8 +36,8 @@ pub struct Literal {
 /// Whether the attribute `attr` compiles what it stands on only in a test build: `cfg(test)`, or `cfg(all(…))` with
 /// `test` among its own terms.
 pub fn test_only(attr: &str) -> bool {
-    let compact: String = attr.chars().filter(|c| !c.is_whitespace()).collect();
-    let Some(pred) = CFG.as_ref().and_then(|re| re.captures(&compact)) else {
+    let attr = compact(attr);
+    let Some(pred) = CFG.as_ref().and_then(|re| re.captures(&attr)) else {
         return false;
     };
     let pred = pred.get(1).map_or("", |m| m.as_str());
@@ -43,6 +46,11 @@ pub fn test_only(attr: &str) -> bool {
             .strip_prefix("all(")
             .and_then(|rest| rest.strip_suffix(')'))
             .is_some_and(|terms| top_level(terms).any(|t| t == "test"))
+}
+
+/// `attr` with its spaces removed.
+fn compact(attr: &str) -> String {
+    attr.chars().filter(|c| !c.is_whitespace()).collect()
 }
 
 /// The comma-separated terms of `terms` outside any parenthesis.
@@ -58,7 +66,8 @@ fn top_level(terms: &str) -> impl Iterator<Item = &str> {
     })
 }
 
-/// Every string literal of the binary's non-test code that may name a skill ([`may_reference`]), by file and in source order.
+/// Every string literal and help text of the binary's non-test code that may name a skill ([`may_reference`]), by file and
+/// in source order.
 pub fn literals(root: &Path, skills: &[String]) -> Result<Vec<Literal>, String> {
     // A root spelled with `..` would never equal a declaration's target, which `normal` resolves.
     let root = &root
@@ -86,7 +95,7 @@ pub fn literals(root: &Path, skills: &[String]) -> Result<Vec<Literal>, String> 
             .to_string();
         let tree = parse(text).ok_or_else(|| format!("{rel}: cannot be parsed"))?;
         let mut found = Vec::new();
-        strings(tree.root_node(), text, &mut found);
+        strings(tree.root_node(), text, false, &mut found);
         out.extend(
             found
                 .into_iter()
@@ -183,9 +192,10 @@ fn normalize_unicode_underscores(text: &str) -> String {
     out
 }
 
-/// Every string literal under `node`, an item under a test-only attribute left out, and all of them when an inner
-/// attribute makes `node`'s whole body test-only.
-fn strings(node: Node<'_>, src: &str, out: &mut Vec<String>) {
+/// Every string literal under `node`, with what is printed of the attributes and comments [`Above`] each item — the doc
+/// comments too where `help` says `node` is in a type clap derives. An item under a test-only attribute is left out with
+/// all of these, and `node`'s whole body when an inner attribute makes it test-only.
+fn strings(node: Node<'_>, src: &str, help: bool, out: &mut Vec<String>) {
     let text = |n: Node<'_>| src.get(n.byte_range()).unwrap_or_default();
     let mut cursor = node.walk();
     let children: Vec<Node<'_>> = node.children(&mut cursor).collect();
@@ -195,15 +205,24 @@ fn strings(node: Node<'_>, src: &str, out: &mut Vec<String>) {
     {
         return;
     }
-    let mut skip = false;
+    let mut above = Above::default();
     for child in children {
         match child.kind() {
-            "attribute_item" => skip |= test_only(text(child)),
-            "line_comment" | "block_comment" => {}
-            _ if std::mem::take(&mut skip) => {}
-            "string_literal" => out.push(unescape::quoted(text(child))),
-            "raw_string_literal" => out.push(unescape::raw(text(child))),
-            _ => strings(child, src, out),
+            "attribute_item" => above.attribute(child, src),
+            "line_comment" | "block_comment" => above.comment(child, src),
+            kind => {
+                let above = std::mem::take(&mut above);
+                if above.test_only {
+                    continue;
+                }
+                let help = help || above.clap;
+                out.extend(above.printed(help));
+                match kind {
+                    "string_literal" => out.push(unescape::quoted(text(child))),
+                    "raw_string_literal" => out.push(unescape::raw(text(child))),
+                    _ => strings(child, src, help, out),
+                }
+            }
         }
     }
 }

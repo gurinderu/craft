@@ -1,11 +1,13 @@
-//! The scan itself: each skill with every Markdown file under it, each agent, each authored engine, and the prose
-//! docs and manifests the decoupling from other plugins covers.
+//! The scan itself: each skill with every Markdown file under it, each agent, each authored engine, the prose docs and
+//! manifests the decoupling from other plugins covers, and the other shipped texts, whose references
+//! `super::deliveries` reads through [`Scan::refer`].
 
 use std::collections::VecDeque;
 use std::io;
 use std::path::{Path, PathBuf};
 
 use super::carriers::Carriers;
+use super::exceptions::{self, excused};
 use super::frontmatter::{BODY_MAX_LINES, lint_agent, lint_skill};
 use super::inventory::names;
 use super::launch::{Known, prose_sites};
@@ -52,11 +54,12 @@ impl Scan<'_> {
             self.agent(a, report);
         }
         self.engines(report);
-        seen::check(report);
         super::docs::check(self, report);
         super::manifests::check(self, report);
         super::entry::check(self, report);
         super::deliveries::check(self, report);
+        exceptions::check(report);
+        seen::check(report);
     }
 
     /// `rel`'s text, or `None` with the reason it could not be read reported at `place`.
@@ -66,19 +69,24 @@ impl Scan<'_> {
             .ok()
     }
 
-    /// Each reference `src` makes under one of craft's prefixes that names nothing craft ships, or names it under a
-    /// plugin that does not carry it; how many it makes is told too.
-    pub fn references(&self, src: &str) -> (usize, Vec<String>) {
-        let refs = self.patterns.refs.own(src);
-        let problems = refs.iter().filter_map(|r| self.carriers.problem(r));
-        (refs.len(), problems.collect())
-    }
-
-    /// The references of a text under `dir`, their problems reported at `place`.
-    fn refer(&self, dir: &'static str, place: &str, src: &str, report: &mut Report) {
-        let (found, problems) = self.references(src);
-        report.seen.add(dir, REFERENCE, found);
-        report.fail(place, problems);
+    /// The references `src`, a text of `file` read with `source`'s, makes under one of craft's prefixes: each that
+    /// names nothing craft ships, or names it under a plugin that is not shipped or does not carry it, is reported at
+    /// `place` unless it is an exception.
+    pub fn refer(
+        &self,
+        source: &'static str,
+        file: &str,
+        place: &str,
+        src: &str,
+        report: &mut Report,
+    ) {
+        let mut refs = self.patterns.refs.own(src);
+        // An exception is no sign that the scan understood the source: it stands there whatever the others are named.
+        refs.retain(|r| !excused(file, &r.to_string(), report));
+        report.seen.add(source, REFERENCE, refs.len());
+        for r in refs {
+            report.fail(place, self.carriers.problem(&r));
+        }
     }
 
     /// The launch names and arguments of a body under `dir`: a workflow or agent it tells the model to launch carries
@@ -130,7 +138,7 @@ impl Scan<'_> {
             let Some(body) = self.read(&file, &place, report) else {
                 continue;
             };
-            self.refer(SKILLS, &place, &body, report);
+            self.refer(SKILLS, &place, &place, &body, report);
             report.fail(&place, self.foreign(&body));
             self.launches(SKILLS, &place, &body, report);
             let parent = self.root.join(&file);
@@ -143,8 +151,8 @@ impl Scan<'_> {
 
     fn agent(&self, a: &str, report: &mut Report) {
         let place = format!("{AGENTS}/{a}");
-        let Some(src) = self.read(&Path::new(AGENTS).join(format!("{a}.md")), &place, report)
-        else {
+        let file = format!("{place}.md");
+        let Some(src) = self.read(Path::new(&file), &place, report) else {
             return;
         };
         let keys = self.patterns.frontmatter.parse(&src);
@@ -160,7 +168,7 @@ impl Scan<'_> {
                 .access
                 .problems(&body, tools, self.skills, &[&delivery, self.root]);
         report.fail(&place, access);
-        self.refer(AGENTS, &place, &src, report);
+        self.refer(AGENTS, &file, &place, &src, report);
         report.fail(&place, self.foreign(&src));
         self.launches(AGENTS, &place, &src, report);
     }
@@ -179,7 +187,7 @@ impl Scan<'_> {
             let Some(src) = self.read(&Path::new(ENGINES).join(&f), &place, report) else {
                 continue;
             };
-            self.refer(ENGINES, &place, &src, report);
+            self.refer(ENGINES, &place, &place, &src, report);
             report.fail(&place, self.foreign(&src));
         }
     }

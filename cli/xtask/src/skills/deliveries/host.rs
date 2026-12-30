@@ -1,4 +1,4 @@
-//! The hosts' shipped JavaScript and TypeScript: every script under each of [`ROOTS`] that may name a skill,
+//! The hosts' shipped JavaScript, TypeScript and shell: every script under each of [`ROOTS`] that may name a skill,
 //! a test (`*.test.*`), a fixture, a tool configuration and an installed package left out. The built engines
 //! (`integrations/claude-code/workflows/`) are read as their sources in `integrations/claude-code/src/` and the
 //! `integrations/shared/` modules they bundle, never twice; a symbolic link is not followed, so the delivery's nested
@@ -58,7 +58,10 @@ fn walk(root: &Path, rel: &str, out: &mut Vec<Script>) -> Result<(), String> {
             if !LEFT_OUT.contains(&name.as_str()) {
                 walk(root, &path, out)?;
             }
-        } else if kind.is_file() && is_script(&name) && !name.contains(".test.") {
+        } else if kind.is_file()
+            && (is_script(&name) || name.ends_with(".sh"))
+            && !name.contains(".test.")
+        {
             let text = fs::read_to_string(entry.path())
                 .map_err(|e| format!("{path}: cannot be read: {e}"))?;
             out.push(Script { file: path, text });

@@ -1,9 +1,12 @@
 //! `cargo xtask check-skills`: the collection's authored config holds together. Every skill and agent has a valid
-//! frontmatter whose `name` is its directory's or file's; every reference in a skill, an agent or an authored engine
-//! under one of craft's prefixes (`craft:<slug>`; `craft-review:` and `craft-developer:`, `crate::plugins`) resolves to
-//! a skill, agent or workflow, under a new prefix to one that plugin carries (#924); a scan that read no reference,
-//! launch name or argument at all is a problem (`seen`); no body or manifest names a plugin craft must stay decoupled from;
-//! every relative `.md` link in a skill resolves; each host's body of the entry skill opens with its switch's
+//! frontmatter whose `name` is its directory's or file's; every reference in a skill, an agent, an authored engine, a
+//! prompt template, one of the other hosts' texts `deliveries::named` lists, a string or the help text of the binary or a
+//! shipped script under one of craft's prefixes (`craft:<slug>`; `craft-review:` and `craft-developer:`,
+//! `crate::plugins`) is written under a plugin the manifest ships and resolves to a skill, agent or workflow, under a new
+//! prefix to one that plugin carries (`carriers`, #924), but for the names `exceptions` lists; not checked are a prefix
+//! with no literal name after it (`craft:{engine}`) and the references of the root README, `docs/` and the OpenCode and
+//! Codex READMEs (#1097); a scan that read no reference (an exception is none), launch name or argument at all is a
+//! problem (`seen`); no body or manifest names a plugin craft must stay decoupled from; every relative `.md` link in a skill resolves; each host's body of the entry skill opens with its switch's
 //! frontmatter (#854); a body names this plugin's workflows and agents to launch under the
 //! plugin prefix (realm @nick/craft, node #83); an agent without the Skill tool reaches each skill it names by its
 //! file (#599); the arguments a body names for an engine launch, in the forms `args` reads, are ones the binary takes (#945); each
@@ -18,7 +21,7 @@ use regex::Regex;
 use crate::checks::no_arguments;
 use crate::cli::{FAILED, PASSED};
 use crate::js;
-use crate::plugins::PLUGINS;
+use crate::plugins::{REVIEW, WHOLE};
 
 mod access;
 mod args;
@@ -26,6 +29,7 @@ mod carriers;
 mod deliveries;
 mod docs;
 mod entry;
+mod exceptions;
 mod frontmatter;
 pub mod inventory;
 pub mod launch;
@@ -68,17 +72,22 @@ impl Patterns {
     }
 }
 
-/// Each problem as its gate line, `FAIL  <where> :: <what>`.
+/// Each problem as its gate line, `FAIL  <where> :: <what>`, once: a name may stand in many strings of one file.
 #[derive(Default)]
 pub struct Report {
     pub lines: Vec<String>,
     pub seen: seen::Seen,
+    pub excused: Vec<&'static exceptions::Exception>,
 }
 
 impl Report {
     pub fn fail(&mut self, place: &str, msgs: impl IntoIterator<Item = String>) {
-        self.lines
-            .extend(msgs.into_iter().map(|m| format!("FAIL  {place} :: {m}")));
+        for m in msgs {
+            let line = format!("FAIL  {place} :: {m}");
+            if !self.lines.contains(&line) {
+                self.lines.push(line);
+            }
+        }
     }
 }
 
@@ -107,11 +116,11 @@ pub fn run(
     };
     if launch.plugin.is_empty() {
         report.fail(MANIFEST, ["no plugin name — launch names in bodies cannot be checked (this is a misconfiguration, not a pass)".to_owned()]);
-    } else if !PLUGINS.contains(&launch.plugin.as_str()) {
+    } else if ![WHOLE, REVIEW].contains(&launch.plugin.as_str()) {
         report.fail(
             MANIFEST,
             [format!(
-                "names the plugin `{}`, whose prefix no reference is read by (cli/xtask/src/plugins.rs)",
+                "names the plugin `{}`, not one that carries the workflows and agents: `{WHOLE}` or `{REVIEW}`",
                 launch.plugin
             )],
         );

@@ -21,7 +21,7 @@ mod named;
 
 #[cfg(test)]
 pub use host::ROOTS as HOST_ROOTS;
-pub use named::Named;
+pub use named::{BINARY, HOST, Named, PROMPTS};
 
 pub const MARKS: &str = "skills/deliveries.json";
 /// The groups a skill is marked by, in the file's order.
@@ -136,7 +136,8 @@ pub fn named_problems(marks: &Marks, named: &[Named]) -> Vec<(String, String)> {
     out
 }
 
-/// The marks held whole and every skill the review loads by name held in its delivery.
+/// The marks held whole, every skill the review loads by name held in its delivery, and the references of the texts it
+/// is named in resolved.
 pub fn check(scan: &Scan<'_>, report: &mut Report) {
     let Some(text) = scan.read(Path::new(MARKS), MARKS, report) else {
         return;

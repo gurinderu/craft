@@ -46,6 +46,7 @@ fn a_shipped_script_is_read_and_a_test_a_fixture_a_config_a_package_or_a_link_is
         "integrations/shared/bare-slug.mjs",
         "const s = 'rust-ownership';\n",
     );
+    put(p, "integrations/shared/hook.sh", "# the rust-web skill\n");
     put(p, "integrations/shared/b.test.mjs", skill);
     put(p, "integrations/shared/fixtures/c.mjs", skill);
     put(p, "integrations/shared/config/d.mjs", skill);
@@ -70,6 +71,7 @@ fn a_shipped_script_is_read_and_a_test_a_fixture_a_config_a_package_or_a_link_is
             "integrations/shared/a.ts",
             "integrations/shared/bare-slug.mjs",
             "integrations/shared/deep/b.mjs",
+            "integrations/shared/hook.sh",
             "integrations/shared/prefixed.mjs",
             "integrations/shared/quoted.ts",
         ]

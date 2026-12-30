@@ -5,7 +5,10 @@
 //! skill a host's shipped script names ([`super::host`]), shipped agent bodies, OpenCode commands,
 //! Antigravity CLI delivery files, host wrapper skills, and the bodies of the `review` and `both`
 //! skills themselves. A name may be one rubric file of a skill (`rust-review/unsafe.md`): it is held
-//! to its skill's mark, and where a scanned text names one the file must be there ([`super::files`]).
+//! to its skill's mark, and where a scanned text names one the file must be there ([`super::files`]). The references
+//! of the same texts under craft's prefixes are resolved here too ([`Scan::refer`]), with those of the docs [`HOST_DOCS`]
+//! lists, but for the profiles', which are not read, and the skills', the Claude Code agents' and the engines', which the
+//! scan reads itself.
 
 use std::collections::BTreeSet;
 use std::io;
@@ -18,18 +21,15 @@ use regex::Regex;
 use super::super::access;
 use super::super::inventory::names;
 use super::super::refs::Refs;
-use super::super::scan::{Scan, md_files};
-use super::super::{Report, SKILLS};
+use super::super::scan::{ENGINES, Scan, md_files};
+use super::super::{AGENTS, Report, SKILLS};
 use super::files::{absent_bare_files, absent_files, skill_files};
 use super::{Marks, binary, host};
 use crate::js;
 use crate::plugins;
 
 /// The shipped agents of every host, whose bodies name skills.
-const AGENT_DIRS: [&str; 2] = [
-    "integrations/claude-code/agents",
-    "integrations/opencode/agents",
-];
+const AGENT_DIRS: [&str; 2] = [AGENTS, "integrations/opencode/agents"];
 /// OpenCode slash-command templates that route to craft skills.
 const OPENCODE_COMMANDS: &str = "integrations/opencode/commands";
 /// Non-skill files of the Antigravity CLI delivery.
@@ -38,6 +38,13 @@ const AGY_FILES: [&str; 3] = [
     "integrations/agy/package.sh",
     "integrations/agy/run.sh",
 ];
+/// Texts a host's user reads, for their references alone: Antigravity's and pi's READMEs and OpenCode's installer. The
+/// OpenCode and Codex READMEs are not read yet (realm @nick/craft, #1097).
+const HOST_DOCS: [&str; 3] = [
+    "integrations/agy/README.md",
+    "integrations/opencode/install.sh",
+    "integrations/pi/README.md",
+];
 /// Host-specific wrapper skill directories whose `.md` files route into shared craft skills.
 const HOST_SKILL_DIRS: [&str; 3] = [
     "integrations/agy/skills",
@@ -45,14 +52,16 @@ const HOST_SKILL_DIRS: [&str; 3] = [
     "integrations/pi/skills",
 ];
 /// The prompt templates every kind of run renders its tasks from.
-const PROMPTS: &str = "content/prompts";
+pub const PROMPTS: &str = "content/prompts";
 /// Where the review's own list of the skills it loads by name comes from.
 const CONTENT: &str =
     "the review's prompts and profiles (craft_review::prompts::skills::named_skills)";
 /// Where the binary's non-test strings are taken from.
-const BINARY: &str = "the binary's non-test code";
+pub const BINARY: &str = "the binary's non-test code";
 /// Where the hosts' shipped scripts are taken from.
-const HOST: &str = "shipped host code";
+pub const HOST: &str = "shipped host code";
+/// The other hosts' delivery texts, as the scan counts the references it read in them.
+const HOST_TEXTS: &str = "host texts";
 
 /// A skill directory a string names: `skills/<name>`, a template (`skills/{name}`) naming none.
 static PATH: LazyLock<Option<Regex>> =
@@ -112,6 +121,7 @@ pub fn all(scan: &Scan<'_>, marks: &Marks, report: &mut Report) -> Vec<Named> {
             for lit in found {
                 let place = format!("{} ({BINARY})", lit.file);
                 report.fail(&place, absent_files(&lit.text, scan.skills, scan.root));
+                scan.refer(BINARY, &lit.file, &place, &lit.text, report);
                 out.extend(at(&place, named_in_string(&lit.text, scan.skills)));
             }
         }
@@ -123,6 +133,9 @@ pub fn all(scan: &Scan<'_>, marks: &Marks, report: &mut Report) -> Vec<Named> {
                 let place = format!("{} ({HOST})", script.file);
                 let text = unescape_js_delims(&script.text);
                 report.fail(&place, absent_files(&text, scan.skills, scan.root));
+                if !is_engine(&script.file) {
+                    scan.refer(HOST, &script.file, &place, &text, report);
+                }
                 out.extend(at(&place, named_in_js(&script.text, scan.skills)));
             }
         }
@@ -145,8 +158,13 @@ pub fn all(scan: &Scan<'_>, marks: &Marks, report: &mut Report) -> Vec<Named> {
     out
 }
 
-/// Reads `rel` (reported at `place`) and emits every skill `extract` or a relative Markdown link
-/// finds in it.
+/// Whether `file` is an authored engine, whose references the scan reads itself.
+fn is_engine(file: &str) -> bool {
+    Path::new(file).parent() == Some(Path::new(ENGINES)) && file.ends_with(".js")
+}
+
+/// Reads `rel` (reported at `place`), resolves its references and emits every skill `extract` or a relative Markdown
+/// link finds in it.
 fn scan_file(
     scan: &Scan<'_>,
     rel: &Path,
@@ -157,6 +175,11 @@ fn scan_file(
 ) {
     if let Some(src) = scan.read(rel, place, report) {
         report.fail(place, absent_files(&src, scan.skills, scan.root));
+        if !rel.starts_with(SKILLS) && !rel.starts_with(AGENTS) {
+            let prompt = rel.starts_with(PROMPTS);
+            let source = if prompt { PROMPTS } else { HOST_TEXTS };
+            scan.refer(source, place, place, &src, report);
+        }
         if AGENT_DIRS.iter().any(|d| rel.starts_with(d)) {
             report.fail(place, absent_bare_files(&src, scan.skills, scan.root));
         }
@@ -184,7 +207,7 @@ fn scan_dir(
     }
 }
 
-/// Scans OpenCode commands, Antigravity delivery files, and host wrapper skill directories.
+/// Scans OpenCode commands, Antigravity delivery files, host docs, and host wrapper skill directories.
 fn scan_host_surfaces(scan: &Scan<'_>, out: &mut Vec<Named>, report: &mut Report) {
     scan_dir(scan, OPENCODE_COMMANDS, md_files, out, report, |src| {
         named_in_string(src, scan.skills)
@@ -193,6 +216,11 @@ fn scan_host_surfaces(scan: &Scan<'_>, out: &mut Vec<Named>, report: &mut Report
         scan_file(scan, Path::new(file), file, out, report, |src| {
             named_in_string(src, scan.skills)
         });
+    }
+    for doc in HOST_DOCS {
+        if let Some(src) = scan.read(Path::new(doc), doc, report) {
+            scan.refer(HOST_TEXTS, doc, doc, &src, report);
+        }
     }
     for dir in HOST_SKILL_DIRS {
         let files = listed(scan, dir, md_files, report);

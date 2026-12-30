@@ -10,11 +10,19 @@ use crate::cli::FAILED;
 use crate::scratch::{put, run as check};
 
 const MARKS: &str = "skills/deliveries.json";
+const UNSHIPPED: &str = "is written under a plugin this checkout does not ship — integrations/claude-code/.claude-plugin/plugin.json names `craft`";
 
 /// The marks file with `edit` applied to its text.
 fn edit_marks(root: &Path, edit: impl Fn(String) -> String) {
     let text = fs::read_to_string(root.join(MARKS)).unwrap();
     put(root, MARKS, &edit(text));
+}
+
+/// What the check says of a source of texts it read no reference in.
+fn unread(source: &str) -> String {
+    format!(
+        "FAIL  {source} :: no reference under `craft:`, `craft-review:`, `craft-developer:` read — nothing was checked (this is a misconfiguration, not a pass)"
+    )
 }
 
 /// The check's problem lines, sorted.
@@ -288,6 +296,9 @@ fn a_string_of_the_binary_naming_a_developer_skill_by_its_prefix_or_backticked_i
             ),
             format!("FAIL  {text} (the binary's non-test code) :: names the skill `specs`, {tail}"),
             format!(
+                "FAIL  {plain} (the binary's non-test code) :: craft-developer:rust-cli {UNSHIPPED}"
+            ),
+            format!(
                 "FAIL  {plain} (the binary's non-test code) :: names the skill `rust-cli`, {tail}"
             ),
         ]
@@ -325,6 +336,9 @@ fn a_host_script_naming_a_developer_skill_is_refused_and_a_test_or_a_built_engin
         [
             format!("FAIL  {tools} (shipped host code) :: names the skill `rust-web`, {tail}"),
             format!(
+                "FAIL  integrations/pi/planted.mjs (shipped host code) :: craft-review:debugging {UNSHIPPED}"
+            ),
+            format!(
                 "FAIL  integrations/pi/planted.mjs (shipped host code) :: names the skill `debugging`, {tail}"
             ),
             format!(
@@ -339,11 +353,15 @@ fn a_marks_file_that_is_gone_is_refused() {
     let root = copy_of(&SHIPPED);
     fs::remove_file(root.path().join(MARKS)).unwrap();
     let got = problems(root.path());
-    assert_eq!(got.len(), 1, "{got:?}");
+    assert_eq!(got.len(), 4, "{got:?}");
     assert!(
-        got[0].starts_with("FAIL  skills/deliveries.json :: cannot be read: "),
+        got[2].starts_with("FAIL  skills/deliveries.json :: cannot be read: "),
         "{got:?}"
     );
+    // The texts read with the marks were not read.
+    assert_eq!(got[0], unread("content/prompts/"));
+    assert_eq!(got[1], unread("shipped host code"));
+    assert_eq!(got[3], unread("the binary's non-test code"));
 }
 
 #[test]
@@ -354,14 +372,31 @@ fn a_source_of_names_that_is_gone_or_holds_nothing_is_a_misconfiguration_not_a_p
     let agents = p.join("integrations/opencode/agents");
     fs::remove_dir_all(&agents).unwrap();
     fs::create_dir_all(&agents).unwrap();
-    let got = problems(p);
-    assert_eq!(got.len(), 2, "{got:?}");
+    let docs = [
+        "integrations/agy/README.md",
+        "integrations/opencode/install.sh",
+        "integrations/pi/README.md",
+    ];
+    for doc in docs {
+        fs::remove_file(p.join(doc)).unwrap();
+    }
+    let mut got = problems(p);
+    for doc in docs {
+        let gone = format!("FAIL  {doc} :: cannot be read: ");
+        assert_eq!(
+            got.extract_if(.., |l| l.starts_with(&gone)).count(),
+            1,
+            "{doc}"
+        );
+    }
+    assert_eq!(got.len(), 3, "{got:?}");
     assert!(
         got[0].starts_with("FAIL  content/prompts/ :: cannot be read: "),
         "{got:?}"
     );
+    assert_eq!(got[1], unread("content/prompts/"));
     assert_eq!(
-        got[1],
+        got[2],
         "FAIL  integrations/opencode/agents/ :: no files found — nothing was checked (this is a misconfiguration, not a pass)"
     );
 }
@@ -376,12 +411,13 @@ fn a_host_root_that_is_gone_or_holds_no_script_is_a_misconfiguration_not_a_pass(
     assert_eq!(
         problems(p),
         [
-            "FAIL  shipped host code :: integrations/shared/: no scripts found — nothing was checked (this is a misconfiguration, not a pass)"
+            "FAIL  shipped host code :: integrations/shared/: no scripts found — nothing was checked (this is a misconfiguration, not a pass)".to_owned(),
+            unread("shipped host code"),
         ]
     );
     fs::remove_dir_all(&shared).unwrap();
     let got = problems(p);
-    assert_eq!(got.len(), 1, "{got:?}");
+    assert_eq!(got.len(), 2, "{got:?}");
     assert!(
         got[0].starts_with("FAIL  shipped host code :: integrations/shared/: cannot be read: "),
         "{got:?}"

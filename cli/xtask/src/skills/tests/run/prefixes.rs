@@ -7,40 +7,35 @@ use std::path::Path;
 
 use tempfile::TempDir;
 
+use super::super::super::exceptions::EXCEPTIONS;
+use super::super::super::inventory::names;
 use super::super::super::run;
-use super::super::super::scan::md_files;
 use super::{SHIPPED, append, copy_of};
 use crate::cli::{FAILED, PASSED};
 use crate::scratch::{put, run as check};
 
 const AGENTS: &str = "integrations/claude-code/agents";
-const ENGINES: &str = "integrations/claude-code/src";
-const MANIFEST: &str = "integrations/claude-code/.claude-plugin/plugin.json";
+pub(super) const ENGINES: &str = "integrations/claude-code/src";
+pub(super) const MANIFEST: &str = "integrations/claude-code/.claude-plugin/plugin.json";
 const PI: &str = "integrations/pi/skills/craft/SKILL.md";
 const MISCONFIGURED: &str = "nothing was checked (this is a misconfiguration, not a pass)";
 
-/// Every text under `dir` that the references are read from, `craft:` replaced by `to`.
-fn rename(root: &Path, dir: &str, to: &str) {
-    let mut files = md_files(&root.join(dir)).unwrap();
-    if dir == ENGINES {
-        files = crate::skills::inventory::names(&root.join(dir), ".js", false).unwrap();
-    }
-    for f in files {
-        let rel = format!("{dir}/{f}");
-        let text = fs::read_to_string(root.join(&rel)).unwrap();
-        if text.contains("craft:") {
-            put(root, &rel, &text.replace("craft:", to));
+/// Every text at or under `rel`, `craft:` replaced by `to`.
+fn rename(root: &Path, rel: &str, to: &str) {
+    let path = root.join(rel);
+    if path.is_dir() {
+        for f in names(&path, "", false).unwrap() {
+            rename(root, &format!("{rel}/{f}"), to);
         }
+    } else if let Ok(text) = fs::read_to_string(&path)
+        && text.contains("craft:")
+    {
+        put(root, rel, &text.replace("craft:", to));
     }
 }
 
-/// A copy of this checkout as the switch leaves it: the manifest names `craft-review`, and no text says `craft:`.
-pub(super) fn switched() -> TempDir {
-    let root = copy_of(&SHIPPED);
-    let p = root.path();
-    for dir in ["skills", AGENTS, ENGINES, "integrations/pi/skills"] {
-        rename(p, dir, "craft-review:");
-    }
+/// Every manifest of the copy at `p` naming the plugin `name`.
+fn name_plugin(p: &Path, name: &str) {
     for rel in [
         MANIFEST,
         ".codex-plugin/plugin.json",
@@ -55,13 +50,42 @@ pub(super) fn switched() -> TempDir {
             &mut manifest["name"]
         };
         assert_eq!(plugin, "craft", "premise: {rel} names craft");
-        *plugin = "craft-review".into();
+        *plugin = name.into();
         put(p, rel, &manifest.to_string());
     }
+}
+
+/// A copy of this checkout as the switch leaves it: the manifests name `craft-review`, and no text says `craft:` but
+/// the exceptions.
+pub(super) fn switched() -> TempDir {
+    let root = copy_of(&SHIPPED);
+    let p = root.path();
+    for rel in SHIPPED {
+        rename(p, rel, "craft-review:");
+    }
+    keep_exceptions(p, "craft-review:");
+    name_plugin(p, "craft-review");
     root
 }
 
-fn problems(root: &Path) -> Vec<String> {
+/// Each exception's name as it was before `craft:` in its file was replaced by `to`.
+fn keep_exceptions(p: &Path, to: &str) {
+    for e in &EXCEPTIONS {
+        let text = fs::read_to_string(p.join(e.file)).unwrap();
+        let renamed = e.name.replace("craft:", to);
+        assert!(text.contains(&renamed), "premise: {} is renamed", e.file);
+        put(p, e.file, &text.replace(&renamed, e.name));
+    }
+}
+
+/// The line that tells `source` held no `kind` of name.
+fn unread(source: &str, kind: &str) -> String {
+    format!(
+        "FAIL  {source} :: no {kind} under `craft:`, `craft-review:`, `craft-developer:` read — {MISCONFIGURED}"
+    )
+}
+
+pub(super) fn problems(root: &Path) -> Vec<String> {
     let r = check(run, root, &[]);
     assert_eq!(r.code, FAILED, "{}", r.out);
     let mut got: Vec<String> = r.err.lines().map(str::to_owned).collect();
@@ -137,38 +161,72 @@ fn a_wrong_reference_of_each_kind_in_the_new_prefixes_is_named_at_its_place() {
 
 #[test]
 fn a_directory_renamed_to_a_prefix_the_check_does_not_know_is_no_pass() {
-    let read = |dir: &str, kind: &str| {
-        format!(
-            "FAIL  {dir}/ :: no {kind} under `craft:`, `craft-review:`, `craft-developer:` read — {MISCONFIGURED}"
-        )
-    };
-    for (dir, want) in [
+    for (dirs, want) in [
         (
-            "skills",
+            vec!["skills"],
             vec![
-                read("skills", "launch argument"),
-                read("skills", "launch name"),
-                read("skills", "reference"),
+                unread("skills/", "launch argument"),
+                unread("skills/", "launch name"),
+                unread("skills/", "reference"),
             ],
         ),
-        (AGENTS, vec![read(AGENTS, "reference")]),
-        (ENGINES, vec![read(ENGINES, "reference")]),
+        (
+            vec![AGENTS],
+            vec![unread("integrations/claude-code/agents/", "reference")],
+        ),
+        (
+            vec![ENGINES],
+            vec![unread("integrations/claude-code/src/", "reference")],
+        ),
+        (
+            vec!["content/prompts"],
+            vec![unread("content/prompts/", "reference")],
+        ),
+        // The exceptions, all in the binary and renamed with it, are not said to be gone too.
+        (
+            vec!["cli/bin", "cli/crates"],
+            vec![unread("the binary's non-test code", "reference")],
+        ),
+        (
+            vec![
+                "integrations/shared",
+                "integrations/opencode/plugin",
+                "integrations/pi",
+            ],
+            vec![unread("shipped host code", "reference")],
+        ),
     ] {
         let root = copy_of(&SHIPPED);
-        rename(root.path(), dir, "crafted:");
+        for dir in dirs {
+            rename(root.path(), dir, "crafted:");
+        }
         assert_eq!(problems(root.path()), want);
     }
 }
 
 #[test]
-fn a_manifest_naming_a_plugin_no_reference_is_read_by_is_refused() {
+fn a_binary_that_holds_its_exceptions_alone_is_no_pass() {
     let root = copy_of(&SHIPPED);
-    let p = root.path();
-    put(p, MANIFEST, r#"{"name": "crafted", "version": "1.0.0"}"#);
+    for dir in ["cli/bin", "cli/crates"] {
+        rename(root.path(), dir, "crafted:");
+    }
+    keep_exceptions(root.path(), "crafted:");
     assert_eq!(
-        problems(p),
-        [format!(
-            "FAIL  {MANIFEST} :: names the plugin `crafted`, whose prefix no reference is read by (cli/xtask/src/plugins.rs)"
-        )]
+        problems(root.path()),
+        [unread("the binary's non-test code", "reference")]
     );
+}
+
+#[test]
+fn a_manifest_naming_no_plugin_that_carries_the_workflows_and_agents_is_refused() {
+    for name in ["crafted", "craft-developer"] {
+        let root = copy_of(&SHIPPED);
+        name_plugin(root.path(), name);
+        assert_eq!(
+            problems(root.path()),
+            [format!(
+                "FAIL  {MANIFEST} :: names the plugin `{name}`, not one that carries the workflows and agents: `craft` or `craft-review`"
+            )]
+        );
+    }
 }

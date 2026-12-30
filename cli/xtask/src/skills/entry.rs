@@ -50,9 +50,9 @@ pub fn check(scan: &Scan<'_>, report: &mut Report) {
                 .routes
                 .dead(scan.root, host, &src, scan.skills, report);
         }
-        // A body under skills/ is walked with its skill's other files, its references included.
+        // A body under skills/ is walked with its skill's other files; the others' references are read with their
+        // host's texts (`super::deliveries`).
         if !body.starts_with(SKILLS) {
-            report.fail(body, scan.references(&src).1);
             report.fail(body, scan.foreign(&src));
         }
     }
