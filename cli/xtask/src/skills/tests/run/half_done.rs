@@ -247,7 +247,7 @@ fn a_name_in_an_engine_s_message_text_is_refused_once() {
 }
 
 #[test]
-fn a_name_in_a_script_beside_the_engines_is_refused_once() {
+fn a_name_beside_the_engines_and_an_install_command_alone_in_its_text_are_refused_once() {
     let root = copy_of(&SHIPPED);
     let p = root.path();
     let beside = ["nested/deep.js", "helper.mjs"].map(|f| format!("{ENGINES}/{f}"));
@@ -256,7 +256,21 @@ fn a_name_in_a_script_beside_the_engines_is_refused_once() {
     }
     let mut want = beside
         .each_ref()
-        .map(|file| line(file, HOST, "dangling craft:no-such"));
+        .map(|file| line(file, HOST, "dangling craft:no-such"))
+        .to_vec();
+    // Nothing else there makes a reader take the text: no prefix, no backtick, no word "skill".
+    for (file, reader, text) in [
+        ("integrations/shared/planted.sh", HOST, "# {}\n"),
+        ("integrations/shared/planted.mjs", HOST, "// {}\n"),
+        (
+            "cli/bin/craft/src/planted.rs",
+            BINARY,
+            "const A: &str = \"{}\";\n",
+        ),
+    ] {
+        put(p, file, &text.replace("{}", "craft-review@craft"));
+        want.push(line(file, reader, &too_early("craft-review@craft")));
+    }
     want.sort_unstable();
     assert_eq!(problems(p), want);
 }
