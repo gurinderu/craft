@@ -21,7 +21,7 @@ mod named;
 
 #[cfg(test)]
 pub use host::ROOTS as HOST_ROOTS;
-pub use named::{BINARY, HOST, Named, PROMPTS};
+pub use named::{BINARY, HOST, Named, PROMPTS, unescape_js_delims};
 
 pub const MARKS: &str = "skills/deliveries.json";
 /// The groups a skill is marked by, in the file's order.

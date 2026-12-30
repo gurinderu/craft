@@ -58,6 +58,44 @@ fn another_plugin_s_prefix_is_not_craft_s_own() {
 }
 
 #[test]
+fn a_prefix_with_no_literal_name_is_read_with_what_stands_there_and_a_log_prefix_or_a_path_is_none()
+{
+    let open = |text: &str| -> Vec<String> {
+        let found = refs().open(text);
+        found.iter().map(ToString::to_string).collect()
+    };
+    for (text, want) in [
+        ("`craft:{engine} run={run}`", "craft:{engine}"),
+        ("`craft-review:${k.engine}`", "craft-review:${k.engine}"),
+        (
+            "(or craft-developer:<name>), then",
+            "craft-developer:<name>",
+        ),
+        ("craft:{id}-reviewer; next", "craft:{id}-reviewer"),
+        ("craft:{a}/b", "craft:{a}"),
+        ("'craft:' + name", "craft:"),
+        ("\"craft:\"", "craft:"),
+        ("starts with craft:", "craft:"),
+        (r"'run\n_craft:<x>_'", "craft:<x>_"),
+    ] {
+        assert_eq!(open(text), [want], "{text}");
+    }
+    assert_eq!(
+        open("craft:<a>, craft:<a> and craft-review:<a>"),
+        ["craft:<a>", "craft-review:<a>"]
+    );
+    for text in [
+        "craft: a message",
+        "craft:\na message",
+        "craft::path",
+        "craft:review",
+        "my-craft:{x} my_craft:<x> Xcraft: crafted:{x} other:{x}",
+    ] {
+        assert_eq!(open(text), Vec::<String>::new(), "{text}");
+    }
+}
+
+#[test]
 fn a_foreign_ref_is_found_once_sorted_and_craft_refs_and_rust_paths_are_not() {
     let text = "see superpowers:verification-before-completion and superpowers:receiving-code-review and superpowers:verification-before-completion";
     assert_eq!(

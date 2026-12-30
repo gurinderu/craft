@@ -7,6 +7,7 @@ use std::io;
 use std::path::{Path, PathBuf};
 
 use super::carriers::Carriers;
+use super::deliveries::unescape_js_delims;
 use super::exceptions::{self, excused};
 use super::frontmatter::{BODY_MAX_LINES, lint_agent, lint_skill};
 use super::inventory::names;
@@ -70,8 +71,8 @@ impl Scan<'_> {
     }
 
     /// The references `src`, a text of `file` read with `source`'s, makes under one of craft's prefixes: each that
-    /// names nothing craft ships, or names it under a plugin that is not shipped or does not carry it, is reported at
-    /// `place` unless it is an exception.
+    /// names nothing craft ships, or names it under a plugin that is not shipped or does not carry it, and each prefix
+    /// of a plugin that is not shipped with no literal name after it, is reported at `place` unless it is an exception.
     pub fn refer(
         &self,
         source: &'static str,
@@ -86,6 +87,12 @@ impl Scan<'_> {
         report.seen.add(source, REFERENCE, refs.len());
         for r in refs {
             report.fail(place, self.carriers.problem(&r));
+        }
+        // Nor is a prefix with no literal name such a sign.
+        for r in self.patterns.refs.open(src) {
+            if !excused(file, &r.to_string(), report) {
+                report.fail(place, self.carriers.unshipped(&r));
+            }
         }
     }
 
@@ -187,7 +194,7 @@ impl Scan<'_> {
             let Some(src) = self.read(&Path::new(ENGINES).join(&f), &place, report) else {
                 continue;
             };
-            self.refer(ENGINES, &place, &place, &src, report);
+            self.refer(ENGINES, &place, &place, &unescape_js_delims(&src), report);
             report.fail(&place, self.foreign(&src));
         }
     }
