@@ -6,8 +6,10 @@
 //!
 //! Each runs in a clean checkout of a ref and prints the commit; a tree equal to the branch head's commits nothing.
 //! Pushing is the caller's. `--lay <dir>` only lays the tree out under `<dir>` and prints its root: what the plugin
-//! validator and the tests that run the packages read. The package child stays outside the checkout and must be absent
-//! or an empty directory: anything else there, a package laid before included, is refused untouched.
+//! validator and the tests that run the packages read; `materialize-claude-code --lay <dir> --plugin review|developer`
+//! lays one of the two plugins the delivery splits into, which no release commits yet ([`claude_code`]). The package
+//! child stays outside the checkout and must be absent or an empty directory: anything else there, a package laid
+//! before included, is refused untouched.
 
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
@@ -35,8 +37,14 @@ enum Ask {
 
 /// `--branch <name> --message <text>`, both given and not empty, or `--lay <dir>` alone.
 fn ask(argv: &[String], name: &str) -> Result<Ask, String> {
-    let usage =
-        || format!("usage: {name} --branch <name> --message <text>   (or {name} --lay <dir>)");
+    let plugin = if name == CLAUDE_CODE {
+        " [--plugin review|developer]"
+    } else {
+        ""
+    };
+    let usage = || {
+        format!("usage: {name} --branch <name> --message <text>   (or {name} --lay <dir>{plugin})")
+    };
     let (mut branch, mut message, mut lay) = (None, None, None);
     for pair in argv.chunks(2) {
         let [k, v] = pair else { return Err(usage()) };
@@ -64,8 +72,8 @@ pub fn run_claude_code(
     out: &mut dyn Write,
     err: &mut dyn Write,
 ) -> io::Result<u8> {
-    let done = ask(argv, CLAUDE_CODE).and_then(|ask| match ask {
-        Ask::Lay(dir) => claude_code::lay(root, &dir).map(|copy| copy.display().to_string()),
+    let done = claude_code::asked(argv).and_then(|(lay, rest)| match ask(&rest, CLAUDE_CODE)? {
+        Ask::Lay(dir) => lay(root, &dir).map(|copy| copy.display().to_string()),
         Ask::Commit { branch, message } => {
             let made =
                 commit::commit_branch(root, &branch, &message, &claude_code::lay, &|_| Ok(()))?;

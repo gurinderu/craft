@@ -27,7 +27,7 @@ use crate::plugins::{REVIEW, WHOLE};
 mod access;
 mod args;
 mod carriers;
-mod deliveries;
+pub mod deliveries;
 mod docs;
 mod entry;
 mod exceptions;

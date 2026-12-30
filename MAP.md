@@ -832,7 +832,7 @@ scripts (2.x refuses a git package with a `prepare`), the plugin's two entries, 
 root by, and no dependencies — it refuses a shipped module that imports an npm package at run time, the TUI entry's host-supplied
 `@opentui/solid` and `solid-js` aside, the imports read from
 each module's tree-sitter syntax tree, JavaScript's grammar or TypeScript's, and walked as `check-js-scope` walks them (`cli/xtask/src/js/imports/`) —, commits and tags it, run by `.github/workflows/opencode-plugin.yml`, which release-please
-calls on each release, with the same release-tag guard as `claude-code-plugin.yml`; the branch is never edited by hand; `integrations/shared/laid-out.mjs` asks the same tool, `--lay`, for the copy the plugin validator and the package
+calls on each release, with the same release-tag guard as `claude-code-plugin.yml`; the branch is never edited by hand; `integrations/shared/laid-out.mjs` asks the same tool, `--lay`, for the copies the plugin validator and the package
 tests read). Each built delivery lays its own host's body of the entry skill as `skills/craft/SKILL.md`: the Claude Code
 branch `skills/craft/claude-code.md`, the OpenCode package (and `install.sh`'s link) `integrations/opencode/skills/craft/`; `integrations/codex/` explains the
 Codex delivery's place at the root, and `integrations/pi/` holds the pi package's `craft-review` skill and its body of the
@@ -859,8 +859,13 @@ answer: `cli-triage-*.mjs`, `cli-audit-*.mjs`; unfinished records requested thro
 `craft runs retro | hooks | round-pairs`.
 
 Each skill under `skills/` carries one delivery mark in `skills/deliveries.json` — `review`, `both` or `developer` —
-naming which of the two plugins craft is to ship from this one directory carries it, the review's or the developer's; no
-delivery is laid out by the marks yet. `cargo xtask check-skills` (`cli/xtask/src/skills/deliveries.rs` and
+naming which of the two plugins craft is to ship from this one directory carries it, the review's or the developer's.
+`cargo xtask materialize-claude-code --lay <dir> --plugin review|developer` (`cli/xtask/src/materialize/claude_code.rs`,
+the marks read by `deliveries::carried`) lays Claude Code's two trees by them: `craft-review`, the whole delivery with its
+manifest as it is, less the skills marked `developer`; `craft-developer`, the skills marked `developer` or `both` and a
+manifest of its own with the delivery's version and author, nothing else. A skill without a mark or a mark without its
+skill refuses the lay, and so does `--branch` beside `--plugin`: nothing publishes these trees yet, and no other
+delivery is laid out by the marks. `cargo xtask check-skills` (`cli/xtask/src/skills/deliveries.rs` and
 `deliveries/`) holds every skill marked once and every skill the review loads by name marked `review` or `both`: the
 review's prompts and profiles, any prompt template, a string of the binary's non-test code, a shipped host script, a
 shipped agent body and every Markdown file of a `review` or `both` skill. A prompt names a whole skill ("the rust-review
