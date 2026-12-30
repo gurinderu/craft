@@ -2,6 +2,16 @@ use serde_json::{Value, json};
 
 use super::super::MANIFEST;
 use super::super::manifests::{CODEX, MARKETPLACES, problems};
+use crate::plugins::MARKETPLACE;
+
+#[test]
+fn both_marketplaces_carry_the_name_an_install_command_is_read_by() {
+    for rel in MARKETPLACES {
+        let src = std::fs::read_to_string(crate::root().join(rel)).unwrap();
+        let doc: Value = serde_json::from_str(&src).unwrap();
+        assert_eq!(doc["name"], MARKETPLACE, "{rel}");
+    }
+}
 
 #[test]
 fn malformed_json_is_reported_for_every_manifest() {

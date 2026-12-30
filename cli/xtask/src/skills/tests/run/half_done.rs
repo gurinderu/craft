@@ -93,8 +93,8 @@ const PLACES: [(&str, &str, &str); 35] = [
     ),
 ];
 
-/// The places that say the prefix with no literal name after it, as each writes it.
-const OPEN: [(&str, &str, &str); 4] = [
+/// The places that say the plugin with no literal name after it, as each writes it: an open prefix, an install command.
+const OPEN: [(&str, &str, &str); 5] = [
     (
         "integrations/claude-code/agents/rust-reviewer.md",
         "",
@@ -115,11 +115,13 @@ const OPEN: [(&str, &str, &str); 4] = [
         HOST,
         "craft:${k.engine}",
     ),
+    ("README.md", "", "craft@craft"),
 ];
 
-/// A log line's prefix, a Rust path and another plugin's name: no references, and no prefix of craft's left open.
-const PASSED_OVER: &str =
-    "craft: a-message, craft-review: {x}, craft::a_path, my-craft:not-ours, my-craft:{x}";
+/// A log line's prefix, a Rust path, another plugin's name, a release, an address and another marketplace: no
+/// references, and no name of craft's plugins left open.
+const PASSED_OVER: &str = "craft: a-message, craft-review: {x}, craft::a_path, my-craft:not-ours, my-craft:{x}, \
+     my-craft@craft, gurinderu/craft@v0.72.0, craft@localhost, @nick/craft, craft@craft-foo";
 
 /// What is said of `name` once the manifest names `craft-review`.
 fn left_behind(name: &str) -> String {
@@ -170,7 +172,7 @@ fn a_checkout_renamed_everywhere_passes_and_one_place_left_behind_in_each_text_i
     let mut want = Vec::new();
     for (rel, reader, left) in PLACES.into_iter().chain(OPEN) {
         let text = fs::read_to_string(p.join(rel)).unwrap();
-        let renamed = left.replace("craft:", "craft-review:");
+        let renamed = left.replacen("craft", "craft-review", 1);
         if text.contains(&renamed) {
             put(p, rel, &text.replacen(&renamed, left, 1));
         } else {
@@ -195,19 +197,24 @@ fn while_the_manifest_says_craft_a_renamed_or_a_dangling_name_in_each_text_is_re
         "craft-review:review",
         "craft-review:{x}",
         "craft-developer:<x>",
+        "craft-review@craft",
+        "craft-developer@craft",
     ];
     for (rel, reader, _) in PLACES {
         plant(
             p,
             rel,
             &format!(
-                "{PASSED_OVER} craft:{{x}} {} craft:no-such",
+                "{PASSED_OVER} craft:{{x}} craft@craft {} craft:no-such",
                 early.join(" ")
             ),
         );
         want.extend(early.map(|name| line(rel, reader, &too_early(name))));
         want.push(line(rel, reader, "dangling craft:no-such"));
     }
+    let nested = "docs/nested/deep.md";
+    put(p, nested, "craft:no-such\n");
+    want.push(line(nested, "", "dangling craft:no-such"));
     // A doc may name a developer skill, and a rubric file that is not there: its prefixes alone are judged.
     plant(
         p,

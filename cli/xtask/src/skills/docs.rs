@@ -1,6 +1,6 @@
 //! The prose docs and manifests the decoupling from other plugins covers, and the docs and data read for their
-//! references under craft's prefixes alone (realm @nick/craft, #1097): the skills and rubric files they name are held to
-//! nothing, since a doc may tell of a developer skill.
+//! references under craft's prefixes and its plugins in install commands alone (realm @nick/craft, #1097): the skills
+//! and rubric files they name are held to nothing, since a doc may tell of a developer skill.
 
 use std::path::Path;
 

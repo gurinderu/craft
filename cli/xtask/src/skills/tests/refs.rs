@@ -98,6 +98,37 @@ fn a_prefix_with_no_literal_name_is_read_with_what_stands_there_and_a_log_prefix
 }
 
 #[test]
+fn a_plugin_before_craft_s_marketplace_is_read_once_and_no_other_name_or_marketplace_is() {
+    let installed = |text: &str| -> Vec<String> {
+        let found = refs().installed(text);
+        found.iter().map(ToString::to_string).collect()
+    };
+    assert_eq!(
+        installed(
+            "/plugin install craft@craft craft-review@craft, `craft-developer@craft`\ncraft@craft"
+        ),
+        ["craft@craft", "craft-developer@craft", "craft-review@craft"]
+    );
+    for text in [
+        "craft@craft",
+        "Install craft@craft.",
+        "_craft@craft_",
+        r"'run\ncraft@craft\n'",
+        "\"craft@craft\": true",
+    ] {
+        assert_eq!(installed(text), ["craft@craft"], "{text}");
+    }
+    for text in [
+        "gurinderu/craft@v0.72.0 craft@v1 craft@<tag> craft@localhost @nick/craft",
+        "my-craft@craft my_craft@craft Xcraft@craft crafted@craft other@craft",
+        "craft@craft-foo craft@craft_foo craft@crafted craft@craft2 craft@craft.dev",
+        "craft @craft craft@ craft craft:craft",
+    ] {
+        assert_eq!(installed(text), Vec::<String>::new(), "{text}");
+    }
+}
+
+#[test]
 fn a_foreign_ref_is_found_once_sorted_and_craft_refs_and_rust_paths_are_not() {
     let text = "see superpowers:verification-before-completion and superpowers:receiving-code-review and superpowers:verification-before-completion";
     assert_eq!(

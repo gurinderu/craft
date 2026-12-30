@@ -1,5 +1,5 @@
 //! The references a body carries: cross-references under one of craft's prefixes (`craft:<slug>`), such a prefix with
-//! no literal name after it (`craft:{engine}`),
+//! no literal name after it (`craft:{engine}`), one of craft's plugins before its marketplace (`craft@craft`),
 //! `<plugin>:<slug>` references to a plugin craft must stay decoupled from, a manifest's dependencies on one, and relative Markdown links.
 
 use std::collections::BTreeSet;
@@ -9,28 +9,31 @@ use regex::Regex;
 use serde_json::Value;
 
 use crate::js;
-use crate::plugins;
+use crate::plugins::{self, MARKETPLACE};
 
 /// Plugins craft must stay decoupled from: craft declares no plugin dependencies and names no other plugin's skills.
 pub const FOREIGN: [&str; 1] = ["superpowers"];
 
 /// One reference to a skill, an agent or a workflow of craft's, as written: `<plugin>:<slug>`. Of an open prefix
-/// ([`Refs::open`]) `slug` is what stands in the name's place, nothing included.
+/// ([`Refs::open`]) `slug` is what stands in the name's place, nothing included; of an install command's plugin
+/// ([`Refs::installed`]) it is the marketplace, after an `@`.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
 pub struct Ref {
     pub plugin: String,
+    pub sign: char,
     pub slug: String,
 }
 
 impl fmt::Display for Ref {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "{}:{}", self.plugin, self.slug)
+        write!(f, "{}{}{}", self.plugin, self.sign, self.slug)
     }
 }
 
 pub struct Refs {
     own: Regex,
     prefix: Regex,
+    installed: Regex,
     plugin: Regex,
     link: Regex,
     scheme: Regex,
@@ -41,13 +44,15 @@ impl Refs {
         // Before the prefix no character of a name, so `my-craft:` stays another plugin's — but a line-break
         // escape in a script's source (`\ncraft:x`) is not the name's, nor are the underscores of emphasis
         // (`_craft:x_`) with no name before them.
-        let prefix = format!(
-            r"(?:^|[^A-Za-z0-9_-]|\\[nrt])_*({}):",
+        let plugin = format!(
+            r"(?:^|[^A-Za-z0-9_-]|\\[nrt])_*({})",
             plugins::alternatives()
         );
+        let prefix = format!("{plugin}:");
         Ok(Self {
             own: Regex::new(&format!("{prefix}([a-z][a-z0-9-]*)"))?,
             prefix: Regex::new(&prefix)?,
+            installed: Regex::new(&format!("{plugin}@{MARKETPLACE}"))?,
             // JavaScript's `\b` is ASCII.
             plugin: Regex::new(r"(?-u:\b)([a-z][a-z0-9-]*):([a-z][a-z0-9-]*)")?,
             link: Regex::new(r"\]\(([^)]+?)\)")?,
@@ -61,6 +66,7 @@ impl Refs {
             .captures_iter(text)
             .map(|m| Ref {
                 plugin: m[1].to_owned(),
+                sign: ':',
                 slug: m[2].to_owned(),
             })
             .collect()
@@ -79,7 +85,26 @@ impl Refs {
                 let rest = text.get(m.get(0)?.end()..)?;
                 (!rest.starts_with(named)).then(|| Ref {
                     plugin: m[1].to_owned(),
+                    sign: ':',
                     slug: rest.split(end).next().unwrap_or_default().to_owned(),
+                })
+            })
+            .collect()
+    }
+
+    /// Every one of craft's plugins `text` names before craft's marketplace, as an install command does
+    /// (`craft@craft`), each once. A longer name there, or a domain's, is another marketplace or an address.
+    pub fn installed(&self, text: &str) -> BTreeSet<Ref> {
+        let longer = |c: char| c.is_ascii_alphanumeric() || c == '-';
+        self.installed
+            .captures_iter(text)
+            .filter_map(|m| {
+                let rest = text.get(m.get(0)?.end()..)?.trim_start_matches('_');
+                let rest = rest.strip_prefix('.').unwrap_or(rest);
+                (!rest.starts_with(longer)).then(|| Ref {
+                    plugin: m[1].to_owned(),
+                    sign: '@',
+                    slug: MARKETPLACE.to_owned(),
                 })
             })
             .collect()

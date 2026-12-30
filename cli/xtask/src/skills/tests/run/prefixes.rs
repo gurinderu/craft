@@ -20,17 +20,17 @@ pub(super) const MANIFEST: &str = "integrations/claude-code/.claude-plugin/plugi
 const PI: &str = "integrations/pi/skills/craft/SKILL.md";
 const MISCONFIGURED: &str = "nothing was checked (this is a misconfiguration, not a pass)";
 
-/// Every text at or under `rel`, `craft:` replaced by `to`.
-fn rename(root: &Path, rel: &str, to: &str) {
+/// Every text at or under `rel`, `from` replaced by `to`.
+fn rename(root: &Path, rel: &str, from: &str, to: &str) {
     let path = root.join(rel);
     if path.is_dir() {
         for f in names(&path, "", false).unwrap() {
-            rename(root, &format!("{rel}/{f}"), to);
+            rename(root, &format!("{rel}/{f}"), from, to);
         }
     } else if let Ok(text) = fs::read_to_string(&path)
-        && text.contains("craft:")
+        && text.contains(from)
     {
-        put(root, rel, &text.replace("craft:", to));
+        put(root, rel, &text.replace(from, to));
     }
 }
 
@@ -55,13 +55,14 @@ fn name_plugin(p: &Path, name: &str) {
     }
 }
 
-/// A copy of this checkout as the switch leaves it: the manifests name `craft-review`, and no text says `craft:` but
-/// the exceptions.
+/// A copy of this checkout as the switch leaves it: the manifests name `craft-review`, and no text says `craft:` or
+/// `craft@craft` but the exceptions.
 pub(super) fn switched() -> TempDir {
     let root = copy_of(&SHIPPED);
     let p = root.path();
     for rel in SHIPPED {
-        rename(p, rel, "craft-review:");
+        rename(p, rel, "craft:", "craft-review:");
+        rename(p, rel, "craft@craft", "craft-review@craft");
     }
     keep_exceptions(p, "craft-review:");
     name_plugin(p, "craft-review");
@@ -100,7 +101,7 @@ fn a_checkout_in_the_new_prefixes_alone_passes_with_each_skill_under_a_plugin_th
     append(
         p,
         "skills/nix-flakes/SKILL.md",
-        "\ncraft-developer:nixos, craft-developer:refactoring, craft-review:refactoring, craft-review:memory, craft-review:rust-miri, craft-developer:<x>, other:nixos.\n",
+        "\ncraft-developer:nixos, craft-developer:refactoring, craft-review:refactoring, craft-review:memory, craft-review:rust-miri, craft-developer:<x>, other:nixos, craft-review@craft, craft-developer@craft.\n",
     );
     let r = check(run, p, &[]);
     assert_eq!((r.code, r.err.as_str()), (PASSED, ""));
@@ -198,18 +199,23 @@ fn a_directory_renamed_to_a_prefix_the_check_does_not_know_is_no_pass() {
     ] {
         let root = copy_of(&SHIPPED);
         for dir in dirs {
-            rename(root.path(), dir, "crafted:");
+            rename(root.path(), dir, "craft:", "crafted:");
         }
         assert_eq!(problems(root.path()), want);
     }
 }
 
 #[test]
-fn a_checkout_that_holds_its_exceptions_and_open_prefixes_alone_is_no_pass() {
+fn a_checkout_that_holds_its_exceptions_open_prefixes_and_install_commands_alone_is_no_pass() {
     let root = copy_of(&SHIPPED);
     let p = root.path();
+    let readme = fs::read_to_string(p.join("README.md")).unwrap();
+    assert!(
+        readme.contains("craft@craft"),
+        "premise: the README installs"
+    );
     for rel in SHIPPED {
-        rename(p, rel, "crafted:");
+        rename(p, rel, "craft:", "crafted:");
     }
     keep_exceptions(p, "crafted:");
     put(

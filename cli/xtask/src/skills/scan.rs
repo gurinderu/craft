@@ -72,7 +72,8 @@ impl Scan<'_> {
 
     /// The references `src`, a text of `file` read with `source`'s, makes under one of craft's prefixes: each that
     /// names nothing craft ships, or names it under a plugin that is not shipped or does not carry it, and each prefix
-    /// of a plugin that is not shipped with no literal name after it, is reported at `place` unless it is an exception.
+    /// with no literal name after it and each install command's plugin (`craft@craft`) that is not shipped, is reported
+    /// at `place` unless it is an exception.
     pub fn refer(
         &self,
         source: &'static str,
@@ -88,8 +89,9 @@ impl Scan<'_> {
         for r in refs {
             report.fail(place, self.carriers.problem(&r));
         }
-        // Nor is a prefix with no literal name such a sign.
-        for r in self.patterns.refs.open(src) {
+        // Nor is a prefix with no literal name or an install command's plugin such a sign.
+        let refs = &self.patterns.refs;
+        for r in refs.open(src).into_iter().chain(refs.installed(src)) {
             if !excused(file, &r.to_string(), report) {
                 report.fail(place, self.carriers.unshipped(&r));
             }

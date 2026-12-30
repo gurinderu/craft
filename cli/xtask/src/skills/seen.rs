@@ -1,4 +1,5 @@
-//! How many names each scan read, an exception (`super::exceptions`) and a prefix with no literal name after it not counted. The shipped texts hold some of each kind, so a scan that read none understood
+//! How many names each scan read, an exception (`super::exceptions`), a prefix with no literal name after it and an
+//! install command's plugin (`craft@craft`) not counted. The shipped texts hold some of each kind, so a scan that read none understood
 //! nothing — a prefix renamed past [`crate::plugins`], say — and is a problem, not a pass.
 
 use std::collections::BTreeMap;
