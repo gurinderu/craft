@@ -1,6 +1,6 @@
 //! A rename of the plugin done half way (realm @nick/craft, #1097), told over a copy of this checkout: with everything
-//! else renamed, a name left behind in any class of shipped text is refused; while the manifest says `craft`, a name
-//! already renamed is. A prefix with no literal name after it is not read yet.
+//! else renamed, a name or a prefix with no literal name after it left behind in any class of shipped text is refused;
+//! while the manifest says `craft`, one already renamed is.
 #![cfg(unix)]
 
 use std::fs;
@@ -78,6 +78,46 @@ const PLACES: [(&str, &str, &str); 24] = [
     ("integrations/shared/pr-reply-hook.sh", HOST, "craft:review"),
 ];
 
+/// The places that say the prefix with no literal name after it, as each writes it.
+const OPEN: [(&str, &str, &str); 4] = [
+    (
+        "integrations/claude-code/agents/rust-reviewer.md",
+        "",
+        "craft:<name>",
+    ),
+    (
+        "cli/crates/craft-triage/src/step/answer.rs",
+        BINARY,
+        "craft:{ENGINE}",
+    ),
+    (
+        "integrations/shared/cli-step-answer.mjs",
+        HOST,
+        "craft:${engine}",
+    ),
+    (
+        "integrations/shared/cli-step-rounds.mjs",
+        HOST,
+        "craft:${k.engine}",
+    ),
+];
+
+/// A log line's prefix, a Rust path and another plugin's name: no references, and no prefix of craft's left open.
+const PASSED_OVER: &str =
+    "craft: a-message, craft-review: {x}, craft::a_path, my-craft:not-ours, my-craft:{x}";
+
+/// What is said of `name` once the manifest names `craft-review`.
+fn left_behind(name: &str) -> String {
+    format!("{name} is written under the plugin's old name — this checkout ships `craft-review`")
+}
+
+/// What is said of `name` while the manifest names `craft`.
+fn too_early(name: &str) -> String {
+    format!(
+        "{name} is written under a plugin this checkout does not ship — {MANIFEST} names `craft`"
+    )
+}
+
 /// Appends `text` to `rel` where that file's reader takes it: a string of a Rust file, else a comment or prose.
 fn plant(root: &Path, rel: &str, text: &str) {
     let line = match rel.rsplit_once('.').map_or("", |(_, ext)| ext) {
@@ -107,7 +147,8 @@ fn a_checkout_renamed_everywhere_passes_and_one_place_left_behind_in_each_text_i
     let p = root.path();
     let r = check(run, p, &[]);
     assert_eq!((r.code, r.err.as_str()), (PASSED, ""));
-    let mut want = PLACES.map(|(rel, reader, left)| {
+    let mut want = Vec::new();
+    for (rel, reader, left) in PLACES.into_iter().chain(OPEN) {
         let text = fs::read_to_string(p.join(rel)).unwrap();
         let renamed = left.replace("craft:", "craft-review:");
         if text.contains(&renamed) {
@@ -115,14 +156,12 @@ fn a_checkout_renamed_everywhere_passes_and_one_place_left_behind_in_each_text_i
         } else {
             plant(p, rel, left);
         }
-        line(
-            rel,
-            reader,
-            &format!(
-                "{left} is written under the plugin's old name — this checkout ships `craft-review`"
-            ),
-        )
-    });
+        want.push(line(rel, reader, &left_behind(left)));
+    }
+    for (rel, reader, _) in PLACES {
+        plant(p, rel, &format!("{PASSED_OVER} craft:{{planted}}"));
+        want.push(line(rel, reader, &left_behind("craft:{planted}")));
+    }
     want.sort_unstable();
     assert_eq!(problems(p), want);
 }
@@ -132,14 +171,21 @@ fn while_the_manifest_says_craft_a_renamed_or_a_dangling_name_in_each_text_is_re
     let root = copy_of(&SHIPPED);
     let p = root.path();
     let mut want = Vec::new();
+    let early = [
+        "craft-review:review",
+        "craft-review:{x}",
+        "craft-developer:<x>",
+    ];
     for (rel, reader, _) in PLACES {
-        // A log line's prefix, a Rust path and another plugin's name are no references.
         plant(
             p,
             rel,
-            "craft: a-message, craft::a_path, my-craft:not-ours; craft-review:review, craft:no-such",
+            &format!(
+                "{PASSED_OVER} craft:{{x}} {} craft:no-such",
+                early.join(" ")
+            ),
         );
-        want.push(line(rel, reader, &format!("craft-review:review is written under a plugin this checkout does not ship — {MANIFEST} names `craft`")));
+        want.extend(early.map(|name| line(rel, reader, &too_early(name))));
         want.push(line(rel, reader, "dangling craft:no-such"));
     }
     want.sort_unstable();
@@ -153,11 +199,14 @@ fn a_name_in_an_engine_s_message_text_is_refused_once() {
     append(
         root.path(),
         engine,
-        "\nlog(`Run:\\ncraft:no-such-line, or \\`craft:no-such-span\\``)\n",
+        "\nlog(`Run:\\ncraft:no-such-line, or \\`craft:no-such-span\\``)\n\
+         log(`craft-review:\\ncraft-review:<line>\\nor \\`craft-review:${span}\\``)\n",
     );
     assert_eq!(
         problems(root.path()),
         [
+            line(engine, "", &too_early("craft-review:${span}")),
+            line(engine, "", &too_early("craft-review:<line>")),
             line(engine, "", "dangling craft:no-such-line"),
             line(engine, "", "dangling craft:no-such-span"),
         ]
@@ -221,7 +270,7 @@ enum C {
 }
 #[derive(Parser)]
 #[command(about = r"craft:about-help")]
-/// craft:parser-help
+/// craft:parser-help, craft-review:<help>
 struct D;
 /// craft:rustdoc
 #[derive(Debug, thiserror::Error)]
@@ -265,6 +314,7 @@ fn a_name_in_the_binary_s_help_or_an_attribute_is_refused_and_in_no_other_commen
     .iter()
     .map(|name| line(rel, BINARY, &format!("dangling craft:{name}")))
     .collect();
+    want.push(line(rel, BINARY, &too_early("craft-review:<help>")));
     for skill in ["specs", "nixos"] {
         want.push(line(rel, BINARY, &format!("names the skill `{skill}`, which only the developer delivery carries — a skill the review loads by name is marked review or both in skills/deliveries.json")));
     }
@@ -274,7 +324,7 @@ fn a_name_in_the_binary_s_help_or_an_attribute_is_refused_and_in_no_other_commen
 
 #[test]
 fn an_exception_holds_in_its_own_file_alone_and_is_refused_once_gone() {
-    let root = copy_of(&SHIPPED);
+    let root = switched();
     let p = root.path();
     let mut want = Vec::new();
     for (i, e) in EXCEPTIONS.iter().enumerate() {
@@ -298,7 +348,14 @@ fn an_exception_holds_in_its_own_file_alone_and_is_refused_once_gone() {
                 e.name
             ),
         );
-        want.push(line(&other, BINARY, &format!("dangling {}", e.name)));
+        let (_, after) = e.name.split_once(':').unwrap();
+        let literal = after.starts_with(|c: char| c.is_ascii_lowercase());
+        let problem = if literal {
+            format!("dangling {}", e.name)
+        } else {
+            left_behind(e.name)
+        };
+        want.push(line(&other, BINARY, &problem));
     }
     want.sort_unstable();
     assert_eq!(problems(p), want);

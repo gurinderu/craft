@@ -16,6 +16,20 @@ pub struct Carriers<'a> {
 }
 
 impl Carriers<'_> {
+    /// Why `r`, a reference or an open prefix, is not written under a plugin the manifest ships, `None` when it is: all
+    /// that can be said of a prefix whose name is not literal.
+    pub fn unshipped(&self, r: &Ref) -> Option<String> {
+        match (r.plugin == WHOLE, self.launch.plugin.as_str()) {
+            (true, REVIEW) => Some(format!(
+                "{r} is written under the plugin's old name — this checkout ships `{REVIEW}`"
+            )),
+            (false, WHOLE) => Some(format!(
+                "{r} is written under a plugin this checkout does not ship — {MANIFEST} names `{WHOLE}`"
+            )),
+            _ => None,
+        }
+    }
+
     /// Why `r` names nothing craft ships under that prefix, `None` when it does. A skill with no mark is held to no
     /// plugin here: the marks' own check refuses it.
     pub fn problem(&self, r: &Ref) -> Option<String> {
@@ -24,17 +38,8 @@ impl Carriers<'_> {
         if !launched && !self.skills.contains(&r.slug) {
             return Some(format!("dangling {r}"));
         }
-        if r.plugin == WHOLE {
-            return (self.launch.plugin == REVIEW).then(|| {
-                format!(
-                    "{r} is written under the plugin's old name — this checkout ships `{REVIEW}`"
-                )
-            });
-        }
-        if self.launch.plugin == WHOLE {
-            return Some(format!(
-                "{r} is written under a plugin this checkout does not ship — {MANIFEST} names `{WHOLE}`"
-            ));
+        if r.plugin == WHOLE || self.launch.plugin == WHOLE {
+            return self.unshipped(r);
         }
         if launched {
             return (r.plugin != REVIEW).then(|| {

@@ -870,9 +870,10 @@ that held to the plugin the marks give it to (`carriers.rs`). References are rea
 and the engines (`scan.rs`), and in the prompt templates, the binary's strings and help text, the host scripts, OpenCode's
 agents, commands, entry skill and `install.sh`, the texts of `integrations/agy`, and pi's skills and README
 (`deliveries/named.rs`). Of the binary that is every string of its non-test code, one in an attribute included, and the
-doc comments clap prints (`deliveries/binary/above.rs`), no other comment. Not checked: a prefix with no literal name after
-it (`craft:{engine}`), and the references of the review's profiles, the root `README.md`, `docs/` and the OpenCode and
-Codex READMEs.
+doc comments clap prints (`deliveries/binary/above.rs`), no other comment. A prefix with no literal name after
+it (`craft:{engine}`) in the same texts is refused under a plugin the manifest does not ship; under one it ships it passes,
+since what it names is unknown. Not checked: the references of the review's profiles, the root `README.md`, `docs/` and
+the OpenCode and Codex READMEs.
 
 The pi package installs at the release tag:
 

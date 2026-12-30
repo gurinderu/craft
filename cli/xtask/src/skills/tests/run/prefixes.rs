@@ -182,7 +182,7 @@ fn a_directory_renamed_to_a_prefix_the_check_does_not_know_is_no_pass() {
             vec!["content/prompts"],
             vec![unread("content/prompts/", "reference")],
         ),
-        // The exceptions, all in the binary and renamed with it, are not said to be gone too.
+        // The exceptions of the binary, and of the scripts below, renamed with them, are not said to be gone too.
         (
             vec!["cli/bin", "cli/crates"],
             vec![unread("the binary's non-test code", "reference")],
@@ -205,16 +205,37 @@ fn a_directory_renamed_to_a_prefix_the_check_does_not_know_is_no_pass() {
 }
 
 #[test]
-fn a_binary_that_holds_its_exceptions_alone_is_no_pass() {
+fn a_checkout_that_holds_its_exceptions_and_open_prefixes_alone_is_no_pass() {
     let root = copy_of(&SHIPPED);
-    for dir in ["cli/bin", "cli/crates"] {
-        rename(root.path(), dir, "crafted:");
+    let p = root.path();
+    for rel in SHIPPED {
+        rename(p, rel, "crafted:");
     }
-    keep_exceptions(root.path(), "crafted:");
-    assert_eq!(
-        problems(root.path()),
-        [unread("the binary's non-test code", "reference")]
+    keep_exceptions(p, "crafted:");
+    put(
+        p,
+        "cli/bin/craft/src/planted.rs",
+        "const A: &str = \"craft:{x}\";\n",
     );
+    put(p, "skills/nix-flakes/planted.md", "craft:{x}\n");
+    put(p, "content/prompts/planted.md", "craft:{x}\n");
+    put(p, "integrations/shared/planted.mjs", "// craft:{x}\n");
+    append(p, &format!("{AGENTS}/rust-miri.md"), "\ncraft:{x}\n");
+    append(p, &format!("{ENGINES}/review.js"), "\n// craft:{x}\n");
+    let mut want = [
+        "skills/",
+        "integrations/claude-code/agents/",
+        "integrations/claude-code/src/",
+        "content/prompts/",
+        "the binary's non-test code",
+        "shipped host code",
+    ]
+    .map(|source| unread(source, "reference"))
+    .to_vec();
+    want.push(unread("skills/", "launch name"));
+    want.push(unread("skills/", "launch argument"));
+    want.sort_unstable();
+    assert_eq!(problems(p), want);
 }
 
 #[test]

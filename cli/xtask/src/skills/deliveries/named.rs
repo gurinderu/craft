@@ -399,7 +399,7 @@ fn skip_hws_right(bytes: &[u8], pos: usize) -> usize {
 
 /// Decodes common JS/TS string and template-literal delimiter escapes (`\n`, `\r`, `\t`, `\"`,
 /// `\'`, `` \` ``) so raw JS/TS host scripts are scanned symmetrically with decoded Rust strings.
-pub(super) fn unescape_js_delims(text: &str) -> String {
+pub fn unescape_js_delims(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
     let mut chars = text.chars();
     while let Some(c) = chars.next() {

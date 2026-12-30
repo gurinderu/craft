@@ -1,4 +1,5 @@
-//! The references a body carries: cross-references under one of craft's prefixes (`craft:<slug>`),
+//! The references a body carries: cross-references under one of craft's prefixes (`craft:<slug>`), such a prefix with
+//! no literal name after it (`craft:{engine}`),
 //! `<plugin>:<slug>` references to a plugin craft must stay decoupled from, a manifest's dependencies on one, and relative Markdown links.
 
 use std::collections::BTreeSet;
@@ -13,7 +14,8 @@ use crate::plugins;
 /// Plugins craft must stay decoupled from: craft declares no plugin dependencies and names no other plugin's skills.
 pub const FOREIGN: [&str; 1] = ["superpowers"];
 
-/// One reference to a skill, an agent or a workflow of craft's, as written: `<plugin>:<slug>`.
+/// One reference to a skill, an agent or a workflow of craft's, as written: `<plugin>:<slug>`. Of an open prefix
+/// ([`Refs::open`]) `slug` is what stands in the name's place, nothing included.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
 pub struct Ref {
     pub plugin: String,
@@ -28,6 +30,7 @@ impl fmt::Display for Ref {
 
 pub struct Refs {
     own: Regex,
+    prefix: Regex,
     plugin: Regex,
     link: Regex,
     scheme: Regex,
@@ -35,14 +38,16 @@ pub struct Refs {
 
 impl Refs {
     pub fn new() -> Result<Self, regex::Error> {
+        // Before the prefix no character of a name, so `my-craft:` stays another plugin's — but a line-break
+        // escape in a script's source (`\ncraft:x`) is not the name's, nor are the underscores of emphasis
+        // (`_craft:x_`) with no name before them.
+        let prefix = format!(
+            r"(?:^|[^A-Za-z0-9_-]|\\[nrt])_*({}):",
+            plugins::alternatives()
+        );
         Ok(Self {
-            // Before the prefix no character of a name, so `my-craft:` stays another plugin's — but a line-break
-            // escape in an engine's source (`\ncraft:x`) is not the name's, nor are the underscores of emphasis
-            // (`_craft:x_`) with no name before them.
-            own: Regex::new(&format!(
-                r"(?:^|[^A-Za-z0-9_-]|\\[nrt])_*({}):([a-z][a-z0-9-]*)",
-                plugins::alternatives()
-            ))?,
+            own: Regex::new(&format!("{prefix}([a-z][a-z0-9-]*)"))?,
+            prefix: Regex::new(&prefix)?,
             // JavaScript's `\b` is ASCII.
             plugin: Regex::new(r"(?-u:\b)([a-z][a-z0-9-]*):([a-z][a-z0-9-]*)")?,
             link: Regex::new(r"\]\(([^)]+?)\)")?,
@@ -57,6 +62,25 @@ impl Refs {
             .map(|m| Ref {
                 plugin: m[1].to_owned(),
                 slug: m[2].to_owned(),
+            })
+            .collect()
+    }
+
+    /// Every one of craft's own prefixes in `text` with no literal name after it, each once, with what stands there up
+    /// to a space, a quote, a slash or the punctuation of a sentence: a template (`craft:{engine}`), a placeholder
+    /// (`craft:<name>`), nothing (`"craft:"`). One before a space opens a log line (`craft: a message`), and
+    /// `craft::` is a Rust path.
+    pub fn open(&self, text: &str) -> BTreeSet<Ref> {
+        let named = |c: char| c.is_ascii_lowercase() || c.is_whitespace() || c == ':';
+        let end = |c: char| c.is_whitespace() || "`'\"/,;)".contains(c);
+        self.prefix
+            .captures_iter(text)
+            .filter_map(|m| {
+                let rest = text.get(m.get(0)?.end()..)?;
+                (!rest.starts_with(named)).then(|| Ref {
+                    plugin: m[1].to_owned(),
+                    slug: rest.split(end).next().unwrap_or_default().to_owned(),
+                })
             })
             .collect()
     }
