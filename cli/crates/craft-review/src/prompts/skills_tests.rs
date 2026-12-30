@@ -140,11 +140,20 @@ fn without_a_root_the_prompt_says_so_and_the_run_is_named_degraded() {
 #[test]
 fn the_block_leaves_the_gate_alone_and_the_lens_note_says_no_gate_runs() {
     let text = "Load the rust-review skill for the rubric.";
-    for ctx in [ctx(Some(&delivery())), ctx(None)] {
-        let block = block(&ctx, text);
+    let d = plugin(&[("rust-review/SKILL.md", "rubric")]);
+    let gated = d.path().join("gate");
+    std::fs::create_dir(&gated).expect("a root named gate");
+    std::fs::rename(d.path().join("skills"), gated.join("skills")).expect("its skills");
+    for ctx in [ctx(Some(&delivery())), ctx(Some(&gated)), ctx(None)] {
+        // The block's own words: a directory it gives may be named anything, `gate` too.
+        let mut words = block(&ctx, text);
+        for f in super::found(&ctx, text) {
+            let dir = f.file.parent().expect("a skill's directory");
+            words = words.replace(&dir.display().to_string(), "");
+        }
         assert!(
-            !block.contains("gate") && !block.contains("RUBRIC SCOPE"),
-            "{block}"
+            !words.contains("gate") && !words.contains("RUBRIC SCOPE"),
+            "{words}"
         );
     }
     let note = super::lens_scope().unwrap();

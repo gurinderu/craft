@@ -100,7 +100,7 @@ fn a_checkout_in_the_new_prefixes_alone_passes_with_each_skill_under_a_plugin_th
     append(
         p,
         "skills/nix-flakes/SKILL.md",
-        "\ncraft-developer:nixos, craft-developer:refactoring, craft-review:refactoring, craft-review:memory, craft-review:rust-miri, other:nixos.\n",
+        "\ncraft-developer:nixos, craft-developer:refactoring, craft-review:refactoring, craft-review:memory, craft-review:rust-miri, craft-developer:<x>, other:nixos.\n",
     );
     let r = check(run, p, &[]);
     assert_eq!((r.code, r.err.as_str()), (PASSED, ""));
