@@ -161,7 +161,8 @@ The Nix sandbox **blocks network access** during a normal derivation build. This
   deps, use the appropriate language builder.
 
 Impure fetches break on every `nix build` run on a machine that hasn't cached the result, and they
-make the build non-reproducible. They are a blocking finding in `nix-review`.
+make the build non-reproducible. They are a blocking finding in review (`nix-review`, where
+installed).
 
 ## Details → `builders.md`
 
@@ -172,7 +173,7 @@ Minimal correct derivations for each builder with all required hash fields:
 
 - Wiring the derivation into a flake's `packages` output, pinning nixpkgs, `follows` →
   `nix-flakes`.
-- Review rubric for packaging quality, hash hygiene, meta completeness → `nix-review` (consumes
-  this skill's rules).
+- Review rubric for packaging quality, hash hygiene, meta completeness → `nix-review`, where
+  installed (consumes this skill's rules).
 - Dev shells, `mkShell`, `nix develop` patterns → `nix-dev-env`.
 - NixOS module options, `nixosConfigurations` → `nixos`.

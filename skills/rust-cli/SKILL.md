@@ -93,7 +93,8 @@ let config: Config = Figment::new()
 
 Layer CLI flags on top last (highest precedence) by merging parsed clap values. The same
 `figment` setup serves long-running services too (→ `rust-cloud-native` config). Load secrets
-into a `secrecy::SecretString` rather than a plain field (→ `rust-security`).
+into a `secrecy::SecretString` rather than a plain field (→ `rust-security`, where
+installed).
 
 ## Boundaries
 

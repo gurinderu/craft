@@ -47,7 +47,7 @@ Configure from the **environment** (env vars / mounted secrets), not baked-in fi
 image runs in every environment. Load once at startup into a typed struct, **validate, and exit
 on error** — a misconfigured service should crash at boot, not fail per request (→ `rust-errors`:
 startup precondition is a defect). Layer env over file over defaults with `figment`
-(→ `rust-cli` config). Read secrets into a `secrecy::SecretBox` (→ `rust-security`).
+(→ `rust-cli` config). Read secrets into a `secrecy::SecretBox`.
 
 ## Graceful shutdown
 
@@ -76,7 +76,7 @@ async fn shutdown_signal() {
   smaller attack surface.
 - **Non-root** user; **read-only** filesystem where possible.
 - Build deps with `cargo chef` to cache the dependency layer and speed CI.
-- Scan the image / deps (`cargo deny`, `cargo audit`) → `rust-security`.
+- Scan the image / deps (`cargo deny`, `cargo audit`).
 
 ```dockerfile
 FROM rust:1 AS build
@@ -93,5 +93,6 @@ ENTRYPOINT ["/svc"]
 
 - REST/HTTP handlers → `rust-web`; async runtime/tasks → `rust-concurrency`.
 - Mapping domain errors to gRPC `Status` → `rust-errors` + [grpc.md](grpc.md).
-- Dependency/supply-chain/secret scanning and in-memory secret handling → `rust-security`.
+- Dependency/supply-chain/secret scanning and in-memory secret handling → `rust-security`, where
+  installed.
 - Config layering mechanics (`figment`) → `rust-cli`.
