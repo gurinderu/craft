@@ -73,6 +73,8 @@ fn a_prefix_with_no_literal_name_is_read_with_what_stands_there_and_a_log_prefix
         ),
         ("craft:{id}-reviewer; next", "craft:{id}-reviewer"),
         ("craft:{a}/b", "craft:{a}"),
+        ("craft:NAME, as a placeholder", "craft:NAME"),
+        ("`craft:9x`", "craft:9x"),
         ("'craft:' + name", "craft:"),
         ("\"craft:\"", "craft:"),
         ("starts with craft:", "craft:"),
