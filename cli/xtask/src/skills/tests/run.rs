@@ -13,6 +13,7 @@ use super::super::run;
 
 mod deliveries;
 mod entry;
+mod half_done;
 mod manifests;
 mod planted;
 mod prefixes;
@@ -37,7 +38,7 @@ pub(super) fn copy_of(dirs: &[&str]) -> TempDir {
     root
 }
 
-pub(super) const SHIPPED: [&str; 18] = [
+pub(super) const SHIPPED: [&str; 19] = [
     "skills",
     "content/prompts",
     "cli/bin",
@@ -46,6 +47,7 @@ pub(super) const SHIPPED: [&str; 18] = [
     "integrations/opencode/agents",
     "integrations/opencode/skills",
     "integrations/opencode/commands",
+    "integrations/opencode/install.sh",
     "integrations/opencode/plugin/tools.ts",
     "integrations/pi",
     "integrations/claude-code/agents",
@@ -61,9 +63,9 @@ pub(super) const SHIPPED: [&str; 18] = [
 /// What the delivery marks read in a scratch checkout, each skill marked review: `skills` and every skill the review's
 /// own content names (`named_skills`, compiled in whatever the root), the latter laid out as skills and rubric files too, one crate
 /// under each of the binary's roots, one script under each host's, one prompt template, one OpenCode agent and
-/// command, the Antigravity delivery files, and one wrapper skill under each host's `skills/`; and the reference, launch
-/// name and argument the scan must find in a skill and an engine — of the workflow `review`, which the caller lays. Returns how many skills
-/// it laid out.
+/// command, the Antigravity delivery files, the hosts' docs, and one wrapper skill under each host's `skills/`; the reference, launch
+/// name and argument the scan must find in each source — of the workflow `review`, which the caller lays; and each
+/// exception's file. Returns how many skills it laid out.
 pub(super) fn deliveries_for(root: &Path, skills: &[&str]) -> usize {
     put(root, ".codex-plugin/plugin.json", r#"{"name": "craft"}"#);
     for rel in [
@@ -104,9 +106,13 @@ pub(super) fn deliveries_for(root: &Path, skills: &[&str]) -> usize {
     );
     put(root, "skills/deliveries.json", &marks);
     put(root, "cli/bin/craft/src/main.rs", "fn main() {}\n");
-    put(root, "cli/crates/one/src/lib.rs", "\n");
+    let review = "pub const A: &str = \"craft:review\";\n";
+    put(root, "cli/crates/one/src/lib.rs", review);
+    for e in &super::super::exceptions::EXCEPTIONS {
+        put(root, e.file, &format!("const A: &str = \"{}\";\n", e.name));
+    }
     for host in super::super::deliveries::HOST_ROOTS {
-        put(root, &format!("{host}/a.mjs"), "\n");
+        put(root, &format!("{host}/a.mjs"), "// craft:review\n");
     }
     put(
         root,
@@ -118,12 +124,15 @@ pub(super) fn deliveries_for(root: &Path, skills: &[&str]) -> usize {
         "integrations/claude-code/src/review.js",
         "// craft:review\n",
     );
-    put(root, "content/prompts/lens.md", "Judge the change.\n");
+    put(root, "content/prompts/lens.md", "Judge as craft:review.\n");
     put(root, "integrations/opencode/agents/a.md", "An agent.\n");
     put(root, "integrations/opencode/commands/a.md", "A command.\n");
     put(root, "integrations/agy/launch.md", "Launch craft.\n");
     put(root, "integrations/agy/package.sh", "#!/bin/sh\n");
     put(root, "integrations/agy/run.sh", "#!/bin/sh\n");
+    put(root, "integrations/agy/README.md", "craft.\n");
+    put(root, "integrations/opencode/install.sh", "#!/bin/sh\n");
+    put(root, "integrations/pi/README.md", "craft.\n");
     put(
         root,
         "integrations/agy/skills/craft-review/SKILL.md",
@@ -190,27 +199,30 @@ fn directories_that_yield_nothing_fail_as_a_misconfiguration() {
     }
     let r = check(run, root.path(), &[]);
     assert_eq!(r.code, FAILED);
-    // three empty directories, no manifest to name the plugin a launch must be prefixed with, and no name of any kind
-    // read — the only word on the empty engine sources
+    // three empty directories, no manifest to name the plugin a launch must be prefixed with nor any other, no marks,
+    // and no name of any kind read — the only word on the empty engine sources and on the texts read with the marks
     assert_eq!(
         r.err,
         "FAIL  skills/ :: no entries found — nothing was checked (this is a misconfiguration, not a pass)\n\
          FAIL  integrations/claude-code/agents/ :: no entries found — nothing was checked (this is a misconfiguration, not a pass)\n\
          FAIL  integrations/claude-code/workflows/ :: no entries found — nothing was checked (this is a misconfiguration, not a pass)\n\
          FAIL  integrations/claude-code/.claude-plugin/plugin.json :: no plugin name — launch names in bodies cannot be checked (this is a misconfiguration, not a pass)\n\
-         FAIL  skills/ :: no reference under `craft:`, `craft-review:`, `craft-developer:` read — nothing was checked (this is a misconfiguration, not a pass)\n\
-         FAIL  integrations/claude-code/agents/ :: no reference under `craft:`, `craft-review:`, `craft-developer:` read — nothing was checked (this is a misconfiguration, not a pass)\n\
-         FAIL  integrations/claude-code/src/ :: no reference under `craft:`, `craft-review:`, `craft-developer:` read — nothing was checked (this is a misconfiguration, not a pass)\n\
-         FAIL  skills/ :: no launch name under `craft:`, `craft-review:`, `craft-developer:` read — nothing was checked (this is a misconfiguration, not a pass)\n\
-         FAIL  skills/ :: no launch argument under `craft:`, `craft-review:`, `craft-developer:` read — nothing was checked (this is a misconfiguration, not a pass)\n\
          FAIL  .codex-plugin/plugin.json :: cannot be read: No such file or directory (os error 2)\n\
          FAIL  .claude-plugin/marketplace.json :: cannot be read: No such file or directory (os error 2)\n\
          FAIL  .agents/plugins/marketplace.json :: cannot be read: No such file or directory (os error 2)\n\
-         FAIL  skills/deliveries.json :: cannot be read: No such file or directory (os error 2)\n"
+         FAIL  skills/deliveries.json :: cannot be read: No such file or directory (os error 2)\n\
+         FAIL  skills/ :: no reference under `craft:`, `craft-review:`, `craft-developer:` read — nothing was checked (this is a misconfiguration, not a pass)\n\
+         FAIL  integrations/claude-code/agents/ :: no reference under `craft:`, `craft-review:`, `craft-developer:` read — nothing was checked (this is a misconfiguration, not a pass)\n\
+         FAIL  integrations/claude-code/src/ :: no reference under `craft:`, `craft-review:`, `craft-developer:` read — nothing was checked (this is a misconfiguration, not a pass)\n\
+         FAIL  content/prompts/ :: no reference under `craft:`, `craft-review:`, `craft-developer:` read — nothing was checked (this is a misconfiguration, not a pass)\n\
+         FAIL  the binary's non-test code :: no reference under `craft:`, `craft-review:`, `craft-developer:` read — nothing was checked (this is a misconfiguration, not a pass)\n\
+         FAIL  shipped host code :: no reference under `craft:`, `craft-review:`, `craft-developer:` read — nothing was checked (this is a misconfiguration, not a pass)\n\
+         FAIL  skills/ :: no launch name under `craft:`, `craft-review:`, `craft-developer:` read — nothing was checked (this is a misconfiguration, not a pass)\n\
+         FAIL  skills/ :: no launch argument under `craft:`, `craft-review:`, `craft-developer:` read — nothing was checked (this is a misconfiguration, not a pass)\n"
     );
     assert_eq!(
         r.out,
-        "checked 0 skills, 0 agents, 0 workflows\n\n13 problem(s)\n"
+        "checked 0 skills, 0 agents, 0 workflows\n\n16 problem(s)\n"
     );
     let gone = check(run, &root.path().join("nowhere"), &[]);
     assert_eq!(gone.code, FAILED);

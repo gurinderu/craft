@@ -1,7 +1,9 @@
-//! Which plugin carries the thing a reference names (realm @nick/craft, node #924): a workflow or an agent is
+//! Whether the manifest ships the plugin a reference is written under, and which plugin carries the thing the
+//! reference names (realm @nick/craft, nodes #924, #1097): a workflow or an agent is
 //! `craft-review`'s, a skill its delivery mark's. A name both a workflow or agent and a skill carry is held as the
 //! former, so such a clash is refused under `craft-developer:` rather than passed.
 
+use super::MANIFEST;
 use super::deliveries::{MARKS, Marks, plugins_of};
 use super::launch::Known;
 use super::refs::Ref;
@@ -28,6 +30,11 @@ impl Carriers<'_> {
                     "{r} is written under the plugin's old name — this checkout ships `{REVIEW}`"
                 )
             });
+        }
+        if self.launch.plugin == WHOLE {
+            return Some(format!(
+                "{r} is written under a plugin this checkout does not ship — {MANIFEST} names `{WHOLE}`"
+            ));
         }
         if launched {
             return (r.plugin != REVIEW).then(|| {
