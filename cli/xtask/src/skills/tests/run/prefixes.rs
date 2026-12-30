@@ -15,7 +15,7 @@ use crate::cli::{FAILED, PASSED};
 use crate::scratch::{put, run as check};
 
 const AGENTS: &str = "integrations/claude-code/agents";
-const ENGINES: &str = "integrations/claude-code/src";
+pub(super) const ENGINES: &str = "integrations/claude-code/src";
 pub(super) const MANIFEST: &str = "integrations/claude-code/.claude-plugin/plugin.json";
 const PI: &str = "integrations/pi/skills/craft/SKILL.md";
 const MISCONFIGURED: &str = "nothing was checked (this is a misconfiguration, not a pass)";
@@ -63,13 +63,26 @@ pub(super) fn switched() -> TempDir {
     for rel in SHIPPED {
         rename(p, rel, "craft-review:");
     }
-    for e in &EXCEPTIONS {
-        let text = fs::read_to_string(p.join(e.file)).unwrap();
-        let renamed = e.name.replace("craft:", "craft-review:");
-        put(p, e.file, &text.replace(&renamed, e.name));
-    }
+    keep_exceptions(p, "craft-review:");
     name_plugin(p, "craft-review");
     root
+}
+
+/// Each exception's name as it was before `craft:` in its file was replaced by `to`.
+fn keep_exceptions(p: &Path, to: &str) {
+    for e in &EXCEPTIONS {
+        let text = fs::read_to_string(p.join(e.file)).unwrap();
+        let renamed = e.name.replace("craft:", to);
+        assert!(text.contains(&renamed), "premise: {} is renamed", e.file);
+        put(p, e.file, &text.replace(&renamed, e.name));
+    }
+}
+
+/// The line that tells `source` held no `kind` of name.
+fn unread(source: &str, kind: &str) -> String {
+    format!(
+        "FAIL  {source} :: no {kind} under `craft:`, `craft-review:`, `craft-developer:` read — {MISCONFIGURED}"
+    )
 }
 
 pub(super) fn problems(root: &Path) -> Vec<String> {
@@ -148,36 +161,31 @@ fn a_wrong_reference_of_each_kind_in_the_new_prefixes_is_named_at_its_place() {
 
 #[test]
 fn a_directory_renamed_to_a_prefix_the_check_does_not_know_is_no_pass() {
-    let read = |source: &str, kind: &str| {
-        format!(
-            "FAIL  {source} :: no {kind} under `craft:`, `craft-review:`, `craft-developer:` read — {MISCONFIGURED}"
-        )
-    };
     for (dirs, want) in [
         (
             vec!["skills"],
             vec![
-                read("skills/", "launch argument"),
-                read("skills/", "launch name"),
-                read("skills/", "reference"),
+                unread("skills/", "launch argument"),
+                unread("skills/", "launch name"),
+                unread("skills/", "reference"),
             ],
         ),
         (
             vec![AGENTS],
-            vec![read("integrations/claude-code/agents/", "reference")],
+            vec![unread("integrations/claude-code/agents/", "reference")],
         ),
         (
             vec![ENGINES],
-            vec![read("integrations/claude-code/src/", "reference")],
+            vec![unread("integrations/claude-code/src/", "reference")],
         ),
         (
             vec!["content/prompts"],
-            vec![read("content/prompts/", "reference")],
+            vec![unread("content/prompts/", "reference")],
         ),
-        // The exceptions, all in the binary, are not said to be gone too.
+        // The exceptions, all in the binary and renamed with it, are not said to be gone too.
         (
             vec!["cli/bin", "cli/crates"],
-            vec![read("the binary's non-test code", "reference")],
+            vec![unread("the binary's non-test code", "reference")],
         ),
         (
             vec![
@@ -185,7 +193,7 @@ fn a_directory_renamed_to_a_prefix_the_check_does_not_know_is_no_pass() {
                 "integrations/opencode/plugin",
                 "integrations/pi",
             ],
-            vec![read("shipped host code", "reference")],
+            vec![unread("shipped host code", "reference")],
         ),
     ] {
         let root = copy_of(&SHIPPED);
@@ -194,6 +202,19 @@ fn a_directory_renamed_to_a_prefix_the_check_does_not_know_is_no_pass() {
         }
         assert_eq!(problems(root.path()), want);
     }
+}
+
+#[test]
+fn a_binary_that_holds_its_exceptions_alone_is_no_pass() {
+    let root = copy_of(&SHIPPED);
+    for dir in ["cli/bin", "cli/crates"] {
+        rename(root.path(), dir, "crafted:");
+    }
+    keep_exceptions(root.path(), "crafted:");
+    assert_eq!(
+        problems(root.path()),
+        [unread("the binary's non-test code", "reference")]
+    );
 }
 
 #[test]

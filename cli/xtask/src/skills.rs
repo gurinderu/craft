@@ -1,11 +1,12 @@
 //! `cargo xtask check-skills`: the collection's authored config holds together. Every skill and agent has a valid
 //! frontmatter whose `name` is its directory's or file's; every reference in a skill, an agent, an authored engine, a
-//! prompt template, another host's delivery, a string of the binary or a shipped script under one of craft's prefixes
-//! (`craft:<slug>`; `craft-review:` and `craft-developer:`, `crate::plugins`) is written under a plugin the manifest
-//! ships and resolves to a skill, agent or workflow, under a new prefix to one that plugin carries (`carriers`, #924),
-//! but for the names `exceptions` lists; a prefix with no literal name after it (`craft:{engine}`) is not checked
-//! (#1097); a scan that read no reference, launch name or argument at all is a problem (`seen`); no body or manifest
-//! names a plugin craft must stay decoupled from; every relative `.md` link in a skill resolves; each host's body of the entry skill opens with its switch's
+//! prompt template, one of the other hosts' texts `deliveries::named` lists, a string or the help text of the binary or a
+//! shipped script under one of craft's prefixes (`craft:<slug>`; `craft-review:` and `craft-developer:`,
+//! `crate::plugins`) is written under a plugin the manifest ships and resolves to a skill, agent or workflow, under a new
+//! prefix to one that plugin carries (`carriers`, #924), but for the names `exceptions` lists; not checked are a prefix
+//! with no literal name after it (`craft:{engine}`) and the references of the root README, `docs/` and the OpenCode and
+//! Codex READMEs (#1097); a scan that read no reference (an exception is none), launch name or argument at all is a
+//! problem (`seen`); no body or manifest names a plugin craft must stay decoupled from; every relative `.md` link in a skill resolves; each host's body of the entry skill opens with its switch's
 //! frontmatter (#854); a body names this plugin's workflows and agents to launch under the
 //! plugin prefix (realm @nick/craft, node #83); an agent without the Skill tool reaches each skill it names by its
 //! file (#599); the arguments a body names for an engine launch, in the forms `args` reads, are ones the binary takes (#945); each

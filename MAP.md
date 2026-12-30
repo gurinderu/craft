@@ -866,9 +866,13 @@ shipped agent body and every Markdown file of a `review` or `both` skill. A prom
 skill") or one rubric file of it ("the rust-review/unsafe.md rubric"), which `cli/crates/craft-review/src/prompts/skills.rs`
 resolves to its path in the plugin, and the check refuses a named file that is not there, in any of these texts but the
 profiles. A reference under `craft-review:` or `craft-developer:` is refused while the manifest names `craft`, and after
-that held to the plugin the marks give it to (`carriers.rs`); the references of these texts and of the hosts' docs are
-read in `deliveries/named.rs`, those of the skills, the Claude Code agents and the engines in `scan.rs`. A prefix with no
-literal name after it (`craft:{engine}`) is not checked.
+that held to the plugin the marks give it to (`carriers.rs`). References are read in every skill, the Claude Code agents
+and the engines (`scan.rs`), and in the prompt templates, the binary's strings and help text, the host scripts, OpenCode's
+agents, commands, entry skill and `install.sh`, the texts of `integrations/agy`, and pi's skills and README
+(`deliveries/named.rs`). Of the binary that is every string of its non-test code, one in an attribute included, and the
+doc comments clap prints (`deliveries/binary/above.rs`), no other comment. Not checked: a prefix with no literal name after
+it (`craft:{engine}`), and the references of the review's profiles, the root `README.md`, `docs/` and the OpenCode and
+Codex READMEs.
 
 The pi package installs at the release tag:
 

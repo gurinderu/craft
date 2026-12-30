@@ -80,12 +80,12 @@ impl Scan<'_> {
         src: &str,
         report: &mut Report,
     ) {
-        let refs = self.patterns.refs.own(src);
+        let mut refs = self.patterns.refs.own(src);
+        // An exception is no sign that the scan understood the source: it stands there whatever the others are named.
+        refs.retain(|r| !excused(file, &r.to_string(), report));
         report.seen.add(source, REFERENCE, refs.len());
         for r in refs {
-            if !excused(file, &r.to_string(), report) {
-                report.fail(place, self.carriers.problem(&r));
-            }
+            report.fail(place, self.carriers.problem(&r));
         }
     }
 
@@ -151,8 +151,8 @@ impl Scan<'_> {
 
     fn agent(&self, a: &str, report: &mut Report) {
         let place = format!("{AGENTS}/{a}");
-        let Some(src) = self.read(&Path::new(AGENTS).join(format!("{a}.md")), &place, report)
-        else {
+        let file = format!("{place}.md");
+        let Some(src) = self.read(Path::new(&file), &place, report) else {
             return;
         };
         let keys = self.patterns.frontmatter.parse(&src);
@@ -168,7 +168,7 @@ impl Scan<'_> {
                 .access
                 .problems(&body, tools, self.skills, &[&delivery, self.root]);
         report.fail(&place, access);
-        self.refer(AGENTS, &place, &place, &src, report);
+        self.refer(AGENTS, &file, &place, &src, report);
         report.fail(&place, self.foreign(&src));
         self.launches(AGENTS, &place, &src, report);
     }

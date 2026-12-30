@@ -6,8 +6,9 @@
 //! Antigravity CLI delivery files, host wrapper skills, and the bodies of the `review` and `both`
 //! skills themselves. A name may be one rubric file of a skill (`rust-review/unsafe.md`): it is held
 //! to its skill's mark, and where a scanned text names one the file must be there ([`super::files`]). The references
-//! of the same texts under craft's prefixes are resolved here too ([`Scan::refer`]), with the hosts' docs', but for the
-//! skills', the Claude Code agents' and the engines', which the scan reads itself.
+//! of the same texts under craft's prefixes are resolved here too ([`Scan::refer`]), with those of the docs [`HOST_DOCS`]
+//! lists, but for the profiles', which are not read, and the skills', the Claude Code agents' and the engines', which the
+//! scan reads itself.
 
 use std::collections::BTreeSet;
 use std::io;
@@ -37,7 +38,8 @@ const AGY_FILES: [&str; 3] = [
     "integrations/agy/package.sh",
     "integrations/agy/run.sh",
 ];
-/// The hosts' docs, read for their references alone.
+/// Texts a host's user reads, for their references alone: Antigravity's and pi's READMEs and OpenCode's installer. The
+/// OpenCode and Codex READMEs are not read yet (realm @nick/craft, #1097).
 const HOST_DOCS: [&str; 3] = [
     "integrations/agy/README.md",
     "integrations/opencode/install.sh",

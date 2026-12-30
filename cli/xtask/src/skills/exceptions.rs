@@ -25,8 +25,8 @@ pub fn excused(file: &str, name: &str, report: &mut Report) -> bool {
     found.is_some()
 }
 
-/// Each exception no text read held. A binary whose strings were not read, where every exception is, is refused by
-/// itself and tells nothing of them.
+/// Each exception no text read held. A binary no reference but an exception was read in, where every exception is, is
+/// refused by itself and tells nothing of them.
 pub fn check(report: &mut Report) {
     if !report.seen.any(BINARY, REFERENCE) {
         return;

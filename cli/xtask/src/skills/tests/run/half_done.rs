@@ -8,7 +8,7 @@ use std::path::Path;
 
 use super::super::super::exceptions::EXCEPTIONS;
 use super::super::super::run;
-use super::prefixes::{MANIFEST, problems, switched};
+use super::prefixes::{ENGINES, MANIFEST, problems, switched};
 use super::{SHIPPED, append, copy_of};
 use crate::cli::PASSED;
 use crate::scratch::{put, run as check};
@@ -18,7 +18,7 @@ const HOST: &str = " (shipped host code)";
 
 /// One text of each class a name is read from: its file, what its line in the report adds to that, and a name of the
 /// old prefix, the file's own where it holds one.
-const PLACES: [(&str, &str, &str); 22] = [
+const PLACES: [(&str, &str, &str); 24] = [
     ("skills/craft/claude-code.md", "", "craft:review-init"),
     ("integrations/claude-code/src/review.js", "", "craft:audit"),
     (
@@ -64,7 +64,10 @@ const PLACES: [(&str, &str, &str); 22] = [
         BINARY,
         "craft:rust-miri",
     ),
-    ("cli/bin/craft/src/main.rs", BINARY, "craft:retro"),
+    // The help text of a command and of an argument.
+    ("cli/bin/craft/src/main.rs", BINARY, "craft:review"),
+    ("cli/bin/craft/src/runs.rs", BINARY, "craft:retro"),
+    ("cli/bin/craft/src/engine_map.rs", BINARY, "craft:review"),
     (
         "integrations/shared/service-agent.mjs",
         HOST,
@@ -159,6 +162,114 @@ fn a_name_in_an_engine_s_message_text_is_refused_once() {
             line(engine, "", "dangling craft:no-such-span"),
         ]
     );
+}
+
+#[test]
+fn a_name_in_a_script_beside_the_engines_is_refused_once() {
+    let root = copy_of(&SHIPPED);
+    let p = root.path();
+    let beside = ["nested/deep.js", "helper.mjs"].map(|f| format!("{ENGINES}/{f}"));
+    for file in &beside {
+        put(p, file, "// craft:no-such\n");
+    }
+    let mut want = beside
+        .each_ref()
+        .map(|file| line(file, HOST, "dangling craft:no-such"));
+    want.sort_unstable();
+    assert_eq!(problems(p), want);
+}
+
+/// Each text of the binary clap prints or an attribute holds, and beside each a comment or test code that is neither.
+const HELP: &str = r#"//! craft:module-doc
+/// craft:type-help
+#[derive(Debug, clap::Args)]
+pub struct A {
+    /// craft:field-help
+    #[arg(long, help = "craft:attribute-help")]
+    a: bool,
+    /** craft:block-help, and the nixos
+     * skill. */
+    b: bool,
+    #[doc = "craft:doc-attribute-help"]
+    c: bool,
+    // craft:comment
+    //// craft:four-slashes
+    /* craft:block-comment */
+    d: bool,
+    /// craft:test-field
+    #[arg(help = "craft:test-attribute")]
+    #[cfg(test)]
+    #[arg(long)]
+    e: bool,
+}
+#[derive(Subcommand)]
+enum B {
+    /// craft:variant-help, and the specs
+    /// skill, its name and the word on two lines.
+    One {
+        /// craft:nested-help
+        f: bool,
+    },
+}
+#[derive(
+    Clone,
+    ValueEnum,
+)]
+enum C {
+    /// craft:value-help
+    X,
+}
+#[derive(Parser)]
+#[command(about = r"craft:about-help")]
+/// craft:parser-help
+struct D;
+/// craft:rustdoc
+#[derive(Debug, thiserror::Error)]
+enum E {
+    /// craft:variant-rustdoc
+    #[error("craft:error-text")]
+    X,
+}
+/// craft:function-rustdoc
+#[doc = "craft:doc-attribute"]
+fn f() {}
+/// craft:test-type
+#[derive(Parser)]
+#[command(about = "craft:test-about")]
+#[cfg(test)]
+struct T {
+    /// craft:test-type-field
+    x: bool,
+}
+"#;
+
+#[test]
+fn a_name_in_the_binary_s_help_or_an_attribute_is_refused_and_in_no_other_comment() {
+    let root = copy_of(&SHIPPED);
+    let p = root.path();
+    let rel = "cli/bin/craft/src/planted.rs";
+    put(p, rel, HELP);
+    let mut want: Vec<String> = [
+        "type-help",
+        "field-help",
+        "attribute-help",
+        "block-help",
+        "doc-attribute-help",
+        "variant-help",
+        "nested-help",
+        "value-help",
+        "about-help",
+        "parser-help",
+        "error-text",
+    ]
+    .iter()
+    .map(|name| line(rel, BINARY, &format!("dangling craft:{name}")))
+    .collect();
+    for skill in ["specs", "nixos"] {
+        want.push(line(rel, BINARY, &format!("names the skill `{skill}`, which only the developer delivery carries — a skill the review loads by name is marked review or both in skills/deliveries.json")));
+    }
+    want.sort_unstable();
+    assert_eq!(problems(p), want);
 }
 
 #[test]
