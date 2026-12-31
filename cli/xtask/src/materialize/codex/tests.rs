@@ -35,8 +35,8 @@ fn files(tree: &Path) -> Vec<String> {
 }
 
 /// A committed checkout with one skill under each mark, the one under both with an executable file and naming a module,
-/// the developer one reaching a file through a link; one file at each place the review tree is laid from, and beside
-/// them a schema, a module no skill names and a test, which it leaves out.
+/// the developer one with an executable file and reaching a file through a link; one file at each place the review tree
+/// is laid from, and beside them a schema, a module no skill names and a test, which it leaves out.
 fn checkout() -> tempfile::TempDir {
     let d = dir();
     for (rel, text) in [
@@ -49,6 +49,7 @@ fn checkout() -> tempfile::TempDir {
         ("skills/craft/SKILL.md", "switch"),
         ("skills/craft/codex.md", "codex body"),
         ("skills/d/SKILL.md", "d"),
+        ("skills/d/run.sh", "#!/bin/sh"),
         (
             MANIFEST,
             r#"{"name": "craft", "version": "1.2.3", "description": "whole", "author": {"name": "n"}, "license": "MIT", "skills": "./skills/", "hooks": "h", "interface": {}}"#,
@@ -72,8 +73,9 @@ fn checkout() -> tempfile::TempDir {
     ] {
         put(d.path(), rel, text);
     }
-    let run = d.path().join("skills/a/run.sh");
-    fs::set_permissions(run, fs::Permissions::from_mode(0o755)).unwrap();
+    for run in ["skills/a/run.sh", "skills/d/run.sh"] {
+        fs::set_permissions(d.path().join(run), fs::Permissions::from_mode(0o755)).unwrap();
+    }
     symlink("../../README.md", d.path().join("skills/d/more.md")).unwrap();
     commit_all(d.path());
     d
@@ -288,6 +290,7 @@ fn the_developer_tree_is_skills_and_a_manifest_of_its_own() {
         "skills/a/run.sh",
         "skills/d/SKILL.md",
         "skills/d/more.md",
+        "skills/d/run.sh",
     ];
     assert_eq!(files(&tree), laid);
     let linked = tree.join("skills/d/more.md");

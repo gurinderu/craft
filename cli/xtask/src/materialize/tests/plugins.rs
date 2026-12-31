@@ -21,20 +21,19 @@ use crate::skills::inventory;
 const FIXTURE_MARKS: &str = r#"{"review": ["craft"], "both": ["a"], "developer": ["d"]}"#;
 const SOURCE: &str = "integrations/claude-code/.claude-plugin/plugin.json";
 
-/// A committed checkout with one skill under each mark, the one under both with an executable file, and a file
-/// and a directory reached through links.
+/// A committed checkout with one skill under each mark, the one under both and the developer one each with an
+/// executable file and a file reached through a link, the one under both with a directory reached through a link too.
 pub(super) fn marked() -> tempfile::TempDir {
     let d = repo();
     let root = d.path();
     put(root, "skills/d/SKILL.md", "developer body");
-    symlink("../../README.md", root.join("skills/a/more.md")).unwrap();
     symlink("../../integrations/shared", root.join("skills/a/shared")).unwrap();
-    put(root, "skills/a/run.sh", "#!/bin/sh\n");
-    fs::set_permissions(
-        root.join("skills/a/run.sh"),
-        fs::Permissions::from_mode(0o755),
-    )
-    .unwrap();
+    for skill in ["skills/a", "skills/d"] {
+        symlink("../../README.md", root.join(skill).join("more.md")).unwrap();
+        put(root, &format!("{skill}/run.sh"), "#!/bin/sh\n");
+        let run = root.join(skill).join("run.sh");
+        fs::set_permissions(run, fs::Permissions::from_mode(0o755)).unwrap();
+    }
     put(root, MARKS, FIXTURE_MARKS);
     put(
         root,
@@ -154,7 +153,9 @@ fn the_developer_tree_is_skills_and_a_manifest_of_its_own() {
             "skills/a/more.md",
             "skills/a/run.sh",
             "skills/a/shared/hook.mjs",
-            "skills/d/SKILL.md"
+            "skills/d/SKILL.md",
+            "skills/d/more.md",
+            "skills/d/run.sh"
         ]
     );
     let manifest = json(&copy.join(".claude-plugin/plugin.json"));
