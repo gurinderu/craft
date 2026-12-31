@@ -330,6 +330,35 @@ fn only_the_named_scripts_a_tree_lacks_are_refused_each_with_its_skill() {
 }
 
 #[test]
+fn the_launcher_and_a_shell_script_are_refused_under_their_own_names_alone() {
+    let (launcher, shell) = ("bin/craft", "integrations/shared/run-it.sh");
+    for (text, named) in [
+        ("bin/craft", launcher),
+        ("sh \"$ROOT/bin/craft\" review", launcher),
+        ("run `./bin/craft`", launcher),
+        ("bin/crafty, then\nbin/craft.", launcher),
+        ("sh <root>/integrations/shared/run-it.sh --all", shell),
+        ("See integrations/shared/run-it.sh.", shell),
+        ("bin/crafty my-bin/craft .bin/craft xbin/craft", ""),
+        ("bin/craft-cli bin/craft.exe bin/craft_x bin/craft/src", ""),
+        ("integrations/shared/foo.shx integrations/shared/.sh", ""),
+        ("xintegrations/shared/foo.sh other/foo.sh", ""),
+    ] {
+        let tree = dir();
+        put(tree.path(), "skills/a/SKILL.md", text);
+        let held = holds_named_scripts(tree.path());
+        if named.is_empty() {
+            assert_eq!(held, Ok(()), "{text}");
+            continue;
+        }
+        let why = format!("skill `a` names {named}, which the {DEVELOPER} tree does not hold");
+        assert_eq!(held, Err(why), "{text}");
+        put(tree.path(), named, "");
+        assert_eq!(holds_named_scripts(tree.path()), Ok(()), "{text}");
+    }
+}
+
+#[test]
 fn marks_or_a_manifest_from_outside_the_checkout_refuse_the_lay() {
     for input in [MARKS, SOURCE] {
         let r = marked();

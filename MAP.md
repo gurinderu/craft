@@ -877,8 +877,8 @@ under the same name, `craft-opencode`, with a description of its own; the binary
 release's tag. `craft-developer`: the skills marked `developer` or `both`, a `package.json` of its own, `craft-opencode-developer`, and
 the entry that registers those skills and nothing else, `integrations/opencode/plugin/developer.ts`, with the modules it
 imports; nothing of `integrations/claude-code/`, so the binary never takes it for craft's root. A skill without a mark, a mark without its skill, a
-group written twice, the entry skill `craft` marked anything but `review`, an `.mjs` of `integrations/shared/` that a
-skill of a developer tree names and the tree does not hold, or marks, a manifest or any
+group written twice, the entry skill `craft` marked anything but `review`, `bin/craft` or an `.mjs` or `.sh` of
+`integrations/shared/` that a skill of a developer tree names and the tree does not hold, or marks, a manifest or any
 other file that resolves outside the checkout refuses the lay, and so does `--branch`: nothing publishes these trees
 yet, Codex still installs the repository root, OpenCode's release still carries the one package, and no other delivery is
 laid out by the marks. `cargo xtask check-skills` (`cli/xtask/src/skills/deliveries.rs` and

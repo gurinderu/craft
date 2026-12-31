@@ -10,7 +10,7 @@ use std::path::{Path, PathBuf};
 use serde_json::{Map, Value};
 
 use super::inputs::{checkout_of, contained, copy_dereferenced, names};
-use super::opencode::{files_under, scripts_named};
+use super::opencode::{all_scripts_named, files_under};
 use crate::js;
 use crate::plugins::DEVELOPER;
 use crate::skills::{SKILLS, deliveries};
@@ -101,14 +101,14 @@ pub fn lay_developer(root: &Path, into: &Path, manifest: &Manifest) -> Result<Pa
     })
 }
 
-/// Refused while a skill of the developer tree `copy` names an `.mjs` of `integrations/shared/` it does not hold:
-/// a session would be told to run what is not there.
+/// Refused while a skill of the developer tree `copy` names `bin/craft`, or an `.mjs` or `.sh` of
+/// `integrations/shared/`, that it does not hold: a session would be told to run what is not there.
 pub fn holds_named_scripts(copy: &Path) -> Result<(), String> {
     let mut absent = Vec::new();
     for skill in names(&copy.join(SKILLS))? {
         let mut files = Vec::new();
         files_under(copy, &format!("{SKILLS}/{skill}"), &mut files)?;
-        for script in scripts_named(copy, &files)? {
+        for script in all_scripts_named(copy, &files)? {
             if !copy.join(&script).is_file() {
                 absent.push(format!(
                     "skill `{skill}` names {script}, which the {DEVELOPER} tree does not hold"

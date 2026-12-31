@@ -72,6 +72,17 @@ fn a_group_written_twice_is_refused_and_a_skill_only_the_first_marks_is_seen() {
 }
 
 #[test]
+fn a_group_written_again_as_no_list_is_refused_as_written_twice() {
+    let (m, form) =
+        read_marks(r#"{"review": ["craft"], "both": [], "developer": [], "review": "craft"}"#);
+    assert_eq!(
+        form,
+        ["group `review` is written 2 times — each group is written once"]
+    );
+    assert_eq!(m.get("craft"), Some(&vec!["review"]));
+}
+
+#[test]
 fn the_entry_skill_marked_anything_but_review_is_refused_by_name() {
     for (group, others) in [
         ("both", r#""review": [], "developer": []"#),

@@ -386,7 +386,7 @@ fn the_lib_scripts_a_markdown_file_names_are_read_and_other_files_ignored() {
     put(
         d.path(),
         "s/SKILL.md",
-        "run `node integrations/shared/a.mjs` then integrations/shared/b-c.mjs and integrations/shared/a.mjs, not xintegrations/shared/x.mjsx",
+        "run `node integrations/shared/a.mjs` then integrations/shared/b-c.mjs and integrations/shared/a.mjs, not xintegrations/shared/x.mjsx, integrations/shared/c.sh or bin/craft",
     );
     put(d.path(), "s/x.json", "\"integrations/shared/z.mjs\"");
     let files = ["s/SKILL.md".to_owned(), "s/x.json".to_owned()];
