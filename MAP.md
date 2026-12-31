@@ -721,7 +721,7 @@ checkers left in `integrations/shared/check-*.mjs` wrap JavaScript tools — jsc
 (`check-workflow-types`), tsc (`check-workflows-tsc`) — and stay scripts, reached through `package.json`: each wraps
 JavaScript tools, which is the deliberate final state; gate-steps
 refuses any other (`cli/xtask/src/wrappers.rs`). xtask also carries the project's own release and maintenance tools,
-which no gate step runs (`cli/xtask/src/tools.rs`): the deliveries' materializers (`src/materialize.rs` and `materialize/`; Codex's only lays its two plugins) and `match-external-findings`
+which no gate step runs (`cli/xtask/src/tools.rs`): the deliveries' materializers (`src/materialize.rs` and `materialize/`; Codex's lays or commits its two plugins alone, which nothing publishes yet) and `match-external-findings`
 (`src/external.rs` and `external/`), run in `cli/` as
 `cargo xtask match-external-findings --repo <owner/name> --pr <n> [--decisions <file>]`, which compares an external reviewer's PR findings with the run store's ledgers on that branch, read
 through `craft-store`'s reader (candidates without `--decisions`, buckets and the craft-only side with it; it calls `gh`; its
@@ -883,8 +883,9 @@ group written twice, the entry skill `craft` marked anything but `review`, `bin/
 other file that resolves outside the checkout refuses the lay. The same tools commit these trees, with `--branch <name>
 --message <text>` in place of `--lay <dir>`: Claude Code's `--plugin review|developer` one plugin as the whole tree of its
 own branch, Codex's and OpenCode's `--plugin both` the two in one commit, as the directories `craft-review` and
-`craft-developer`, tagged `codex-v<version>` or `opencode-v<version>` and refused when the host's manifest and the Claude
-Code one are at two versions. The name in the Claude Code manifest decides what may be committed: under `craft` only the
+`craft-developer`, tagged `codex-v<version>` or `opencode-v<version>` and refused when the file that
+version is read from — Codex's manifest, release-please's `.release-please-manifest.json` for OpenCode — and the Claude
+Code manifest are at two versions. The name in the Claude Code manifest decides what may be committed: under `craft` only the
 whole deliveries, under `craft-review` only the two plugins, under any other neither; `--lay` does not ask it. Nothing
 publishes these trees yet: no release job makes such a commit, Codex still installs the repository root, OpenCode's
 release still carries the one package, and no other delivery is laid out by the marks. `cargo xtask check-skills` (`cli/xtask/src/skills/deliveries.rs` and
