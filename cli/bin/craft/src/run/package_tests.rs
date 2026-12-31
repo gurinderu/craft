@@ -139,7 +139,7 @@ fn a_copy_at_the_review_package_s_path_is_taken() {
     assert_eq!(found(d.path(), "1.2.4"), None);
 }
 
-/// Both forms of one release hold the same files: the one fetched last is taken, whichever it is.
+/// Of both forms of one release, the one fetched last is taken, whichever it is.
 #[test]
 fn of_both_forms_the_newest_is_taken() {
     let d = tempfile::tempdir().unwrap();

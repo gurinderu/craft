@@ -268,10 +268,10 @@ fn the_arguments_are_both_required_or_lay_alone() {
 }
 
 #[test]
-fn only_the_claude_code_commands_usage_offers_a_plugin() {
+fn each_commands_usage_offers_the_plugins_it_lays() {
     for (name, plugin) in [
         (CLAUDE_CODE, " [--plugin review|developer]"),
-        (OPENCODE, ""),
+        (OPENCODE, " [--plugin review]"),
     ] {
         assert_eq!(
             ask(&[], name),

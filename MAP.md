@@ -870,9 +870,14 @@ manifest of its own with the delivery's version and author, nothing else. `cargo
 `SKILL.md`, and at the checkout's own paths what the manifest, the hooks and the binary read there — the root manifest as
 it is, `bin/craft`, `content/profiles` and `content/prompts` (which the skills send a session to), and of
 `integrations/claude-code/` the manifest the binary knows craft's root by, `agents/` and `hooks/hooks.json`; of
-`integrations/shared/` the shell scripts and the modules a carried skill names, with what those import. A skill without a mark, a mark without its skill, or marks, a manifest or any
+`integrations/shared/` the shell scripts and the modules a carried skill names, with what those import. `cargo xtask
+materialize-opencode --lay <dir> --plugin review` (`materialize/opencode.rs`, `opencode/files.rs`) lays OpenCode's
+`craft-review`: the 2.x package described above less the skills marked `developer` and the modules only those name, its `package.json`
+under the same name, `craft-opencode`, with a description of its own; the binary looks for it at that directory of a
+release's tag. OpenCode's developer package is not laid yet. A skill without a mark, a mark without its skill, or marks, a manifest or any
 other file that resolves outside the checkout refuses the lay, and so does `--branch`: nothing publishes these trees
-yet, Codex still installs the repository root, and no other delivery is laid out by the marks. `cargo xtask check-skills` (`cli/xtask/src/skills/deliveries.rs` and
+yet, Codex still installs the repository root, OpenCode's release still carries the one package, and no other delivery is
+laid out by the marks. `cargo xtask check-skills` (`cli/xtask/src/skills/deliveries.rs` and
 `deliveries/`) holds every skill marked once and every skill the review loads by name marked `review` or `both`: the
 review's prompts and profiles, any prompt template, a string of the binary's non-test code, a shipped host script, a
 shipped agent body and every Markdown file of a `review` or `both` skill. A prompt names a whole skill ("the rust-review

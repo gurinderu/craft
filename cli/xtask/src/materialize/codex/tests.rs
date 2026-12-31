@@ -230,13 +230,11 @@ fn the_binary_takes_the_review_tree_for_its_root() {
     assert_eq!(files(&tree.join(agents)), files(&checkout.join(agents)));
 }
 
-#[test]
-fn every_file_a_prompt_or_a_skill_names_is_in_the_review_tree() {
-    let (root, into) = (crate::root(), dir());
-    let tree = lay_review(&root, into.path()).unwrap();
+/// Every file the review's, the triage's and the audit's prompts name in the checkout at `root`: a profile names files
+/// only by path.
+pub(in crate::materialize) fn prompts_name(root: &Path) -> BTreeSet<String> {
     let skills = inventory::skills(&root.join("skills")).unwrap();
     let mut named: BTreeSet<String> = named_skills().unwrap().iter().map(|n| rel(n)).collect();
-    // The templates are the review's, the triage's and the audit's; a profile names files only by path.
     for (of, whole) in [("content/prompts", true), ("content/profiles", false)] {
         for file in files(&root.join(of)) {
             let text = text(&root.join(of).join(file));
@@ -246,6 +244,14 @@ fn every_file_a_prompt_or_a_skill_names_is_in_the_review_tree() {
             }
         }
     }
+    named
+}
+
+#[test]
+fn every_file_a_prompt_or_a_skill_names_is_in_the_review_tree() {
+    let (root, into) = (crate::root(), dir());
+    let tree = lay_review(&root, into.path()).unwrap();
+    let mut named = prompts_name(&root);
     // What a carried skill sends the session to in `content/`.
     let content = regex::Regex::new(r"content/[\w./-]+\.(?:md|json)").unwrap();
     for file in files(&tree.join("skills")) {

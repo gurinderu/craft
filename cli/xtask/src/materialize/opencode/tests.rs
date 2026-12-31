@@ -2,7 +2,9 @@ use std::fs;
 use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 
-use super::{PACKAGE_NAME, lay, package_files, package_json, release_version, scripts_named};
+use super::{
+    DESCRIPTION, PACKAGE_NAME, lay, package_files, package_json, release_version, scripts_named,
+};
 use crate::materialize::{OPENCODE, run_opencode};
 use crate::scratch::{self, Ran, dir, git, put};
 
@@ -123,21 +125,6 @@ fn lay_refuses_linked_and_overlapping_output() {
 }
 
 #[test]
-fn a_plugin_is_refused_and_nothing_laid() {
-    let (r, into) = (repo("1.2.3"), dir());
-    let to = into.path().to_str().unwrap();
-    let usage = format!(
-        "{OPENCODE}: usage: {OPENCODE} --branch <name> --message <text>   (or {OPENCODE} --lay <dir>)\n"
-    );
-    for plugin in ["review", "developer"] {
-        let ran = run(r.path(), &["--lay", to, "--plugin", plugin]);
-        assert_eq!(ran.code, 1, "{plugin}: {}", ran.out);
-        assert_eq!(ran.err, usage, "{plugin}");
-        assert_eq!(fs::read_dir(into.path()).unwrap().count(), 0, "{plugin}");
-    }
-}
-
-#[test]
 fn the_branchs_commit_is_the_package_tagged_with_the_release_version() {
     let r = repo("1.2.3");
     let root = r.path();
@@ -184,6 +171,10 @@ fn the_branchs_commit_is_the_package_tagged_with_the_release_version() {
         serde_json::from_str(&git(root, &["show", "opencode-plugin:package.json"])).unwrap();
     assert_eq!(pkg["name"], PACKAGE_NAME);
     assert_eq!(pkg["version"], "1.2.3");
+    assert_eq!(
+        pkg["description"],
+        "craft: AI code review and code-quality skills for OpenCode 2.x."
+    );
     assert!(pkg.get("scripts").is_none());
     assert_eq!(
         git(root, &["show", "opencode-plugin:skills/craft/SKILL.md"]),
@@ -321,7 +312,7 @@ fn the_package_json_has_its_entries_and_no_dependencies_overrides_or_scripts() {
     .iter()
     .map(|s| (*s).to_owned())
     .collect();
-    let text = package_json(&files, "9.9.9").unwrap();
+    let text = package_json(DESCRIPTION, &files, "9.9.9").unwrap();
     assert_eq!(
         text,
         r#"{

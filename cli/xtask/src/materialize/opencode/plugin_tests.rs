@@ -1,0 +1,298 @@
+//! The review plugin's package, `materialize-opencode --lay <dir> --plugin review`: which skills it holds by the
+//! marks of `skills/deliveries.json`, what else it holds, and what is refused (realm @nick/craft, node #924).
+
+use std::collections::BTreeSet;
+use std::fs;
+use std::os::unix::fs::{PermissionsExt, symlink};
+use std::path::{Path, PathBuf};
+
+use craft_review::prompts::{holds_skills, plugin_root_at};
+use serde_json::Value;
+
+use super::tests::repo;
+use super::{PACKAGE_NAME, module_closure, scripts_named};
+use crate::materialize::codex::tests::prompts_name;
+use crate::materialize::output_tests::{files_in, linked, moved_out, retry, snapshot};
+use crate::materialize::{OPENCODE, run_opencode};
+use crate::plugins::REVIEW;
+use crate::scratch::{self, Ran, commit_all, dir, git, put};
+use crate::skills::deliveries::MARKS;
+
+fn run(root: &Path, args: &[&str]) -> Ran {
+    scratch::run(run_opencode, root, args)
+}
+
+/// The tree `--plugin review` lays from `root` under `into`, no link in it.
+fn review(root: &Path, into: &Path) -> PathBuf {
+    let to = into.to_str().unwrap();
+    let ran = run(root, &["--lay", to, "--plugin", "review"]);
+    assert_eq!(ran.code, 0, "{}", ran.err);
+    let tree = into.join(REVIEW);
+    assert_eq!(ran.out, format!("{}\n", tree.display()));
+    for (path, _) in snapshot(&tree) {
+        assert!(!tree.join(&path).is_symlink(), "{path} is a link");
+    }
+    tree
+}
+
+/// A committed checkout with a skill under each mark: the one under both holds an executable file and names a module
+/// that imports another, the developer one names a module nothing else does.
+fn marked() -> tempfile::TempDir {
+    let d = repo("1.2.3");
+    let root = d.path();
+    let marks = r#"{
+        "review": ["codex-audit", "codex-review", "codex-triage", "craft", "rust-review"],
+        "both": ["b"], "developer": ["d"]
+    }"#;
+    for (rel, text) in [
+        (MARKS, marks),
+        ("skills/b/SKILL.md", "node integrations/shared/tool.mjs"),
+        ("skills/b/run.sh", "#!/bin/sh"),
+        ("skills/d/SKILL.md", "node integrations/shared/dev.mjs"),
+        ("integrations/shared/tool.mjs", "import './lib.mjs'\n"),
+        ("integrations/shared/lib.mjs", ""),
+        ("integrations/shared/dev.mjs", ""),
+    ] {
+        put(root, rel, text);
+    }
+    let script = root.join("skills/b/run.sh");
+    fs::set_permissions(script, fs::Permissions::from_mode(0o755)).unwrap();
+    symlink("SKILL.md", root.join("skills/b/linked.md")).unwrap();
+    commit_all(root);
+    d
+}
+
+fn paths(tree: &Path) -> Vec<String> {
+    files_in(tree).into_iter().map(|(path, ..)| path).collect()
+}
+
+fn json(path: &Path) -> Value {
+    serde_json::from_str(&fs::read_to_string(path).unwrap()).unwrap()
+}
+
+/// The skills `group` lists in `root`'s marks, read apart from the code under test.
+fn listed(root: &Path, group: &str) -> BTreeSet<String> {
+    let marks = json(&root.join(MARKS));
+    let names = marks[group].as_array().unwrap().iter();
+    names.map(|n| n.as_str().unwrap().to_owned()).collect()
+}
+
+#[test]
+fn the_review_tree_holds_exactly_the_skills_its_marks_give_it_each_as_its_source_has_it() {
+    let r = marked();
+    // The fixture beside this checkout: none of this checkout's skill files is executable.
+    for root in [crate::root(), r.path().to_owned()] {
+        let into = dir();
+        let tree = review(&root, into.path());
+        let mut skills = &listed(&root, "review") | &listed(&root, "both");
+        // They drive craft's runs through `codex exec`, and today's package has none of them either.
+        for codex_only in ["codex-review", "codex-triage", "codex-audit"] {
+            assert!(skills.remove(codex_only), "{codex_only}");
+        }
+        let laid = crate::materialize::inputs::names(&tree.join("skills")).unwrap();
+        assert_eq!(laid, Vec::from_iter(skills));
+        for skill in laid {
+            // The entry skill is OpenCode's own body, not the checkout's switch between hosts.
+            let from = match skill.as_str() {
+                "craft" => "integrations/opencode/skills/craft".to_owned(),
+                _ => format!("skills/{skill}"),
+            };
+            let source = files_in(&root.join(&from));
+            assert!(!source.is_empty(), "{from}: no file read");
+            let same = files_in(&tree.join("skills").join(&skill)) == source;
+            assert!(same, "{skill}: laid otherwise than {from} holds it");
+        }
+    }
+}
+
+#[test]
+fn the_review_tree_is_the_package_less_what_only_developer_skills_bring() {
+    let (r, into) = (marked(), dir());
+    let laid = [
+        "bin/craft",
+        "content/profiles/rust.json",
+        "integrations/claude-code/.claude-plugin/plugin.json",
+        "integrations/claude-code/agents/rust-reviewer.md",
+        "integrations/opencode/agents/a.md",
+        "integrations/opencode/commands/craft-review.md",
+        "integrations/opencode/plugin/index.ts",
+        "integrations/opencode/plugin/tui/tui.mjs",
+        "integrations/opencode/plugin/x.ts",
+        "integrations/shared/craft-cli.sh",
+        "integrations/shared/craft-fetch-http.sh",
+        "integrations/shared/craft-fetch.sh",
+        "integrations/shared/craft-hook-repo.sh",
+        "integrations/shared/lib.mjs",
+        "integrations/shared/run.mjs",
+        "integrations/shared/tool.mjs",
+        "package.json",
+        "skills/b/SKILL.md",
+        "skills/b/linked.md",
+        "skills/b/run.sh",
+        "skills/craft/SKILL.md",
+        "skills/rust-review/SKILL.md",
+    ];
+    assert_eq!(paths(&review(r.path(), into.path())), laid);
+
+    let (root, into) = (crate::root(), dir());
+    let ran = run(&root, &["--lay", into.path().to_str().unwrap()]);
+    assert_eq!(ran.code, 0, "{}", ran.err);
+    let but_package_json = |tree: &Path| -> BTreeSet<_> {
+        let all = files_in(tree).into_iter();
+        all.filter(|(path, ..)| path != "package.json").collect()
+    };
+    let whole = but_package_json(&into.path().join("opencode"));
+    let tree = but_package_json(&review(&root, into.path()));
+    assert!(tree.is_subset(&whole), "a file today's package lacks");
+    let developer = listed(&root, "developer");
+    for (path, ..) in whole.difference(&tree) {
+        let skill = path
+            .strip_prefix("skills/")
+            .and_then(|p| p.split('/').next());
+        assert!(skill.is_some_and(|s| developer.contains(s)), "no {path}");
+    }
+}
+
+#[test]
+fn the_exports_and_every_import_resolve_in_the_tree_and_the_binary_takes_it_for_its_root() {
+    let into = dir();
+    let tree = review(&crate::root(), into.path());
+    let exports = json(&tree.join("package.json"))["exports"].clone();
+    let mut entries: Vec<String> = ["./server", "./tui"]
+        .iter()
+        .map(|e| exports[e].as_str().unwrap().replacen("./", "", 1))
+        .collect();
+    assert_eq!(exports.as_object().unwrap().len(), entries.len());
+    let named = scripts_named(&tree, &paths(&tree)).unwrap();
+    assert!(!named.is_empty(), "no skill names a script");
+    entries.extend(named);
+    // Walked in the tree itself: an import of what is not there is refused.
+    let reached = module_closure(&tree, &entries).unwrap();
+    assert!(reached.len() > entries.len(), "{reached:?}");
+    for file in &reached {
+        assert!(tree.join(file).is_file(), "{file}");
+    }
+    assert!(holds_skills(&plugin_root_at(&tree).expect("a plugin root")));
+}
+
+#[test]
+fn every_file_a_prompt_names_is_in_the_review_tree() {
+    let (root, into) = (crate::root(), dir());
+    let tree = review(&root, into.path());
+    let named = prompts_name(&root);
+    let absent: Vec<_> = named.iter().filter(|f| !tree.join(f).is_file()).collect();
+    assert!(absent.is_empty(), "named and not in the tree: {absent:?}");
+}
+
+#[test]
+fn the_review_package_keeps_the_name_and_promises_what_it_holds() {
+    let (r, into) = (marked(), dir());
+    let package = json(&review(r.path(), into.path()).join("package.json"));
+    assert_eq!(
+        package,
+        serde_json::json!({
+            "name": PACKAGE_NAME,
+            "version": "1.2.3",
+            "description": "craft for OpenCode 2.x: AI code review, triage of review findings and audit of a whole project.",
+            "license": "MIT",
+            "type": "module",
+            "exports": {
+                "./server": "./integrations/opencode/plugin/index.ts",
+                "./tui": "./integrations/opencode/plugin/tui/tui.mjs",
+            },
+            "files": ["bin", "content", "integrations", "skills"],
+        })
+    );
+}
+
+/// The binary looks for the review package at this directory of a release's tag, and holds the name itself: xtask
+/// is no dependency of what ships.
+#[test]
+fn the_tree_lies_where_the_binary_looks_for_it() {
+    let file = "cli/bin/craft/src/run/package.rs";
+    let text = fs::read_to_string(crate::root().join(file)).unwrap();
+    let path = regex::Regex::new(r#"(?m)^const REVIEW_PATH: &str = "([^"]*)";$"#).unwrap();
+    let path = path
+        .captures(&text)
+        .unwrap_or_else(|| panic!("no REVIEW_PATH in {file}"));
+    assert_eq!(&path[1], REVIEW);
+}
+
+/// What `args` over `root` are refused with, no ref moved and nothing left in the empty `into`.
+fn refused(root: &Path, into: &Path, args: &[&str]) -> String {
+    let refs = git(root, &["for-each-ref"]);
+    let ran = run(root, args);
+    assert_eq!(
+        (ran.code, ran.out.as_str()),
+        (1, ""),
+        "{args:?}: {}",
+        ran.err
+    );
+    assert_eq!(git(root, &["for-each-ref"]), refs, "{args:?}: a ref moved");
+    assert_eq!(fs::read_dir(into).unwrap().count(), 0, "{args:?}: laid");
+    ran.err
+}
+
+#[test]
+fn only_a_lay_of_the_review_plugin_is_taken() {
+    let (r, into) = (marked(), dir());
+    let to = into.path().to_str().unwrap();
+    let usage = format!(
+        "{OPENCODE}: usage: {OPENCODE} --branch <name> --message <text>   (or {OPENCODE} --lay <dir> [--plugin review])\n"
+    );
+    let unpublished = format!(
+        "{OPENCODE}: --plugin goes with --lay <dir>, not --branch: the two plugins' trees are not published yet\n"
+    );
+    let named = format!("{OPENCODE}: --plugin takes review\n");
+    for (args, why) in [
+        (&["--lay", to, "--plugin", "developer"][..], named.as_str()),
+        (&["--lay", to, "--plugin", "craft"], &named),
+        (&["--lay", to, "--plugin"], &named),
+        (&["--plugin", "review"], &usage),
+        (
+            &["--lay", to, "--plugin", "review", "--plugin", "review"],
+            &usage,
+        ),
+        (
+            &["--lay", to, "--plugin", "review", "--message", "m"],
+            &usage,
+        ),
+        (
+            &["--branch", "b", "--message", "m", "--plugin", "review"],
+            &unpublished,
+        ),
+    ] {
+        assert_eq!(refused(r.path(), into.path(), args), why, "{args:?}");
+    }
+}
+
+#[test]
+fn an_input_outside_the_checkout_or_an_unmarked_skill_refuses_the_lay() {
+    let into = dir();
+    let args = ["--lay", into.path().to_str().unwrap(), "--plugin", "review"];
+    for input in [
+        MARKS,
+        ".release-please-manifest.json",
+        "skills/b/SKILL.md",
+        "integrations/opencode/skills/craft/SKILL.md",
+        "bin/craft",
+    ] {
+        let r = marked();
+        let _outside = moved_out(r.path(), input);
+        let err = refused(r.path(), into.path(), &args);
+        assert!(err.contains("outside the checkout"), "{input}: {err}");
+    }
+    let r = marked();
+    put(r.path(), "skills/new/SKILL.md", "new");
+    let err = refused(r.path(), into.path(), &args);
+    let why = "skill `new` carries no delivery mark";
+    assert!(err.contains(why), "{err}");
+}
+
+#[test]
+fn a_failed_lay_leaves_nothing_and_a_linked_destination_is_refused() {
+    let r = marked();
+    let review = |root: &Path, args: &[&str]| run(root, &[args, &["--plugin", "review"]].concat());
+    retry(r.path(), REVIEW, "bin/craft", "package.json", review);
+    linked(r.path(), REVIEW, review);
+}
