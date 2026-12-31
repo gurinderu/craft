@@ -120,7 +120,7 @@ Conventions:
 ## Boundaries
 
 - This skill is the **catalog** (how to write it well). The review *process* — gate, severity,
-  verdict — is `rust-review`, which cites this skill for the "why" and the fix.
+  verdict — is `rust-review`, where installed.
 - Topic mechanics live in their skills: ownership fixes → `rust-ownership`, error design →
   `rust-errors`, dispatch → `rust-traits`, sharing → `rust-concurrency`. This skill links to
   them rather than re-explaining.

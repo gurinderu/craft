@@ -1,0 +1,367 @@
+//! The two plugins' trees, `--lay <dir> --plugin review|developer`: which skills each holds by the marks of
+//! `skills/deliveries.json`, what else it holds, and what is refused (realm @nick/craft, node #924).
+
+use std::collections::BTreeSet;
+use std::fs;
+use std::os::unix::fs::{PermissionsExt, symlink};
+use std::path::{Path, PathBuf};
+
+use craft_review::prompts::skills::{named_skills, rel};
+use serde_json::Value;
+
+use super::super::claude_code::{lay, lay_developer, lay_review};
+use super::super::output_tests::snapshot;
+use super::{repo, run};
+use crate::materialize::CLAUDE_CODE;
+use crate::plugins::{DEVELOPER, REVIEW};
+use crate::scratch::{dir, git, put};
+use crate::skills::deliveries::{MARKS, named_in_string, skill_files};
+use crate::skills::inventory;
+
+const FIXTURE_MARKS: &str = r#"{"review": ["craft"], "both": ["a"], "developer": ["d"]}"#;
+const SOURCE: &str = "integrations/claude-code/.claude-plugin/plugin.json";
+
+/// A committed checkout with one skill under each mark, the developer one with an executable file and one reached
+/// through a link.
+pub(super) fn marked() -> tempfile::TempDir {
+    let d = repo();
+    let root = d.path();
+    put(root, "skills/d/SKILL.md", "developer body");
+    symlink("../../README.md", root.join("skills/d/more.md")).unwrap();
+    put(root, "skills/d/run.sh", "#!/bin/sh\n");
+    fs::set_permissions(
+        root.join("skills/d/run.sh"),
+        fs::Permissions::from_mode(0o755),
+    )
+    .unwrap();
+    put(root, MARKS, FIXTURE_MARKS);
+    put(
+        root,
+        SOURCE,
+        r#"{"$schema": "s", "name": "craft", "version": "1.2.3", "author": {"name": "n", "email": "e"}, "license": "MIT", "hooks": "h"}"#,
+    );
+    git(root, &["add", "-A"]);
+    git(root, &["commit", "-q", "-m", "marks"]);
+    d
+}
+
+/// The directories of `copy`'s skills.
+fn skills_in(copy: &Path) -> BTreeSet<String> {
+    let entries = fs::read_dir(copy.join("skills"))
+        .unwrap()
+        .map(Result::unwrap);
+    entries
+        .filter(|e| e.file_type().unwrap().is_dir())
+        .map(|e| e.file_name().into_string().unwrap())
+        .collect()
+}
+
+/// The skills `groups` list in the checkout's marks, read apart from the code under test.
+fn listed(root: &Path, groups: [&str; 2]) -> BTreeSet<String> {
+    let marks: Value =
+        serde_json::from_str(&fs::read_to_string(root.join(MARKS)).unwrap()).unwrap();
+    let names = groups.iter().flat_map(|g| marks[*g].as_array().unwrap());
+    names.map(|n| n.as_str().unwrap().to_owned()).collect()
+}
+
+fn json(path: &Path) -> Value {
+    serde_json::from_str(&fs::read_to_string(path).unwrap()).unwrap()
+}
+
+/// The checkout's own two trees and its whole delivery: review, developer, whole.
+fn laid(into: &Path) -> [PathBuf; 3] {
+    let root = crate::root();
+    [lay_review, lay_developer, lay].map(|lay| lay(&root, into).unwrap())
+}
+
+#[test]
+fn each_tree_holds_exactly_the_skills_its_marks_give_it() {
+    let into = dir();
+    let [review, developer, whole] = laid(into.path());
+    let root = crate::root();
+    assert_eq!(skills_in(&review), listed(&root, ["review", "both"]));
+    assert_eq!(skills_in(&developer), listed(&root, ["developer", "both"]));
+    let only_developer = listed(&root, ["developer", "developer"]);
+    let less: Vec<_> = snapshot(&whole)
+        .into_iter()
+        .filter(|(path, _)| {
+            let skill = path
+                .strip_prefix("skills/")
+                .and_then(|p| p.split('/').next());
+            skill.is_none_or(|s| !only_developer.contains(s))
+        })
+        .collect();
+    assert!(
+        snapshot(&review) == less,
+        "the review tree is the whole delivery less the developer skills, byte for byte"
+    );
+}
+
+#[test]
+fn every_rubric_file_a_prompt_names_is_in_the_review_tree() {
+    let into = dir();
+    let copy = lay_review(&crate::root(), into.path()).unwrap();
+    let skills = inventory::skills(&crate::root().join("skills")).unwrap();
+    let mut files: BTreeSet<String> = named_skills().unwrap().iter().map(|n| rel(n)).collect();
+    // Beside the review's own list: what the templates name, the triage's and the audit's among them, and the files the
+    // profiles name by path (a lens brief `lens-briefs/rust-errors` there is no skill).
+    for (_, bytes) in snapshot(&copy.join("content/prompts")) {
+        let text = String::from_utf8(bytes).unwrap();
+        files.extend(named_in_string(&text, &skills).iter().map(|n| rel(n)));
+        files.extend(skill_files(&text, &skills).iter().map(|f| rel(f)));
+    }
+    for (_, bytes) in snapshot(&copy.join("content/profiles")) {
+        let text = String::from_utf8(bytes).unwrap();
+        files.extend(skill_files(&text, &skills).iter().map(|f| rel(f)));
+    }
+    for known in [
+        "rust-review/unsafe.md",
+        "review-rules",
+        "refactoring",
+        "compatibility/catalogue.md",
+    ] {
+        assert!(
+            files.contains(&rel(known)),
+            "{known} is not among {files:?}"
+        );
+    }
+    let absent: Vec<_> = files.iter().filter(|f| !copy.join(f).is_file()).collect();
+    assert!(
+        absent.is_empty(),
+        "named and not in the review tree: {absent:?}"
+    );
+}
+
+#[test]
+fn the_developer_tree_is_skills_and_a_manifest_of_its_own() {
+    let r = marked();
+    let into = dir();
+    let copy = lay_developer(r.path(), into.path()).unwrap();
+    assert_eq!(copy, into.path().join(DEVELOPER));
+    let files: Vec<String> = snapshot(&copy)
+        .into_iter()
+        .map(|(path, _)| path)
+        .filter(|p| copy.join(p).is_file())
+        .collect();
+    assert_eq!(
+        files,
+        [
+            ".claude-plugin/plugin.json",
+            "skills/a/SKILL.md",
+            "skills/d/SKILL.md",
+            "skills/d/more.md",
+            "skills/d/run.sh"
+        ]
+    );
+    let manifest = json(&copy.join(".claude-plugin/plugin.json"));
+    let keys: Vec<&String> = manifest.as_object().unwrap().keys().collect();
+    assert_eq!(
+        keys,
+        [
+            "$schema",
+            "author",
+            "description",
+            "license",
+            "name",
+            "version"
+        ]
+    );
+    assert_eq!(manifest["name"], DEVELOPER);
+    assert_eq!(manifest["version"], "1.2.3");
+    assert_eq!(
+        manifest["author"],
+        serde_json::json!({"name": "n", "email": "e"})
+    );
+    let description = manifest["description"].as_str().unwrap();
+    for skill in inventory::skills(&crate::root().join("skills")).unwrap() {
+        assert!(
+            !description.contains(&skill),
+            "the description names {skill}"
+        );
+    }
+}
+
+/// Every file under `dir`, links followed: its relative path, its bytes and its executable bits.
+fn files_in(dir: &Path) -> Vec<(String, Vec<u8>, u32)> {
+    snapshot(dir)
+        .into_iter()
+        .map(|(path, _)| (dir.join(&path), path))
+        .filter(|(at, _)| at.is_file())
+        .map(|(at, path)| {
+            let mode = fs::metadata(&at).unwrap().permissions().mode();
+            (path, fs::read(at).unwrap(), mode & 0o111)
+        })
+        .collect()
+}
+
+#[test]
+fn the_developer_trees_skills_are_the_checkouts_with_their_executable_bits() {
+    let r = marked();
+    // The fixture beside this checkout: none of this checkout's skill files is executable.
+    for root in [crate::root(), r.path().to_owned()] {
+        let into = dir();
+        let copy = lay_developer(&root, into.path()).unwrap();
+        for skill in listed(&root, ["developer", "both"]) {
+            let rel = Path::new("skills").join(&skill);
+            let source = files_in(&root.join(&rel));
+            assert!(!source.is_empty(), "{skill}: no file read");
+            assert!(
+                files_in(&copy.join(&rel)) == source,
+                "{skill}: laid otherwise than {} holds it",
+                root.display()
+            );
+        }
+    }
+}
+
+#[test]
+fn the_trees_hold_no_symlink() {
+    let r = marked();
+    let into = dir();
+    for lay in [lay_review, lay_developer] {
+        let copy = lay(r.path(), into.path()).unwrap();
+        for (path, _) in snapshot(&copy) {
+            assert!(
+                !copy.join(&path).is_symlink(),
+                "{path} in {}",
+                copy.display()
+            );
+        }
+    }
+    let more = into.path().join(DEVELOPER).join("skills/d/more.md");
+    assert_eq!(fs::read_to_string(more).unwrap(), "readme");
+}
+
+#[test]
+fn a_skill_and_its_mark_that_do_not_answer_each_other_refuse_the_lay() {
+    type Break = fn(&Path);
+    let cases: [(Break, &str); 4] = [
+        (
+            |r| put(r, "skills/new/SKILL.md", "b"),
+            "skill `new` carries no delivery mark",
+        ),
+        (
+            |r| fs::remove_dir_all(r.join("skills/d")).unwrap(),
+            "`d` is marked, but skills/d holds no SKILL.md",
+        ),
+        (
+            |r| put(r, MARKS, r#"{"review": ["craft"], "both": ["a", "d"]}"#),
+            "no list `developer`",
+        ),
+        (|r| fs::remove_file(r.join(MARKS)).unwrap(), MARKS),
+    ];
+    for (spoil, why) in cases {
+        for plugin in ["review", "developer"] {
+            let r = marked();
+            spoil(r.path());
+            let into = dir();
+            let ran = run(
+                r.path(),
+                &["--lay", into.path().to_str().unwrap(), "--plugin", plugin],
+            );
+            assert_eq!(ran.code, 1, "{plugin}: {why}: {}", ran.out);
+            assert!(ran.err.contains(why), "{plugin}: {}", ran.err);
+            assert_eq!(
+                fs::read_dir(into.path()).unwrap().count(),
+                0,
+                "nothing laid"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_source_manifest_without_a_version_or_an_author_is_refused() {
+    for (text, field) in [
+        (
+            r#"{"$schema": "s", "author": {}, "license": "MIT"}"#,
+            "version",
+        ),
+        (
+            r#"{"$schema": "s", "version": "1.2.3", "license": "MIT"}"#,
+            "author",
+        ),
+    ] {
+        let r = marked();
+        put(r.path(), SOURCE, text);
+        let err = lay_developer(r.path(), dir().path()).unwrap_err();
+        assert!(err.contains(&format!("no `{field}`")), "{err}");
+    }
+}
+
+#[test]
+fn the_command_lays_each_plugin_under_its_own_name() {
+    let r = marked();
+    let into = dir();
+    let to = into.path().to_str().unwrap();
+    for (args, name) in [
+        (["--lay", to, "--plugin", "review"], REVIEW),
+        (["--plugin", "developer", "--lay", to], DEVELOPER),
+    ] {
+        let ran = run(r.path(), &args);
+        assert_eq!(ran.code, 0, "{}", ran.err);
+        assert_eq!(ran.out, format!("{}\n", into.path().join(name).display()));
+    }
+    assert_eq!(
+        skills_in(&into.path().join(REVIEW)),
+        ["a", "craft"].map(str::to_owned).into()
+    );
+    for bad in [
+        &["--lay", to, "--plugin", "craft"][..],
+        &["--lay", to, "--plugin"],
+    ] {
+        let ran = run(r.path(), bad);
+        assert_eq!(ran.code, 1, "{bad:?}: {}", ran.out);
+        assert_eq!(
+            ran.err,
+            format!("{CLAUDE_CODE}: --plugin takes review or developer\n")
+        );
+    }
+}
+
+#[test]
+fn a_repeated_plugin_or_one_without_lay_is_refused_and_lays_nothing() {
+    let r = marked();
+    let into = dir();
+    let to = into.path().to_str().unwrap();
+    for bad in [
+        &["--lay", to, "--plugin", "review", "--plugin", "developer"][..],
+        &["--plugin", "review", "--plugin", "review", "--lay", to],
+        &["--plugin", "review"],
+    ] {
+        let ran = run(r.path(), bad);
+        // A lay prints its root, wherever it is: without `--lay` there is no directory to look in.
+        assert_eq!((ran.code, ran.out.as_str()), (1, ""), "{bad:?}");
+        assert!(
+            ran.err.starts_with(&format!("{CLAUDE_CODE}: usage: ")),
+            "{bad:?}: {}",
+            ran.err
+        );
+        assert_eq!(
+            fs::read_dir(into.path()).unwrap().count(),
+            0,
+            "{bad:?}: nothing laid"
+        );
+    }
+}
+
+#[test]
+fn a_plugins_tree_is_never_committed() {
+    let r = marked();
+    let refs = || git(r.path(), &["for-each-ref"]);
+    let before = refs();
+    for plugin in ["review", "developer"] {
+        let ran = run(
+            r.path(),
+            &["--branch", "b", "--message", "m", "--plugin", plugin],
+        );
+        assert_eq!(ran.code, 1, "{plugin}: {}", ran.out);
+        assert_eq!(
+            ran.err,
+            format!(
+                "{CLAUDE_CODE}: --plugin goes with --lay <dir>, not --branch: the two plugins' trees are not published yet\n"
+            )
+        );
+        assert_eq!(refs(), before, "no ref moved");
+    }
+}

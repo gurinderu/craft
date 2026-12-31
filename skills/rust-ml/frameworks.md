@@ -40,7 +40,7 @@ for **linfa/smartcore + ndarray** before a deep-learning framework.
 ## Support crates (framework-agnostic)
 
 - **safetensors** — safe, zero-copy, memory-mapped weight format. Prefer over `.pt`/`.bin` pickle
-  (pickle = arbitrary code execution on load → `rust-security`).
+  (pickle = arbitrary code execution on load).
 - **tokenizers** — HF tokenizers, no Python; load the same `tokenizer.json` the model shipped with.
 - **hf-hub** — download models/weights from the Hugging Face Hub.
 - **gguf** / **llama.cpp** bindings — quantized LLM inference (GGUF format) on CPU.

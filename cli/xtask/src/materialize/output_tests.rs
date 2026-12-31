@@ -21,7 +21,7 @@ fn laid(run: Run, root: &Path, into: &Path, host: &str) {
 }
 
 /// Every entry under `dir`, by relative path, with its bytes or link target, so two snapshots compare whole.
-fn snapshot(dir: &Path) -> Vec<(String, Vec<u8>)> {
+pub(super) fn snapshot(dir: &Path) -> Vec<(String, Vec<u8>)> {
     let mut out = Vec::new();
     let mut todo = vec![dir.to_path_buf()];
     while let Some(at) = todo.pop() {

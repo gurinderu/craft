@@ -123,6 +123,20 @@ fn lay_refuses_linked_and_overlapping_output() {
 }
 
 #[test]
+fn a_plugin_is_refused_and_nothing_laid() {
+    let into = dir();
+    let to = into.path().to_str().unwrap();
+    let ran = run(repo("1.2.3").path(), &["--lay", to, "--plugin", "review"]);
+    assert_eq!(ran.code, 1, "{}", ran.out);
+    assert!(
+        ran.err.starts_with(&format!("{OPENCODE}: usage: ")),
+        "{}",
+        ran.err
+    );
+    assert_eq!(fs::read_dir(into.path()).unwrap().count(), 0);
+}
+
+#[test]
 fn the_branchs_commit_is_the_package_tagged_with_the_release_version() {
     let r = repo("1.2.3");
     let root = r.path();

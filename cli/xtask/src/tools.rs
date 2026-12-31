@@ -6,6 +6,7 @@ use crate::{external, materialize};
 
 pub const TOOLS: &[(&str, Run)] = &[
     (materialize::CLAUDE_CODE, materialize::run_claude_code),
+    (materialize::CODEX, materialize::run_codex),
     (materialize::OPENCODE, materialize::run_opencode),
     (external::NAME, external::run),
 ];

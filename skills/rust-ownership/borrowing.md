@@ -33,7 +33,7 @@ println!("{s2}");
 ```
 
 `.clone()` is the last resort, not the first. Reaching for it to silence E0382 usually means a
-`&` would have worked — that's a HIGH finding in `rust-review`.
+`&` would have worked — that's a review finding.
 
 ## E0502 — `&` and `&mut` at the same time
 

@@ -2,15 +2,17 @@
 //! one `skills/`, and each skill is marked by which carries it — review, developer, or both (realm @nick/craft, node
 //! #924). The mark is held whole — every skill marked exactly once, no name without its directory, no other group —
 //! and every skill the review loads by name ([`named`]) is marked review or both, so laying the plugins out by the
-//! marks never drops a rubric silently.
+//! marks ([`carried`], `cargo xtask materialize-claude-code --plugin` and `materialize-codex`) never drops a rubric
+//! silently.
 
 use std::collections::BTreeMap;
+use std::io;
 use std::path::Path;
 
 use serde_json::Value;
 
-use super::Report;
 use super::scan::Scan;
+use super::{Report, SKILLS, inventory};
 use crate::js;
 use crate::plugins;
 
@@ -20,7 +22,11 @@ mod host;
 mod named;
 
 #[cfg(test)]
+pub use files::skill_files;
+#[cfg(test)]
 pub use host::ROOTS as HOST_ROOTS;
+#[cfg(test)]
+pub use named::named_in_string;
 pub use named::{BINARY, HOST, Named, PROMPTS, listed, unescape_js_delims};
 
 pub const MARKS: &str = "skills/deliveries.json";
@@ -87,6 +93,25 @@ pub fn read_marks(text: &str) -> (Marks, Vec<String>) {
 /// The marks the checkout at `root` holds, none where they cannot be read: [`check`] says so.
 pub fn marks(root: &Path) -> Marks {
     js::read(&root.join(MARKS)).map_or_default(|text| read_marks(&text).0)
+}
+
+/// The skills `plugin` carries by the marks of the checkout at `root`, sorted; refused while a mark is malformed, a
+/// skill unmarked or a mark no skill's, so a tree laid by them never misses one silently.
+pub fn carried(root: &Path, plugin: &str) -> Result<Vec<String>, String> {
+    let read = |rel: &str, e: io::Error| format!("{rel}: {e}");
+    let text = js::read(&root.join(MARKS)).map_err(|e| read(MARKS, e))?;
+    let skills = inventory::skills(&root.join(SKILLS)).map_err(|e| read(SKILLS, e))?;
+    let (marks, mut problems) = read_marks(&text);
+    problems.extend(mark_problems(&marks, &skills));
+    if !problems.is_empty() {
+        return Err(format!("{MARKS}: {}", problems.join("; ")));
+    }
+    let of_plugin = |groups: &[&str]| plugins_of(groups).contains(&plugin);
+    Ok(marks
+        .into_iter()
+        .filter(|(_, groups)| of_plugin(groups))
+        .map(|(skill, _)| skill)
+        .collect())
 }
 
 /// Every skill marked exactly once, and every mark a skill's.

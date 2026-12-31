@@ -269,5 +269,5 @@ Home Manager handles per-user dotfiles and programs on both platforms — see
   `nixosSystem { modules = […]; }`.
 - Derivations, overlays, `callPackage`, `mkDerivation`, overrides → `nix-packaging`.
 - Dev shells, `direnv`, per-project toolchains → `nix-dev-env`.
-- Reviewing a module change is not this skill's work: the review's Nix profile judges it by the
-  `nix-review` rubric and does not load this skill.
+- Reviewing a module change is not this skill's work → `nix-review`, where installed; a review
+  judges by that rubric and does not load this skill.

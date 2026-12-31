@@ -4,8 +4,9 @@
 // dereferenced into a real directory (realm @nick/craft, #460). So the delivery is materialized the same way
 // (`cargo xtask materialize-claude-code --lay`, which also builds the release's symlink-free branch;
 // integrations/shared/laid-out.mjs) into a temporary directory, and that copy is what `claude plugin validate <copy>/.claude-plugin/plugin.json --strict`
-// reads (the plugin manifest path also reads hooks/hooks.json). The marketplace manifest stays the gate's own
-// `plugin validate . --strict` row.
+// reads (the plugin manifest path also reads hooks/hooks.json). The two plugins the delivery splits into, which no
+// release publishes yet, are laid and validated the same way (`--plugin review|developer`, #924). The marketplace
+// manifest stays the gate's own `plugin validate . --strict` row.
 //
 // Run: node integrations/shared/validate-plugin.mjs   (the validator through `npx --yes @anthropic-ai/claude-code`)
 import { spawnSync } from 'node:child_process'
@@ -15,7 +16,10 @@ import path from 'node:path'
 import { DELIVERY, layOut } from './laid-out.mjs'
 import { outputLines, runIfMain } from './script-main.mjs'
 
-/** @typedef {(cmd: string, args: string[]) => number | null} Exec @typedef {(into: string) => string} Lay */
+/** @typedef {(cmd: string, args: string[]) => number | null} Exec @typedef {(into: string, plugin?: 'review' | 'developer') => string} Lay */
+
+/** The trees validated: the whole delivery, then each plugin it splits into. */
+const TREES = /** @type {const} */ ([undefined, 'review', 'developer'])
 
 /** @type {Exec} */
 function spawnValidator(cmd, args) {
@@ -27,15 +31,21 @@ function spawnValidator(cmd, args) {
  * @param {{ exec?: Exec, lay?: Lay }} [deps]  injected by tests
  * @returns {import('./script-main.mjs').ScriptResult}
  */
-export function run(_argv, _env, { exec = spawnValidator, lay = into => layOut('claude-code', into) } = {}) {
+export function run(_argv, _env, { exec = spawnValidator, lay = (into, plugin) => layOut('claude-code', into, plugin) } = {}) {
   const o = outputLines()
+  let exitCode = 0
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'craft-plugin-'))
   try {
-    const manifest = path.join(lay(tmp), '.claude-plugin', 'plugin.json')
-    o.stdout.push(`validate-plugin: ${DELIVERY} materialized at ${path.dirname(path.dirname(manifest))}`)
-    const status = exec('npx', ['--yes', '@anthropic-ai/claude-code', 'plugin', 'validate', manifest, '--strict'])
-    if (status !== 0) o.stderr.push(`validate-plugin: the validator failed on the materialized ${DELIVERY} (exit ${status ?? 'signal'})`)
-    return { exitCode: status === 0 ? 0 : 1, ...o }
+    for (const plugin of TREES) {
+      const manifest = path.join(lay(tmp, plugin), '.claude-plugin', 'plugin.json')
+      const what = plugin ? `${DELIVERY} (--plugin ${plugin})` : DELIVERY
+      o.stdout.push(`validate-plugin: ${what} materialized at ${path.dirname(path.dirname(manifest))}`)
+      const status = exec('npx', ['--yes', '@anthropic-ai/claude-code', 'plugin', 'validate', manifest, '--strict'])
+      if (status === 0) continue
+      o.stderr.push(`validate-plugin: the validator failed on the materialized ${what} (exit ${status ?? 'signal'})`)
+      exitCode = 1
+    }
+    return { exitCode, ...o }
   } catch (e) {
     o.stderr.push(`validate-plugin: ${e instanceof Error ? e.message : String(e)}`)
     return { exitCode: 1, ...o }

@@ -3,11 +3,12 @@ use std::os::unix::fs::{PermissionsExt, symlink};
 use std::path::Path;
 
 use super::claude_code::lay as lay_claude_code;
-use super::{Ask, CLAUDE_CODE, ask, run_claude_code};
+use super::{Ask, CLAUDE_CODE, OPENCODE, ask, run_claude_code};
 use crate::scratch::{self, Ran, dir, git, put};
 
 mod entry;
 mod ownership;
+mod plugins;
 mod release;
 
 /// A repository whose delivery reaches shared directories through symlinks, as integrations/claude-code does.
@@ -264,6 +265,21 @@ fn the_arguments_are_both_required_or_lay_alone() {
         "{}",
         ran.err
     );
+}
+
+#[test]
+fn only_the_claude_code_commands_usage_offers_a_plugin() {
+    for (name, plugin) in [
+        (CLAUDE_CODE, " [--plugin review|developer]"),
+        (OPENCODE, ""),
+    ] {
+        assert_eq!(
+            ask(&[], name),
+            Err(format!(
+                "usage: {name} --branch <name> --message <text>   (or {name} --lay <dir>{plugin})"
+            ))
+        );
+    }
 }
 
 #[test]

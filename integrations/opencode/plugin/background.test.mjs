@@ -156,8 +156,10 @@ test('the record is stored before the call says it started; one that cannot be i
   logged.length = 0
   const f = fake2x()
   const set = f.ctx.storage.set
+  let writes = 0
   let store = () => {}
   f.ctx.storage.set = async (/** @type {any[]} */ ...a) => {
+    writes++
     await new Promise(resolve => (store = () => resolve(undefined)))
     return set(...a)
   }
@@ -165,6 +167,8 @@ test('the record is stored before the call says it started; one that cannot be i
   const answer = launch(call(f.ctx, h.work))
   await tick()
   h.call().begun?.()
+  // However late the write begins: a `store` called before it lets nothing go, and the call would wait for good.
+  await until(() => assert.equal(writes, 1))
   assert.equal(await settledBy(answer), false, 'not said before the record is there')
   store()
   assert.match(textOf(await answer), /has started/)

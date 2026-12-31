@@ -16,17 +16,17 @@ pub fn read(
     meta_name: &Regex,
     report: &mut Report,
 ) -> (Vec<String>, Vec<String>, Vec<String>) {
-    let has_skill = |dir: &Path| -> io::Result<Vec<String>> {
-        let all = names(dir, "", false)?;
-        Ok(all
-            .into_iter()
-            .filter(|d| dir.join(d).join("SKILL.md").exists())
-            .collect())
-    };
-    let skills = listed(root, SKILLS, has_skill, report);
+    let skills = listed(root, SKILLS, skills, report);
     let agents = listed(root, AGENTS, |d| names(d, ".md", true), report);
     let workflows = listed(root, WORKFLOWS, |d| workflow_names(d, meta_name), report);
     (skills, agents, workflows)
+}
+
+/// The skills under `dir`: its directories holding a SKILL.md, sorted.
+pub fn skills(dir: &Path) -> io::Result<Vec<String>> {
+    let mut all = names(dir, "", false)?;
+    all.retain(|d| dir.join(d).join("SKILL.md").exists());
+    Ok(all)
 }
 
 /// The names in `dir` ending in `suffix`, the suffix cut when `cut`, sorted.

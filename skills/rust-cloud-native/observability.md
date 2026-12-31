@@ -27,8 +27,8 @@ async fn get_author(db: &Db, id: Uuid) -> Result<Author, Error> {
 ```
 
 `#[instrument]` wraps the function in a **span**; events inside inherit its fields. Spans nest, so
-you get the call tree. `skip` large/secret args; never log secrets (→ `rust-security`,
-`secrecy`).
+you get the call tree. `skip` large/secret args; never log secrets (`secrecy` types redact them
+in `Debug`; → `rust-security`, where installed).
 
 ## The subscriber
 
