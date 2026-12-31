@@ -11,8 +11,8 @@
 //! `skills/deliveries.json` (#924). The review's is the same package less the skills marked `developer` alone, under the
 //! same package name, in the directory of the tag the binary looks for it at (cli/bin/craft/src/run/package.rs). The
 //! developer's is its skills, the entry that registers them (integrations/opencode/plugin/developer.ts), a README of
-//! its own and the license, under a name of its own, with nothing the binary would know craft's root by. No release
-//! commits either yet, and `--plugin` with `--branch` is refused.
+//! its own and the license, under a name of its own, with nothing the binary would know craft's root by. `--branch
+//! <name> --message <text> --plugin both` commits the two as one commit under the one tag; no release does yet.
 
 use std::collections::BTreeSet;
 use std::fs;
@@ -33,7 +33,9 @@ pub use files::{
     review_files, source_of,
 };
 
-pub const TAG_PREFIX: &str = "opencode-v";
+const TAG_PREFIX: &str = "opencode-v";
+/// release-please's manifest: the packages' and their tag's version.
+const RELEASED: &str = ".release-please-manifest.json";
 /// The plugin reads this name in the package root to know it runs from the package (plugin/package-content.ts).
 pub const PACKAGE_NAME: &str = "craft-opencode";
 const PLUGIN: &str = "integrations/opencode/plugin";
@@ -130,7 +132,7 @@ fn package_json(about: &About, files: &[String], version: &str) -> Result<String
 
 /// The release version, release-please's manifest's.
 pub fn release_version(root: &Path) -> Result<String, String> {
-    let file = ".release-please-manifest.json";
+    let file = RELEASED;
     let at = contained(&checkout_of(root)?, &root.join(file))?;
     let text = fs::read_to_string(at).map_err(|e| format!("{file}: {e}"))?;
     let manifest: serde_json::Value =
@@ -144,9 +146,24 @@ pub fn release_version(root: &Path) -> Result<String, String> {
     }
 }
 
-/// The layout `argv` asks for — the package, or the one of the plugin `--plugin` names — and `argv` without that option.
-pub fn asked(argv: &[String]) -> Result<(Lay, Vec<String>), String> {
-    split::asked(argv, lay, lay_review, lay_developer)
+/// The layout `argv`'s `--plugin` names, if any, and `argv` without that option.
+pub fn asked(argv: &[String]) -> Result<(Option<Lay>, Vec<String>), String> {
+    split::asked(
+        argv,
+        &[("review", lay_review), ("developer", lay_developer)],
+        &[("both", |root, into| {
+            split::lay_both(root, into, [lay_review, lay_developer])
+        })],
+    )
+}
+
+/// The tag of a commit of the package, or of the two `plugins`' packages.
+pub fn tag(root: &Path, plugins: bool) -> Result<String, String> {
+    let mut version = release_version(root)?;
+    if plugins {
+        version = split::one_version(root, RELEASED, version)?;
+    }
+    Ok(format!("{TAG_PREFIX}{version}"))
 }
 
 /// The package laid out under `into`; its root.
@@ -252,6 +269,6 @@ fn names_read(root: &Path, files: &[String], patterns: &[&str]) -> Result<Vec<St
 #[cfg(test)]
 mod developer_tests;
 #[cfg(test)]
-mod plugin_tests;
+pub(super) mod plugin_tests;
 #[cfg(test)]
 pub(super) mod tests;

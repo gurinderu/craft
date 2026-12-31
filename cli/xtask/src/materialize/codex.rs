@@ -1,13 +1,14 @@
 //! The two plugins Codex's delivery splits into, `--lay <dir> --plugin review|developer`, by the marks of
 //! `skills/deliveries.json` (realm @nick/craft, node #924). Codex installs the repository root as it stands today, so
 //! there is no whole delivery to lay; and it leaves every symlink out of the plugin root it copies, so each tree holds
-//! real files only. Nothing publishes these trees yet: the tool lays them and commits nothing.
+//! real files only. `--branch <name> --message <text> --plugin both` commits the two as one commit, tagged
+//! `codex-v<version>`. Nothing publishes these trees yet.
 
 use std::path::{Path, PathBuf};
 
 use super::inputs::names;
 use super::opencode::{files_under, module_closure, scripts_named};
-use super::split::{self, Manifest, carried, carry};
+use super::split::{self, Lay, Manifest, carried, carry};
 use crate::plugins::REVIEW;
 use crate::skills::{CODEX_MANIFEST, SKILLS};
 
@@ -37,26 +38,22 @@ const HELD: [&str; 9] = [
     "integrations/claude-code/hooks/hooks.json",
 ];
 
-type Lay = fn(&Path, &Path) -> Result<PathBuf, String>;
+/// The layout `argv`'s `--plugin` names, if any, and `argv` without that option.
+pub fn asked(argv: &[String]) -> Result<(Option<Lay>, Vec<String>), String> {
+    split::asked(
+        argv,
+        &[("review", lay_review), ("developer", lay_developer)],
+        &[("both", |root, into| {
+            split::lay_both(root, into, [lay_review, lay_developer])
+        })],
+    )
+}
 
-/// The layout `argv` asks for and where: `--lay <dir>` and `--plugin review|developer`, both and nothing else.
-pub fn asked(argv: &[String]) -> Result<(Lay, PathBuf), String> {
-    let name = super::CODEX;
-    let usage = || {
-        format!(
-            "usage: {name} --lay <dir> --plugin review|developer   (nothing is committed: the two plugins' trees are not published yet)"
-        )
-    };
-    let (mut dir, mut lay) = (None, None::<Lay>);
-    for pair in argv.chunks(2) {
-        match pair {
-            [k, v] if k == "--lay" && !v.is_empty() => dir = Some(PathBuf::from(v)),
-            [k, v] if k == "--plugin" && v == "review" => lay = Some(lay_review),
-            [k, v] if k == "--plugin" && v == "developer" => lay = Some(lay_developer),
-            _ => return Err(usage()),
-        }
-    }
-    lay.zip(dir).ok_or_else(usage)
+/// The tag of a commit of the two plugins, all this host commits: the version their manifests carry.
+pub fn tag(root: &Path, _: bool) -> Result<String, String> {
+    let version = split::version_in(root, CODEX_MANIFEST)?;
+    let version = split::one_version(root, CODEX_MANIFEST, version)?;
+    Ok(format!("codex-v{version}"))
 }
 
 /// The review plugin's tree: the skills it carries, the entry skill holding Codex's body alone, [`HELD`], and of

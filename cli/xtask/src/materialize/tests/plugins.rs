@@ -24,7 +24,7 @@ const SOURCE: &str = "integrations/claude-code/.claude-plugin/plugin.json";
 
 /// A committed checkout with one skill under each mark, the one under both and the developer one each with an
 /// executable file and a file reached through a link, the one under both with a directory reached through a link too.
-pub(super) fn marked() -> tempfile::TempDir {
+pub(in crate::materialize) fn marked() -> tempfile::TempDir {
     let d = repo();
     let root = d.path();
     put(root, "skills/d/SKILL.md", "developer body");
@@ -471,26 +471,5 @@ fn a_repeated_plugin_or_one_without_lay_is_refused_and_lays_nothing() {
             0,
             "{bad:?}: nothing laid"
         );
-    }
-}
-
-#[test]
-fn a_plugins_tree_is_never_committed() {
-    let r = marked();
-    let refs = || git(r.path(), &["for-each-ref"]);
-    let before = refs();
-    for plugin in ["review", "developer"] {
-        let ran = run(
-            r.path(),
-            &["--branch", "b", "--message", "m", "--plugin", plugin],
-        );
-        assert_eq!(ran.code, 1, "{plugin}: {}", ran.out);
-        assert_eq!(
-            ran.err,
-            format!(
-                "{CLAUDE_CODE}: --plugin goes with --lay <dir>, not --branch: the two plugins' trees are not published yet\n"
-            )
-        );
-        assert_eq!(refs(), before, "no ref moved");
     }
 }
