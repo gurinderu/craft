@@ -16,8 +16,8 @@ use super::{repo, run};
 use crate::materialize::CLAUDE_CODE;
 use crate::plugins::{DEVELOPER, REVIEW};
 use crate::scratch::{dir, git, put};
-use crate::skills::deliveries::{MARKS, named_in_string, skill_files};
-use crate::skills::inventory;
+use crate::skills::deliveries::{MARKS, carried, named_in_string, skill_files};
+use crate::skills::{DEVELOPER_README, inventory};
 
 const FIXTURE_MARKS: &str = r#"{"review": ["craft"], "both": ["a"], "developer": ["d"]}"#;
 const SOURCE: &str = "integrations/claude-code/.claude-plugin/plugin.json";
@@ -36,6 +36,8 @@ pub(super) fn marked() -> tempfile::TempDir {
         fs::set_permissions(run, fs::Permissions::from_mode(0o755)).unwrap();
     }
     put(root, MARKS, FIXTURE_MARKS);
+    put(root, DEVELOPER_README, "developer readme");
+    put(root, "LICENSE", "license");
     put(
         root,
         SOURCE,
@@ -136,7 +138,7 @@ fn every_rubric_file_a_prompt_names_is_in_the_review_tree() {
 }
 
 #[test]
-fn the_developer_tree_is_skills_and_a_manifest_of_its_own() {
+fn the_developer_tree_is_skills_a_manifest_a_readme_and_the_license() {
     let r = marked();
     let into = dir();
     let copy = lay_developer(r.path(), into.path()).unwrap();
@@ -150,6 +152,8 @@ fn the_developer_tree_is_skills_and_a_manifest_of_its_own() {
         files,
         [
             ".claude-plugin/plugin.json",
+            "LICENSE",
+            "README.md",
             "skills/a/SKILL.md",
             "skills/a/more.md",
             "skills/a/run.sh",
@@ -159,6 +163,9 @@ fn the_developer_tree_is_skills_and_a_manifest_of_its_own() {
             "skills/d/run.sh"
         ]
     );
+    let text = |file: &str| fs::read_to_string(copy.join(file)).unwrap();
+    assert_eq!(text("README.md"), "developer readme", "not the root one");
+    assert_eq!(text("LICENSE"), "license");
     let manifest = json(&copy.join(".claude-plugin/plugin.json"));
     let keys: Vec<&String> = manifest.as_object().unwrap().keys().collect();
     assert_eq!(
@@ -184,6 +191,16 @@ fn the_developer_tree_is_skills_and_a_manifest_of_its_own() {
             !description.contains(&skill),
             "the description names {skill}"
         );
+    }
+}
+
+/// They are to change (realm @nick/craft, node #924).
+#[test]
+fn the_developer_readme_names_none_of_its_skills() {
+    let root = crate::root();
+    let readme = fs::read_to_string(root.join(DEVELOPER_README)).unwrap();
+    for skill in carried(&root, DEVELOPER).unwrap() {
+        assert!(!readme.contains(&skill), "the README names {skill}");
     }
 }
 
@@ -359,11 +376,18 @@ fn the_launcher_and_a_shell_script_are_refused_under_their_own_names_alone() {
 }
 
 #[test]
-fn marks_or_a_manifest_from_outside_the_checkout_refuse_the_lay() {
-    for input in [MARKS, SOURCE] {
+fn an_input_from_outside_the_checkout_refuses_the_lay() {
+    let both = &["review", "developer"][..];
+    let developer = &["developer"][..];
+    for (input, plugins) in [
+        (MARKS, both),
+        (SOURCE, both),
+        (DEVELOPER_README, developer),
+        ("LICENSE", developer),
+    ] {
         let r = marked();
         let _outside = moved_out(r.path(), input);
-        for plugin in ["review", "developer"] {
+        for plugin in plugins {
             let into = dir();
             let to = into.path().to_str().unwrap();
             let ran = run(r.path(), &["--lay", to, "--plugin", plugin]);

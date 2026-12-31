@@ -10,9 +10,9 @@
 //! `--lay <dir> --plugin review|developer` lays one of the two plugins' packages, by the marks of
 //! `skills/deliveries.json` (#924). The review's is the same package less the skills marked `developer` alone, under the
 //! same package name, in the directory of the tag the binary looks for it at (cli/bin/craft/src/run/package.rs). The
-//! developer's is its skills and the entry that registers them (integrations/opencode/plugin/developer.ts), under a
-//! name of its own, with nothing the binary would know craft's root by. No release commits either yet, and `--plugin`
-//! with `--branch` is refused.
+//! developer's is its skills, the entry that registers them (integrations/opencode/plugin/developer.ts), a README of
+//! its own and the license, under a name of its own, with nothing the binary would know craft's root by. No release
+//! commits either yet, and `--plugin` with `--branch` is refused.
 
 use std::collections::BTreeSet;
 use std::fs;
@@ -166,7 +166,7 @@ fn lay_review(root: &Path, into: &Path) -> Result<PathBuf, String> {
 }
 
 /// The developer plugin's package laid out under `into`; its root: the skills it carries, its entry and what that
-/// imports.
+/// imports, and its README and license, which npm packs whatever `files` lists.
 fn lay_developer(root: &Path, into: &Path) -> Result<PathBuf, String> {
     let entry = DEVELOPER_SERVER.trim_start_matches("./").to_owned();
     let mut parts = module_closure(root, &[entry])?;
@@ -179,6 +179,7 @@ fn lay_developer(root: &Path, into: &Path) -> Result<PathBuf, String> {
         for part in &parts {
             carry(root, out, part)?;
         }
+        split::lay_developer_docs(root, out)?;
         write_package_json(root, out, &DEVELOPER_ABOUT, &parts)?;
         split::holds_named_scripts(out)
     })

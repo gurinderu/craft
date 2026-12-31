@@ -95,8 +95,8 @@ be laid out from a checkout already, for a look at them: `cargo xtask materializ
 (or `developer`), run in `cli/`, writes `<dir>/craft-review` (or `<dir>/craft-developer`). The review one is the package
 above without the skills marked `developer` in `skills/deliveries.json`, under the same package name. The developer one is
 the skills marked `developer` or `both` and a plugin that registers them, `craft-developer`, with no tool, agent, command
-or hook. With both installed a skill marked `both` comes from the one loaded last. Nothing publishes them; the command
-above installs the whole package.
+or hook, beside a README of its own and the license. With both installed a skill marked `both` comes from the one loaded
+last. Nothing publishes them; the command above installs the whole package.
 
 ## Use
 

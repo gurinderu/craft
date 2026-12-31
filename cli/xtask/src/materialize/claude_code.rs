@@ -52,7 +52,7 @@ pub fn lay_review(root: &Path, into: &Path) -> Result<PathBuf, String> {
     })
 }
 
-/// The developer plugin's tree: the skills it carries and a manifest of its own, nothing else.
+/// The developer plugin's tree ([`split::lay_developer`]).
 pub fn lay_developer(root: &Path, into: &Path) -> Result<PathBuf, String> {
     split::lay_developer(root, into, &PLUGIN)
 }

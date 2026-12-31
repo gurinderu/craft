@@ -51,10 +51,12 @@ const STOP_ONCE_BOUND: Duration = Duration::from_secs(10);
 /// task has seen as many in flight as `gather` says.
 const RATE_HOLD: Duration = Duration::from_secs(5);
 
-/// The tests that settle the stop list take turns: a settle joins every listed grace, another
-/// test's too, and a test that checks its own group is gone after its settle must not find it
-/// joined, and still running, by a settle elsewhere.
-static SETTLING: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+/// Every test of this binary that settles the stop list, in whatever module, takes its turn here,
+/// from before it stops anything until its settle is over: the list is the process's own, a settle
+/// joins every listed grace, another test's too, and a test that checks its own group is gone after
+/// its settle — or that craft's exit waits its grace out — must not find it joined, and still
+/// running, by a settle elsewhere.
+pub(super) static SETTLING: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
 /// One task the fake start lays out: its id, prompt, and the agent it names.
 struct Spec(&'static str, &'static str, Option<&'static str>);

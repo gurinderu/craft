@@ -1,8 +1,8 @@
 //! What the trees of the two plugins craft splits into share on every host that lays them by the marks of
 //! `skills/deliveries.json` (realm @nick/craft, node #924): the skills, the entry skill's one body, the `--plugin`
-//! option of a host that also has a whole delivery to lay, the developer plugin whole where it is skills and a
-//! manifest alone — OpenCode's has an entry too and is laid in `opencode` —, and the refusal of a developer tree whose
-//! skill names a script it lacks.
+//! option of a host that also has a whole delivery to lay, the developer plugin's README and license, that plugin whole
+//! where it is these, skills and a manifest alone — OpenCode's has an entry too and is laid in `opencode` —, and the
+//! refusal of a developer tree whose skill names a script it lacks.
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -13,13 +13,16 @@ use super::inputs::{checkout_of, contained, copy_dereferenced, names};
 use super::opencode::{all_scripts_named, files_under};
 use crate::js;
 use crate::plugins::DEVELOPER;
-use crate::skills::{SKILLS, deliveries};
+use crate::skills::{DEVELOPER_README, SKILLS, deliveries};
 
 /// craft's entry skill (realm @nick/craft, node #854): the checkout's `SKILL.md` there is a switch between hosts, and
 /// a tree carries only its own host's body, laid as its `SKILL.md`.
 const ENTRY: &str = "skills/craft";
 /// The developer plugin's own description: it names no single skill, since those are to change (#924).
 pub const DEVELOPER_DESCRIPTION: &str = "Skills for writing code: the Rust language and its ecosystem, Nix, and engineering practice in any language. Skills only — no agents, hooks or workflows.";
+
+/// What every host's developer tree holds at its root beside its own: the file of the checkout, and its name there.
+const DEVELOPER_DOCS: [(&str, &str); 2] = [(DEVELOPER_README, "README.md"), ("LICENSE", "LICENSE")];
 
 /// A host's manifest, as the developer plugin's is made from it.
 pub struct Manifest {
@@ -74,6 +77,15 @@ pub fn carry(root: &Path, copy: &Path, rel: &str) -> Result<(), String> {
     copy_dereferenced(&checkout_of(root)?, &root.join(rel), &to)
 }
 
+/// The developer plugin's README and license laid at the root of `copy`.
+pub fn lay_developer_docs(root: &Path, copy: &Path) -> Result<(), String> {
+    let checkout = checkout_of(root)?;
+    for (from, to) in DEVELOPER_DOCS {
+        copy_dereferenced(&checkout, &root.join(from), &copy.join(to))?;
+    }
+    Ok(())
+}
+
 /// The copy's entry skill directory made to hold only `SKILL.md`, a copy of the host's `body`.
 pub fn lay_entry(root: &Path, copy: &Path, body: &str) -> Result<(), String> {
     let dir = copy.join(ENTRY);
@@ -84,7 +96,7 @@ pub fn lay_entry(root: &Path, copy: &Path, body: &str) -> Result<(), String> {
     copy_dereferenced(&checkout_of(root)?, &root.join(body), &dir.join("SKILL.md"))
 }
 
-/// The developer plugin's tree: the skills it carries and a manifest of its own, nothing else.
+/// The developer plugin's tree: the skills it carries, a manifest and a README of its own and the license, nothing else.
 pub fn lay_developer(root: &Path, into: &Path, manifest: &Manifest) -> Result<PathBuf, String> {
     let skills = carried(root, DEVELOPER)?;
     let own = developer_manifest(root, manifest)?;
@@ -92,6 +104,7 @@ pub fn lay_developer(root: &Path, into: &Path, manifest: &Manifest) -> Result<Pa
         for skill in &skills {
             carry(root, copy, &format!("{SKILLS}/{skill}"))?;
         }
+        lay_developer_docs(root, copy)?;
         let file = copy.join(manifest.at);
         if let Some(dir) = file.parent() {
             fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;

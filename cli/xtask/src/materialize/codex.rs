@@ -23,9 +23,12 @@ const SHARED: &str = "integrations/shared";
 /// What the review tree holds beside its skills and the scripts of [`SHARED`], each at the checkout's own path, so
 /// the manifest, the hooks and the binary find in it what they find in a checkout. The binary takes a directory for
 /// craft's root by the Claude Code manifest in it (`plugin_root_at`) and puts those agents' prompts before a task; its
-/// own prompts are compiled in, and `content/` is here for the skills, which send a session to files of these two.
-const HELD: [&str; 7] = [
+/// own prompts are compiled in, and `content/` is here for the skills, which send a session to files of these two. The
+/// README and the license are the ones an install of the repository root has.
+const HELD: [&str; 9] = [
     CODEX_MANIFEST,
+    "README.md",
+    "LICENSE",
     "bin/craft",
     "content/profiles",
     "content/prompts",
@@ -75,7 +78,7 @@ pub fn lay_review(root: &Path, into: &Path) -> Result<PathBuf, String> {
     })
 }
 
-/// The developer plugin's tree: the skills it carries and a manifest of its own, nothing else.
+/// The developer plugin's tree ([`split::lay_developer`]).
 pub fn lay_developer(root: &Path, into: &Path) -> Result<PathBuf, String> {
     split::lay_developer(root, into, &PLUGIN)
 }
