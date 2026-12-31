@@ -109,8 +109,9 @@ jobs:
           while IFS= read -r entry; do
             [ -f "$tree/$entry" ] || { echo "::error::no $entry"; exit 1; }
           done < <(jq -r '.exports[]' "$tree/package.json")
-      # The checkout keeps no credential; the token reaches git for this push alone.
+      # The checkout keeps no credential; the token reaches git for this push alone. --atomic: both refs land or neither,
+      # since a tag that landed without its branch makes every retry refuse (realm @nick/craft, node #1116).
       - name: push
         env:
           TOKEN: ${{ github.token }}
-        run: git push "https://x-access-token:${TOKEN}@github.com/${GITHUB_REPOSITORY}.git" "refs/heads/$BRANCH:refs/heads/$BRANCH" "refs/tags/$TAG:refs/tags/$TAG"
+        run: git push --atomic "https://x-access-token:${TOKEN}@github.com/${GITHUB_REPOSITORY}.git" "refs/heads/$BRANCH:refs/heads/$BRANCH" "refs/tags/$TAG:refs/tags/$TAG"
