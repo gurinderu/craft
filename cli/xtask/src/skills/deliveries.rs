@@ -1,14 +1,17 @@
 //! Each skill's delivery mark, `skills/deliveries.json`: craft ships a review plugin and a developer plugin from this
 //! one `skills/`, and each skill is marked by which carries it — review, developer, or both (realm @nick/craft, node
-//! #924). The mark is held whole — every skill marked exactly once, no name without its directory, no other group —
-//! and every skill the review loads by name ([`named`]) is marked review or both, so laying the plugins out by the
-//! marks ([`carried`]; `--plugin` of `cargo xtask materialize-claude-code`, `materialize-codex` and
-//! `materialize-opencode`) never drops a rubric silently.
+//! #924). The mark is held whole — every skill marked exactly once, no name without its directory, no other group, no
+//! group written twice, the entry skill the review plugin's alone — and every skill the review loads by name
+//! ([`named`]) is marked review or both, so laying the plugins out by the marks ([`carried`]; `--plugin` of
+//! `cargo xtask materialize-claude-code`, `materialize-codex` and `materialize-opencode`) never drops a rubric silently.
 
 use std::collections::BTreeMap;
+use std::fmt;
 use std::io;
 use std::path::Path;
 
+use serde::Deserialize;
+use serde::de::{MapAccess, Visitor};
 use serde_json::Value;
 
 use super::scan::Scan;
@@ -36,6 +39,8 @@ pub const GROUPS: [&str; 3] = ["review", "both", "developer"];
 const REVIEW: &str = "review";
 /// The group only the developer plugin carries: no skill the review loads by name may be in it.
 const DEVELOPER: &str = "developer";
+/// craft's entry skill: only the review plugin has one (realm @nick/craft, node #924).
+const ENTRY: &str = "craft";
 
 /// The plugins that carry a skill of `groups`.
 pub fn plugins_of(groups: &[&str]) -> Vec<&'static str> {
@@ -52,42 +57,81 @@ pub fn plugins_of(groups: &[&str]) -> Vec<&'static str> {
 /// Each skill's groups as the file lists them, a skill listed twice in one group counted twice.
 pub type Marks = BTreeMap<String, Vec<&'static str>>;
 
-/// The marks `text` lists, with the problems of its form: not an object of the three groups, a group that is not a
-/// sorted list of names.
+/// The file's groups in its order, one written twice held twice: a JSON object read as a map keeps only the last, and a
+/// skill the first one marks would go unseen.
+struct Groups(Vec<(String, Value)>);
+
+impl<'de> Deserialize<'de> for Groups {
+    fn deserialize<D: serde::Deserializer<'de>>(from: D) -> Result<Self, D::Error> {
+        struct Entries;
+        impl<'de> Visitor<'de> for Entries {
+            type Value = Groups;
+
+            fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+                f.write_str("an object of groups")
+            }
+
+            fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<Groups, A::Error> {
+                let mut groups = Vec::new();
+                while let Some(entry) = map.next_entry()? {
+                    groups.push(entry);
+                }
+                Ok(Groups(groups))
+            }
+        }
+        from.deserialize_map(Entries)
+    }
+}
+
+/// The marks `text` lists, with the problems of its form: not an object of the three groups, a group written
+/// twice or not a sorted list of names.
 pub fn read_marks(text: &str) -> (Marks, Vec<String>) {
     let mut marks = Marks::new();
-    let value: Value = match serde_json::from_str(text) {
-        Ok(v) => v,
-        Err(e) => return (marks, vec![format!("not JSON: {e}")]),
-    };
-    let Some(groups) = value.as_object() else {
+    if let Err(e) = serde_json::from_str::<Value>(text) {
+        return (marks, vec![format!("not JSON: {e}")]);
+    }
+    let Ok(Groups(groups)) = serde_json::from_str(text) else {
         return (marks, vec!["not an object of groups".to_owned()]);
     };
     let mut problems: Vec<String> = groups
-        .keys()
-        .filter(|k| !GROUPS.contains(&k.as_str()))
-        .map(|k| format!("unknown group `{k}` — a skill is marked review, both or developer"))
+        .iter()
+        .filter(|(k, _)| !GROUPS.contains(&k.as_str()))
+        .map(|(k, _)| format!("unknown group `{k}` — a skill is marked review, both or developer"))
         .collect();
     for group in GROUPS {
-        let Some(list) = groups.get(group).and_then(Value::as_array) else {
+        let written = groups.iter().filter(|(k, _)| k == group);
+        let lists: Vec<&Vec<Value>> = written.clone().filter_map(|(_, v)| v.as_array()).collect();
+        if lists.is_empty() {
             problems.push(format!("no list `{group}`"));
-            continue;
-        };
-        let mut listed: Vec<&str> = Vec::new();
-        for item in list {
-            match item.as_str() {
-                Some(name) => listed.push(name),
-                None => problems.push(format!("`{group}` holds {item}, not a skill name")),
-            }
         }
-        if !listed.is_sorted() {
-            problems.push(format!("`{group}` is not sorted"));
+        let times = written.count();
+        if times > 1 {
+            problems.push(format!(
+                "group `{group}` is written {times} times — each group is written once"
+            ));
         }
-        for name in listed {
-            marks.entry(name.to_owned()).or_default().push(group);
+        for list in lists {
+            read_group(group, list, &mut marks, &mut problems);
         }
     }
     (marks, problems)
+}
+
+/// One `list` of `group` read into `marks`, what is wrong with it into `problems`.
+fn read_group(group: &'static str, list: &[Value], marks: &mut Marks, problems: &mut Vec<String>) {
+    let mut listed: Vec<&str> = Vec::new();
+    for item in list {
+        match item.as_str() {
+            Some(name) => listed.push(name),
+            None => problems.push(format!("`{group}` holds {item}, not a skill name")),
+        }
+    }
+    if !listed.is_sorted() {
+        problems.push(format!("`{group}` is not sorted"));
+    }
+    for name in listed {
+        marks.entry(name.to_owned()).or_default().push(group);
+    }
 }
 
 /// The marks the checkout at `root` holds, none where they cannot be read: [`check`] says so.
@@ -114,7 +158,7 @@ pub fn carried(root: &Path, plugin: &str) -> Result<Vec<String>, String> {
         .collect())
 }
 
-/// Every skill marked exactly once, and every mark a skill's.
+/// Every skill marked exactly once, every mark a skill's, and the entry skill the review plugin's alone.
 pub fn mark_problems(marks: &Marks, skills: &[String]) -> Vec<String> {
     let mut out: Vec<String> = skills
         .iter()
@@ -130,6 +174,12 @@ pub fn mark_problems(marks: &Marks, skills: &[String]) -> Vec<String> {
             out.push(format!(
                 "skill `{name}` is marked {} times ({}) — each skill is marked once",
                 groups.len(),
+                groups.join(", ")
+            ));
+        }
+        if name == ENTRY && groups.iter().any(|g| *g != REVIEW) {
+            out.push(format!(
+                "the entry skill `{name}` is marked {} — it goes with the review plugin alone, so it is marked review",
                 groups.join(", ")
             ));
         }

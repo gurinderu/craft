@@ -11,6 +11,7 @@ use serde_json::Value;
 
 use super::super::claude_code::{lay, lay_developer, lay_review};
 use super::super::output_tests::{files_in, moved_out, snapshot};
+use super::super::split::holds_named_scripts;
 use super::{repo, run};
 use crate::materialize::CLAUDE_CODE;
 use crate::plugins::{DEVELOPER, REVIEW};
@@ -233,7 +234,7 @@ fn the_trees_hold_no_symlink() {
 #[test]
 fn a_skill_and_its_mark_that_do_not_answer_each_other_refuse_the_lay() {
     type Break = fn(&Path);
-    let cases: [(Break, &str); 4] = [
+    let cases: [(Break, &str); 6] = [
         (
             |r| put(r, "skills/new/SKILL.md", "b"),
             "skill `new` carries no delivery mark",
@@ -247,6 +248,26 @@ fn a_skill_and_its_mark_that_do_not_answer_each_other_refuse_the_lay() {
             "no list `developer`",
         ),
         (|r| fs::remove_file(r.join(MARKS)).unwrap(), MARKS),
+        (
+            |r| {
+                put(
+                    r,
+                    MARKS,
+                    r#"{"review": [], "both": ["a", "craft"], "developer": ["d"]}"#,
+                );
+            },
+            "the entry skill `craft` is marked both — it goes with the review plugin alone, so it is marked review",
+        ),
+        (
+            |r| {
+                put(
+                    r,
+                    MARKS,
+                    r#"{"review": ["d"], "both": ["a"], "developer": ["d"], "review": ["craft"]}"#,
+                );
+            },
+            "group `review` is written 2 times — each group is written once",
+        ),
     ];
     for (spoil, why) in cases {
         for plugin in ["review", "developer"] {
@@ -265,6 +286,75 @@ fn a_skill_and_its_mark_that_do_not_answer_each_other_refuse_the_lay() {
                 "nothing laid"
             );
         }
+    }
+}
+
+#[test]
+fn a_script_a_developer_skill_names_and_the_tree_lacks_refuses_that_tree_alone() {
+    let r = marked();
+    let text = "node integrations/shared/hook.mjs";
+    put(r.path(), "skills/d/SKILL.md", text);
+    let into = dir();
+    let to = into.path().to_str().unwrap();
+    let ran = run(r.path(), &["--lay", to, "--plugin", "developer"]);
+    assert_eq!(ran.code, 1, "laid {}", ran.out);
+    assert_eq!(
+        ran.err,
+        format!(
+            "{CLAUDE_CODE}: skill `d` names integrations/shared/hook.mjs, which the {DEVELOPER} tree does not hold\n"
+        )
+    );
+    assert_eq!(fs::read_dir(to).unwrap().count(), 0, "nothing laid");
+    lay_review(r.path(), into.path()).unwrap();
+}
+
+#[test]
+fn only_the_named_scripts_a_tree_lacks_are_refused_each_with_its_skill() {
+    let tree = dir();
+    let shared = |name: &str| format!("integrations/shared/{name}.mjs");
+    put(tree.path(), &shared("held"), "");
+    let (one, two) = (shared("one"), shared("two"));
+    let text = format!("node {} then {two} and {one}", shared("held"));
+    put(tree.path(), "skills/a/more/topic.md", &text);
+    put(tree.path(), "skills/b/SKILL.md", &two);
+    let lacks = |skill: &str, script: &str| {
+        format!("skill `{skill}` names {script}, which the {DEVELOPER} tree does not hold")
+    };
+    assert_eq!(
+        holds_named_scripts(tree.path()).unwrap_err(),
+        [lacks("a", &one), lacks("a", &two), lacks("b", &two)].join("; ")
+    );
+    put(tree.path(), &one, "");
+    put(tree.path(), &two, "");
+    assert_eq!(holds_named_scripts(tree.path()), Ok(()));
+}
+
+#[test]
+fn the_launcher_and_a_shell_script_are_refused_under_their_own_names_alone() {
+    let (launcher, shell) = ("bin/craft", "integrations/shared/run-it.sh");
+    for (text, named) in [
+        ("bin/craft", launcher),
+        ("sh \"$ROOT/bin/craft\" review", launcher),
+        ("run `./bin/craft`", launcher),
+        ("bin/crafty, then\nbin/craft.", launcher),
+        ("sh <root>/integrations/shared/run-it.sh --all", shell),
+        ("See integrations/shared/run-it.sh.", shell),
+        ("bin/crafty my-bin/craft .bin/craft xbin/craft", ""),
+        ("bin/craft-cli bin/craft.exe bin/craft_x bin/craft/src", ""),
+        ("integrations/shared/foo.shx integrations/shared/.sh", ""),
+        ("xintegrations/shared/foo.sh other/foo.sh", ""),
+    ] {
+        let tree = dir();
+        put(tree.path(), "skills/a/SKILL.md", text);
+        let held = holds_named_scripts(tree.path());
+        if named.is_empty() {
+            assert_eq!(held, Ok(()), "{text}");
+            continue;
+        }
+        let why = format!("skill `a` names {named}, which the {DEVELOPER} tree does not hold");
+        assert_eq!(held, Err(why), "{text}");
+        put(tree.path(), named, "");
+        assert_eq!(holds_named_scripts(tree.path()), Ok(()), "{text}");
     }
 }
 

@@ -60,6 +60,46 @@ fn a_file_not_of_the_three_sorted_lists_is_refused_naming_what_is_wrong() {
 }
 
 #[test]
+fn a_group_written_twice_is_refused_and_a_skill_only_the_first_marks_is_seen() {
+    let (m, form) = read_marks(
+        r#"{"review": ["craft", "specs"], "both": [], "developer": ["specs"], "review": ["craft"]}"#,
+    );
+    assert_eq!(
+        form,
+        ["group `review` is written 2 times — each group is written once"]
+    );
+    assert_eq!(m.get("specs"), Some(&vec!["review", "developer"]));
+}
+
+#[test]
+fn a_group_written_again_as_no_list_is_refused_as_written_twice() {
+    let (m, form) =
+        read_marks(r#"{"review": ["craft"], "both": [], "developer": [], "review": "craft"}"#);
+    assert_eq!(
+        form,
+        ["group `review` is written 2 times — each group is written once"]
+    );
+    assert_eq!(m.get("craft"), Some(&vec!["review"]));
+}
+
+#[test]
+fn the_entry_skill_marked_anything_but_review_is_refused_by_name() {
+    for (group, others) in [
+        ("both", r#""review": [], "developer": []"#),
+        ("developer", r#""review": [], "both": []"#),
+    ] {
+        let (m, form) = read_marks(&format!(r#"{{"{group}": ["craft"], {others}}}"#));
+        assert!(form.is_empty(), "{form:?}");
+        assert_eq!(
+            mark_problems(&m, &skills(&["craft"])),
+            [format!(
+                "the entry skill `craft` is marked {group} — it goes with the review plugin alone, so it is marked review"
+            )]
+        );
+    }
+}
+
+#[test]
 fn a_skill_unmarked_marked_twice_or_marked_without_its_directory_is_refused_by_name() {
     let (m, _) = read_marks(
         r#"{"review": ["craft", "craft"], "both": ["refactoring"], "developer": ["refactoring", "zzz"]}"#,

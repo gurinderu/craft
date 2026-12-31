@@ -1,14 +1,16 @@
 //! What the trees of the two plugins craft splits into share on every host that lays them by the marks of
 //! `skills/deliveries.json` (realm @nick/craft, node #924): the skills, the entry skill's one body, the `--plugin`
-//! option of a host that also has a whole delivery to lay, and the developer plugin whole where it is skills and a
-//! manifest alone — OpenCode's has an entry too and is laid in `opencode`.
+//! option of a host that also has a whole delivery to lay, the developer plugin whole where it is skills and a
+//! manifest alone — OpenCode's has an entry too and is laid in `opencode` —, and the refusal of a developer tree whose
+//! skill names a script it lacks.
 
 use std::fs;
 use std::path::{Path, PathBuf};
 
 use serde_json::{Map, Value};
 
-use super::inputs::{checkout_of, contained, copy_dereferenced};
+use super::inputs::{checkout_of, contained, copy_dereferenced, names};
+use super::opencode::{all_scripts_named, files_under};
 use crate::js;
 use crate::plugins::DEVELOPER;
 use crate::skills::{SKILLS, deliveries};
@@ -27,6 +29,9 @@ pub struct Manifest {
     pub at: &'static str,
     /// What the developer plugin's takes from it as it stands: one version for both.
     pub shared: &'static [&'static str],
+    /// Whether the host reads in it where the plugin's skills are: the developer plugin's says where its own tree has
+    /// them, whatever the host's says of the checkout.
+    pub names_skills: bool,
 }
 
 /// Lays a checkout's delivery, or one plugin of it, under a directory; its root.
@@ -91,11 +96,34 @@ pub fn lay_developer(root: &Path, into: &Path, manifest: &Manifest) -> Result<Pa
         if let Some(dir) = file.parent() {
             fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
         }
-        fs::write(&file, &own).map_err(|e| format!("{}: {e}", file.display()))
+        fs::write(&file, &own).map_err(|e| format!("{}: {e}", file.display()))?;
+        holds_named_scripts(copy)
     })
 }
 
-/// The developer plugin's manifest: its own name and description, and the shared fields of the host's.
+/// Refused while a skill of the developer tree `copy` names `bin/craft`, or an `.mjs` or `.sh` of
+/// `integrations/shared/`, that it does not hold: a session would be told to run what is not there.
+pub fn holds_named_scripts(copy: &Path) -> Result<(), String> {
+    let mut absent = Vec::new();
+    for skill in names(&copy.join(SKILLS))? {
+        let mut files = Vec::new();
+        files_under(copy, &format!("{SKILLS}/{skill}"), &mut files)?;
+        for script in all_scripts_named(copy, &files)? {
+            if !copy.join(&script).is_file() {
+                absent.push(format!(
+                    "skill `{skill}` names {script}, which the {DEVELOPER} tree does not hold"
+                ));
+            }
+        }
+    }
+    if absent.is_empty() {
+        Ok(())
+    } else {
+        Err(absent.join("; "))
+    }
+}
+
+/// The developer plugin's manifest: its own name, description and skills directory, and the shared fields of the host's.
 fn developer_manifest(root: &Path, manifest: &Manifest) -> Result<String, String> {
     let from = manifest.source;
     let at = contained(&checkout_of(root)?, &root.join(from))?;
@@ -104,6 +132,9 @@ fn developer_manifest(root: &Path, manifest: &Manifest) -> Result<String, String
     let mut own = Map::new();
     own.insert("name".to_owned(), DEVELOPER.into());
     own.insert("description".to_owned(), DEVELOPER_DESCRIPTION.into());
+    if manifest.names_skills {
+        own.insert("skills".to_owned(), format!("./{SKILLS}/").into());
+    }
     for field in manifest.shared {
         let value = source
             .get(field)

@@ -56,6 +56,24 @@ fn a_skill_unmarked_marked_twice_or_marked_without_its_directory_is_refused() {
 }
 
 #[test]
+fn a_group_written_twice_or_the_entry_skill_marked_developer_is_refused() {
+    let root = copy_of(&SHIPPED);
+    let p = root.path();
+    edit_marks(p, |t| {
+        t.replacen("    \"craft\",\n", "", 1)
+            .replacen("\"debugging\",", "\"craft\",\n    \"debugging\",", 1)
+            .replacen("  \"both\":", "  \"both\": [],\n  \"both\":", 1)
+    });
+    let got = problems(p);
+    for want in [
+        "FAIL  skills/deliveries.json :: group `both` is written 2 times — each group is written once",
+        "FAIL  skills/deliveries.json :: the entry skill `craft` is marked developer — it goes with the review plugin alone, so it is marked review",
+    ] {
+        assert!(got.iter().any(|line| line == want), "{want}: {got:#?}");
+    }
+}
+
+#[test]
 fn a_skill_a_prompt_a_profile_or_an_agent_loads_marked_developer_only_is_refused_naming_it() {
     let root = copy_of(&SHIPPED);
     let p = root.path();

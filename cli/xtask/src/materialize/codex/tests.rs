@@ -34,9 +34,9 @@ fn files(tree: &Path) -> Vec<String> {
     all.filter(|p| tree.join(p).is_file()).collect()
 }
 
-/// A committed checkout with one skill under each mark, the one under both with an executable file and naming a module,
-/// the developer one with an executable file and reaching a file through a link; one file at each place the review tree
-/// is laid from, and beside them a schema, a module no skill names and a test, which it leaves out.
+/// A committed checkout with one skill under each mark, the one under both with an executable file, the developer one
+/// with an executable file and reaching a file through a link; one file at each place the review tree is laid from, and
+/// beside them a schema, a module no skill names and a test, which it leaves out.
 fn checkout() -> tempfile::TempDir {
     let d = dir();
     for (rel, text) in [
@@ -44,7 +44,7 @@ fn checkout() -> tempfile::TempDir {
             MARKS,
             r#"{"review": ["craft"], "both": ["a"], "developer": ["d"]}"#,
         ),
-        ("skills/a/SKILL.md", "node integrations/shared/tool.mjs"),
+        ("skills/a/SKILL.md", "a"),
         ("skills/a/run.sh", "#!/bin/sh"),
         ("skills/craft/SKILL.md", "switch"),
         ("skills/craft/codex.md", "codex body"),
@@ -79,6 +79,15 @@ fn checkout() -> tempfile::TempDir {
     symlink("../../README.md", d.path().join("skills/d/more.md")).unwrap();
     commit_all(d.path());
     d
+}
+
+/// The skill under both names a module, which the review tree is laid with.
+fn name_a_module(root: &Path) {
+    put(
+        root,
+        "skills/a/SKILL.md",
+        "node integrations/shared/tool.mjs",
+    );
 }
 
 /// `tree` holds the skills `root` marks `group` or `both`, each as `root` has it, executable bits included; the entry
@@ -121,6 +130,7 @@ fn each_tree_holds_exactly_the_skills_its_marks_give_it() {
 #[test]
 fn the_review_tree_holds_nothing_beside_what_it_is_laid_from() {
     let (r, into) = (checkout(), dir());
+    name_a_module(r.path());
     let laid = [
         MANIFEST,
         "bin/craft",
@@ -317,6 +327,19 @@ fn the_developer_tree_is_skills_and_a_manifest_of_its_own() {
     }
 }
 
+#[test]
+fn the_developer_manifest_names_the_skills_directory_of_its_own_tree() {
+    let r = checkout();
+    let shared = r#""version": "1.2.3", "author": {}, "license": "MIT""#;
+    for skills in [r#", "skills": "./elsewhere/""#, ""] {
+        put(r.path(), MANIFEST, &format!("{{{shared}{skills}}}"));
+        let into = dir();
+        let tree = lay_developer(r.path(), into.path()).unwrap();
+        assert_eq!(json(&tree.join(MANIFEST))["skills"], "./skills/");
+        assert!(tree.join("./skills/").is_dir());
+    }
+}
+
 /// `plugin` laid from `root` is refused with `why`, and nothing is left where it was to go.
 fn refused(root: &Path, plugin: &str, why: &str) {
     let into = dir();
@@ -355,6 +378,17 @@ fn a_skill_without_a_mark_refuses_the_lay() {
     for plugin in ["review", "developer"] {
         refused(r.path(), plugin, "skill `new` carries no delivery mark");
     }
+}
+
+#[test]
+fn a_script_a_developer_skill_names_and_the_tree_lacks_refuses_the_lay() {
+    let r = checkout();
+    name_a_module(r.path());
+    refused(
+        r.path(),
+        "developer",
+        "skill `a` names integrations/shared/tool.mjs, which the craft-developer tree does not hold\n",
+    );
 }
 
 #[test]

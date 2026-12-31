@@ -179,7 +179,8 @@ fn lay_developer(root: &Path, into: &Path) -> Result<PathBuf, String> {
         for part in &parts {
             carry(root, out, part)?;
         }
-        write_package_json(root, out, &DEVELOPER_ABOUT, &parts)
+        write_package_json(root, out, &DEVELOPER_ABOUT, &parts)?;
+        split::holds_named_scripts(out)
     })
 }
 
@@ -207,15 +208,42 @@ fn write_package_json(
     fs::write(&at, json).map_err(|e| format!("{}: {e}", at.display()))
 }
 
+/// A module of `integrations/shared/` as Markdown names it, the name in the pattern's one group.
+const MODULE: &str = r"(?-u:\b)(integrations/shared/[A-Za-z0-9_.-]+\.mjs)(?-u:\b)";
+/// A shell script there, read the same way.
+const SHELL: &str = r"(?-u:\b)(integrations/shared/[A-Za-z0-9_.-]+\.sh)(?-u:\b)";
+/// `bin/craft`, under any directory (`$ROOT/bin/craft`): not a longer name, nor a path that goes on below it.
+const LAUNCHER: &str =
+    r"(?:^|[^A-Za-z0-9_.-])(bin/craft)(?:$|[^A-Za-z0-9_./-]|\.(?:$|[^A-Za-z0-9_]))";
+
 /// The `integrations/shared/*.mjs` scripts the Markdown among `files` (relative to `root`) names, sorted: a shipped
 /// skill, agent or command tells the model to run them.
 pub fn scripts_named(root: &Path, files: &[String]) -> Result<Vec<String>, String> {
-    let script = Regex::new(r"(?-u:\b)integrations/shared/[A-Za-z0-9_.-]+\.mjs(?-u:\b)")
-        .map_err(|e| e.to_string())?;
+    names_read(root, files, &[MODULE])
+}
+
+/// Those scripts, `bin/craft` and the `integrations/shared/*.sh` it names: what a developer tree is held to. The other
+/// trees and `check-js-scope` take modules from [`scripts_named`], so that one stays without these.
+pub fn all_scripts_named(root: &Path, files: &[String]) -> Result<Vec<String>, String> {
+    names_read(root, files, &[MODULE, SHELL, LAUNCHER])
+}
+
+/// What the Markdown among `files` names by any of `patterns`, sorted.
+fn names_read(root: &Path, files: &[String], patterns: &[&str]) -> Result<Vec<String>, String> {
+    let patterns: Vec<Regex> = patterns
+        .iter()
+        .map(|p| Regex::new(p).map_err(|e| e.to_string()))
+        .collect::<Result<_, _>>()?;
     let mut named = BTreeSet::new();
     for f in files.iter().filter(|f| f.ends_with(".md")) {
         let text = crate::js::read(&root.join(f)).map_err(|e| format!("{f}: {e}"))?;
-        named.extend(script.find_iter(&text).map(|m| m.as_str().to_owned()));
+        for pattern in &patterns {
+            named.extend(
+                pattern
+                    .captures_iter(&text)
+                    .map(|c| c.extract::<1>().1[0].to_owned()),
+            );
+        }
     }
     Ok(named.into_iter().collect())
 }
