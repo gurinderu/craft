@@ -3,7 +3,7 @@ use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 
 use super::{
-    DESCRIPTION, PACKAGE_NAME, lay, package_files, package_json, release_version, scripts_named,
+    PACKAGE_NAME, WHOLE, lay, package_files, package_json, release_version, scripts_named,
 };
 use crate::materialize::{OPENCODE, run_opencode};
 use crate::scratch::{self, Ran, dir, git, put};
@@ -308,7 +308,7 @@ fn the_package_json_has_its_entries_and_no_dependencies_overrides_or_scripts() {
     .iter()
     .map(|s| (*s).to_owned())
     .collect();
-    let text = package_json(DESCRIPTION, &files, "9.9.9").unwrap();
+    let text = package_json(&WHOLE, &files, "9.9.9").unwrap();
     assert_eq!(
         text,
         r#"{

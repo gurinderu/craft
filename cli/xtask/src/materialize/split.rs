@@ -16,7 +16,7 @@ use crate::skills::{SKILLS, deliveries};
 /// a tree carries only its own host's body, laid as its `SKILL.md`.
 const ENTRY: &str = "skills/craft";
 /// The developer plugin's own description: it names no single skill, since those are to change (#924).
-const DEVELOPER_DESCRIPTION: &str = "Skills for writing code: the Rust language and its ecosystem, Nix, and engineering practice in any language. Skills only — no agents, hooks or workflows.";
+pub const DEVELOPER_DESCRIPTION: &str = "Skills for writing code: the Rust language and its ecosystem, Nix, and engineering practice in any language. Skills only — no agents, hooks or workflows.";
 
 /// A host's manifest, as the developer plugin's is made from it.
 pub struct Manifest {
@@ -31,11 +31,12 @@ pub struct Manifest {
 /// Lays a checkout's delivery, or one plugin of it, under a directory; its root.
 pub type Lay = fn(&Path, &Path) -> Result<PathBuf, String>;
 
-/// The layout `argv` asks for — `whole`, or the one of `plugins` its `--plugin` names — and `argv` without that option.
+/// The layout `argv` asks for — `whole`, or the plugin's its `--plugin` names — and `argv` without that option.
 pub fn asked(
     argv: &[String],
     whole: Lay,
-    plugins: &[(&str, Lay)],
+    review: Lay,
+    developer: Lay,
 ) -> Result<(Lay, Vec<String>), String> {
     let mut rest = argv.to_vec();
     let Some(at) = argv.iter().step_by(2).position(|k| k == "--plugin") else {
@@ -45,14 +46,11 @@ pub fn asked(
     if rest.iter().any(|a| a == "--branch") {
         return Err("--plugin goes with --lay <dir>, not --branch: the two plugins' trees are not published yet".to_owned());
     }
-    let named = plugins
-        .iter()
-        .find(|(name, _)| option.get(1).is_some_and(|v| v == name));
-    let Some((_, lay)) = named else {
-        let known: Vec<&str> = plugins.iter().map(|(name, _)| *name).collect();
-        return Err(format!("--plugin takes {}", known.join(" or ")));
-    };
-    Ok((*lay, rest))
+    match option.get(1).map(String::as_str) {
+        Some("review") => Ok((review, rest)),
+        Some("developer") => Ok((developer, rest)),
+        _ => Err("--plugin takes review or developer".to_owned()),
+    }
 }
 
 /// The skills `plugin` carries, by marks that are the checkout's own.

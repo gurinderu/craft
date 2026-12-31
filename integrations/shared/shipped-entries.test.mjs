@@ -9,8 +9,9 @@ import { SHIPPED_NODE_ENTRIES } from './shipped-entries.mjs'
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
 
-test('the shipped entries are the craft binary fetcher, the pi extension, the OpenCode plugin and its TUI footer entry, each a real file', () => {
+test('the shipped entries are the craft binary fetcher, the pi extension, the OpenCode plugin, its TUI footer entry and the entry of its developer package, each a real file', () => {
   assert.deepEqual([...SHIPPED_NODE_ENTRIES].sort(), [
+    'integrations/opencode/plugin/developer.ts',
     'integrations/opencode/plugin/index.ts',
     'integrations/opencode/plugin/tui/tui.mjs',
     'integrations/pi/pi-extension.mjs',

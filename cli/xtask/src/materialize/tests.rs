@@ -268,15 +268,12 @@ fn the_arguments_are_both_required_or_lay_alone() {
 }
 
 #[test]
-fn each_commands_usage_offers_the_plugins_it_lays() {
-    for (name, plugin) in [
-        (CLAUDE_CODE, " [--plugin review|developer]"),
-        (OPENCODE, " [--plugin review]"),
-    ] {
+fn each_commands_usage_offers_the_two_plugins() {
+    for name in [CLAUDE_CODE, OPENCODE] {
         assert_eq!(
             ask(&[], name),
             Err(format!(
-                "usage: {name} --branch <name> --message <text>   (or {name} --lay <dir>{plugin})"
+                "usage: {name} --branch <name> --message <text>   (or {name} --lay <dir> [--plugin review|developer])"
             ))
         );
     }

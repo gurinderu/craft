@@ -1,5 +1,6 @@
-//! The review plugin's package, `materialize-opencode --lay <dir> --plugin review`: which skills it holds by the
-//! marks of `skills/deliveries.json`, what else it holds, and what is refused (realm @nick/craft, node #924).
+//! The two plugins' packages, `materialize-opencode --lay <dir> --plugin review|developer`: which skills each holds by
+//! the marks of `skills/deliveries.json`, what else the review's holds, and what is refused (realm @nick/craft, node
+//! #924). What else the developer's holds: `developer_tests`.
 
 use std::collections::BTreeSet;
 use std::fs;
@@ -14,7 +15,7 @@ use super::{PACKAGE_NAME, module_closure, scripts_named};
 use crate::materialize::codex::tests::prompts_name;
 use crate::materialize::output_tests::{linked, retry, snapshot};
 use crate::materialize::{OPENCODE, run_opencode};
-use crate::plugins::REVIEW;
+use crate::plugins::{DEVELOPER, REVIEW};
 use crate::scratch::{self, Ran, commit_all, dir, git, put};
 use crate::skills::deliveries::MARKS;
 
@@ -22,12 +23,12 @@ fn run(root: &Path, args: &[&str]) -> Ran {
     scratch::run(run_opencode, root, args)
 }
 
-/// The tree `--plugin review` lays from `root` under `into`, no link in it.
-fn review(root: &Path, into: &Path) -> PathBuf {
+/// The tree `--plugin <plugin>` lays from `root` under `into`, no link in it.
+pub(super) fn laid(root: &Path, into: &Path, plugin: &str) -> PathBuf {
     let to = into.to_str().unwrap();
-    let ran = run(root, &["--lay", to, "--plugin", "review"]);
+    let ran = run(root, &["--lay", to, "--plugin", plugin]);
     assert_eq!(ran.code, 0, "{}", ran.err);
-    let tree = into.join(REVIEW);
+    let tree = into.join(format!("craft-{plugin}"));
     assert_eq!(ran.out, format!("{}\n", tree.display()));
     for (path, _) in snapshot(&tree) {
         assert!(!tree.join(&path).is_symlink(), "{path} is a link");
@@ -35,9 +36,13 @@ fn review(root: &Path, into: &Path) -> PathBuf {
     tree
 }
 
+fn review(root: &Path, into: &Path) -> PathBuf {
+    laid(root, into, "review")
+}
+
 /// A committed checkout with a skill under each mark: the one under both holds an executable file and names a module
 /// that imports another, the developer one names a module nothing else does.
-fn marked() -> tempfile::TempDir {
+pub(super) fn marked() -> tempfile::TempDir {
     let d = repo("1.2.3");
     let root = d.path();
     let marks = r#"{
@@ -52,6 +57,7 @@ fn marked() -> tempfile::TempDir {
         ("integrations/shared/tool.mjs", "import './lib.mjs'\n"),
         ("integrations/shared/lib.mjs", ""),
         ("integrations/shared/dev.mjs", ""),
+        ("integrations/opencode/plugin/developer.ts", ""),
     ] {
         put(root, rel, text);
     }
@@ -63,7 +69,7 @@ fn marked() -> tempfile::TempDir {
 }
 
 /// Every file under `at`, a link read as its file: its path, its bytes and its executable bits.
-fn files(at: &Path) -> Vec<(String, Vec<u8>, u32)> {
+pub(super) fn files(at: &Path) -> Vec<(String, Vec<u8>, u32)> {
     let all = snapshot(at)
         .into_iter()
         .map(|(path, _)| (at.join(&path), path));
@@ -79,7 +85,7 @@ fn paths(tree: &Path) -> Vec<String> {
     files(tree).into_iter().map(|(path, ..)| path).collect()
 }
 
-fn json(path: &Path) -> Value {
+pub(super) fn json(path: &Path) -> Value {
     serde_json::from_str(&fs::read_to_string(path).unwrap()).unwrap()
 }
 
@@ -91,30 +97,37 @@ fn listed(root: &Path, group: &str) -> BTreeSet<String> {
 }
 
 #[test]
-fn the_review_tree_holds_exactly_the_skills_its_marks_give_it_each_as_its_source_has_it() {
+fn each_tree_holds_exactly_the_skills_its_marks_give_it_each_as_its_source_has_it() {
     let r = marked();
     // The fixture beside this checkout: none of this checkout's skill files is executable.
     for root in [crate::root(), r.path().to_owned()] {
-        let into = dir();
-        let tree = review(&root, into.path());
-        let mut skills = &listed(&root, "review") | &listed(&root, "both");
-        // They drive craft's runs through `codex exec`, and today's package has none of them either.
-        for codex_only in ["codex-review", "codex-triage", "codex-audit"] {
-            assert!(skills.remove(codex_only), "{codex_only}");
+        for group in ["review", "developer"] {
+            holds_the_skills_of(&root, group);
         }
-        let laid = crate::materialize::inputs::names(&tree.join("skills")).unwrap();
-        assert_eq!(laid, Vec::from_iter(skills));
-        for skill in laid {
-            // The entry skill is OpenCode's own body, not the checkout's switch between hosts.
-            let from = match skill.as_str() {
-                "craft" => "integrations/opencode/skills/craft".to_owned(),
-                _ => format!("skills/{skill}"),
-            };
-            let source = files(&root.join(&from));
-            assert!(!source.is_empty(), "{from}: no file read");
-            let same = files(&tree.join("skills").join(&skill)) == source;
-            assert!(same, "{skill}: laid otherwise than {from} holds it");
-        }
+    }
+}
+
+/// The tree `--plugin <group>` lays from `root` holds the skills marked `group` or `both`, each as its source has it.
+fn holds_the_skills_of(root: &Path, group: &str) {
+    let into = dir();
+    let tree = laid(root, into.path(), group);
+    let mut skills = &listed(root, group) | &listed(root, "both");
+    // They drive craft's runs through `codex exec`, and today's package has none of them either.
+    for codex_only in ["codex-review", "codex-triage", "codex-audit"] {
+        assert_eq!(skills.remove(codex_only), group == "review", "{codex_only}");
+    }
+    let laid = crate::materialize::inputs::names(&tree.join("skills")).unwrap();
+    assert_eq!(laid, Vec::from_iter(skills));
+    for skill in laid {
+        // The entry skill is OpenCode's own body, not the checkout's switch between hosts.
+        let from = match skill.as_str() {
+            "craft" => "integrations/opencode/skills/craft".to_owned(),
+            _ => format!("skills/{skill}"),
+        };
+        let source = files(&root.join(&from));
+        assert!(!source.is_empty(), "{from}: no file read");
+        let same = files(&tree.join("skills").join(&skill)) == source;
+        assert!(same, "{skill}: laid otherwise than {from} holds it");
     }
 }
 
@@ -247,21 +260,20 @@ fn refused(root: &Path, into: &Path, args: &[&str], why: &str) {
 }
 
 #[test]
-fn only_a_lay_of_the_review_plugin_is_taken() {
+fn only_a_lay_of_one_of_the_two_plugins_is_taken() {
     let (r, into) = (marked(), dir());
     let to = into.path().to_str().unwrap();
     let usage = format!(
-        "{OPENCODE}: usage: {OPENCODE} --branch <name> --message <text>   (or {OPENCODE} --lay <dir> [--plugin review])\n"
+        "{OPENCODE}: usage: {OPENCODE} --branch <name> --message <text>   (or {OPENCODE} --lay <dir> [--plugin review|developer])\n"
     );
     let unpublished = "--plugin goes with --lay <dir>, not --branch";
-    let named = format!("{OPENCODE}: --plugin takes review\n");
+    let named = format!("{OPENCODE}: --plugin takes review or developer\n");
     for (args, why) in [
-        (&["--lay", to, "--plugin", "developer"][..], named.as_str()),
-        (&["--lay", to, "--plugin", "craft"], &named),
+        (&["--lay", to, "--plugin", "craft"][..], named.as_str()),
         (&["--lay", to, "--plugin"], &named),
         (&["--plugin", "review"], &usage),
         (
-            &["--lay", to, "--plugin", "review", "--plugin", "review"],
+            &["--lay", to, "--plugin", "review", "--plugin", "developer"],
             &usage,
         ),
         (
@@ -272,6 +284,10 @@ fn only_a_lay_of_the_review_plugin_is_taken() {
             &["--branch", "b", "--message", "m", "--plugin", "review"],
             unpublished,
         ),
+        (
+            &["--plugin", "developer", "--branch", "b", "--message", "m"],
+            unpublished,
+        ),
     ] {
         refused(r.path(), into.path(), args, why);
     }
@@ -280,25 +296,37 @@ fn only_a_lay_of_the_review_plugin_is_taken() {
 #[test]
 fn an_input_outside_the_checkout_or_an_unmarked_skill_refuses_the_lay() {
     let into = dir();
-    let args = ["--lay", into.path().to_str().unwrap(), "--plugin", "review"];
-    for input in [
-        MARKS,
-        ".release-please-manifest.json",
-        "skills/b/SKILL.md",
-        "integrations/opencode/skills/craft/SKILL.md",
-        "bin/craft",
+    let to = into.path().to_str().unwrap();
+    let both = &["review", "developer"][..];
+    let review = &["review"][..];
+    for (input, plugins) in [
+        (MARKS, both),
+        (".release-please-manifest.json", both),
+        ("skills/b/SKILL.md", both),
+        (
+            "integrations/opencode/plugin/developer.ts",
+            &["developer"][..],
+        ),
+        ("integrations/opencode/skills/craft/SKILL.md", review),
+        ("bin/craft", review),
     ] {
         let (r, outside) = (marked(), dir());
         let (inside, moved) = (r.path().join(input), outside.path().join("moved"));
         fs::copy(&inside, &moved).unwrap();
         fs::remove_file(&inside).unwrap();
         symlink(&moved, &inside).unwrap();
-        refused(r.path(), into.path(), &args, "outside the checkout");
+        for plugin in plugins {
+            let args = ["--lay", to, "--plugin", plugin];
+            refused(r.path(), into.path(), &args, "outside the checkout");
+        }
     }
     let r = marked();
     put(r.path(), "skills/new/SKILL.md", "new");
     let why = "skill `new` carries no delivery mark";
-    refused(r.path(), into.path(), &args, why);
+    for plugin in both {
+        let args = ["--lay", to, "--plugin", plugin];
+        refused(r.path(), into.path(), &args, why);
+    }
 }
 
 #[test]
@@ -307,4 +335,9 @@ fn a_failed_lay_leaves_nothing_and_a_linked_destination_is_refused() {
     let review = |root: &Path, args: &[&str]| run(root, &[args, &["--plugin", "review"]].concat());
     retry(r.path(), REVIEW, "bin/craft", "package.json", review);
     linked(r.path(), REVIEW, review);
+    let developer =
+        |root: &Path, args: &[&str]| run(root, &[args, &["--plugin", "developer"]].concat());
+    let manifest = ".release-please-manifest.json";
+    retry(r.path(), DEVELOPER, manifest, "package.json", developer);
+    linked(r.path(), DEVELOPER, developer);
 }

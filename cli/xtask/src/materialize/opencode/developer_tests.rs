@@ -1,0 +1,61 @@
+//! The developer plugin's package, `materialize-opencode --lay <dir> --plugin developer`: what it holds beside its
+//! skills. Which skills, and what is refused: `plugin_tests`; what its entry registers:
+//! integrations/opencode/plugin/developer.test.mjs.
+
+use craft_review::prompts::plugin_root_at;
+
+use super::module_closure;
+use super::plugin_tests::{files, json, laid, marked};
+use crate::scratch::dir;
+
+const ENTRY: &str = "integrations/opencode/plugin/developer.ts";
+
+#[test]
+fn the_developer_tree_is_skills_its_entry_and_what_that_imports() {
+    let (root, into) = (crate::root(), dir());
+    let tree = laid(&root, into.path(), "developer");
+    let mut beside = files(&tree);
+    beside.retain(|(path, ..)| !path.starts_with("skills/") && path != "package.json");
+    let names: Vec<&str> = beside.iter().map(|(path, ..)| path.as_str()).collect();
+    assert_eq!(
+        names,
+        [
+            ENTRY,
+            "integrations/opencode/plugin/frontmatter.ts",
+            "integrations/opencode/plugin/lens-permissions.ts",
+            "integrations/opencode/plugin/plugin-content.ts",
+        ]
+    );
+    for (path, bytes, _) in &beside {
+        let source = std::fs::read(root.join(path)).unwrap();
+        assert!(*bytes == source, "{path} is the checkout's own");
+    }
+    // Walked in the tree itself: an import of what is not there is refused.
+    assert_eq!(module_closure(&tree, &[ENTRY.to_owned()]).unwrap(), names);
+    // The binary knows craft's root by the Claude Code manifest: a tree without one is never taken for it.
+    assert_eq!(plugin_root_at(&tree), None);
+}
+
+#[test]
+fn the_developer_package_has_a_name_and_an_entry_of_its_own_and_the_releases_version() {
+    let (r, into) = (marked(), dir());
+    let mut package = json(&laid(r.path(), into.path(), "developer").join("package.json"));
+    let description = package["description"].take();
+    assert_eq!(
+        package,
+        serde_json::json!({
+            "name": "craft-opencode-developer",
+            "version": "1.2.3",
+            "description": null,
+            "license": "MIT",
+            "type": "module",
+            "exports": {"./server": format!("./{ENTRY}")},
+            "files": ["integrations", "skills"],
+        })
+    );
+    let description = description.as_str().unwrap();
+    let skills = crate::skills::inventory::skills(&crate::root().join("skills")).unwrap();
+    for skill in skills {
+        assert!(!description.contains(&skill), "{skill}: {description}");
+    }
+}

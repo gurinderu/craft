@@ -310,7 +310,7 @@ fn repo() -> std::path::PathBuf {
 }
 
 /// A root no host loads any more would keep its closure green: the roots no Markdown names are exactly what the
-/// hosts declare (the OpenCode package's entries and the pi manifest's extensions), its skills are where the policy
+/// hosts declare (the OpenCode packages' entries and the pi manifest's extensions), its skills are where the policy
 /// reads pi's Markdown, and with the scripts the hosts' Markdown names they are the one list the Knip and
 /// dependency-cruiser configs share.
 #[test]
