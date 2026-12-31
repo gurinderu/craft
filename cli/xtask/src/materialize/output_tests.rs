@@ -1,6 +1,6 @@
 use std::fs;
 use std::os::unix::ffi::OsStringExt;
-use std::os::unix::fs::symlink;
+use std::os::unix::fs::{PermissionsExt, symlink};
 use std::path::Path;
 
 use crate::scratch::{Ran, dir};
@@ -44,6 +44,38 @@ pub(super) fn snapshot(dir: &Path) -> Vec<(String, Vec<u8>)> {
     }
     out.sort();
     out
+}
+
+/// Every file under `dir`, links followed, those to directories too: its relative path, its bytes and its executable
+/// bits.
+pub(super) fn files_in(dir: &Path) -> Vec<(String, Vec<u8>, u32)> {
+    let mut out = Vec::new();
+    let mut todo = vec![dir.to_path_buf()];
+    while let Some(at) = todo.pop() {
+        for entry in fs::read_dir(&at).unwrap() {
+            let path = entry.unwrap().path();
+            let meta = fs::metadata(&path).unwrap();
+            if meta.is_dir() {
+                todo.push(path);
+            } else {
+                let rel = path.strip_prefix(dir).unwrap().display().to_string();
+                let bits = meta.permissions().mode() & 0o111;
+                out.push((rel, fs::read(&path).unwrap(), bits));
+            }
+        }
+    }
+    out.sort();
+    out
+}
+
+/// `root`'s `input` moved out of the checkout and linked back; the directory that now holds it.
+pub(super) fn moved_out(root: &Path, input: &str) -> tempfile::TempDir {
+    let outside = dir();
+    let (inside, moved) = (root.join(input), outside.path().join("moved"));
+    fs::copy(&inside, &moved).unwrap();
+    fs::remove_file(&inside).unwrap();
+    symlink(&moved, &inside).unwrap();
+    outside
 }
 
 pub(super) fn fresh(root: &Path, host: &str, manifest: &str, run: Run) {

@@ -13,7 +13,7 @@ use serde_json::Value;
 use super::tests::repo;
 use super::{PACKAGE_NAME, module_closure, scripts_named};
 use crate::materialize::codex::tests::prompts_name;
-use crate::materialize::output_tests::{linked, retry, snapshot};
+use crate::materialize::output_tests::{files_in, linked, moved_out, retry, snapshot};
 use crate::materialize::{OPENCODE, run_opencode};
 use crate::plugins::{DEVELOPER, REVIEW};
 use crate::scratch::{self, Ran, commit_all, dir, git, put};
@@ -68,21 +68,8 @@ pub(super) fn marked() -> tempfile::TempDir {
     d
 }
 
-/// Every file under `at`, a link read as its file: its path, its bytes and its executable bits.
-pub(super) fn files(at: &Path) -> Vec<(String, Vec<u8>, u32)> {
-    let all = snapshot(at)
-        .into_iter()
-        .map(|(path, _)| (at.join(&path), path));
-    all.filter(|(file, _)| file.is_file())
-        .map(|(file, path)| {
-            let mode = fs::metadata(&file).unwrap().permissions().mode();
-            (path, fs::read(file).unwrap(), mode & 0o111)
-        })
-        .collect()
-}
-
 fn paths(tree: &Path) -> Vec<String> {
-    files(tree).into_iter().map(|(path, ..)| path).collect()
+    files_in(tree).into_iter().map(|(path, ..)| path).collect()
 }
 
 pub(super) fn json(path: &Path) -> Value {
@@ -124,9 +111,9 @@ fn holds_the_skills_of(root: &Path, group: &str) {
             "craft" => "integrations/opencode/skills/craft".to_owned(),
             _ => format!("skills/{skill}"),
         };
-        let source = files(&root.join(&from));
+        let source = files_in(&root.join(&from));
         assert!(!source.is_empty(), "{from}: no file read");
-        let same = files(&tree.join("skills").join(&skill)) == source;
+        let same = files_in(&tree.join("skills").join(&skill)) == source;
         assert!(same, "{skill}: laid otherwise than {from} holds it");
     }
 }
@@ -164,7 +151,7 @@ fn the_review_tree_is_the_package_less_what_only_developer_skills_bring() {
     let ran = run(&root, &["--lay", into.path().to_str().unwrap()]);
     assert_eq!(ran.code, 0, "{}", ran.err);
     let but_package_json = |tree: &Path| -> BTreeSet<_> {
-        let all = files(tree).into_iter();
+        let all = files_in(tree).into_iter();
         all.filter(|(path, ..)| path != "package.json").collect()
     };
     let whole = but_package_json(&into.path().join("opencode"));
@@ -244,8 +231,8 @@ fn the_tree_lies_where_the_binary_looks_for_it() {
     assert_eq!(&path[1], REVIEW);
 }
 
-/// `args` over `root` are refused with `why`, no ref moved and nothing left in the empty `into`.
-fn refused(root: &Path, into: &Path, args: &[&str], why: &str) {
+/// What `args` over `root` are refused with, no ref moved and nothing left in the empty `into`.
+fn refused(root: &Path, into: &Path, args: &[&str]) -> String {
     let refs = git(root, &["for-each-ref"]);
     let ran = run(root, args);
     assert_eq!(
@@ -254,9 +241,9 @@ fn refused(root: &Path, into: &Path, args: &[&str], why: &str) {
         "{args:?}: {}",
         ran.err
     );
-    assert!(ran.err.contains(why), "{args:?}: {}", ran.err);
     assert_eq!(git(root, &["for-each-ref"]), refs, "{args:?}: a ref moved");
     assert_eq!(fs::read_dir(into).unwrap().count(), 0, "{args:?}: laid");
+    ran.err
 }
 
 #[test]
@@ -266,12 +253,18 @@ fn only_a_lay_of_one_of_the_two_plugins_is_taken() {
     let usage = format!(
         "{OPENCODE}: usage: {OPENCODE} --branch <name> --message <text>   (or {OPENCODE} --lay <dir> [--plugin review|developer])\n"
     );
-    let unpublished = "--plugin goes with --lay <dir>, not --branch";
+    let unpublished = format!(
+        "{OPENCODE}: --plugin goes with --lay <dir>, not --branch: the two plugins' trees are not published yet\n"
+    );
     let named = format!("{OPENCODE}: --plugin takes review or developer\n");
     for (args, why) in [
         (&["--lay", to, "--plugin", "craft"][..], named.as_str()),
         (&["--lay", to, "--plugin"], &named),
         (&["--plugin", "review"], &usage),
+        (
+            &["--lay", to, "--plugin", "review", "--plugin", "review"],
+            &usage,
+        ),
         (
             &["--lay", to, "--plugin", "review", "--plugin", "developer"],
             &usage,
@@ -282,14 +275,14 @@ fn only_a_lay_of_one_of_the_two_plugins_is_taken() {
         ),
         (
             &["--branch", "b", "--message", "m", "--plugin", "review"],
-            unpublished,
+            &unpublished,
         ),
         (
             &["--plugin", "developer", "--branch", "b", "--message", "m"],
-            unpublished,
+            &unpublished,
         ),
     ] {
-        refused(r.path(), into.path(), args, why);
+        assert_eq!(refused(r.path(), into.path(), args), why, "{args:?}");
     }
 }
 
@@ -310,14 +303,15 @@ fn an_input_outside_the_checkout_or_an_unmarked_skill_refuses_the_lay() {
         ("integrations/opencode/skills/craft/SKILL.md", review),
         ("bin/craft", review),
     ] {
-        let (r, outside) = (marked(), dir());
-        let (inside, moved) = (r.path().join(input), outside.path().join("moved"));
-        fs::copy(&inside, &moved).unwrap();
-        fs::remove_file(&inside).unwrap();
-        symlink(&moved, &inside).unwrap();
+        let r = marked();
+        let _outside = moved_out(r.path(), input);
         for plugin in plugins {
             let args = ["--lay", to, "--plugin", plugin];
-            refused(r.path(), into.path(), &args, "outside the checkout");
+            let err = refused(r.path(), into.path(), &args);
+            assert!(
+                err.contains("outside the checkout"),
+                "{input}, {plugin}: {err}"
+            );
         }
     }
     let r = marked();
@@ -325,7 +319,8 @@ fn an_input_outside_the_checkout_or_an_unmarked_skill_refuses_the_lay() {
     let why = "skill `new` carries no delivery mark";
     for plugin in both {
         let args = ["--lay", to, "--plugin", plugin];
-        refused(r.path(), into.path(), &args, why);
+        let err = refused(r.path(), into.path(), &args);
+        assert!(err.contains(why), "{plugin}: {err}");
     }
 }
 

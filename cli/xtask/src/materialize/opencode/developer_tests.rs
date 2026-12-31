@@ -5,7 +5,8 @@
 use craft_review::prompts::plugin_root_at;
 
 use super::module_closure;
-use super::plugin_tests::{files, json, laid, marked};
+use super::plugin_tests::{json, laid, marked};
+use crate::materialize::output_tests::files_in;
 use crate::scratch::dir;
 
 const ENTRY: &str = "integrations/opencode/plugin/developer.ts";
@@ -14,7 +15,7 @@ const ENTRY: &str = "integrations/opencode/plugin/developer.ts";
 fn the_developer_tree_is_skills_its_entry_and_what_that_imports() {
     let (root, into) = (crate::root(), dir());
     let tree = laid(&root, into.path(), "developer");
-    let mut beside = files(&tree);
+    let mut beside = files_in(&tree);
     beside.retain(|(path, ..)| !path.starts_with("skills/") && path != "package.json");
     let names: Vec<&str> = beside.iter().map(|(path, ..)| path.as_str()).collect();
     assert_eq!(

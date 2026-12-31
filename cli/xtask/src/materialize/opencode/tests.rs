@@ -171,6 +171,10 @@ fn the_branchs_commit_is_the_package_tagged_with_the_release_version() {
         serde_json::from_str(&git(root, &["show", "opencode-plugin:package.json"])).unwrap();
     assert_eq!(pkg["name"], PACKAGE_NAME);
     assert_eq!(pkg["version"], "1.2.3");
+    assert_eq!(
+        pkg["description"],
+        "craft: AI code review and code-quality skills for OpenCode 2.x."
+    );
     assert!(pkg.get("scripts").is_none());
     assert_eq!(
         git(root, &["show", "opencode-plugin:skills/craft/SKILL.md"]),

@@ -10,7 +10,7 @@ use craft_review::prompts::skills::{named_skills, rel};
 use serde_json::Value;
 
 use super::super::claude_code::{lay, lay_developer, lay_review};
-use super::super::output_tests::snapshot;
+use super::super::output_tests::{files_in, moved_out, snapshot};
 use super::{repo, run};
 use crate::materialize::CLAUDE_CODE;
 use crate::plugins::{DEVELOPER, REVIEW};
@@ -21,19 +21,19 @@ use crate::skills::inventory;
 const FIXTURE_MARKS: &str = r#"{"review": ["craft"], "both": ["a"], "developer": ["d"]}"#;
 const SOURCE: &str = "integrations/claude-code/.claude-plugin/plugin.json";
 
-/// A committed checkout with one skill under each mark, the developer one with an executable file and one reached
-/// through a link.
+/// A committed checkout with one skill under each mark, the one under both and the developer one each with an
+/// executable file and a file reached through a link, the one under both with a directory reached through a link too.
 pub(super) fn marked() -> tempfile::TempDir {
     let d = repo();
     let root = d.path();
     put(root, "skills/d/SKILL.md", "developer body");
-    symlink("../../README.md", root.join("skills/d/more.md")).unwrap();
-    put(root, "skills/d/run.sh", "#!/bin/sh\n");
-    fs::set_permissions(
-        root.join("skills/d/run.sh"),
-        fs::Permissions::from_mode(0o755),
-    )
-    .unwrap();
+    symlink("../../integrations/shared", root.join("skills/a/shared")).unwrap();
+    for skill in ["skills/a", "skills/d"] {
+        symlink("../../README.md", root.join(skill).join("more.md")).unwrap();
+        put(root, &format!("{skill}/run.sh"), "#!/bin/sh\n");
+        let run = root.join(skill).join("run.sh");
+        fs::set_permissions(run, fs::Permissions::from_mode(0o755)).unwrap();
+    }
     put(root, MARKS, FIXTURE_MARKS);
     put(
         root,
@@ -44,6 +44,8 @@ pub(super) fn marked() -> tempfile::TempDir {
     git(root, &["commit", "-q", "-m", "marks"]);
     d
 }
+
+type Lay = fn(&Path, &Path) -> Result<PathBuf, String>;
 
 /// The directories of `copy`'s skills.
 fn skills_in(copy: &Path) -> BTreeSet<String> {
@@ -82,9 +84,9 @@ fn each_tree_holds_exactly_the_skills_its_marks_give_it() {
     assert_eq!(skills_in(&review), listed(&root, ["review", "both"]));
     assert_eq!(skills_in(&developer), listed(&root, ["developer", "both"]));
     let only_developer = listed(&root, ["developer", "developer"]);
-    let less: Vec<_> = snapshot(&whole)
+    let less: Vec<_> = files_in(&whole)
         .into_iter()
-        .filter(|(path, _)| {
+        .filter(|(path, ..)| {
             let skill = path
                 .strip_prefix("skills/")
                 .and_then(|p| p.split('/').next());
@@ -92,8 +94,8 @@ fn each_tree_holds_exactly_the_skills_its_marks_give_it() {
         })
         .collect();
     assert!(
-        snapshot(&review) == less,
-        "the review tree is the whole delivery less the developer skills, byte for byte"
+        files_in(&review) == less,
+        "the review tree is the whole delivery less the developer skills, bytes and executable bits"
     );
 }
 
@@ -148,6 +150,9 @@ fn the_developer_tree_is_skills_and_a_manifest_of_its_own() {
         [
             ".claude-plugin/plugin.json",
             "skills/a/SKILL.md",
+            "skills/a/more.md",
+            "skills/a/run.sh",
+            "skills/a/shared/hook.mjs",
             "skills/d/SKILL.md",
             "skills/d/more.md",
             "skills/d/run.sh"
@@ -181,35 +186,28 @@ fn the_developer_tree_is_skills_and_a_manifest_of_its_own() {
     }
 }
 
-/// Every file under `dir`, links followed: its relative path, its bytes and its executable bits.
-fn files_in(dir: &Path) -> Vec<(String, Vec<u8>, u32)> {
-    snapshot(dir)
-        .into_iter()
-        .map(|(path, _)| (dir.join(&path), path))
-        .filter(|(at, _)| at.is_file())
-        .map(|(at, path)| {
-            let mode = fs::metadata(&at).unwrap().permissions().mode();
-            (path, fs::read(at).unwrap(), mode & 0o111)
-        })
-        .collect()
-}
-
 #[test]
-fn the_developer_trees_skills_are_the_checkouts_with_their_executable_bits() {
+fn each_trees_skills_are_the_checkouts_with_their_executable_bits() {
     let r = marked();
     // The fixture beside this checkout: none of this checkout's skill files is executable.
     for root in [crate::root(), r.path().to_owned()] {
         let into = dir();
-        let copy = lay_developer(&root, into.path()).unwrap();
-        for skill in listed(&root, ["developer", "both"]) {
-            let rel = Path::new("skills").join(&skill);
-            let source = files_in(&root.join(&rel));
-            assert!(!source.is_empty(), "{skill}: no file read");
-            assert!(
-                files_in(&copy.join(&rel)) == source,
-                "{skill}: laid otherwise than {} holds it",
-                root.display()
-            );
+        for (lay, group) in [(lay_review as Lay, "review"), (lay_developer, "developer")] {
+            let copy = lay(&root, into.path()).unwrap();
+            // The entry skill is one host's body: tests/entry.rs holds the whole delivery's, which the review tree equals.
+            for skill in listed(&root, [group, "both"])
+                .iter()
+                .filter(|s| *s != "craft")
+            {
+                let rel = Path::new("skills").join(skill);
+                let source = files_in(&root.join(&rel));
+                assert!(!source.is_empty(), "{skill}: no file read");
+                assert!(
+                    files_in(&copy.join(&rel)) == source,
+                    "{group}: {skill}: laid otherwise than {} holds it",
+                    root.display()
+                );
+            }
         }
     }
 }
@@ -228,7 +226,7 @@ fn the_trees_hold_no_symlink() {
             );
         }
     }
-    let more = into.path().join(DEVELOPER).join("skills/d/more.md");
+    let more = into.path().join(DEVELOPER).join("skills/a/more.md");
     assert_eq!(fs::read_to_string(more).unwrap(), "readme");
 }
 
@@ -266,6 +264,22 @@ fn a_skill_and_its_mark_that_do_not_answer_each_other_refuse_the_lay() {
                 0,
                 "nothing laid"
             );
+        }
+    }
+}
+
+#[test]
+fn marks_or_a_manifest_from_outside_the_checkout_refuse_the_lay() {
+    for input in [MARKS, SOURCE] {
+        let r = marked();
+        let _outside = moved_out(r.path(), input);
+        for plugin in ["review", "developer"] {
+            let into = dir();
+            let to = into.path().to_str().unwrap();
+            let ran = run(r.path(), &["--lay", to, "--plugin", plugin]);
+            assert_eq!(ran.code, 1, "{plugin}, {input}: laid {}", ran.out);
+            assert!(ran.err.contains("outside the checkout"), "{}", ran.err);
+            assert_eq!(fs::read_dir(to).unwrap().count(), 0, "nothing laid");
         }
     }
 }
@@ -328,6 +342,7 @@ fn a_repeated_plugin_or_one_without_lay_is_refused_and_lays_nothing() {
         &["--lay", to, "--plugin", "review", "--plugin", "developer"][..],
         &["--plugin", "review", "--plugin", "review", "--lay", to],
         &["--plugin", "review"],
+        &["--plugin", "developer"],
     ] {
         let ran = run(r.path(), bad);
         // A lay prints its root, wherever it is: without `--lay` there is no directory to look in.

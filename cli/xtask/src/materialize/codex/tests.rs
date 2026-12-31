@@ -1,6 +1,6 @@
 use std::collections::BTreeSet;
 use std::fs;
-use std::os::unix::fs::symlink;
+use std::os::unix::fs::{PermissionsExt, symlink};
 use std::path::Path;
 use std::process::{Command, Output};
 
@@ -8,7 +8,7 @@ use craft_review::prompts::skills::{named_skills, rel};
 use craft_review::prompts::{holds_skills, plugin_path, plugin_root_at};
 use serde_json::Value;
 
-use super::super::output_tests::{linked, retry, snapshot};
+use super::super::output_tests::{files_in, linked, moved_out, retry, snapshot};
 use super::super::{CODEX, run_codex};
 use super::{lay_developer, lay_review};
 use crate::plugins::{DEVELOPER, REVIEW};
@@ -34,8 +34,9 @@ fn files(tree: &Path) -> Vec<String> {
     all.filter(|p| tree.join(p).is_file()).collect()
 }
 
-/// A committed checkout with one skill under each mark, the developer one reaching a file through a link, and one file
-/// at each place the review tree is laid from.
+/// A committed checkout with one skill under each mark, the one under both with an executable file and naming a module,
+/// the developer one with an executable file and reaching a file through a link; one file at each place the review tree
+/// is laid from, and beside them a schema, a module no skill names and a test, which it leaves out.
 fn checkout() -> tempfile::TempDir {
     let d = dir();
     for (rel, text) in [
@@ -43,10 +44,12 @@ fn checkout() -> tempfile::TempDir {
             MARKS,
             r#"{"review": ["craft"], "both": ["a"], "developer": ["d"]}"#,
         ),
-        ("skills/a/SKILL.md", "a"),
+        ("skills/a/SKILL.md", "node integrations/shared/tool.mjs"),
+        ("skills/a/run.sh", "#!/bin/sh"),
         ("skills/craft/SKILL.md", "switch"),
         ("skills/craft/codex.md", "codex body"),
         ("skills/d/SKILL.md", "d"),
+        ("skills/d/run.sh", "#!/bin/sh"),
         (
             MANIFEST,
             r#"{"name": "craft", "version": "1.2.3", "description": "whole", "author": {"name": "n"}, "license": "MIT", "skills": "./skills/", "hooks": "h", "interface": {}}"#,
@@ -55,6 +58,7 @@ fn checkout() -> tempfile::TempDir {
         ("bin/craft", "#!/bin/sh"),
         ("content/profiles/rust.json", "{}"),
         ("content/prompts/p.md", "p"),
+        ("content/schemas/s.json", "{}"),
         (
             "integrations/claude-code/.claude-plugin/plugin.json",
             r#"{"version": "1.2.3"}"#,
@@ -62,17 +66,24 @@ fn checkout() -> tempfile::TempDir {
         ("integrations/claude-code/agents/r.md", "r"),
         ("integrations/claude-code/hooks/hooks.json", "{}"),
         ("integrations/shared/craft-cli.sh", "# cli"),
+        ("integrations/shared/lib.mjs", ""),
+        ("integrations/shared/other.mjs", ""),
+        ("integrations/shared/tool.mjs", "import './lib.mjs'\n"),
+        ("integrations/shared/tool.test.mjs", ""),
     ] {
         put(d.path(), rel, text);
+    }
+    for run in ["skills/a/run.sh", "skills/d/run.sh"] {
+        fs::set_permissions(d.path().join(run), fs::Permissions::from_mode(0o755)).unwrap();
     }
     symlink("../../README.md", d.path().join("skills/d/more.md")).unwrap();
     commit_all(d.path());
     d
 }
 
-/// `tree` holds the skills the checkout marks `group` or `both`, each but the entry skill as the checkout has it.
-fn holds_the_skills_of(tree: &Path, group: &str) {
-    let root = crate::root();
+/// `tree` holds the skills `root` marks `group` or `both`, each as `root` has it, executable bits included; the entry
+/// skill, in whichever tree, is Codex's body alone.
+fn holds_the_skills_of(root: &Path, tree: &Path, group: &str) {
     let marks = json(&root.join(MARKS));
     let names = [group, "both"].map(|g| marks[g].as_array().unwrap().clone());
     let names = names.concat();
@@ -80,9 +91,14 @@ fn holds_the_skills_of(tree: &Path, group: &str) {
     marked.sort_unstable();
     let laid = super::super::inputs::names(&tree.join("skills")).unwrap();
     assert_eq!(laid, marked, "{group}");
-    for skill in marked.iter().filter(|s| **s != "craft") {
-        let of = |at: &Path| snapshot(&at.join("skills").join(skill));
-        assert!(of(tree) == of(&root), "{skill} is the checkout's own");
+    for skill in marked {
+        let of = |at: &Path| files_in(&at.join("skills").join(skill));
+        let mut source = of(root);
+        if skill == "craft" {
+            source.retain(|(file, ..)| file == "codex.md");
+            "SKILL.md".clone_into(&mut source[0].0);
+        }
+        assert!(of(tree) == source, "{group}: {skill} is the checkout's own");
     }
     for (path, _) in snapshot(tree) {
         assert!(!tree.join(&path).is_symlink(), "{path}");
@@ -91,20 +107,36 @@ fn holds_the_skills_of(tree: &Path, group: &str) {
 
 #[test]
 fn each_tree_holds_exactly_the_skills_its_marks_give_it() {
-    let (root, into) = (crate::root(), dir());
-    holds_the_skills_of(&lay_review(&root, into.path()).unwrap(), "review");
-    holds_the_skills_of(&lay_developer(&root, into.path()).unwrap(), "developer");
+    let r = checkout();
+    // The fixture beside this checkout: none of this checkout's skill files is executable.
+    for root in [&crate::root(), r.path()] {
+        let into = dir();
+        let review = lay_review(root, into.path()).unwrap();
+        holds_the_skills_of(root, &review, "review");
+        let developer = lay_developer(root, into.path()).unwrap();
+        holds_the_skills_of(root, &developer, "developer");
+    }
 }
 
 #[test]
-fn the_entry_skill_is_codexs_body_alone() {
-    let (root, into) = (crate::root(), dir());
-    let entry = lay_review(&root, into.path()).unwrap().join("skills/craft");
-    assert_eq!(files(&entry), ["SKILL.md"]);
-    assert_eq!(
-        text(&entry.join("SKILL.md")),
-        text(&root.join("skills/craft/codex.md"))
-    );
+fn the_review_tree_holds_nothing_beside_what_it_is_laid_from() {
+    let (r, into) = (checkout(), dir());
+    let laid = [
+        MANIFEST,
+        "bin/craft",
+        "content/profiles/rust.json",
+        "content/prompts/p.md",
+        "integrations/claude-code/.claude-plugin/plugin.json",
+        "integrations/claude-code/agents/r.md",
+        "integrations/claude-code/hooks/hooks.json",
+        "integrations/shared/craft-cli.sh",
+        "integrations/shared/lib.mjs",
+        "integrations/shared/tool.mjs",
+        "skills/a/SKILL.md",
+        "skills/a/run.sh",
+        "skills/craft/SKILL.md",
+    ];
+    assert_eq!(files(&lay_review(r.path(), into.path()).unwrap()), laid);
 }
 
 #[test]
@@ -261,8 +293,10 @@ fn the_developer_tree_is_skills_and_a_manifest_of_its_own() {
     let laid = [
         MANIFEST,
         "skills/a/SKILL.md",
+        "skills/a/run.sh",
         "skills/d/SKILL.md",
         "skills/d/more.md",
+        "skills/d/run.sh",
     ];
     assert_eq!(files(&tree), laid);
     let linked = tree.join("skills/d/more.md");
@@ -306,11 +340,8 @@ fn an_input_outside_the_checkout_refuses_the_lay() {
         ("integrations/claude-code/hooks/hooks.json", review),
         ("integrations/shared/craft-cli.sh", review),
     ] {
-        let (r, outside) = (checkout(), dir());
-        let (inside, moved) = (r.path().join(input), outside.path().join("moved"));
-        fs::copy(&inside, &moved).unwrap();
-        fs::remove_file(&inside).unwrap();
-        symlink(&moved, &inside).unwrap();
+        let r = checkout();
+        let _outside = moved_out(r.path(), input);
         for plugin in plugins {
             refused(r.path(), plugin, "outside the checkout");
         }
@@ -331,6 +362,9 @@ fn only_a_lay_of_a_named_plugin_is_taken() {
     let (r, into) = (checkout(), dir());
     let to = into.path().to_str().unwrap();
     let refs = git(r.path(), &["for-each-ref"]);
+    let usage = format!(
+        "{CODEX}: usage: {CODEX} --lay <dir> --plugin review|developer   (nothing is committed: the two plugins' trees are not published yet)\n"
+    );
     for bad in [
         &[][..],
         &["--lay", to],
@@ -343,10 +377,8 @@ fn only_a_lay_of_a_named_plugin_is_taken() {
     ] {
         let ran = run(r.path(), bad);
         assert_eq!(ran.code, 1, "{bad:?}: {}", ran.out);
-        let usage = format!("{CODEX}: usage: {CODEX} --lay <dir> --plugin review|developer");
-        assert!(ran.err.starts_with(&usage), "{bad:?}: {}", ran.err);
+        assert_eq!(ran.err, usage, "{bad:?}");
     }
-    assert_eq!(git(r.path(), &["for-each-ref"]), refs, "no ref moved");
     assert_eq!(fs::read_dir(to).unwrap().count(), 0, "nothing laid");
     for (args, name) in [
         (["--lay", to, "--plugin", "review"], REVIEW),
@@ -357,6 +389,7 @@ fn only_a_lay_of_a_named_plugin_is_taken() {
         assert_eq!(ran.out, format!("{}\n", into.path().join(name).display()));
         assert!(into.path().join(name).join(MANIFEST).is_file());
     }
+    assert_eq!(git(r.path(), &["for-each-ref"]), refs, "no ref moved");
 }
 
 #[test]
@@ -365,4 +398,9 @@ fn a_failed_lay_leaves_nothing_and_a_linked_destination_is_refused() {
     let review = |root: &Path, args: &[&str]| run(root, &[args, &["--plugin", "review"]].concat());
     retry(r.path(), REVIEW, "bin/craft", MANIFEST, review);
     linked(r.path(), REVIEW, review);
+    let developer =
+        |root: &Path, args: &[&str]| run(root, &[args, &["--plugin", "developer"]].concat());
+    // The file the developer skill links to: the lay stops at it, one skill already copied.
+    retry(r.path(), DEVELOPER, "README.md", MANIFEST, developer);
+    linked(r.path(), DEVELOPER, developer);
 }
