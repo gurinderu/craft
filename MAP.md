@@ -800,7 +800,7 @@ craft/
 `layout-paths.mjs` reconciles known historical paths for quality comparisons, `cargo xtask check-js-boundary`
 (`cli/xtask/src/js_boundary.rs`) holds the tracked-file boundary, `cargo xtask check-js-scope` (`cli/xtask/src/js_scope.rs`) holds every
 tracked module there to one a host entry loads or an exception `js_scope/policy.rs` lists with its reason — the entries
-being the engines, the OpenCode package's entries, the `pi` manifest's extensions and every direct `integrations/shared/*.mjs`
+being the engines, the entries of the OpenCode package and of its developer one, the `pi` manifest's extensions and every direct `integrations/shared/*.mjs`
 a host's Markdown names (`skills/`, `content/`, the OpenCode agents and commands, the Claude Code agents, the pi skills;
 `js_scope/markdown.rs`), a named script that is an exception, a test or untracked refused, as is any other script name read
 there (up to the first whitespace, quote, backtick, parenthesis, bracket or angle bracket) —, walking the imports
@@ -871,10 +871,12 @@ manifest of its own with the delivery's version and author, nothing else. `cargo
 it is, `bin/craft`, `content/profiles` and `content/prompts` (which the skills send a session to), and of
 `integrations/claude-code/` the manifest the binary knows craft's root by, `agents/` and `hooks/hooks.json`; of
 `integrations/shared/` the shell scripts and the modules a carried skill names, with what those import. `cargo xtask
-materialize-opencode --lay <dir> --plugin review` (`materialize/opencode.rs`, `opencode/files.rs`) lays OpenCode's
-`craft-review`: the 2.x package described above less the skills marked `developer` and the modules only those name, its `package.json`
+materialize-opencode --lay <dir> --plugin review|developer` (`materialize/opencode.rs`, `opencode/files.rs`) lays OpenCode's
+two packages. `craft-review`: the 2.x package described above less the skills marked `developer` and the modules only those name, its `package.json`
 under the same name, `craft-opencode`, with a description of its own; the binary looks for it at that directory of a
-release's tag. OpenCode's developer package is not laid yet. A skill without a mark, a mark without its skill, or marks, a manifest or any
+release's tag. `craft-developer`: the skills marked `developer` or `both`, a `package.json` of its own, `craft-opencode-developer`, and
+the entry that registers those skills and nothing else, `integrations/opencode/plugin/developer.ts`, with the modules it
+imports; nothing of `integrations/claude-code/`, so the binary never takes it for craft's root. A skill without a mark, a mark without its skill, or marks, a manifest or any
 other file that resolves outside the checkout refuses the lay, and so does `--branch`: nothing publishes these trees
 yet, Codex still installs the repository root, OpenCode's release still carries the one package, and no other delivery is
 laid out by the marks. `cargo xtask check-skills` (`cli/xtask/src/skills/deliveries.rs` and

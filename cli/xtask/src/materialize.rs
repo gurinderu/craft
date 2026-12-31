@@ -6,9 +6,8 @@
 //!
 //! Each runs in a clean checkout of a ref and prints the commit; a tree equal to the branch head's commits nothing.
 //! Pushing is the caller's. `--lay <dir>` only lays the tree out under `<dir>` and prints its root: what the plugin
-//! validator and the tests that run the packages read; `materialize-claude-code --lay <dir> --plugin review|developer`
-//! lays one of the two plugins the delivery splits into, which no release commits yet ([`claude_code`]),
-//! `materialize-opencode --lay <dir> --plugin review` the OpenCode package of the review one ([`opencode`]), and
+//! validator and the tests that run the packages read; `--lay <dir> --plugin review|developer` lays one of the two
+//! plugins the delivery splits into, which no release commits yet ([`claude_code`], [`opencode`]), and
 //! `cargo xtask materialize-codex --lay <dir> --plugin review|developer`, which only lays, one of Codex's two
 //! ([`codex`]). The package child stays outside the checkout and must be absent or an empty directory: anything else
 //! there, a package laid before included, is refused untouched.
@@ -24,7 +23,7 @@ mod opencode;
 mod output;
 mod split;
 
-pub use opencode::entries as opencode_entries;
+pub use opencode::host_entries as opencode_entries;
 pub use opencode::{SKIPPED_SKILLS, host_markdown, scripts_named};
 #[cfg(test)]
 pub use opencode::{own_skills as opencode_own_skills, package_files as opencode_package_files};
@@ -42,13 +41,10 @@ enum Ask {
 
 /// `--branch <name> --message <text>`, both given and not empty, or `--lay <dir>` alone.
 fn ask(argv: &[String], name: &str) -> Result<Ask, String> {
-    let plugin = if name == CLAUDE_CODE {
-        " [--plugin review|developer]"
-    } else {
-        " [--plugin review]"
-    };
     let usage = || {
-        format!("usage: {name} --branch <name> --message <text>   (or {name} --lay <dir>{plugin})")
+        format!(
+            "usage: {name} --branch <name> --message <text>   (or {name} --lay <dir> [--plugin review|developer])"
+        )
     };
     let (mut branch, mut message, mut lay) = (None, None, None);
     for pair in argv.chunks(2) {

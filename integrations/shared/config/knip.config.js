@@ -63,7 +63,8 @@ export default {
       ignoreDependencies: ['@earendil-works/pi-tui'],
     },
     'integrations/opencode/plugin': {
-      // Loaded by opencode from plugins/craft-rust (integrations/opencode/install.sh links it there), not imported.
+      // Loaded by opencode, not imported: integrations/opencode/install.sh links index.ts and tui/ into plugins/,
+      // developer.ts is loaded only from the developer plugin's own package.
       entry: SHIPPED_NODE_ENTRIES.filter(p => p.startsWith(PLUGIN)).map(p => `${p.slice(PLUGIN.length)}!`),
       project: ['**/*.{ts,mjs,js}!'],
       // light-agent.test.mjs uses the POSIX mkfifo utility to create a real named pipe.

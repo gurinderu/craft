@@ -7,10 +7,12 @@
 //! OpenCode's own skills (`files::OWN_SKILLS`) are laid at `skills/<name>/` in place of the checkout's of that name
 //! (#854). 1.x keeps install.sh (#497, #498).
 //!
-//! `--lay <dir> --plugin review` lays the review plugin's package, by the marks of `skills/deliveries.json` (#924): the
-//! same package less the skills marked `developer` alone, under the same package name, in the directory of the tag the
-//! binary looks for it at (cli/bin/craft/src/run/package.rs). No release commits it yet, and `--plugin` with
-//! `--branch` is refused; the developer plugin's is not laid.
+//! `--lay <dir> --plugin review|developer` lays one of the two plugins' packages, by the marks of
+//! `skills/deliveries.json` (#924). The review's is the same package less the skills marked `developer` alone, under the
+//! same package name, in the directory of the tag the binary looks for it at (cli/bin/craft/src/run/package.rs). The
+//! developer's is its skills and the entry that registers them (integrations/opencode/plugin/developer.ts), under a
+//! name of its own, with nothing the binary would know craft's root by. No release commits either yet, and `--plugin`
+//! with `--branch` is refused.
 
 use std::collections::BTreeSet;
 use std::fs;
@@ -20,8 +22,9 @@ use regex::Regex;
 use serde::Serialize;
 
 use super::inputs::{checkout_of, contained, copy_dereferenced};
-use super::split::{self, Lay};
-use crate::plugins::REVIEW;
+use super::split::{self, DEVELOPER_DESCRIPTION, Lay, carried, carry};
+use crate::plugins::{DEVELOPER, REVIEW};
+use crate::skills::SKILLS;
 
 mod files;
 
@@ -33,12 +36,11 @@ pub use files::{
 pub const TAG_PREFIX: &str = "opencode-v";
 /// The plugin reads this name in the package root to know it runs from the package (plugin/package-content.ts).
 pub const PACKAGE_NAME: &str = "craft-opencode";
-const DESCRIPTION: &str = "craft: AI code review and code-quality skills for OpenCode 2.x.";
-/// The review package's: it holds none of the skills for writing code.
-const REVIEW_DESCRIPTION: &str = "craft for OpenCode 2.x: AI code review, triage of review findings and audit of a whole project.";
 const PLUGIN: &str = "integrations/opencode/plugin";
 const SERVER: &str = "./integrations/opencode/plugin/index.ts";
 const TUI: &str = "./integrations/opencode/plugin/tui/tui.mjs";
+/// The developer package's one export.
+const DEVELOPER_SERVER: &str = "./integrations/opencode/plugin/developer.ts";
 
 /// What the package loads without an import, relative to the checkout: its two exports.
 pub fn entries() -> [&'static str; 2] {
@@ -48,44 +50,77 @@ pub fn entries() -> [&'static str; 2] {
     ]
 }
 
+/// What a package of either plugin loads without an import, relative to the checkout: the roots `check-js-scope` walks
+/// from for OpenCode.
+pub fn host_entries() -> [&'static str; 3] {
+    let [server, tui] = entries();
+    [server, tui, DEVELOPER_SERVER.trim_start_matches("./")]
+}
+
 #[derive(Serialize)]
 struct Exports {
     #[serde(rename = "./server")]
     server: &'static str,
-    #[serde(rename = "./tui")]
-    tui: &'static str,
+    #[serde(rename = "./tui", skip_serializing_if = "Option::is_none")]
+    tui: Option<&'static str>,
 }
+
+/// What a package.json says of the package itself.
+struct About {
+    name: &'static str,
+    description: &'static str,
+    exports: Exports,
+}
+
+const WHOLE: About = About {
+    name: PACKAGE_NAME,
+    description: "craft: AI code review and code-quality skills for OpenCode 2.x.",
+    exports: Exports {
+        server: SERVER,
+        tui: Some(TUI),
+    },
+};
+/// The review plugin's: the whole package's name, without the promise of skills for writing code.
+const REVIEW_ABOUT: About = About {
+    description: "craft for OpenCode 2.x: AI code review, triage of review findings and audit of a whole project.",
+    ..WHOLE
+};
+const DEVELOPER_ABOUT: About = About {
+    name: "craft-opencode-developer",
+    description: DEVELOPER_DESCRIPTION,
+    exports: Exports {
+        server: DEVELOPER_SERVER,
+        tui: None,
+    },
+};
 
 /// The package's own package.json, its keys in this order.
 #[derive(Serialize)]
 struct PackageJson<'a> {
     name: &'static str,
     version: &'a str,
-    description: &'a str,
+    description: &'static str,
     license: &'static str,
     #[serde(rename = "type")]
     kind: &'static str,
-    exports: Exports,
+    exports: &'a Exports,
     files: Vec<String>,
 }
 
-/// The package.json text: its two entries, no dependencies and no scripts — 2.x refuses a git package that has a
+/// The package.json text: its entries, no dependencies and no scripts — 2.x refuses a git package that has a
 /// `prepare`, and installs with scripts off anyway. `files` are the top-level names of what the package carries.
-pub fn package_json(description: &str, files: &[String], version: &str) -> Result<String, String> {
+fn package_json(about: &About, files: &[String], version: &str) -> Result<String, String> {
     let top: BTreeSet<String> = files
         .iter()
         .map(|f| f.split('/').next().unwrap_or(f).to_owned())
         .collect();
     let json = PackageJson {
-        name: PACKAGE_NAME,
+        name: about.name,
         version,
-        description,
+        description: about.description,
         license: "MIT",
         kind: "module",
-        exports: Exports {
-            server: SERVER,
-            tui: TUI,
-        },
+        exports: &about.exports,
         files: top.into_iter().collect(),
     };
     serde_json::to_string_pretty(&json)
@@ -109,17 +144,16 @@ pub fn release_version(root: &Path) -> Result<String, String> {
     }
 }
 
-/// The layout `argv` asks for — the package, or the review plugin's with `--plugin review` — and `argv` without that
-/// option.
+/// The layout `argv` asks for — the package, or the one of the plugin `--plugin` names — and `argv` without that option.
 pub fn asked(argv: &[String]) -> Result<(Lay, Vec<String>), String> {
-    split::asked(argv, lay, &[("review", lay_review)])
+    split::asked(argv, lay, lay_review, lay_developer)
 }
 
 /// The package laid out under `into`; its root.
 pub fn lay(root: &Path, into: &Path) -> Result<PathBuf, String> {
     let files = package_files(root)?;
     super::output::lay(root, into, "opencode", |out| {
-        write_package(root, out, DESCRIPTION, &files)
+        write_package(root, out, &WHOLE, &files)
     })
 }
 
@@ -127,16 +161,29 @@ pub fn lay(root: &Path, into: &Path) -> Result<PathBuf, String> {
 fn lay_review(root: &Path, into: &Path) -> Result<PathBuf, String> {
     let files = review_files(root)?;
     super::output::lay(root, into, REVIEW, |out| {
-        write_package(root, out, REVIEW_DESCRIPTION, &files)
+        write_package(root, out, &REVIEW_ABOUT, &files)
     })
 }
 
-fn write_package(
-    root: &Path,
-    out: &Path,
-    description: &str,
-    files: &[String],
-) -> Result<(), String> {
+/// The developer plugin's package laid out under `into`; its root: the skills it carries, its entry and what that
+/// imports.
+fn lay_developer(root: &Path, into: &Path) -> Result<PathBuf, String> {
+    let entry = DEVELOPER_SERVER.trim_start_matches("./").to_owned();
+    let mut parts = module_closure(root, &[entry])?;
+    parts.extend(
+        carried(root, DEVELOPER)?
+            .iter()
+            .map(|s| format!("{SKILLS}/{s}")),
+    );
+    super::output::lay(root, into, DEVELOPER, |out| {
+        for part in &parts {
+            carry(root, out, part)?;
+        }
+        write_package_json(root, out, &DEVELOPER_ABOUT, &parts)
+    })
+}
+
+fn write_package(root: &Path, out: &Path, about: &About, files: &[String]) -> Result<(), String> {
     let checkout = checkout_of(root)?;
     let own = own_skills(root)?;
     for file in files {
@@ -146,7 +193,16 @@ fn write_package(
         }
         copy_dereferenced(&checkout, &root.join(source_of(&own, file)), &to)?;
     }
-    let json = package_json(description, files, &release_version(root)?)?;
+    write_package_json(root, out, about, files)
+}
+
+fn write_package_json(
+    root: &Path,
+    out: &Path,
+    about: &About,
+    files: &[String],
+) -> Result<(), String> {
+    let json = package_json(about, files, &release_version(root)?)?;
     let at = out.join("package.json");
     fs::write(&at, json).map_err(|e| format!("{}: {e}", at.display()))
 }
@@ -164,6 +220,8 @@ pub fn scripts_named(root: &Path, files: &[String]) -> Result<Vec<String>, Strin
     Ok(named.into_iter().collect())
 }
 
+#[cfg(test)]
+mod developer_tests;
 #[cfg(test)]
 mod plugin_tests;
 #[cfg(test)]

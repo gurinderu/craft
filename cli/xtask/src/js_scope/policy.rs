@@ -4,8 +4,8 @@
 /// The Claude Code engines: the Workflow tool loads each `src/<engine>.js` as built into `workflows/<engine>.js`.
 const ENGINES: [&str; 3] = ["audit", "review", "triage-findings"];
 
-/// What a host loads without an import from another module beyond the OpenCode package's entries, which the
-/// package's own materializer names, and the scripts a host's Markdown names, with who loads it. A test holds these to
+/// What a host loads without an import from another module beyond the OpenCode packages' entries, which their own
+/// materializer names, and the scripts a host's Markdown names, with who loads it. A test holds these to
 /// the hosts' declarations.
 const ROOTS: [(&str, &str); 1] = [(
     "integrations/pi/pi-extension.mjs",
@@ -15,7 +15,7 @@ const ROOTS: [(&str, &str); 1] = [(
 /// The pi package's skills, the root package.json's `pi.skills` (a test holds it there).
 pub const PI_SKILLS: &str = "integrations/pi/skills";
 
-/// The roots beside the engines no Markdown names: the OpenCode package's two exports and the stub it keeps, then
+/// The roots beside the engines no Markdown names: the exports of the OpenCode package and of the developer one, then
 /// `ROOTS`.
 pub fn host_roots() -> impl Iterator<Item = String> {
     crate::materialize::opencode_entries()

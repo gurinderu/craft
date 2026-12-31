@@ -27,8 +27,7 @@ const PLUGIN: Manifest = Manifest {
 
 /// The layout `argv` asks for — the whole delivery, or the plugin `--plugin` names — and `argv` without that option.
 pub fn asked(argv: &[String]) -> Result<(Lay, Vec<String>), String> {
-    let plugins: [(&str, Lay); 2] = [("review", lay_review), ("developer", lay_developer)];
-    split::asked(argv, lay, &plugins)
+    split::asked(argv, lay, lay_review, lay_developer)
 }
 
 /// A copy of `root`'s Claude Code delivery under `into` with every symlink dereferenced, as an install from a clone
