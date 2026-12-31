@@ -123,7 +123,7 @@ pub fn module_closure(root: &Path, entries: &[String]) -> Result<Vec<String>, St
 
 /// Every entry under `dir` that is not a directory (a symlink counts as one, as Node's recursive `readdir` lists
 /// it), relative to `root`.
-fn files_under(root: &Path, dir: &str, out: &mut Vec<String>) -> Result<(), String> {
+pub fn files_under(root: &Path, dir: &str, out: &mut Vec<String>) -> Result<(), String> {
     let at = root.join(dir);
     for entry in fs::read_dir(&at).map_err(|e| format!("{}: {e}", at.display()))? {
         let entry = entry.map_err(|e| format!("{}: {e}", at.display()))?;

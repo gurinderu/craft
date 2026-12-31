@@ -1,15 +1,19 @@
+use std::collections::BTreeSet;
 use std::fs;
 use std::os::unix::fs::symlink;
 use std::path::Path;
+use std::process::{Command, Output};
 
+use craft_review::prompts::skills::{named_skills, rel};
+use craft_review::prompts::{holds_skills, plugin_path, plugin_root_at};
 use serde_json::Value;
 
 use super::super::output_tests::{linked, retry, snapshot};
 use super::super::{CODEX, run_codex};
-use super::lay_developer;
-use crate::plugins::DEVELOPER;
+use super::{lay_developer, lay_review};
+use crate::plugins::{DEVELOPER, REVIEW};
 use crate::scratch::{self, Ran, commit_all, dir, git, put};
-use crate::skills::deliveries::MARKS;
+use crate::skills::deliveries::{MARKS, named_in_string, skill_files};
 use crate::skills::{CODEX_MANIFEST as MANIFEST, inventory};
 
 fn run(root: &Path, args: &[&str]) -> Ran {
@@ -30,7 +34,8 @@ fn files(tree: &Path) -> Vec<String> {
     all.filter(|p| tree.join(p).is_file()).collect()
 }
 
-/// A committed checkout with one skill under each mark, the developer one reaching a file through a link.
+/// A committed checkout with one skill under each mark, the developer one reaching a file through a link, and one file
+/// at each place the review tree is laid from.
 fn checkout() -> tempfile::TempDir {
     let d = dir();
     for (rel, text) in [
@@ -40,12 +45,23 @@ fn checkout() -> tempfile::TempDir {
         ),
         ("skills/a/SKILL.md", "a"),
         ("skills/craft/SKILL.md", "switch"),
+        ("skills/craft/codex.md", "codex body"),
         ("skills/d/SKILL.md", "d"),
         (
             MANIFEST,
             r#"{"name": "craft", "version": "1.2.3", "description": "whole", "author": {"name": "n"}, "license": "MIT", "skills": "./skills/", "hooks": "h", "interface": {}}"#,
         ),
         ("README.md", "readme"),
+        ("bin/craft", "#!/bin/sh"),
+        ("content/profiles/rust.json", "{}"),
+        ("content/prompts/p.md", "p"),
+        (
+            "integrations/claude-code/.claude-plugin/plugin.json",
+            r#"{"version": "1.2.3"}"#,
+        ),
+        ("integrations/claude-code/agents/r.md", "r"),
+        ("integrations/claude-code/hooks/hooks.json", "{}"),
+        ("integrations/shared/craft-cli.sh", "# cli"),
     ] {
         put(d.path(), rel, text);
     }
@@ -74,10 +90,162 @@ fn holds_the_skills_of(tree: &Path, group: &str) {
 }
 
 #[test]
-fn the_developer_tree_holds_exactly_the_skills_its_marks_give_it() {
+fn each_tree_holds_exactly_the_skills_its_marks_give_it() {
+    let (root, into) = (crate::root(), dir());
+    holds_the_skills_of(&lay_review(&root, into.path()).unwrap(), "review");
+    holds_the_skills_of(&lay_developer(&root, into.path()).unwrap(), "developer");
+}
+
+#[test]
+fn the_entry_skill_is_codexs_body_alone() {
+    let (root, into) = (crate::root(), dir());
+    let entry = lay_review(&root, into.path()).unwrap().join("skills/craft");
+    assert_eq!(files(&entry), ["SKILL.md"]);
+    assert_eq!(
+        text(&entry.join("SKILL.md")),
+        text(&root.join("skills/craft/codex.md"))
+    );
+}
+
+#[test]
+fn the_review_manifest_and_every_path_it_and_its_hooks_name_are_there() {
+    let (root, into) = (crate::root(), dir());
+    let tree = lay_review(&root, into.path()).unwrap();
+    assert_eq!(text(&tree.join(MANIFEST)), text(&root.join(MANIFEST)));
+    let manifest = json(&tree.join(MANIFEST));
+    assert!(tree.join(manifest["skills"].as_str().unwrap()).is_dir());
+    let hooks = text(&tree.join(manifest["hooks"].as_str().unwrap()));
+    let named = regex::Regex::new(r"\$\{CLAUDE_PLUGIN_ROOT\}/([\w./-]+)").unwrap();
+    let scripts: BTreeSet<&str> = named
+        .captures_iter(&hooks)
+        .map(|c| c.get(1).unwrap().as_str())
+        .collect();
+    assert!(scripts.len() >= 3, "{scripts:?}");
+    for script in scripts {
+        assert!(tree.join(script).is_file(), "{script} is not in the tree");
+    }
+}
+
+/// `args` run in `cwd` with `input` on stdin and only PATH and `env` set.
+fn ran(args: &[&str], cwd: &Path, env: &[(&str, &Path)], input: &str) -> Output {
+    put(cwd, "input.json", input);
+    Command::new(args[0])
+        .args(&args[1..])
+        .current_dir(cwd)
+        .env_clear()
+        .env("PATH", std::env::var_os("PATH").unwrap())
+        .envs(env.iter().copied())
+        .stdin(fs::File::open(cwd.join("input.json")).unwrap())
+        .output()
+        .unwrap()
+}
+
+/// With no binary in HOME each hook script sources all it has, and says the binary is absent; no such hook but the
+/// session's start downloads one, and that hook is not run here.
+#[test]
+fn the_trees_scripts_run_from_it() {
+    let (into, repo) = (dir(), dir());
+    let tree = lay_review(&crate::root(), into.path()).unwrap();
+    put(
+        repo.path(),
+        "AGENTS.md",
+        "Before a pull request: a code review.",
+    );
+    commit_all(repo.path());
+    let shared = |script: &str| {
+        let at = tree.join("integrations/shared").join(script);
+        at.to_str().unwrap().to_owned()
+    };
+    let home = [("HOME", repo.path())];
+    let reply = r#"{"session_id": "s", "cwd": ".", "command": "gh pr comment 1"}"#;
+    let opened = r#"{"command": "gh pr create", "out": "https://github.com/o/r/pull/1"}"#;
+    for (script, hook, input) in [
+        ("craft-hook.sh", "user-prompt", "{}"),
+        ("pr-reply-hook.sh", "", reply),
+        ("pr-opened-hook.sh", "", opened),
+    ] {
+        let ran = ran(&["sh", &shared(script), hook], repo.path(), &home, input);
+        let said = format!("{ran:?}");
+        assert!(ran.status.success(), "{script}: {said}");
+        assert!(said.contains("is not on this machine yet"), "{said}");
+        assert!(!said.contains("No such file"), "{script}: {said}");
+    }
+    let node = ran(&["node", &shared("craft-bin.mjs")], repo.path(), &home, "");
+    let said = String::from_utf8(node.stderr).unwrap();
+    assert!(said.contains("usage: craft-bin ensure"), "{said}");
+
+    put(repo.path(), "bin", "#!/bin/sh\nprintf %s \"$CRAFT_ROOT\"\n");
+    let bin = repo.path().join("bin");
+    fs::set_permissions(&bin, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+    let craft = tree.join("bin/craft");
+    let env = [("CRAFT_BIN", bin.as_path())];
+    let ran = ran(&[craft.to_str().unwrap(), "review"], repo.path(), &env, "");
+    assert_eq!(
+        String::from_utf8(ran.stdout).unwrap(),
+        tree.canonicalize().unwrap().display().to_string(),
+        "bin/craft hands the binary the tree as its root"
+    );
+}
+
+#[test]
+fn the_binary_takes_the_review_tree_for_its_root() {
+    let (checkout, into) = (crate::root(), dir());
+    let tree = lay_review(&checkout, into.path()).unwrap();
+    let root = plugin_root_at(&tree).expect("a plugin root");
+    assert!(holds_skills(&root));
+    let agents = "integrations/claude-code/agents";
+    assert_eq!(plugin_path(&root, "agents"), tree.join(agents));
+    assert_eq!(files(&tree.join(agents)), files(&checkout.join(agents)));
+}
+
+#[test]
+fn every_file_a_prompt_or_a_skill_names_is_in_the_review_tree() {
+    let (root, into) = (crate::root(), dir());
+    let tree = lay_review(&root, into.path()).unwrap();
+    let skills = inventory::skills(&root.join("skills")).unwrap();
+    let mut named: BTreeSet<String> = named_skills().unwrap().iter().map(|n| rel(n)).collect();
+    // The templates are the review's, the triage's and the audit's; a profile names files only by path.
+    for (of, whole) in [("content/prompts", true), ("content/profiles", false)] {
+        for file in files(&root.join(of)) {
+            let text = text(&root.join(of).join(file));
+            named.extend(skill_files(&text, &skills).iter().map(|f| rel(f)));
+            if whole {
+                named.extend(named_in_string(&text, &skills).iter().map(|n| rel(n)));
+            }
+        }
+    }
+    // What a carried skill sends the session to in `content/`.
+    let content = regex::Regex::new(r"content/[\w./-]+\.(?:md|json)").unwrap();
+    for file in files(&tree.join("skills")) {
+        let text = text(&tree.join("skills").join(file));
+        named.extend(content.find_iter(&text).map(|m| m.as_str().to_owned()));
+    }
+    for known in [
+        "skills/rust-review/unsafe.md",
+        "skills/review-rules/SKILL.md",
+        "content/prompts/triage-gather-pr.md",
+        "content/profiles/rust.json",
+    ] {
+        assert!(named.contains(known), "{known} is not among {named:?}");
+    }
+    let absent: Vec<_> = named.iter().filter(|f| !tree.join(f).is_file()).collect();
+    assert!(absent.is_empty(), "named and not in the tree: {absent:?}");
+}
+
+#[test]
+fn the_review_tree_holds_nothing_a_session_would_wrongly_list() {
     let into = dir();
-    let tree = lay_developer(&crate::root(), into.path()).unwrap();
-    holds_the_skills_of(&tree, "developer");
+    let tree = lay_review(&crate::root(), into.path()).unwrap();
+    let names = |at: &str| super::super::inputs::names(&tree.join(at)).unwrap();
+    let top = [".codex-plugin", "bin", "content", "integrations", "skills"];
+    assert_eq!(names(""), top);
+    assert_eq!(names("integrations"), ["claude-code", "shared"]);
+    let claude = [".claude-plugin", "agents", "hooks"];
+    assert_eq!(names("integrations/claude-code"), claude);
+    for file in files(&tree) {
+        let skill = file.ends_with("SKILL.md") && !file.starts_with("skills/");
+        assert!(!skill && !file.contains(".test."), "{file}");
+    }
 }
 
 #[test]
@@ -121,13 +289,25 @@ fn refused(root: &Path, plugin: &str, why: &str) {
 
 #[test]
 fn an_input_outside_the_checkout_refuses_the_lay() {
-    for input in [MARKS, MANIFEST, "skills/a/SKILL.md"] {
+    let both = &["review", "developer"][..];
+    let review = &["review"][..];
+    for (input, plugins) in [
+        (MARKS, both),
+        (MANIFEST, both),
+        ("skills/a/SKILL.md", both),
+        ("skills/craft/codex.md", review),
+        ("bin/craft", review),
+        ("integrations/claude-code/hooks/hooks.json", review),
+        ("integrations/shared/craft-cli.sh", review),
+    ] {
         let (r, outside) = (checkout(), dir());
         let (inside, moved) = (r.path().join(input), outside.path().join("moved"));
         fs::copy(&inside, &moved).unwrap();
         fs::remove_file(&inside).unwrap();
         symlink(&moved, &inside).unwrap();
-        refused(r.path(), "developer", "outside the checkout");
+        for plugin in plugins {
+            refused(r.path(), plugin, "outside the checkout");
+        }
     }
 }
 
@@ -135,11 +315,9 @@ fn an_input_outside_the_checkout_refuses_the_lay() {
 fn a_skill_without_a_mark_refuses_the_lay() {
     let r = checkout();
     put(r.path(), "skills/new/SKILL.md", "new");
-    refused(
-        r.path(),
-        "developer",
-        "skill `new` carries no delivery mark",
-    );
+    for plugin in ["review", "developer"] {
+        refused(r.path(), plugin, "skill `new` carries no delivery mark");
+    }
 }
 
 #[test]
@@ -150,32 +328,35 @@ fn only_a_lay_of_a_named_plugin_is_taken() {
     for bad in [
         &[][..],
         &["--lay", to],
-        &["--plugin", "developer"],
+        &["--plugin", "review"],
         &["--lay", to, "--plugin"],
         &["--lay", to, "--plugin", "craft"],
-        &["--lay", to, "--plugin", "review"],
-        &["--lay", "", "--plugin", "developer"],
-        &["--branch", "b", "--message", "m", "--plugin", "developer"],
-        &["--lay", to, "--plugin", "developer", "--branch", "b"],
+        &["--lay", "", "--plugin", "review"],
+        &["--branch", "b", "--message", "m", "--plugin", "review"],
+        &["--lay", to, "--plugin", "review", "--branch", "b"],
     ] {
         let ran = run(r.path(), bad);
         assert_eq!(ran.code, 1, "{bad:?}: {}", ran.out);
-        let usage = format!("{CODEX}: usage: {CODEX} --lay <dir> --plugin developer ");
+        let usage = format!("{CODEX}: usage: {CODEX} --lay <dir> --plugin review|developer");
         assert!(ran.err.starts_with(&usage), "{bad:?}: {}", ran.err);
     }
     assert_eq!(git(r.path(), &["for-each-ref"]), refs, "no ref moved");
     assert_eq!(fs::read_dir(to).unwrap().count(), 0, "nothing laid");
-    let ran = run(r.path(), &["--plugin", "developer", "--lay", to]);
-    assert_eq!(ran.code, 0, "{}", ran.err);
-    let tree = into.path().join(DEVELOPER);
-    assert_eq!(ran.out, format!("{}\n", tree.display()));
-    assert!(tree.join(MANIFEST).is_file());
+    for (args, name) in [
+        (["--lay", to, "--plugin", "review"], REVIEW),
+        (["--plugin", "developer", "--lay", to], DEVELOPER),
+    ] {
+        let ran = run(r.path(), &args);
+        assert_eq!(ran.code, 0, "{}", ran.err);
+        assert_eq!(ran.out, format!("{}\n", into.path().join(name).display()));
+        assert!(into.path().join(name).join(MANIFEST).is_file());
+    }
 }
 
 #[test]
 fn a_failed_lay_leaves_nothing_and_a_linked_destination_is_refused() {
     let r = checkout();
-    let lay = |root: &Path, args: &[&str]| run(root, &[args, &["--plugin", "developer"]].concat());
-    retry(r.path(), DEVELOPER, "README.md", MANIFEST, lay);
-    linked(r.path(), DEVELOPER, lay);
+    let review = |root: &Path, args: &[&str]| run(root, &[args, &["--plugin", "review"]].concat());
+    retry(r.path(), REVIEW, "bin/craft", MANIFEST, review);
+    linked(r.path(), REVIEW, review);
 }

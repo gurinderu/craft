@@ -8,7 +8,7 @@
 //! Pushing is the caller's. `--lay <dir>` only lays the tree out under `<dir>` and prints its root: what the plugin
 //! validator and the tests that run the packages read; `materialize-claude-code --lay <dir> --plugin review|developer`
 //! lays one of the two plugins the delivery splits into, which no release commits yet ([`claude_code`]), and
-//! `cargo xtask materialize-codex --lay <dir> --plugin developer`, which only lays, Codex's developer plugin
+//! `cargo xtask materialize-codex --lay <dir> --plugin review|developer`, which only lays, one of Codex's two
 //! ([`codex`]). The package child stays outside the checkout and must be absent or an empty directory: anything else
 //! there, a package laid before included, is refused untouched.
 
@@ -96,7 +96,7 @@ pub fn run_codex(
     err: &mut dyn Write,
 ) -> io::Result<u8> {
     let done = codex::asked(argv)
-        .and_then(|dir| codex::lay_developer(root, &dir))
+        .and_then(|(lay, dir)| lay(root, &dir))
         .map(|copy| copy.display().to_string());
     said(CODEX, done, out, err)
 }
