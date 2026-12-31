@@ -154,7 +154,8 @@ Two linters catch correctness and dead-code issues:
 | `deadnix` | unused `let` bindings and function arguments | `deadnix --fail .` |
 
 Run both in CI as a gate — they are fast and have zero false positives on well-written
-Nix. The CI integration and review workflow for these tools belongs to `nix-review`.
+Nix. The CI integration and review workflow for these tools belongs to `nix-review`, where
+installed.
 
 ## `pre-commit-hooks.nix` — hooks wired from the flake
 
@@ -239,4 +240,4 @@ Root cause: `nixpkgs.legacyPackages` (the default nixpkgs surface in `flake-part
 - Derivations, overlays, overrides, `callPackage`, and packaging Rust binaries for
   distribution → `nix-packaging`.
 - Running `statix check` / `deadnix` in CI pipelines and using them as review gates →
-  `nix-review`.
+  `nix-review`, where installed; the commands themselves are in the table above.

@@ -102,4 +102,4 @@ adversarial inputs are checked for undefined behavior (`cargo-fuzz` + `arbitrary
 - *Whether* a perf optimization justifies unsafe (`get_unchecked`, arch-specific SIMD intrinsics)
   → `rust-performance` (which prefers safe autovectorization / portable SIMD first); *how* to
   write the unsafe version soundly → here ([raw-and-invariants.md](raw-and-invariants.md)).
-- Reviewing unsafe in a diff (require `// SAFETY:`) → `rust-review`.
+- Reviewing unsafe in a diff (require `// SAFETY:`) → `rust-review`, where installed.

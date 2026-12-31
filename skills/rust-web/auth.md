@@ -36,7 +36,7 @@ generic "invalid credentials" (avoids user enumeration).
 ## JWT — `jsonwebtoken`
 
 Stateless tokens: sign claims at login, verify on each request. Keep the signing key in a
-`secrecy::SecretString` (→ `rust-security`), and always set an **expiry**.
+`secrecy::SecretString`, and always set an **expiry**.
 
 ```rust
 use jsonwebtoken::{encode, decode, Header, Validation, EncodingKey, DecodingKey};
@@ -109,7 +109,7 @@ if order.owner != user.id && !user.is_admin() {
 
 ## Don't
 
-- Log tokens, passwords, or `Authorization` headers (→ `rust-security` / `secrecy`; skip them in
-  `tracing` spans).
+- Log tokens, passwords, or `Authorization` headers (`secrecy` types redact them in `Debug`;
+  skip them in `tracing` spans; → `rust-security`, where installed).
 - Put secrets/keys in code or plain config fields — load into `SecretString`.
 - Roll your own crypto or token format — use the vetted crates above.

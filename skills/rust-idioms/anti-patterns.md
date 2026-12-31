@@ -1,7 +1,7 @@
 # Anti-patterns and code smells
 
-The catalog of "this marks code as un-idiomatic," with the fix. `rust-review` cites these by
-name; each links to the skill that owns the deeper explanation.
+The catalog of "this marks code as un-idiomatic," with the fix. An entry links to the
+skill that owns the deeper explanation, where there is one.
 
 ## `unwrap()` / `expect()` on a reachable path
 
