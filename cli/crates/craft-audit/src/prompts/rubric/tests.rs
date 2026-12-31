@@ -60,9 +60,34 @@ fn related_rules_are_required_recursively_and_missing_files_are_not_ignored() {
 
 #[test]
 fn the_block_every_kind_gets_leaves_the_gate_alone() {
-    let (_d, ctx) = installation();
-    let b = block(&required(&ctx, &[], "Load the rust-testing skill."));
-    assert!(!b.contains("gate") && !b.contains("RUBRIC SCOPE"), "{b}");
+    let (d, plain) = installation();
+    let (gated_dir, _) = installation();
+    let root = gated_dir.path().join("gate");
+    std::fs::create_dir(&root).unwrap();
+    std::fs::rename(gated_dir.path().join("skills"), root.join("skills")).unwrap();
+    let at = |craft_root: Option<String>| PromptContext {
+        craft_root,
+        ..plain.clone()
+    };
+    let gated = at(Some(root.display().to_string()));
+    std::fs::remove_file(d.path().join("skills/rust-testing/SKILL.md")).unwrap();
+    // One with a file it lacks, one under a directory named `gate`, one with no root to name.
+    for ctx in [&plain, &gated, &at(None)] {
+        let r = required(ctx, &[], "Load the rust-testing skill.");
+        // The block's own words: a path it gives may hold anything, `gate` too.
+        let mut words = block(&r);
+        for path in r.rubric_files.iter().chain(&r.rubric_missing) {
+            if std::path::Path::new(path).is_absolute() {
+                words = words.replace(path, "");
+            }
+        }
+        assert!(
+            words.contains("SKILL FILES")
+                && !words.contains("gate")
+                && !words.contains("RUBRIC SCOPE"),
+            "{words}"
+        );
+    }
 }
 
 #[test]
