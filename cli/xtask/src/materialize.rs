@@ -7,18 +7,21 @@
 //! Each runs in a clean checkout of a ref and prints the commit; a tree equal to the branch head's commits nothing.
 //! Pushing is the caller's. `--lay <dir>` only lays the tree out under `<dir>` and prints its root: what the plugin
 //! validator and the tests that run the packages read; `materialize-claude-code --lay <dir> --plugin review|developer`
-//! lays one of the two plugins the delivery splits into, which no release commits yet ([`claude_code`]). The package
-//! child stays outside the checkout and must be absent or an empty directory: anything else there, a package laid
-//! before included, is refused untouched.
+//! lays one of the two plugins the delivery splits into, which no release commits yet ([`claude_code`]), and
+//! `cargo xtask materialize-codex --lay <dir> --plugin developer`, which only lays, Codex's developer plugin
+//! ([`codex`]). The package child stays outside the checkout and must be absent or an empty directory: anything else
+//! there, a package laid before included, is refused untouched.
 
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 
 mod claude_code;
+mod codex;
 mod commit;
 mod inputs;
 mod opencode;
 mod output;
+mod split;
 
 pub use opencode::entries as opencode_entries;
 pub use opencode::{SKIPPED_SKILLS, host_markdown, scripts_named};
@@ -26,6 +29,7 @@ pub use opencode::{SKIPPED_SKILLS, host_markdown, scripts_named};
 pub use opencode::{own_skills as opencode_own_skills, package_files as opencode_package_files};
 
 pub const CLAUDE_CODE: &str = "materialize-claude-code";
+pub const CODEX: &str = "materialize-codex";
 pub const OPENCODE: &str = "materialize-opencode";
 
 /// What the command line asks for.
@@ -82,6 +86,19 @@ pub fn run_claude_code(
         }
     });
     said(CLAUDE_CODE, done, out, err)
+}
+
+/// `cargo xtask materialize-codex`.
+pub fn run_codex(
+    root: &Path,
+    argv: &[String],
+    out: &mut dyn Write,
+    err: &mut dyn Write,
+) -> io::Result<u8> {
+    let done = codex::asked(argv)
+        .and_then(|dir| codex::lay_developer(root, &dir))
+        .map(|copy| copy.display().to_string());
+    said(CODEX, done, out, err)
 }
 
 /// `cargo xtask materialize-opencode`.

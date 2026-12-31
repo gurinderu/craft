@@ -23,6 +23,14 @@ strict copy and the nulls it forces are dropped from the answer. The triage of f
 project take the same route, equally new and unobserved: the `codex-triage` skill runs `bin/craft triage run --backend
 codex`, the `codex-audit` skill `bin/craft audit run --backend codex`.
 
+## The two plugins to come
+
+craft is to ship as two plugins, a review one and `craft-developer` with the skills for writing code. The developer one can be
+laid out from a checkout already, for a look at it: `cargo xtask materialize-codex --lay <dir> --plugin developer`, run
+in `cli/`, writes `<dir>/craft-developer` — the skills marked `developer` or `both` in `skills/deliveries.json` and a
+manifest of its own, no hooks, every file a real one. Nothing publishes it, and the marketplace still
+offers the one plugin `craft` from the repository root.
+
 ## Sandbox on Ubuntu 24.04 (bwrap: loopback: Failed RTM_NEWADDR)
 
 Symptom: `codex sandbox true` fails with `bwrap: loopback: Failed RTM_NEWADDR: Operation not permitted`. A craft
