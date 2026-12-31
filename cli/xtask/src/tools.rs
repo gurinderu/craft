@@ -27,6 +27,15 @@ mod tests {
             assert!(find(name).is_some(), "{name}");
             assert!(crate::checks::find(name).is_none(), "{name} is a check too");
         }
+        // The names the documents and the release workflows run, spelled here: the table is not its own witness.
+        for name in [
+            "materialize-claude-code",
+            "materialize-codex",
+            "materialize-opencode",
+            "match-external-findings",
+        ] {
+            assert!(find(name).is_some(), "{name} is no tool");
+        }
         assert!(find("check-skills").is_none());
         assert!(CHECKS.iter().all(|(c, _)| find(c).is_none()));
     }

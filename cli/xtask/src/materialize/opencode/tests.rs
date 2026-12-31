@@ -124,16 +124,17 @@ fn lay_refuses_linked_and_overlapping_output() {
 
 #[test]
 fn a_plugin_is_refused_and_nothing_laid() {
-    let into = dir();
+    let (r, into) = (repo("1.2.3"), dir());
     let to = into.path().to_str().unwrap();
-    let ran = run(repo("1.2.3").path(), &["--lay", to, "--plugin", "review"]);
-    assert_eq!(ran.code, 1, "{}", ran.out);
-    assert!(
-        ran.err.starts_with(&format!("{OPENCODE}: usage: ")),
-        "{}",
-        ran.err
+    let usage = format!(
+        "{OPENCODE}: usage: {OPENCODE} --branch <name> --message <text>   (or {OPENCODE} --lay <dir>)\n"
     );
-    assert_eq!(fs::read_dir(into.path()).unwrap().count(), 0);
+    for plugin in ["review", "developer"] {
+        let ran = run(r.path(), &["--lay", to, "--plugin", plugin]);
+        assert_eq!(ran.code, 1, "{plugin}: {}", ran.out);
+        assert_eq!(ran.err, usage, "{plugin}");
+        assert_eq!(fs::read_dir(into.path()).unwrap().count(), 0, "{plugin}");
+    }
 }
 
 #[test]
