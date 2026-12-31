@@ -5,7 +5,8 @@ use std::fs;
 use std::path::Path;
 
 use crate::materialize::output_tests::{empty, foreign, occupied};
-use crate::materialize::{claude_code, opencode, run_claude_code, run_opencode};
+use crate::materialize::{opencode, run_claude_code, run_opencode};
+use crate::plugins::{DEVELOPER, REVIEW};
 use crate::scratch::{self, Ran, dir, put};
 
 type Run = fn(&Path, &[&str]) -> Ran;
@@ -26,21 +27,28 @@ fn hosts() -> [(&'static str, tempfile::TempDir, Run); 2] {
     ]
 }
 
-/// The host's own layout, laid elsewhere and moved to `package`.
-fn own_layout(root: &Path, host: &str, package: &Path) {
+/// Every layout, as [`hosts`] gives them: both hosts' and the two plugins' trees.
+fn layouts() -> impl Iterator<Item = (&'static str, tempfile::TempDir, Run)> {
+    let review: Run = |root, args| claude(root, &[args, &["--plugin", "review"]].concat());
+    let developer: Run = |root, args| claude(root, &[args, &["--plugin", "developer"]].concat());
+    hosts().into_iter().chain([
+        (REVIEW, super::plugins::marked(), review),
+        (DEVELOPER, super::plugins::marked(), developer),
+    ])
+}
+
+/// The layout `run` makes, laid elsewhere and moved to `package`.
+fn own_layout(root: &Path, host: &str, run: Run, package: &Path) {
     let elsewhere = dir();
-    let made = if host == "opencode" {
-        opencode::lay(root, elsewhere.path())
-    } else {
-        claude_code::lay(root, elsewhere.path())
-    };
+    let ran = run(root, &["--lay", elsewhere.path().to_str().unwrap()]);
+    assert_eq!(ran.code, 0, "{}", ran.err);
     fs::remove_dir(package).unwrap();
-    fs::rename(made.unwrap(), package).unwrap();
+    fs::rename(elsewhere.path().join(host), package).unwrap();
 }
 
 #[test]
 fn an_unrelated_directory_is_refused() {
-    for (host, root, run) in hosts() {
+    for (host, root, run) in layouts() {
         foreign(root.path(), host, run, |p| {
             put(p, "sentinel", "uncommitted work");
         });
@@ -49,14 +57,16 @@ fn an_unrelated_directory_is_refused() {
 
 #[test]
 fn a_previous_layout_of_the_same_host_is_refused() {
-    for (host, root, run) in hosts() {
-        foreign(root.path(), host, run, |p| own_layout(root.path(), host, p));
+    for (host, root, run) in layouts() {
+        foreign(root.path(), host, run, |p| {
+            own_layout(root.path(), host, run, p);
+        });
     }
 }
 
 #[test]
 fn a_directory_holding_only_a_git_checkout_is_refused() {
-    for (host, root, run) in hosts() {
+    for (host, root, run) in layouts() {
         foreign(root.path(), host, run, |p| {
             put(p, ".git/HEAD", "ref: refs/heads/main\n");
         });
