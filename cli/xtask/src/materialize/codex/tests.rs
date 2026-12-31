@@ -14,7 +14,7 @@ use super::{lay_developer, lay_review};
 use crate::plugins::{DEVELOPER, REVIEW};
 use crate::scratch::{self, Ran, commit_all, dir, git, put};
 use crate::skills::deliveries::{MARKS, named_in_string, skill_files};
-use crate::skills::{CODEX_MANIFEST as MANIFEST, inventory};
+use crate::skills::{CODEX_MANIFEST as MANIFEST, DEVELOPER_README, inventory};
 
 fn run(root: &Path, args: &[&str]) -> Ran {
     scratch::run(run_codex, root, args)
@@ -55,6 +55,8 @@ fn checkout() -> tempfile::TempDir {
             r#"{"name": "craft", "version": "1.2.3", "description": "whole", "author": {"name": "n"}, "license": "MIT", "skills": "./skills/", "hooks": "h", "interface": {}}"#,
         ),
         ("README.md", "readme"),
+        ("LICENSE", "license"),
+        (DEVELOPER_README, "developer readme"),
         ("bin/craft", "#!/bin/sh"),
         ("content/profiles/rust.json", "{}"),
         ("content/prompts/p.md", "p"),
@@ -133,6 +135,8 @@ fn the_review_tree_holds_nothing_beside_what_it_is_laid_from() {
     name_a_module(r.path());
     let laid = [
         MANIFEST,
+        "LICENSE",
+        "README.md",
         "bin/craft",
         "content/profiles/rust.json",
         "content/prompts/p.md",
@@ -146,7 +150,10 @@ fn the_review_tree_holds_nothing_beside_what_it_is_laid_from() {
         "skills/a/run.sh",
         "skills/craft/SKILL.md",
     ];
-    assert_eq!(files(&lay_review(r.path(), into.path()).unwrap()), laid);
+    let tree = lay_review(r.path(), into.path()).unwrap();
+    assert_eq!(files(&tree), laid);
+    assert_eq!(text(&tree.join("README.md")), "readme");
+    assert_eq!(text(&tree.join("LICENSE")), "license");
 }
 
 #[test]
@@ -285,8 +292,8 @@ fn the_review_tree_holds_nothing_a_session_would_wrongly_list() {
     let into = dir();
     let tree = lay_review(&crate::root(), into.path()).unwrap();
     let names = |at: &str| super::super::inputs::names(&tree.join(at)).unwrap();
-    let top = [".codex-plugin", "bin", "content", "integrations", "skills"];
-    assert_eq!(names(""), top);
+    let top = ".codex-plugin LICENSE README.md bin content integrations skills";
+    assert_eq!(names("").join(" "), top);
     assert_eq!(names("integrations"), ["claude-code", "shared"]);
     let claude = [".claude-plugin", "agents", "hooks"];
     assert_eq!(names("integrations/claude-code"), claude);
@@ -297,11 +304,13 @@ fn the_review_tree_holds_nothing_a_session_would_wrongly_list() {
 }
 
 #[test]
-fn the_developer_tree_is_skills_and_a_manifest_of_its_own() {
+fn the_developer_tree_is_skills_a_manifest_a_readme_and_the_license() {
     let (r, into) = (checkout(), dir());
     let tree = lay_developer(r.path(), into.path()).unwrap();
     let laid = [
         MANIFEST,
+        "LICENSE",
+        "README.md",
         "skills/a/SKILL.md",
         "skills/a/run.sh",
         "skills/d/SKILL.md",
@@ -309,6 +318,8 @@ fn the_developer_tree_is_skills_and_a_manifest_of_its_own() {
         "skills/d/run.sh",
     ];
     assert_eq!(files(&tree), laid);
+    assert_eq!(text(&tree.join("README.md")), "developer readme");
+    assert_eq!(text(&tree.join("LICENSE")), "license");
     let linked = tree.join("skills/d/more.md");
     assert!(!linked.is_symlink(), "a link arrives as its file");
     assert_eq!(text(&linked), "readme");
@@ -354,12 +365,16 @@ fn refused(root: &Path, plugin: &str, why: &str) {
 fn an_input_outside_the_checkout_refuses_the_lay() {
     let both = &["review", "developer"][..];
     let review = &["review"][..];
+    let developer = &["developer"][..];
     for (input, plugins) in [
         (MARKS, both),
         (MANIFEST, both),
         ("skills/a/SKILL.md", both),
         ("skills/craft/codex.md", review),
         ("bin/craft", review),
+        ("README.md", review),
+        ("LICENSE", both),
+        (DEVELOPER_README, developer),
         ("integrations/claude-code/hooks/hooks.json", review),
         ("integrations/shared/craft-cli.sh", review),
     ] {

@@ -38,7 +38,7 @@ pub(super) fn copy_of(dirs: &[&str]) -> TempDir {
     root
 }
 
-pub(super) const SHIPPED: [&str; 27] = [
+pub(super) const SHIPPED: [&str; 28] = [
     "skills",
     "README.md",
     "docs",
@@ -50,6 +50,7 @@ pub(super) const SHIPPED: [&str; 27] = [
     "cli/crates",
     "integrations/agy",
     "integrations/codex/README.md",
+    "integrations/developer",
     "integrations/opencode/README.md",
     "integrations/opencode/agents",
     "integrations/opencode/skills",
@@ -146,6 +147,7 @@ pub(super) fn deliveries_for(root: &Path, skills: &[&str]) -> usize {
         "README.md",
         "docs/a.md",
         "integrations/codex/README.md",
+        "integrations/developer/README.md",
         "integrations/opencode/README.md",
         "evals/evals.json",
         "evals/README.md",
@@ -234,6 +236,7 @@ fn directories_that_yield_nothing_fail_as_a_misconfiguration() {
          FAIL  integrations/claude-code/.claude-plugin/plugin.json :: no plugin name — launch names in bodies cannot be checked (this is a misconfiguration, not a pass)\n\
          FAIL  README.md :: cannot be read: No such file or directory (os error 2)\n\
          FAIL  integrations/codex/README.md :: cannot be read: No such file or directory (os error 2)\n\
+         FAIL  integrations/developer/README.md :: cannot be read: No such file or directory (os error 2)\n\
          FAIL  integrations/opencode/README.md :: cannot be read: No such file or directory (os error 2)\n\
          FAIL  evals/evals.json :: cannot be read: No such file or directory (os error 2)\n\
          FAIL  evals/README.md :: cannot be read: No such file or directory (os error 2)\n\
@@ -260,7 +263,7 @@ fn directories_that_yield_nothing_fail_as_a_misconfiguration() {
     );
     assert_eq!(
         r.out,
-        "checked 0 skills, 0 agents, 0 workflows\n\n29 problem(s)\n"
+        "checked 0 skills, 0 agents, 0 workflows\n\n30 problem(s)\n"
     );
     let gone = check(run, &root.path().join("nowhere"), &[]);
     assert_eq!(gone.code, FAILED);

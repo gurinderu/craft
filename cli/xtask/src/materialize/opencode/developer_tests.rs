@@ -8,11 +8,12 @@ use super::module_closure;
 use super::plugin_tests::{json, laid, marked};
 use crate::materialize::output_tests::files_in;
 use crate::scratch::dir;
+use crate::skills::DEVELOPER_README;
 
 const ENTRY: &str = "integrations/opencode/plugin/developer.ts";
 
 #[test]
-fn the_developer_tree_is_skills_its_entry_and_what_that_imports() {
+fn the_developer_tree_is_skills_docs_its_entry_and_what_that_imports() {
     let (root, into) = (crate::root(), dir());
     let tree = laid(&root, into.path(), "developer");
     let mut beside = files_in(&tree);
@@ -21,6 +22,8 @@ fn the_developer_tree_is_skills_its_entry_and_what_that_imports() {
     assert_eq!(
         names,
         [
+            "LICENSE",
+            "README.md",
             ENTRY,
             "integrations/opencode/plugin/frontmatter.ts",
             "integrations/opencode/plugin/lens-permissions.ts",
@@ -28,11 +31,16 @@ fn the_developer_tree_is_skills_its_entry_and_what_that_imports() {
         ]
     );
     for (path, bytes, _) in &beside {
-        let source = std::fs::read(root.join(path)).unwrap();
-        assert!(*bytes == source, "{path} is the checkout's own");
+        let source = match path.as_str() {
+            "README.md" => DEVELOPER_README,
+            own => own,
+        };
+        let source = std::fs::read(root.join(source)).unwrap();
+        assert!(*bytes == source, "{path} is not its source's copy");
     }
     // Walked in the tree itself: an import of what is not there is refused.
-    assert_eq!(module_closure(&tree, &[ENTRY.to_owned()]).unwrap(), names);
+    let modules = module_closure(&tree, &[ENTRY.to_owned()]).unwrap();
+    assert_eq!(modules, names[2..]);
     // The binary knows craft's root by the Claude Code manifest: a tree without one is never taken for it.
     assert_eq!(plugin_root_at(&tree), None);
 }

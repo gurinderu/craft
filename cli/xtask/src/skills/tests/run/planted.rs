@@ -3,7 +3,7 @@
 
 use std::fs;
 
-use super::super::super::run;
+use super::super::super::{DEVELOPER_README, run};
 use super::{SHIPPED, append, copy_of};
 use crate::cli::FAILED;
 use crate::scratch::{dir, put, run as check};
@@ -22,6 +22,7 @@ fn each_defect_planted_in_a_clean_copy_is_named_at_its_place() {
         "\nRun the `review` workflow.\n",
     );
     append(root.path(), "README.md", "superpowers:brainstorming\n");
+    append(root.path(), DEVELOPER_README, "superpowers:x\n");
     let rel = ".claude-plugin/marketplace.json";
     let mut marketplace: serde_json::Value =
         serde_json::from_str(&fs::read_to_string(root.path().join(rel)).unwrap()).unwrap();
@@ -50,6 +51,7 @@ fn each_defect_planted_in_a_clean_copy_is_named_at_its_place() {
             "FAIL  .claude-plugin/marketplace.json :: forbidden dependency superpowers@x (craft is self-contained)".to_owned(),
             "FAIL  README.md :: foreign plugin ref superpowers:brainstorming (craft is self-contained)".to_owned(),
             format!("FAIL  integrations/claude-code/agents/rust-miri :: line {line}: `review` workflow named without the plugin prefix — the harness registers it only as `craft:review`"),
+            format!("FAIL  {DEVELOPER_README} :: foreign plugin ref superpowers:x (craft is self-contained)"),
             "FAIL  skills/debugging/reference/x.md :: dead link → missing.md".to_owned(),
             "FAIL  skills/debugging/reference/x.md :: foreign plugin ref superpowers:executing-plans (craft is self-contained)".to_owned(),
             "FAIL  skills/deliveries.json :: skill `long` carries no delivery mark — list it under review, both or developer".to_owned(),

@@ -45,6 +45,7 @@ pub const SKILLS: &str = "skills";
 pub const AGENTS: &str = "integrations/claude-code/agents";
 pub const WORKFLOWS: &str = "integrations/claude-code/workflows";
 pub const MANIFEST: &str = "integrations/claude-code/.claude-plugin/plugin.json";
+pub use docs::DEVELOPER_README;
 pub use manifests::CODEX as CODEX_MANIFEST;
 
 /// The patterns the scan reads with, compiled once.

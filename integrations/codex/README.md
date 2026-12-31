@@ -28,10 +28,11 @@ codex`, the `codex-audit` skill `bin/craft audit run --backend codex`.
 craft is to ship as two plugins, `craft-review` and `craft-developer` with the skills for writing code. Both can be laid
 out from a checkout already, for a look at them: `cargo xtask materialize-codex --lay <dir> --plugin review` (or
 `developer`), run in `cli/`, writes `<dir>/craft-review` (or `<dir>/craft-developer`), every file a real one. The
-developer tree is the skills marked `developer` or `both` in `skills/deliveries.json` and a manifest of its own, no hooks.
-The review tree is the skills marked `review` or `both`, the manifest as it stands here — still named `craft` — and what
-the review, the triage, the audit and the hooks read at run time, at the paths they have in this repository. Nothing
-publishes them, and the marketplace still offers the one plugin `craft` from the repository root.
+developer tree is the skills marked `developer` or `both` in `skills/deliveries.json`, a manifest and a README of its own
+and the license, no hooks. The review tree is the skills marked `review` or `both`, the manifest as it stands here —
+still named `craft` —, the root `README.md` and `LICENSE`, and what the review, the triage, the audit and the hooks read
+at run time, at the paths they have in this repository. Nothing publishes them, and the marketplace still offers the one
+plugin `craft` from the repository root.
 
 ## Sandbox on Ubuntu 24.04 (bwrap: loopback: Failed RTM_NEWADDR)
 

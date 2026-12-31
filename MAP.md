@@ -779,6 +779,7 @@ craft/
 │   ├── shared/           # tested helpers and hooks; config/ tools, fixtures/semgrep/ examples
 │   ├── opencode/          # the OpenCode adapter layer (agents, commands, plugin, scripts, its own craft entry skill, install.sh)
 │   ├── codex/             # where the Codex delivery lives, and why its manifest stays at the root
+│   ├── developer/         # the README every host's craft-developer tree is laid with
 │   ├── agy/               # local Antigravity CLI package and its three entry skills
 │   └── pi/                # the pi package's craft-review and craft entry skills; its craft_review, craft_triage and craft_audit tools are integrations/pi/pi-extension.mjs over run-tool.mjs (new)
 ├── bin/craft              # the sh wrapper Codex, pi, agy and OpenCode run the craft binary of this version through
@@ -862,19 +863,19 @@ Each skill under `skills/` carries one delivery mark in `skills/deliveries.json`
 naming which of the two plugins craft is to ship from this one directory carries it, the review's or the developer's.
 `cargo xtask materialize-claude-code --lay <dir> --plugin review|developer` (`cli/xtask/src/materialize/claude_code.rs`,
 the marks read by `deliveries::carried`, what the hosts' trees share in `materialize/split.rs`) lays Claude Code's two trees by them: `craft-review`, the whole delivery with its
-manifest as it is, less the skills marked `developer`; `craft-developer`, the skills marked `developer` or `both` and a
-manifest of its own with the delivery's version and author, nothing else. `cargo xtask materialize-codex --lay <dir>
---plugin review|developer` (`materialize/codex.rs`) lays Codex's two: `craft-developer` the same way, those skills and a
+manifest as it is, less the skills marked `developer`; `craft-developer`, the skills marked `developer` or `both`, a
+manifest of its own with the delivery's version and author, its README (`integrations/developer/README.md`, one for every host) and the `LICENSE`, nothing else. `cargo xtask materialize-codex --lay <dir>
+--plugin review|developer` (`materialize/codex.rs`) lays Codex's two: `craft-developer` the same way, those skills, that README, the `LICENSE` and a
 `.codex-plugin/plugin.json` of its own, with the root one's version, author and license, its own skills directory and no hooks;
 `craft-review` the skills marked `review` or `both`, the entry skill holding `skills/craft/codex.md` alone as its
 `SKILL.md`, and at the checkout's own paths what the manifest, the hooks and the binary read there — the root manifest as
-it is, `bin/craft`, `content/profiles` and `content/prompts` (which the skills send a session to), and of
+it is, the root `README.md` and `LICENSE`, `bin/craft`, `content/profiles` and `content/prompts` (which the skills send a session to), and of
 `integrations/claude-code/` the manifest the binary knows craft's root by, `agents/` and `hooks/hooks.json`; of
 `integrations/shared/` the shell scripts and the modules a carried skill names, with what those import. `cargo xtask
 materialize-opencode --lay <dir> --plugin review|developer` (`materialize/opencode.rs`, `opencode/files.rs`) lays OpenCode's
 two packages. `craft-review`: the 2.x package described above less the skills marked `developer` and the modules only those name, its `package.json`
 under the same name, `craft-opencode`, with a description of its own; the binary looks for it at that directory of a
-release's tag. `craft-developer`: the skills marked `developer` or `both`, a `package.json` of its own, `craft-opencode-developer`, and
+release's tag. `craft-developer`: the skills marked `developer` or `both`, a `package.json` of its own, `craft-opencode-developer`, that README, the `LICENSE`, and
 the entry that registers those skills and nothing else, `integrations/opencode/plugin/developer.ts`, with the modules it
 imports; nothing of `integrations/claude-code/`, so the binary never takes it for craft's root. A skill without a mark, a mark without its skill, a
 group written twice, the entry skill `craft` marked anything but `review`, `bin/craft` or an `.mjs` or `.sh` of
@@ -891,8 +892,8 @@ profiles. A reference under `craft-review:` or `craft-developer:` is refused whi
 that held to the plugin the marks give it to (`carriers.rs`). References are read in every skill, the Claude Code agents
 and the engines (`scan.rs`), and in the prompt templates, the binary's strings and help text, the host scripts, OpenCode's
 agents, commands, entry skill and `install.sh`, the texts of `integrations/agy`, and pi's skills and README
-(`deliveries/named.rs`), and, for their references alone, in the root `README.md`, `docs/`, the OpenCode and Codex
-READMEs, `evals/evals.json` and `evals/README.md`, `content/profiles`, `content/schemas` and the run store's README
+(`deliveries/named.rs`), and, for their references alone, in the root `README.md`, `docs/`, the OpenCode, Codex and
+`craft-developer` READMEs, `evals/evals.json` and `evals/README.md`, `content/profiles`, `content/schemas` and the run store's README
 (`docs.rs`). Of the binary that is every string of its non-test code, one in an attribute included, and the
 doc comments clap prints (`deliveries/binary/above.rs`), no other comment. A prefix with no literal name after
 it (`craft:{engine}`) in the same texts is refused under a plugin the manifest does not ship; under one it ships it passes,
