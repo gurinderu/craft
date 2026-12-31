@@ -8,6 +8,7 @@ use crate::scratch::{self, Ran, dir, git, put};
 
 mod entry;
 mod ownership;
+mod plugins;
 mod release;
 
 /// A repository whose delivery reaches shared directories through symlinks, as integrations/claude-code does.
