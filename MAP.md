@@ -721,7 +721,7 @@ checkers left in `integrations/shared/check-*.mjs` wrap JavaScript tools — jsc
 (`check-workflow-types`), tsc (`check-workflows-tsc`) — and stay scripts, reached through `package.json`: each wraps
 JavaScript tools, which is the deliberate final state; gate-steps
 refuses any other (`cli/xtask/src/wrappers.rs`). xtask also carries the project's own release and maintenance tools,
-which no gate step runs (`cli/xtask/src/tools.rs`): the deliveries' materializers (`src/materialize.rs` and `materialize/`; Codex's only lays its developer plugin) and `match-external-findings`
+which no gate step runs (`cli/xtask/src/tools.rs`): the deliveries' materializers (`src/materialize.rs` and `materialize/`; Codex's only lays its two plugins) and `match-external-findings`
 (`src/external.rs` and `external/`), run in `cli/` as
 `cargo xtask match-external-findings --repo <owner/name> --pr <n> [--decisions <file>]`, which compares an external reviewer's PR findings with the run store's ledgers on that branch, read
 through `craft-store`'s reader (candidates without `--decisions`, buckets and the craft-only side with it; it calls `gh`; its
@@ -864,9 +864,13 @@ naming which of the two plugins craft is to ship from this one directory carries
 the marks read by `deliveries::carried`, what the hosts' trees share in `materialize/split.rs`) lays Claude Code's two trees by them: `craft-review`, the whole delivery with its
 manifest as it is, less the skills marked `developer`; `craft-developer`, the skills marked `developer` or `both` and a
 manifest of its own with the delivery's version and author, nothing else. `cargo xtask materialize-codex --lay <dir>
---plugin developer` (`materialize/codex.rs`) lays Codex's `craft-developer` the same way: those skills and a
-`.codex-plugin/plugin.json` of its own, with the version, author, license and skills path of the root one and no hooks.
-Codex's review plugin is not laid yet. A skill without a mark, a mark without its skill, or marks, a manifest or any
+--plugin review|developer` (`materialize/codex.rs`) lays Codex's two: `craft-developer` the same way, those skills and a
+`.codex-plugin/plugin.json` of its own, with the version, author, license and skills path of the root one and no hooks;
+`craft-review` the skills marked `review` or `both`, the entry skill holding `skills/craft/codex.md` alone as its
+`SKILL.md`, and at the checkout's own paths what the manifest, the hooks and the binary read there — the root manifest as
+it is, `bin/craft`, `content/profiles` and `content/prompts` (which the skills send a session to), and of
+`integrations/claude-code/` the manifest the binary knows craft's root by, `agents/` and `hooks/hooks.json`; of
+`integrations/shared/` the shell scripts and the modules a carried skill names, with what those import. A skill without a mark, a mark without its skill, or marks, a manifest or any
 other file that resolves outside the checkout refuses the lay, and so does `--branch`: nothing publishes these trees
 yet, Codex still installs the repository root, and no other delivery is laid out by the marks. `cargo xtask check-skills` (`cli/xtask/src/skills/deliveries.rs` and
 `deliveries/`) holds every skill marked once and every skill the review loads by name marked `review` or `both`: the
