@@ -808,6 +808,7 @@ fn write_marked_agy(dir: &Path, name: &str, body: &str) -> (PathBuf, String) {
     (bin, mark)
 }
 
+/// Settles the stop list: its caller holds its turn (`SETTLING`).
 async fn settle_and_check_orphan(pidfile: &Path, mark: &str, require_pid: bool) {
     tokio::task::spawn_blocking(craft_agent::settle_stops)
         .await
@@ -829,6 +830,7 @@ async fn settle_and_check_orphan(pidfile: &Path, mark: &str, require_pid: bool) 
 #[cfg(not(target_os = "linux"))]
 #[tokio::test]
 async fn agy_models_inherited_stdout_and_slow_timeout_kill_process_group() {
+    let _turn = crate::run::drive_tests::SETTLING.lock().await;
     let tmp = tempfile::tempdir().unwrap();
 
     // Child spawns `(sleep 60) &` inheriting stdout, prints a valid model line, and exits 0.
@@ -995,6 +997,7 @@ mod timeout_readiness {
         query.await.unwrap()
     }
 
+    /// Settles the stop list: its caller holds its turn (`SETTLING`).
     async fn gone(pid: i32, mark: &str) {
         tokio::task::spawn_blocking(craft_agent::settle_stops)
             .await
@@ -1004,6 +1007,8 @@ mod timeout_readiness {
     }
 
     async fn timeout_after_ready(after_child: &str, leader_exits: bool) {
+        // Before the lookup sets a timer: with none, a wait here cannot move the paused clock.
+        let _turn = crate::run::drive_tests::SETTLING.lock().await;
         let fixture = Fixture::new("", after_child);
         let frozen = tokio::time::Instant::now();
         let query = fixture.lookup(None);
@@ -1047,6 +1052,8 @@ mod timeout_readiness {
 
     #[tokio::test(start_paused = true)]
     async fn agy_models_cancel_before_child_ready() {
+        // Before the lookup, as in `timeout_after_ready`.
+        let _turn = crate::run::drive_tests::SETTLING.lock().await;
         let fixture = Fixture::new("read -r release < gate", "wait");
         assert!(
             std::process::Command::new("mkfifo")
@@ -1073,6 +1080,7 @@ mod timeout_readiness {
 
 #[tokio::test]
 async fn agy_models_stop_signal_cancels_lookup_and_kills_process_group() {
+    let _turn = crate::run::drive_tests::SETTLING.lock().await;
     let tmp = tempfile::tempdir().unwrap();
     let stop_pid = tmp.path().join("stop.pid");
     let stop_pid_tmp = tmp.path().join("stop.pid.tmp");

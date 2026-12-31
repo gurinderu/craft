@@ -291,6 +291,7 @@ async fn a_2x_opencode_whose_server_crashes_refuses_without_fallback() {
 #[cfg(unix)]
 #[tokio::test]
 async fn preflight_aborts_and_shuts_down_server_when_stopped_during_debug_agents() {
+    let _turn = crate::run::drive_tests::SETTLING.lock().await;
     let dir = tempfile::tempdir().unwrap();
     let serve_pid_file = dir.path().join("serve.pid");
     let debug_started = dir.path().join("debug.started");

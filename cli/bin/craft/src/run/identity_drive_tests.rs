@@ -114,6 +114,7 @@ async fn an_open_run_asks_its_host_once_and_a_finished_one_asks_nothing() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_stopping_signal_during_the_ask_kills_it_and_ends_the_run_before_any_task() {
+    let _turn = SETTLING.lock().await;
     let mut bench = opencode(&["review-task"]);
     asking(&bench, "sleep 30");
     bench.stop_after = Some((Duration::from_millis(100), 143));
