@@ -10,6 +10,11 @@ name: opencode-plugin
 # branch. By hand (`gh workflow run opencode-plugin.yml -f ref=vX.Y.Z`) it only re-publishes from a release tag once
 # this file is on main. Either way the ref must be a release tag (vX.Y.Z) at the manifest's version, the same guard as
 # claude-code-plugin.yml's: a branch or a commit would ship unreleased content under a release's version.
+#
+# The name in the tag's Claude Code manifest decides what the commit holds (realm @nick/craft, node #1112). `craft`:
+# the package, at the root. `craft-review`: craft's two plugins, a package each, in the directories craft-review and
+# craft-developer and nothing beside them, on the same branch under the same tag. No tag names craft-review yet. Any
+# other name is refused.
 on:
   workflow_call:
     inputs:
@@ -71,6 +76,11 @@ jobs:
           echo "MATERIALIZER=$materializer" >> "$GITHUB_ENV"
           version="$(node -p "require('./.release-please-manifest.json')['.']")"
           [ "$version" = "${REF#v}" ] || fail "tag '$REF' carries manifest version '$version', not '${REF#v}'"
+          name="$(node -p "require('./integrations/claude-code/.claude-plugin/plugin.json').name ?? ''")"
+          case "$name" in
+            craft | craft-review) echo "NAME=$name" >> "$GITHUB_ENV" ;;
+            *) fail "tag '$REF' names the plugin '$name', neither craft nor craft-review: nothing is published" ;;
+          esac
           echo "TAG=opencode-$REF" >> "$GITHUB_ENV"
       - name: fetch the branch head and the package tag
         run: |
@@ -89,26 +99,43 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           message="craft $REF ($(git rev-parse HEAD)): the OpenCode 2.x package"
+          plugins=()
+          [ "$NAME" = craft ] || plugins=(--plugin both)
           # The build goes outside the checkout: the materializer refuses a checkout with an untracked or ignored
           # file, and cli/target would be one.
           if [ "$MATERIALIZER" = xtask ]; then
-            (cd cli && CARGO_TARGET_DIR="$RUNNER_TEMP/target" cargo xtask materialize-opencode --branch "$BRANCH" --message "$message")
+            (cd cli && CARGO_TARGET_DIR="$RUNNER_TEMP/target" cargo xtask materialize-opencode --branch "$BRANCH" --message "$message" "${plugins[@]}")
           else
             node "$MATERIALIZER" --branch "$BRANCH" --message "$message"
           fi
       # What is about to be pushed, read back out of the commit: no symlink, no scripts (2.x refuses a `prepare`), and
-      # every entry the package.json exports is in the tree. A failure here pushes nothing.
+      # every entry the package.json exports is in the tree; of the two plugins, each package under its own name and
+      # nothing beside the two. A failure here pushes nothing.
       - name: validate the committed tree
         run: |
+          fail() { echo "::error::$1"; exit 1; }
           tree="$RUNNER_TEMP/opencode-plugin"
           mkdir -p "$tree"
           git archive "refs/tags/$TAG" | tar -x -C "$tree"
           links="$(find "$tree" -type l)"
           [ -z "$links" ] || { echo "::error::symlinks in the materialized tree:"; echo "$links"; exit 1; }
-          jq -e '(.scripts | not) and (.exports | type == "object")' "$tree/package.json"
-          while IFS= read -r entry; do
-            [ -f "$tree/$entry" ] || { echo "::error::no $entry"; exit 1; }
-          done < <(jq -r '.exports[]' "$tree/package.json")
+          package() {
+            jq -e '(.scripts | not) and (.exports | type == "object")' "$1/package.json"
+            while IFS= read -r entry; do
+              [ -f "$1/$entry" ] || fail "no $entry"
+            done < <(jq -r '.exports[]' "$1/package.json")
+          }
+          if [ "$NAME" = craft ]; then
+            package "$tree"
+          else
+            held="$(git ls-tree --name-only "refs/tags/$TAG" | xargs)"
+            [ "$held" = "craft-developer craft-review" ] || fail "the commit's root holds: $held"
+            for plugin in craft-review=craft-opencode craft-developer=craft-opencode-developer; do
+              package "$tree/${plugin%%=*}"
+              name="$(jq -r .name "$tree/${plugin%%=*}/package.json")"
+              [ "$name" = "${plugin#*=}" ] || fail "${plugin%%=*} holds the package '$name', not ${plugin#*=}"
+            done
+          fi
       # The checkout keeps no credential; the token reaches git for this push alone. --atomic: both refs land or neither,
       # since a tag that landed without its branch makes every retry refuse (realm @nick/craft, node #1116).
       - name: push

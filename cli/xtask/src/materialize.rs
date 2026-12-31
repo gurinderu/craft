@@ -13,7 +13,8 @@
 //! With `--branch`, Claude Code's `--plugin review|developer` commits one of them, its tree at the root, since a
 //! marketplace's `url` source ignores a path (realm @nick/craft, node #960); Codex's and OpenCode's `--plugin both`
 //! commits the two at once as the directories `craft-review` and `craft-developer`, tagged with the version both carry.
-//! No release calls these yet, and before the rename they are refused ([`publishable`]).
+//! Before the rename to `craft-review` these are refused ([`publishable`]). The two release jobs above make Claude Code's
+//! and OpenCode's once the tag's manifest has that name, so no release has yet; no job makes Codex's.
 //!
 //! The package child of `--lay <dir>` stays outside the checkout and must be absent or an empty directory: anything
 //! else there, a package laid before included, is refused untouched.
