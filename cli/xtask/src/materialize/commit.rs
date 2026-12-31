@@ -131,8 +131,14 @@ pub fn commit_branch(
     })
 }
 
-/// Whether `tag` already names `commit` in `root`'s repository; a tag naming another commit is refused.
+/// Whether `tag` already names `commit` in `root`'s repository; a tag naming another commit is refused, and so is a
+/// name git takes for no tag.
 pub fn tag_settable(root: &Path, tag: &str, commit: &str) -> Result<bool, String> {
+    must(
+        &["check-ref-format", &format!("refs/tags/{tag}")],
+        root,
+        &[],
+    )?;
     match commit_of(root, &format!("refs/tags/{tag}^{{commit}}")) {
         Some(now) if now != commit => Err(format!("tag {tag} already names {now}, not {commit}")),
         now => Ok(now.is_some()),

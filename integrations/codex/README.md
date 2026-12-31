@@ -31,8 +31,9 @@ out from a checkout already, for a look at them: `cargo xtask materialize-codex 
 developer tree is the skills marked `developer` or `both` in `skills/deliveries.json`, a manifest and a README of its own
 and the license, no hooks. The review tree is the skills marked `review` or `both`, the manifest as it stands here —
 still named `craft` —, the root `README.md` and `LICENSE`, and what the review, the triage, the audit and the hooks read
-at run time, at the paths they have in this repository. Nothing publishes them, and the marketplace still offers the one
-plugin `craft` from the repository root.
+at run time, at the paths they have in this repository. With `--branch <name> --message <text> --plugin both` in place
+of `--lay`, the same tool commits the two to a branch, once the plugin is renamed `craft-review`. Nothing publishes
+them, and the marketplace still offers the one plugin `craft` from the repository root.
 
 ## Sandbox on Ubuntu 24.04 (bwrap: loopback: Failed RTM_NEWADDR)
 

@@ -43,7 +43,7 @@ fn review(root: &Path, into: &Path) -> PathBuf {
 
 /// A committed checkout with a skill under each mark, the one under both with an executable file; three modules no skill
 /// names ([`name_modules`]).
-pub(super) fn marked() -> tempfile::TempDir {
+pub(in crate::materialize) fn marked() -> tempfile::TempDir {
     let d = repo("1.2.3");
     let root = d.path();
     let marks = r#"{
@@ -265,19 +265,18 @@ fn refused(root: &Path, into: &Path, args: &[&str]) -> String {
 }
 
 #[test]
-fn only_a_lay_of_one_of_the_two_plugins_is_taken() {
+fn only_a_lay_of_one_of_the_two_plugins_or_a_commit_of_both_is_taken() {
     let (r, into) = (marked(), dir());
     let to = into.path().to_str().unwrap();
     let usage = format!(
-        "{OPENCODE}: usage: {OPENCODE} --branch <name> --message <text>   (or {OPENCODE} --lay <dir> [--plugin review|developer])\n"
+        "{OPENCODE}: usage: {OPENCODE} --branch <name> --message <text> [--plugin both]   (or {OPENCODE} --lay <dir> [--plugin review|developer])\n"
     );
-    let unpublished = format!(
-        "{OPENCODE}: --plugin goes with --lay <dir>, not --branch: the two plugins' trees are not published yet\n"
-    );
+    let committed = format!("{OPENCODE}: --plugin takes both with --branch\n");
     let named = format!("{OPENCODE}: --plugin takes review or developer\n");
     for (args, why) in [
         (&["--lay", to, "--plugin", "craft"][..], named.as_str()),
         (&["--lay", to, "--plugin"], &named),
+        (&["--lay", to, "--plugin", "both"], &named),
         (&["--plugin", "review"], &usage),
         (
             &["--lay", to, "--plugin", "review", "--plugin", "review"],
@@ -293,11 +292,11 @@ fn only_a_lay_of_one_of_the_two_plugins_is_taken() {
         ),
         (
             &["--branch", "b", "--message", "m", "--plugin", "review"],
-            &unpublished,
+            &committed,
         ),
         (
             &["--plugin", "developer", "--branch", "b", "--message", "m"],
-            &unpublished,
+            &committed,
         ),
     ] {
         assert_eq!(refused(r.path(), into.path(), args), why, "{args:?}");

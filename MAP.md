@@ -880,9 +880,14 @@ the entry that registers those skills and nothing else, `integrations/opencode/p
 imports; nothing of `integrations/claude-code/`, so the binary never takes it for craft's root. A skill without a mark, a mark without its skill, a
 group written twice, the entry skill `craft` marked anything but `review`, `bin/craft` or an `.mjs` or `.sh` of
 `integrations/shared/` that a skill of a developer tree names and the tree does not hold, or marks, a manifest or any
-other file that resolves outside the checkout refuses the lay, and so does `--branch`: nothing publishes these trees
-yet, Codex still installs the repository root, OpenCode's release still carries the one package, and no other delivery is
-laid out by the marks. `cargo xtask check-skills` (`cli/xtask/src/skills/deliveries.rs` and
+other file that resolves outside the checkout refuses the lay. The same tools commit these trees, with `--branch <name>
+--message <text>` in place of `--lay <dir>`: Claude Code's `--plugin review|developer` one plugin as the whole tree of its
+own branch, Codex's and OpenCode's `--plugin both` the two in one commit, as the directories `craft-review` and
+`craft-developer`, tagged `codex-v<version>` or `opencode-v<version>` and refused when the host's manifest and the Claude
+Code one are at two versions. The name in the Claude Code manifest decides what may be committed: under `craft` only the
+whole deliveries, under `craft-review` only the two plugins, under any other neither; `--lay` does not ask it. Nothing
+publishes these trees yet: no release job makes such a commit, Codex still installs the repository root, OpenCode's
+release still carries the one package, and no other delivery is laid out by the marks. `cargo xtask check-skills` (`cli/xtask/src/skills/deliveries.rs` and
 `deliveries/`) holds every skill marked once, each group written once, `craft` marked `review`, and every skill the review loads by name marked `review` or `both`: the
 review's prompts and profiles, any prompt template, a string of the binary's non-test code, a shipped host script, a
 shipped agent body and every Markdown file of a `review` or `both` skill. A prompt names a whole skill ("the rust-review

@@ -1,8 +1,8 @@
 //! What the trees of the two plugins craft splits into share on every host that lays them by the marks of
 //! `skills/deliveries.json` (realm @nick/craft, node #924): the skills, the entry skill's one body, the `--plugin`
-//! option of a host that also has a whole delivery to lay, the developer plugin's README and license, that plugin whole
-//! where it is these, skills and a manifest alone — OpenCode's has an entry too and is laid in `opencode` —, and the
-//! refusal of a developer tree whose skill names a script it lacks.
+//! option, the two trees laid for one commit at one version, the developer plugin's README and license, that plugin
+//! whole where it is these, skills and a manifest alone — OpenCode's has an entry too and is laid in `opencode` —, and
+//! the refusal of a developer tree whose skill names a script it lacks.
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -13,7 +13,7 @@ use super::inputs::{checkout_of, contained, copy_dereferenced, names};
 use super::opencode::{all_scripts_named, files_under};
 use crate::js;
 use crate::plugins::DEVELOPER;
-use crate::skills::{DEVELOPER_README, SKILLS, deliveries};
+use crate::skills::{DEVELOPER_README, MANIFEST, SKILLS, deliveries};
 
 /// craft's entry skill (realm @nick/craft, node #854): the checkout's `SKILL.md` there is a switch between hosts, and
 /// a tree carries only its own host's body, laid as its `SKILL.md`.
@@ -37,29 +37,69 @@ pub struct Manifest {
     pub names_skills: bool,
 }
 
-/// Lays a checkout's delivery, or one plugin of it, under a directory; its root.
+/// Lays a checkout's delivery, or what is asked of its two plugins, under a directory; the tree's root.
 pub type Lay = fn(&Path, &Path) -> Result<PathBuf, String>;
 
-/// The layout `argv` asks for — `whole`, or the plugin's its `--plugin` names — and `argv` without that option.
+/// The layout `argv`'s `--plugin` names, by its word among `laid` or, with `--branch`, among `committed` — none when
+/// the option is not there —, and `argv` without that option.
 pub fn asked(
     argv: &[String],
-    whole: Lay,
-    review: Lay,
-    developer: Lay,
-) -> Result<(Lay, Vec<String>), String> {
+    laid: &[(&str, Lay)],
+    committed: &[(&str, Lay)],
+) -> Result<(Option<Lay>, Vec<String>), String> {
     let mut rest = argv.to_vec();
     let Some(at) = argv.iter().step_by(2).position(|k| k == "--plugin") else {
-        return Ok((whole, rest));
+        return Ok((None, rest));
     };
     let option: Vec<String> = rest.drain(at * 2..argv.len().min(at * 2 + 2)).collect();
-    if rest.iter().any(|a| a == "--branch") {
-        return Err("--plugin goes with --lay <dir>, not --branch: the two plugins' trees are not published yet".to_owned());
+    let (named, with) = if rest.iter().step_by(2).any(|k| k == "--branch") {
+        (committed, " with --branch")
+    } else {
+        (laid, "")
+    };
+    let word = option.get(1).map(String::as_str);
+    if let Some((_, lay)) = named.iter().find(|(own, _)| Some(*own) == word) {
+        return Ok((Some(*lay), rest));
     }
-    match option.get(1).map(String::as_str) {
-        Some("review") => Ok((review, rest)),
-        Some("developer") => Ok((developer, rest)),
-        _ => Err("--plugin takes review or developer".to_owned()),
+    let words: Vec<&str> = named.iter().map(|(own, _)| *own).collect();
+    Err(format!("--plugin takes {}{with}", words.join(" or ")))
+}
+
+/// The two plugins' trees side by side under a directory of their own in `into`, since a commit keeps its index in
+/// `into`; that directory.
+pub fn lay_both(root: &Path, into: &Path, plugins: [Lay; 2]) -> Result<PathBuf, String> {
+    let both = into.join("plugins");
+    for lay in plugins {
+        lay(root, &both)?;
     }
+    Ok(both)
+}
+
+/// `version`, which the two plugins' manifests and their commit's tag take from `from`, refused unless the Claude Code
+/// manifest, which every host's review tree carries, is at it too.
+pub fn one_version(root: &Path, from: &str, version: String) -> Result<String, String> {
+    let other = version_in(root, MANIFEST)?;
+    if other == version {
+        return Ok(version);
+    }
+    Err(format!(
+        "{from} is at version {version} and {MANIFEST} at {other}: the two plugins are tagged at one version"
+    ))
+}
+
+/// The version the checkout's manifest `from` gives.
+pub fn version_in(root: &Path, from: &str) -> Result<String, String> {
+    match json(root, from)?.get("version") {
+        Some(Value::String(version)) if !version.is_empty() => Ok(version.clone()),
+        _ => Err(format!("{from}: no `version`")),
+    }
+}
+
+/// The checkout's JSON file `from`.
+fn json(root: &Path, from: &str) -> Result<Value, String> {
+    let at = contained(&checkout_of(root)?, &root.join(from))?;
+    let text = js::read(&at).map_err(|e| format!("{from}: {e}"))?;
+    serde_json::from_str(&text).map_err(|e| format!("{from}: {e}"))
 }
 
 /// The skills `plugin` carries, by marks that are the checkout's own.
@@ -139,9 +179,7 @@ pub fn holds_named_scripts(copy: &Path) -> Result<(), String> {
 /// The developer plugin's manifest: its own name, description and skills directory, and the shared fields of the host's.
 fn developer_manifest(root: &Path, manifest: &Manifest) -> Result<String, String> {
     let from = manifest.source;
-    let at = contained(&checkout_of(root)?, &root.join(from))?;
-    let text = js::read(&at).map_err(|e| format!("{from}: {e}"))?;
-    let source: Value = serde_json::from_str(&text).map_err(|e| format!("{from}: {e}"))?;
+    let source = json(root, from)?;
     let mut own = Map::new();
     own.insert("name".to_owned(), DEVELOPER.into());
     own.insert("description".to_owned(), DEVELOPER_DESCRIPTION.into());

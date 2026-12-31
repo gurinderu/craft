@@ -3,12 +3,12 @@ use std::os::unix::fs::{PermissionsExt, symlink};
 use std::path::Path;
 
 use super::claude_code::lay as lay_claude_code;
-use super::{Ask, CLAUDE_CODE, OPENCODE, ask, run_claude_code};
+use super::{Ask, CLAUDE_CODE, CODEX, OPENCODE, ask, run_claude_code};
 use crate::scratch::{self, Ran, dir, git, put};
 
 mod entry;
 mod ownership;
-mod plugins;
+pub(super) mod plugins;
 mod release;
 
 /// A repository whose delivery reaches shared directories through symlinks, as integrations/claude-code does.
@@ -29,7 +29,7 @@ fn repo() -> tempfile::TempDir {
     put(
         root,
         "integrations/claude-code/.claude-plugin/plugin.json",
-        "{\"version\":\"1.0.0\"}",
+        "{\"name\":\"craft\",\"version\":\"1.0.0\"}",
     );
     put(
         root,
@@ -268,12 +268,17 @@ fn the_arguments_are_both_required_or_lay_alone() {
 }
 
 #[test]
-fn each_commands_usage_offers_the_two_plugins() {
-    for name in [CLAUDE_CODE, OPENCODE] {
+fn each_commands_usage_says_what_plugin_takes_in_each_form() {
+    let (each, both) = ("--plugin review|developer", "--plugin both");
+    for (name, commit, lay) in [
+        (CLAUDE_CODE, format!("[{each}]"), format!("[{each}]")),
+        (CODEX, both.to_owned(), each.to_owned()),
+        (OPENCODE, format!("[{both}]"), format!("[{each}]")),
+    ] {
         assert_eq!(
             ask(&[], name),
             Err(format!(
-                "usage: {name} --branch <name> --message <text>   (or {name} --lay <dir> [--plugin review|developer])"
+                "usage: {name} --branch <name> --message <text> {commit}   (or {name} --lay <dir> {lay})"
             ))
         );
     }
