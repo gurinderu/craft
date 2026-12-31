@@ -1,22 +1,27 @@
 //! OpenCode's own copy of craft's package of this release, found where OpenCode 2.x caches a git
 //! plugin (observed on 2.4.3: `<cache>/opencode/npm/git-craft-<hash>/<generation>/node_modules/
-//! craft-opencode`, the generation's `package.json` naming the source it was fetched from): the
-//! root a shell-launched OpenCode run takes, where craft's own agents may read the skills (realm
-//! @nick/craft, node #953). Never from an agent's rules, which the reviewed repository's own
-//! `.opencode/` config can write: only a copy fetched from craft's own repository at this release's
-//! tag, one of the two newest generations OpenCode has not rejected, reached from the cache through
-//! no symbolic link, that this user alone may write ([`trust`]), is taken.
+//! craft-opencode`, the generation's `package.json` naming the source it was fetched from; a package
+//! at a path inside the tag is laid the same way, observed on 2.7.0): the root a shell-launched
+//! OpenCode run takes, where craft's own agents may read the skills (realm @nick/craft, node #953).
+//! Never from an agent's rules, which the reviewed repository's own `.opencode/` config can write:
+//! only a copy fetched from craft's own repository at this release's tag, whole or at the review
+//! package's path in it, one of the two newest generations OpenCode has not rejected, reached from
+//! the cache through no symbolic link, that this user alone may write ([`trust`]), is taken.
 
 use std::path::{Path, PathBuf};
 
 #[path = "package_trust.rs"]
 mod trust;
 
-/// The source a generation of craft's package of `version` names in its `package.json`, as
+/// The source a generation of craft's whole package of `version` names in its `package.json`, as
 /// `opencode plugin add git+https://github.com/gurinderu/craft#opencode-v<version>` writes it.
 fn source(version: &str) -> String {
     format!("github:gurinderu/craft#opencode-v{version}")
 }
+
+/// The one directory of a release's tag the review package may sit in, beside the developer one,
+/// under the same package name as the whole (realm @nick/craft, nodes #924, #1112).
+const REVIEW_PATH: &str = "craft-review";
 
 /// The plugin root of the newest copy of craft's package of `version` in OpenCode's cache
 /// (`$XDG_CACHE_HOME/opencode`, else `$HOME/.cache/opencode`) that this user may trust; each copy
@@ -46,9 +51,9 @@ pub(crate) fn cached(
 }
 
 /// The plugin root of the copy in `generation` under the cache `base` when it is craft's package of
-/// `version`, fetched from craft's repository, reached from `base` through no link and trusted;
-/// else why not. A copy of
-/// another version is passed over unsaid: OpenCode keeps older ones.
+/// `version`, fetched from craft's repository, whole or at [`REVIEW_PATH`], reached from `base`
+/// through no link and trusted; else why not. A copy of another version is passed over unsaid:
+/// OpenCode keeps older ones.
 fn taken(base: &Path, generation: &Path, version: &str) -> Result<PathBuf, Option<String>> {
     let named = trust::manifest(&generation.join("package.json")).and_then(|p| {
         p.get("dependencies")?
@@ -63,8 +68,10 @@ fn taken(base: &Path, generation: &Path, version: &str) -> Result<PathBuf, Optio
     if found.as_deref() != Some(version) {
         return Err(None);
     }
-    if named != Some(source(version)) {
-        return Err(Some(format!("its source is not {}", source(version))));
+    let whole = source(version);
+    let review = format!("{whole}::path:{REVIEW_PATH}");
+    if named.is_none_or(|n| n != whole && n != review) {
+        return Err(Some(format!("its source is not {whole} or {review}")));
     }
     // Its real place is the one its way names, the cache itself resolved: no link below the cache
     // lets it escape the checks of the directories above it, even one swapped in meanwhile.
