@@ -5,8 +5,8 @@
 //! one commit on a branch of its own (`claude-code-plugin`), which the marketplace entry's `url` source names.
 //!
 //! `--lay <dir> --plugin review|developer` lays one of the two plugins the delivery splits into, by the marks of
-//! `skills/deliveries.json` (realm @nick/craft, node #924). No release commits these trees yet, and `--plugin` with
-//! `--branch` is refused.
+//! `skills/deliveries.json` (realm @nick/craft, node #924); `--branch <name> --message <text>` in place of `--lay`
+//! commits it, each plugin on a branch of its own. No release commits these trees yet.
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -26,9 +26,10 @@ const PLUGIN: Manifest = Manifest {
     names_skills: false,
 };
 
-/// The layout `argv` asks for — the whole delivery, or the plugin `--plugin` names — and `argv` without that option.
-pub fn asked(argv: &[String]) -> Result<(Lay, Vec<String>), String> {
-    split::asked(argv, lay, lay_review, lay_developer)
+/// The plugin's layout `argv`'s `--plugin` names, if any, and `argv` without that option.
+pub fn asked(argv: &[String]) -> Result<(Option<Lay>, Vec<String>), String> {
+    let plugins: [(&str, Lay); 2] = [("review", lay_review), ("developer", lay_developer)];
+    split::asked(argv, &plugins, &plugins)
 }
 
 /// A copy of `root`'s Claude Code delivery under `into` with every symlink dereferenced, as an install from a clone

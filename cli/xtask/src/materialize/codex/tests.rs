@@ -37,7 +37,7 @@ fn files(tree: &Path) -> Vec<String> {
 /// A committed checkout with one skill under each mark, the one under both with an executable file, the developer one
 /// with an executable file and reaching a file through a link; one file at each place the review tree is laid from, and
 /// beside them a schema, a module no skill names and a test, which it leaves out.
-fn checkout() -> tempfile::TempDir {
+pub(in crate::materialize) fn checkout() -> tempfile::TempDir {
     let d = dir();
     for (rel, text) in [
         (
@@ -407,26 +407,33 @@ fn a_script_a_developer_skill_names_and_the_tree_lacks_refuses_the_lay() {
 }
 
 #[test]
-fn only_a_lay_of_a_named_plugin_is_taken() {
+fn only_a_lay_of_a_named_plugin_or_a_commit_of_both_is_taken() {
     let (r, into) = (checkout(), dir());
     let to = into.path().to_str().unwrap();
     let refs = git(r.path(), &["for-each-ref"]);
     let usage = format!(
-        "{CODEX}: usage: {CODEX} --lay <dir> --plugin review|developer   (nothing is committed: the two plugins' trees are not published yet)\n"
+        "{CODEX}: usage: {CODEX} --branch <name> --message <text> --plugin both   (or {CODEX} --lay <dir> --plugin review|developer)\n"
     );
-    for bad in [
-        &[][..],
-        &["--lay", to],
-        &["--plugin", "review"],
-        &["--lay", to, "--plugin"],
-        &["--lay", to, "--plugin", "craft"],
-        &["--lay", "", "--plugin", "review"],
-        &["--branch", "b", "--message", "m", "--plugin", "review"],
-        &["--lay", to, "--plugin", "review", "--branch", "b"],
+    let named = format!("{CODEX}: --plugin takes review or developer\n");
+    let committed = format!("{CODEX}: --plugin takes both with --branch\n");
+    for (bad, why) in [
+        (&[][..], &usage),
+        (&["--lay", to], &usage),
+        (&["--branch", "b", "--message", "m"], &usage),
+        (&["--plugin", "review"], &usage),
+        (&["--lay", to, "--plugin"], &named),
+        (&["--lay", to, "--plugin", "craft"], &named),
+        (&["--lay", to, "--plugin", "both"], &named),
+        (&["--lay", "", "--plugin", "review"], &usage),
+        (
+            &["--branch", "b", "--message", "m", "--plugin", "review"],
+            &committed,
+        ),
+        (&["--lay", to, "--plugin", "both", "--branch", "b"], &usage),
     ] {
         let ran = run(r.path(), bad);
         assert_eq!(ran.code, 1, "{bad:?}: {}", ran.out);
-        assert_eq!(ran.err, usage, "{bad:?}");
+        assert_eq!(&ran.err, why, "{bad:?}");
     }
     assert_eq!(fs::read_dir(to).unwrap().count(), 0, "nothing laid");
     for (args, name) in [
