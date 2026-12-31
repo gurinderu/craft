@@ -12,8 +12,9 @@ use super::scan::{Scan, md_files};
 
 /// Prose docs the decoupling touched; not integrations/shared/, whose tests carry the foreign prefix on purpose, nor
 /// docs/, a historical design archive.
-const DOCS: [&str; 5] = [
+const DOCS: [&str; 6] = [
     "README.md",
+    DEVELOPER_README,
     "MAP.md",
     "CLAUDE.md",
     "integrations/opencode/README.md",
@@ -27,11 +28,14 @@ const MANIFESTS: [&str; 2] = [
 
 pub const README: &str = "README.md";
 pub const CODEX_README: &str = "integrations/codex/README.md";
+/// The README of the developer plugin, on every host the same (realm @nick/craft, node #924).
+pub const DEVELOPER_README: &str = "integrations/developer/README.md";
 pub const EVALS: &str = "evals/evals.json";
 /// The files read for their references alone, each a source of its own.
-const TEXTS: [&str; 6] = [
+const TEXTS: [&str; 7] = [
     README,
     CODEX_README,
+    DEVELOPER_README,
     "integrations/opencode/README.md",
     EVALS,
     "evals/README.md",

@@ -17,6 +17,7 @@ use crate::materialize::output_tests::{files_in, linked, moved_out, retry, snaps
 use crate::materialize::{OPENCODE, run_opencode};
 use crate::plugins::{DEVELOPER, REVIEW};
 use crate::scratch::{self, Ran, commit_all, dir, git, put};
+use crate::skills::DEVELOPER_README;
 use crate::skills::deliveries::MARKS;
 
 fn run(root: &Path, args: &[&str]) -> Ran {
@@ -58,6 +59,8 @@ pub(super) fn marked() -> tempfile::TempDir {
         ("integrations/shared/lib.mjs", ""),
         ("integrations/shared/dev.mjs", ""),
         ("integrations/opencode/plugin/developer.ts", ""),
+        (DEVELOPER_README, "developer readme"),
+        ("LICENSE", "license"),
     ] {
         put(root, rel, text);
     }
@@ -307,14 +310,14 @@ fn an_input_outside_the_checkout_or_an_unmarked_skill_refuses_the_lay() {
     let to = into.path().to_str().unwrap();
     let both = &["review", "developer"][..];
     let review = &["review"][..];
+    let developer = &["developer"][..];
     for (input, plugins) in [
         (MARKS, both),
         (".release-please-manifest.json", both),
         ("skills/b/SKILL.md", both),
-        (
-            "integrations/opencode/plugin/developer.ts",
-            &["developer"][..],
-        ),
+        ("integrations/opencode/plugin/developer.ts", developer),
+        (DEVELOPER_README, developer),
+        ("LICENSE", developer),
         ("integrations/opencode/skills/craft/SKILL.md", review),
         ("bin/craft", review),
     ] {

@@ -18,7 +18,7 @@ const HOST: &str = " (shipped host code)";
 
 /// One text of each class a name is read from: its file, what its line in the report adds to that, and a name of the
 /// old prefix, the file's own where it holds one.
-const PLACES: [(&str, &str, &str); 35] = [
+const PLACES: [(&str, &str, &str); 36] = [
     ("skills/craft/claude-code.md", "", "craft:review-init"),
     ("integrations/claude-code/src/review.js", "", "craft:audit"),
     (
@@ -81,6 +81,7 @@ const PLACES: [(&str, &str, &str); 35] = [
     ("docs/cli.md", "", "craft:review-init"),
     ("docs/observability.md", "", "craft:retro"),
     ("integrations/codex/README.md", "", "craft:craft"),
+    ("integrations/developer/README.md", "", "craft:review"),
     ("integrations/opencode/README.md", "", "craft:review"),
     ("evals/evals.json", "", "craft:audit"),
     ("evals/README.md", "", "craft:review"),
