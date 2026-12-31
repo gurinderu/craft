@@ -1,5 +1,5 @@
 //! Run the publication steps over the three release layouts and by the plugin's name in the tag (realm @nick/craft, node
-//! #1112). Only the tools at the shell boundary are replaced.
+//! #1112). Only the tools at the shell boundary are replaced; the steps that read real refs are in `refs`.
 use std::fs;
 use std::os::unix::fs::symlink;
 use std::path::Path;
@@ -8,10 +8,18 @@ use std::process::Command;
 use crate::exe::write_executable;
 use crate::scratch::{dir, put};
 
+mod refs;
+
 const GUARD: &str = "require a release tag";
 const MANIFEST: &str = "integrations/claude-code/.claude-plugin/plugin.json";
 
-/// Read the named step's `run: |` block or its one line, never the fetch or validation steps.
+/// The release job of `plugin`.
+fn workflow(plugin: &str) -> String {
+    let file = format!(".github/workflows/{plugin}-plugin.yml");
+    fs::read_to_string(crate::root().join(file)).unwrap()
+}
+
+/// Read the named step's `run: |` block or its one line.
 fn body(workflow: &str, name: &str) -> String {
     let header = format!("name: {name}");
     let step = workflow
@@ -60,7 +68,7 @@ esac
         &format!(
             r#"#!/bin/sh
 case "$1 $2" in
-    "-p "*.name*) echo '{name}'; exit 0 ;;
+    "-p "*{MANIFEST}*.name*) echo '{name}'; exit 0 ;;
     "-p "*) echo 1.2.3; exit 0 ;;
 esac
 {record}
@@ -74,8 +82,7 @@ esac
 /// runner's directory written `@`; or, when a step failed, false, its name and what it said.
 fn publish(plugin: &str, commit: &str, file: &str, name: &str) -> (bool, String) {
     let branch = format!("{plugin}-plugin");
-    let workflow =
-        fs::read_to_string(crate::root().join(format!(".github/workflows/{branch}.yml"))).unwrap();
+    let workflow = workflow(plugin);
     let temp = dir();
     let runner = temp.path().canonicalize().unwrap();
     let root = runner.join("release checkout");
@@ -106,10 +113,11 @@ fn publish(plugin: &str, commit: &str, file: &str, name: &str) -> (bool, String)
             .output()
             .unwrap();
         if !ran.status.success() {
-            assert!(!runner.join("log").exists(), "{branch}: {step}");
             let (out, err) = (ran.stdout, ran.stderr);
             let said = [out, err].map(|s| String::from_utf8_lossy(&s).into_owned());
-            return (false, format!("{step}: {}", said.concat().trim()));
+            let said = format!("{step}: {}", said.concat().trim());
+            assert!(!runner.join("log").exists(), "{branch}: {said}");
+            return (false, said);
         }
     }
     let log = fs::read_to_string(runner.join("log")).unwrap();
