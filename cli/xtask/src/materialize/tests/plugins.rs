@@ -3,7 +3,7 @@
 
 use std::collections::BTreeSet;
 use std::fs;
-use std::os::unix::fs::symlink;
+use std::os::unix::fs::{PermissionsExt, symlink};
 use std::path::{Path, PathBuf};
 
 use craft_review::prompts::skills::{named_skills, rel};
@@ -21,12 +21,19 @@ use crate::skills::inventory;
 const FIXTURE_MARKS: &str = r#"{"review": ["craft"], "both": ["a"], "developer": ["d"]}"#;
 const SOURCE: &str = "integrations/claude-code/.claude-plugin/plugin.json";
 
-/// A committed checkout with one skill under each mark, the developer one reaching a file through a link.
-fn marked() -> tempfile::TempDir {
+/// A committed checkout with one skill under each mark, the developer one with an executable file and one reached
+/// through a link.
+pub(super) fn marked() -> tempfile::TempDir {
     let d = repo();
     let root = d.path();
     put(root, "skills/d/SKILL.md", "developer body");
     symlink("../../README.md", root.join("skills/d/more.md")).unwrap();
+    put(root, "skills/d/run.sh", "#!/bin/sh\n");
+    fs::set_permissions(
+        root.join("skills/d/run.sh"),
+        fs::Permissions::from_mode(0o755),
+    )
+    .unwrap();
     put(root, MARKS, FIXTURE_MARKS);
     put(
         root,
@@ -142,7 +149,8 @@ fn the_developer_tree_is_skills_and_a_manifest_of_its_own() {
             ".claude-plugin/plugin.json",
             "skills/a/SKILL.md",
             "skills/d/SKILL.md",
-            "skills/d/more.md"
+            "skills/d/more.md",
+            "skills/d/run.sh"
         ]
     );
     let manifest = json(&copy.join(".claude-plugin/plugin.json"));
@@ -170,6 +178,39 @@ fn the_developer_tree_is_skills_and_a_manifest_of_its_own() {
             !description.contains(&skill),
             "the description names {skill}"
         );
+    }
+}
+
+/// Every file under `dir`, links followed: its relative path, its bytes and its executable bits.
+fn files_in(dir: &Path) -> Vec<(String, Vec<u8>, u32)> {
+    snapshot(dir)
+        .into_iter()
+        .map(|(path, _)| (dir.join(&path), path))
+        .filter(|(at, _)| at.is_file())
+        .map(|(at, path)| {
+            let mode = fs::metadata(&at).unwrap().permissions().mode();
+            (path, fs::read(at).unwrap(), mode & 0o111)
+        })
+        .collect()
+}
+
+#[test]
+fn the_developer_trees_skills_are_the_checkouts_with_their_executable_bits() {
+    let r = marked();
+    // The fixture beside this checkout: none of this checkout's skill files is executable.
+    for root in [crate::root(), r.path().to_owned()] {
+        let into = dir();
+        let copy = lay_developer(&root, into.path()).unwrap();
+        for skill in listed(&root, ["developer", "both"]) {
+            let rel = Path::new("skills").join(&skill);
+            let source = files_in(&root.join(&rel));
+            assert!(!source.is_empty(), "{skill}: no file read");
+            assert!(
+                files_in(&copy.join(&rel)) == source,
+                "{skill}: laid otherwise than {} holds it",
+                root.display()
+            );
+        }
     }
 }
 
@@ -274,6 +315,32 @@ fn the_command_lays_each_plugin_under_its_own_name() {
         assert_eq!(
             ran.err,
             format!("{CLAUDE_CODE}: --plugin takes review or developer\n")
+        );
+    }
+}
+
+#[test]
+fn a_repeated_plugin_or_one_without_lay_is_refused_and_lays_nothing() {
+    let r = marked();
+    let into = dir();
+    let to = into.path().to_str().unwrap();
+    for bad in [
+        &["--lay", to, "--plugin", "review", "--plugin", "developer"][..],
+        &["--plugin", "review", "--plugin", "review", "--lay", to],
+        &["--plugin", "review"],
+    ] {
+        let ran = run(r.path(), bad);
+        // A lay prints its root, wherever it is: without `--lay` there is no directory to look in.
+        assert_eq!((ran.code, ran.out.as_str()), (1, ""), "{bad:?}");
+        assert!(
+            ran.err.starts_with(&format!("{CLAUDE_CODE}: usage: ")),
+            "{bad:?}: {}",
+            ran.err
+        );
+        assert_eq!(
+            fs::read_dir(into.path()).unwrap().count(),
+            0,
+            "{bad:?}: nothing laid"
         );
     }
 }
