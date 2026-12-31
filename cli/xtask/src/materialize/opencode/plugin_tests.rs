@@ -60,6 +60,7 @@ pub(super) fn marked() -> tempfile::TempDir {
         ("integrations/shared/dev.mjs", ""),
         ("integrations/opencode/plugin/developer.ts", ""),
         (DEVELOPER_README, "developer readme"),
+        ("README.md", "readme"),
         ("LICENSE", "license"),
     ] {
         put(root, rel, text);
@@ -136,10 +137,12 @@ fn holds_the_skills_of(root: &Path, group: &str) {
 }
 
 #[test]
-fn the_review_tree_is_the_package_less_what_only_developer_skills_bring() {
+fn the_review_tree_is_the_package_less_what_only_developer_skills_bring_plus_the_docs() {
     let (r, into) = (marked(), dir());
     name_modules(r.path());
     let laid = [
+        "LICENSE",
+        "README.md",
         "bin/craft",
         "content/profiles/rust.json",
         "integrations/claude-code/.claude-plugin/plugin.json",
@@ -174,7 +177,9 @@ fn the_review_tree_is_the_package_less_what_only_developer_skills_bring() {
     };
     let whole = but_package_json(&into.path().join("opencode"));
     let tree = but_package_json(&review(&root, into.path()));
-    assert!(tree.is_subset(&whole), "a file today's package lacks");
+    let new: Vec<_> = tree.difference(&whole).cloned().collect();
+    let docs = ["LICENSE", "README.md"].map(|f| (f.to_owned(), fs::read(root.join(f)).unwrap(), 0));
+    assert!(new == docs, "not the root's license and README alone");
     let developer = listed(&root, "developer");
     for (path, ..) in whole.difference(&tree) {
         let skill = path
@@ -317,7 +322,8 @@ fn an_input_outside_the_checkout_or_an_unmarked_skill_refuses_the_lay() {
         ("skills/b/SKILL.md", both),
         ("integrations/opencode/plugin/developer.ts", developer),
         (DEVELOPER_README, developer),
-        ("LICENSE", developer),
+        ("LICENSE", both),
+        ("README.md", review),
         ("integrations/opencode/skills/craft/SKILL.md", review),
         ("bin/craft", review),
     ] {
@@ -365,7 +371,9 @@ fn a_script_a_developer_skill_names_and_the_tree_lacks_refuses_the_lay() {
 fn a_failed_lay_leaves_nothing_and_a_linked_destination_is_refused() {
     let r = marked();
     let review = |root: &Path, args: &[&str]| run(root, &[args, &["--plugin", "review"]].concat());
-    retry(r.path(), REVIEW, "bin/craft", "package.json", review);
+    for needed in ["bin/craft", "README.md", "LICENSE"] {
+        retry(r.path(), REVIEW, needed, "package.json", review);
+    }
     linked(r.path(), REVIEW, review);
     let developer =
         |root: &Path, args: &[&str]| run(root, &[args, &["--plugin", "developer"]].concat());

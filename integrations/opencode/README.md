@@ -93,7 +93,8 @@ opencode. The links point into this checkout, but a checkout does not change wha
 craft is to ship as two plugins, `craft-review` and `craft-developer` with the skills for writing code. For 2.x both can
 be laid out from a checkout already, for a look at them: `cargo xtask materialize-opencode --lay <dir> --plugin review`
 (or `developer`), run in `cli/`, writes `<dir>/craft-review` (or `<dir>/craft-developer`). The review one is the package
-above without the skills marked `developer` in `skills/deliveries.json`, under the same package name. The developer one is
+above without the skills marked `developer` in `skills/deliveries.json`, plus the root `README.md` and `LICENSE`, under the
+same package name. The developer one is
 the skills marked `developer` or `both` and a plugin that registers them, `craft-developer`, with no tool, agent, command
 or hook, beside a README of its own and the license. With both installed a skill marked `both` comes from the one loaded
 last. Nothing publishes them; the command above installs the whole package.

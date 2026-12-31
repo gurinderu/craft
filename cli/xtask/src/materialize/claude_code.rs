@@ -39,7 +39,7 @@ pub fn lay(root: &Path, into: &Path) -> Result<PathBuf, String> {
 }
 
 /// The review plugin's tree: the whole delivery, its manifest included, less the skills only the developer plugin
-/// carries.
+/// carries, and the license, which the whole delivery lacks.
 pub fn lay_review(root: &Path, into: &Path) -> Result<PathBuf, String> {
     let (review, developer) = (carried(root, REVIEW)?, carried(root, DEVELOPER)?);
     super::output::lay(root, into, REVIEW, |copy| {
@@ -48,7 +48,7 @@ pub fn lay_review(root: &Path, into: &Path) -> Result<PathBuf, String> {
             let dir = copy.join(SKILLS).join(skill);
             fs::remove_dir_all(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
         }
-        Ok(())
+        split::carry(root, copy, "LICENSE")
     })
 }
 

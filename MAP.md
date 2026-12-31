@@ -863,7 +863,7 @@ Each skill under `skills/` carries one delivery mark in `skills/deliveries.json`
 naming which of the two plugins craft is to ship from this one directory carries it, the review's or the developer's.
 `cargo xtask materialize-claude-code --lay <dir> --plugin review|developer` (`cli/xtask/src/materialize/claude_code.rs`,
 the marks read by `deliveries::carried`, what the hosts' trees share in `materialize/split.rs`) lays Claude Code's two trees by them: `craft-review`, the whole delivery with its
-manifest as it is, less the skills marked `developer`; `craft-developer`, the skills marked `developer` or `both`, a
+manifest as it is, less the skills marked `developer`, plus the `LICENSE`; `craft-developer`, the skills marked `developer` or `both`, a
 manifest of its own with the delivery's version and author, its README (`integrations/developer/README.md`, one for every host) and the `LICENSE`, nothing else. `cargo xtask materialize-codex --lay <dir>
 --plugin review|developer` (`materialize/codex.rs`) lays Codex's two: `craft-developer` the same way, those skills, that README, the `LICENSE` and a
 `.codex-plugin/plugin.json` of its own, with the root one's version, author and license, its own skills directory and no hooks;
@@ -873,7 +873,7 @@ it is, the root `README.md` and `LICENSE`, `bin/craft`, `content/profiles` and `
 `integrations/claude-code/` the manifest the binary knows craft's root by, `agents/` and `hooks/hooks.json`; of
 `integrations/shared/` the shell scripts and the modules a carried skill names, with what those import. `cargo xtask
 materialize-opencode --lay <dir> --plugin review|developer` (`materialize/opencode.rs`, `opencode/files.rs`) lays OpenCode's
-two packages. `craft-review`: the 2.x package described above less the skills marked `developer` and the modules only those name, its `package.json`
+two packages. `craft-review`: the 2.x package described above less the skills marked `developer` and the modules only those name, plus the root `README.md` and `LICENSE`, its `package.json`
 under the same name, `craft-opencode`, with a description of its own; the binary looks for it at that directory of a
 release's tag. `craft-developer`: the skills marked `developer` or `both`, a `package.json` of its own, `craft-opencode-developer`, that README, the `LICENSE`, and
 the entry that registers those skills and nothing else, `integrations/opencode/plugin/developer.ts`, with the modules it

@@ -10,7 +10,7 @@ use craft_review::prompts::skills::{named_skills, rel};
 use serde_json::Value;
 
 use super::super::claude_code::{lay, lay_developer, lay_review};
-use super::super::output_tests::{files_in, moved_out, snapshot};
+use super::super::output_tests::{files_in, moved_out, retry, snapshot};
 use super::super::split::holds_named_scripts;
 use super::{repo, run};
 use crate::materialize::CLAUDE_CODE;
@@ -87,7 +87,7 @@ fn each_tree_holds_exactly_the_skills_its_marks_give_it() {
     assert_eq!(skills_in(&review), listed(&root, ["review", "both"]));
     assert_eq!(skills_in(&developer), listed(&root, ["developer", "both"]));
     let only_developer = listed(&root, ["developer", "developer"]);
-    let less: Vec<_> = files_in(&whole)
+    let mut less: Vec<_> = files_in(&whole)
         .into_iter()
         .filter(|(path, ..)| {
             let skill = path
@@ -96,9 +96,15 @@ fn each_tree_holds_exactly_the_skills_its_marks_give_it() {
             skill.is_none_or(|s| !only_developer.contains(s))
         })
         .collect();
+    less.push((
+        "LICENSE".to_owned(),
+        fs::read(root.join("LICENSE")).unwrap(),
+        0,
+    ));
+    less.sort();
     assert!(
         files_in(&review) == less,
-        "the review tree is the whole delivery less the developer skills, bytes and executable bits"
+        "the review tree is the whole delivery less the developer skills, plus the license: bytes and executable bits"
     );
 }
 
@@ -383,7 +389,7 @@ fn an_input_from_outside_the_checkout_refuses_the_lay() {
         (MARKS, both),
         (SOURCE, both),
         (DEVELOPER_README, developer),
-        ("LICENSE", developer),
+        ("LICENSE", both),
     ] {
         let r = marked();
         let _outside = moved_out(r.path(), input);
@@ -396,6 +402,12 @@ fn an_input_from_outside_the_checkout_refuses_the_lay() {
             assert_eq!(fs::read_dir(to).unwrap().count(), 0, "nothing laid");
         }
     }
+}
+
+#[test]
+fn a_checkout_without_its_license_lays_no_review_tree() {
+    let review = |root: &Path, args: &[&str]| run(root, &[args, &["--plugin", "review"]].concat());
+    retry(marked().path(), REVIEW, "LICENSE", "LICENSE", review);
 }
 
 #[test]
