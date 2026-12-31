@@ -1,6 +1,7 @@
 //! What the trees of the two plugins craft splits into share on every host that lays them by the marks of
-//! `skills/deliveries.json` (realm @nick/craft, node #924): the skills, the entry skill's one body, the developer
-//! plugin whole, and the `--plugin` option of a host that also has a whole delivery to lay.
+//! `skills/deliveries.json` (realm @nick/craft, node #924): the skills, the entry skill's one body, the `--plugin`
+//! option of a host that also has a whole delivery to lay, and the developer plugin whole where it is skills and a
+//! manifest alone — OpenCode's has an entry too and is laid in `opencode`.
 
 use std::fs;
 use std::path::{Path, PathBuf};

@@ -64,7 +64,7 @@ test('the developer entry registers exactly the skills laid beside it and touche
   assert.equal(disposed, 1)
 })
 
-test('an editor that refuses fails the setup, which OpenCode reports as a plugin that did not load', async () => {
+test('a host that refuses the registration fails the setup, which OpenCode reports as a failed plugin', async () => {
   const { plugin } = await laid()
   const refusing = only('ctx', { skill: only('ctx.skill', { transform: () => Promise.reject(new Error('no such editor')) }) })
   await assert.rejects(plugin.setup(refusing), /no such editor/)
