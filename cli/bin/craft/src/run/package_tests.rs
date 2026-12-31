@@ -59,6 +59,32 @@ fn found(cache: &Path, version: &str) -> Option<PathBuf> {
     cached(Some(cache.to_path_buf()), None, version, &quiet)
 }
 
+/// The source OpenCode 2.7.0 records for the review package at its path inside this release's tag.
+const AT_PATH: &str = "github:gurinderu/craft#opencode-v1.2.3::path:craft-review";
+
+/// Has `generation` name `source` as where its dependency `name` was fetched from.
+fn fetched_as(generation: &Path, name: &str, source: &str) {
+    let named = format!(r#"{{"dependencies": {{"{name}": "{source}"}}}}"#);
+    std::fs::write(generation.join("package.json"), named).unwrap();
+}
+
+/// A copy of 1.2.3 laid as [`lay`] does, fetched from [`AT_PATH`]: OpenCode puts the directory's
+/// own content where a whole tag's goes.
+fn lay_at_path(cache: &Path, hash: &str, generation: &str) -> PathBuf {
+    let generation = lay(cache, hash, generation, "1.2.3");
+    fetched_as(&generation, "craft-opencode", AT_PATH);
+    generation
+}
+
+/// What the lookup of 1.2.3 under `cache` takes, and what it says of the copies it refuses.
+fn heard(cache: &Path) -> (Option<PathBuf>, String) {
+    let said = RefCell::new(Vec::new());
+    let got = cached(Some(cache.to_path_buf()), None, "1.2.3", &|l| {
+        said.borrow_mut().push(l.to_owned());
+    });
+    (got, said.into_inner().join("\n"))
+}
+
 /// This user, with the private group the test's files were made with.
 fn me(dir: &Path) -> Who {
     let meta = std::fs::metadata(dir).unwrap();
@@ -106,22 +132,123 @@ fn a_generation_beyond_the_two_newest_is_not_taken() {
 }
 
 #[test]
+fn a_copy_at_the_review_package_s_path_is_taken() {
+    let d = tempfile::tempdir().unwrap();
+    let copy = lay_at_path(d.path(), "a", "1");
+    assert_eq!(heard(d.path()), (Some(root(&copy)), String::new()));
+    assert_eq!(found(d.path(), "1.2.4"), None);
+}
+
+/// Both forms of one release hold the same files: the one fetched last is taken, whichever it is.
+#[test]
+fn of_both_forms_the_newest_is_taken() {
+    let d = tempfile::tempdir().unwrap();
+    lay(d.path(), "whole", "100", "1.2.3");
+    let at_path = lay_at_path(d.path(), "path", "200");
+    assert_eq!(found(d.path(), "1.2.3"), Some(root(&at_path)));
+    let whole = lay(d.path(), "whole", "300", "1.2.3");
+    assert_eq!(found(d.path(), "1.2.3"), Some(root(&whole)));
+}
+
+#[test]
 fn a_copy_from_another_source_is_refused_and_said() {
     let d = tempfile::tempdir().unwrap();
-    let cache = d.path().join("xdg");
-    let generation = lay(&cache, "a", "1", "1.2.3");
-    std::fs::write(
-        generation.join("package.json"),
-        r#"{"dependencies": {"craft-opencode": "github:someone/craft#opencode-v1.2.3"}}"#,
-    )
-    .unwrap();
-    let heard = RefCell::new(Vec::new());
-    let got = cached(Some(cache), None, "1.2.3", &|l| {
-        heard.borrow_mut().push(l.to_owned());
-    });
-    assert_eq!(got, None);
-    let said = heard.borrow().join("\n");
-    assert!(said.contains("is not taken as the plugin root: its source is not github:gurinderu/craft#opencode-v1.2.3"), "{said}");
+    let generation = lay(d.path(), "a", "1", "1.2.3");
+    for source in [
+        "github:someone/craft#opencode-v1.2.3",
+        "github:someone/craft#opencode-v1.2.3::path:craft-review",
+        "git+file:///tmp/craft.git#opencode-v1.2.3::path:craft-review",
+        "github:gurinderu/craft#opencode-v1.2.4::path:craft-review",
+        "github:gurinderu/craft#v1.2.3::path:craft-review",
+        "github:gurinderu/craft#main::path:craft-review",
+        "github:gurinderu/craft::path:craft-review",
+        "github:gurinderu/craft#opencode-v1.2.3::path:craft-developer",
+        "github:gurinderu/craft#opencode-v1.2.3::path:craft-review/skills",
+        "github:gurinderu/craft#opencode-v1.2.3::path:x/craft-review",
+        "github:gurinderu/craft#opencode-v1.2.3::path:craft-review-x",
+        "github:gurinderu/craft#opencode-v1.2.3::path:/craft-review",
+        "github:gurinderu/craft#opencode-v1.2.3::path:",
+    ] {
+        fetched_as(&generation, "craft-opencode", source);
+        let (got, said) = heard(d.path());
+        assert_eq!(got, None, "{source}");
+        let expected = format!(
+            "is not taken as the plugin root: its source is not github:gurinderu/craft#opencode-v1.2.3 or {AT_PATH}"
+        );
+        assert!(said.ends_with(&expected), "{source}: {said}");
+    }
+}
+
+/// The developer package, laid beside the review's in the same tag, is never the root, not even
+/// one that holds all a root needs: neither under its own name nor under craft's.
+#[test]
+fn a_developer_package_is_never_taken() {
+    let d = tempfile::tempdir().unwrap();
+    let at = "github:gurinderu/craft#opencode-v1.2.3::path:craft-developer";
+    let generation = lay(d.path(), "a", "1", "1.2.3");
+    fetched_as(&generation, "craft-opencode", at);
+    assert_eq!(found(d.path(), "1.2.3"), None, "under craft's name");
+    fetched_as(&generation, "craft-opencode-developer", AT_PATH);
+    assert_eq!(
+        found(d.path(), "1.2.3"),
+        None,
+        "another dependency's source"
+    );
+    fetched_as(&generation, "craft-opencode-developer", at);
+    let modules = generation.join("node_modules");
+    let own = modules.join("craft-opencode-developer");
+    std::fs::rename(modules.join("craft-opencode"), own).unwrap();
+    assert_eq!(
+        heard(d.path()),
+        (None, String::new()),
+        "as OpenCode lays it"
+    );
+}
+
+/// What spoils a laid generation, after a part of the refusal it must meet.
+type Spoil<'a> = (&'a str, &'a dyn Fn(&Path));
+
+/// A copy fetched from the path passes the same checks as a whole one; each refusal says why, a
+/// generation OpenCode no longer keeps is passed over unsaid.
+#[test]
+fn a_copy_at_the_path_is_trusted_no_less_strictly() {
+    let package = |g: &Path| g.join("node_modules/craft-opencode");
+    let moved_and_linked = |at: &Path, to: &Path| {
+        std::fs::rename(at, to).unwrap();
+        symlink(to, at).unwrap();
+    };
+    let spoils: [Spoil<'_>; 6] = [
+        ("a symbolic link on its way leads to", &|g| {
+            moved_and_linked(&package(g), &g.join("elsewhere"));
+        }),
+        ("skills/review-rules leads out of it", &|g| {
+            moved_and_linked(&package(g).join("skills/review-rules"), &g.join("rules"));
+        }),
+        ("audit-lens.md may be written by another user", &|g| {
+            chmod(&package(g).join("content/prompts/audit-lens.md"), 0o666);
+        }),
+        ("package.json may be written by another user", &|g| {
+            chmod(&g.join("package.json"), 0o666);
+        }),
+        ("", &|g| {
+            std::fs::write(g.with_extension("rejected"), "").unwrap();
+        }),
+        ("", &|g| {
+            for newer in ["2", "3"] {
+                std::fs::create_dir(g.with_file_name(newer)).unwrap();
+            }
+        }),
+    ];
+    for (i, (why, spoil)) in spoils.into_iter().enumerate() {
+        let d = tempfile::tempdir().unwrap();
+        let generation = lay_at_path(d.path(), "a", "1");
+        assert!(found(d.path(), "1.2.3").is_some(), "{i}: before");
+        spoil(&generation);
+        let (got, said) = heard(d.path());
+        assert_eq!(got, None, "{i} {why}");
+        assert_eq!(said.is_empty(), why.is_empty(), "{i}: {said}");
+        assert!(said.contains(why), "{i}: {said}");
+    }
 }
 
 #[test]
