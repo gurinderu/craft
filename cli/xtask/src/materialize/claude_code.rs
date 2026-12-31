@@ -23,6 +23,7 @@ const PLUGIN: Manifest = Manifest {
     source: MANIFEST,
     at: ".claude-plugin/plugin.json",
     shared: &["$schema", "version", "author", "license"],
+    names_skills: false,
 };
 
 /// The layout `argv` asks for — the whole delivery, or the plugin `--plugin` names — and `argv` without that option.

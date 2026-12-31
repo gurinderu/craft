@@ -179,7 +179,8 @@ fn lay_developer(root: &Path, into: &Path) -> Result<PathBuf, String> {
         for part in &parts {
             carry(root, out, part)?;
         }
-        write_package_json(root, out, &DEVELOPER_ABOUT, &parts)
+        write_package_json(root, out, &DEVELOPER_ABOUT, &parts)?;
+        split::holds_named_scripts(out)
     })
 }
 

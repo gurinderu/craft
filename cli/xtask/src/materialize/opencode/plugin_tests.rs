@@ -40,8 +40,8 @@ fn review(root: &Path, into: &Path) -> PathBuf {
     laid(root, into, "review")
 }
 
-/// A committed checkout with a skill under each mark: the one under both holds an executable file and names a module
-/// that imports another, the developer one names a module nothing else does.
+/// A committed checkout with a skill under each mark, the one under both with an executable file; three modules no skill
+/// names ([`name_modules`]).
 pub(super) fn marked() -> tempfile::TempDir {
     let d = repo("1.2.3");
     let root = d.path();
@@ -51,9 +51,9 @@ pub(super) fn marked() -> tempfile::TempDir {
     }"#;
     for (rel, text) in [
         (MARKS, marks),
-        ("skills/b/SKILL.md", "node integrations/shared/tool.mjs"),
+        ("skills/b/SKILL.md", "b"),
         ("skills/b/run.sh", "#!/bin/sh"),
-        ("skills/d/SKILL.md", "node integrations/shared/dev.mjs"),
+        ("skills/d/SKILL.md", "d"),
         ("integrations/shared/tool.mjs", "import './lib.mjs'\n"),
         ("integrations/shared/lib.mjs", ""),
         ("integrations/shared/dev.mjs", ""),
@@ -66,6 +66,20 @@ pub(super) fn marked() -> tempfile::TempDir {
     symlink("SKILL.md", root.join("skills/b/linked.md")).unwrap();
     commit_all(root);
     d
+}
+
+/// The skill under both names a module that imports another, the developer one a module nothing else does.
+fn name_modules(root: &Path) {
+    put(
+        root,
+        "skills/b/SKILL.md",
+        "node integrations/shared/tool.mjs",
+    );
+    put(
+        root,
+        "skills/d/SKILL.md",
+        "node integrations/shared/dev.mjs",
+    );
 }
 
 fn paths(tree: &Path) -> Vec<String> {
@@ -121,6 +135,7 @@ fn holds_the_skills_of(root: &Path, group: &str) {
 #[test]
 fn the_review_tree_is_the_package_less_what_only_developer_skills_bring() {
     let (r, into) = (marked(), dir());
+    name_modules(r.path());
     let laid = [
         "bin/craft",
         "content/profiles/rust.json",
@@ -322,6 +337,25 @@ fn an_input_outside_the_checkout_or_an_unmarked_skill_refuses_the_lay() {
         let err = refused(r.path(), into.path(), &args);
         assert!(err.contains(why), "{plugin}: {err}");
     }
+}
+
+#[test]
+fn a_script_a_developer_skill_names_and_the_tree_lacks_refuses_the_lay() {
+    let (r, into) = (marked(), dir());
+    name_modules(r.path());
+    let args = [
+        "--lay",
+        into.path().to_str().unwrap(),
+        "--plugin",
+        "developer",
+    ];
+    let lacks = "which the craft-developer tree does not hold";
+    assert_eq!(
+        refused(r.path(), into.path(), &args),
+        format!(
+            "{OPENCODE}: skill `b` names integrations/shared/tool.mjs, {lacks}; skill `d` names integrations/shared/dev.mjs, {lacks}\n"
+        )
+    );
 }
 
 #[test]

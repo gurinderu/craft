@@ -14,7 +14,8 @@ use crate::skills::{CODEX_MANIFEST, SKILLS};
 const PLUGIN: Manifest = Manifest {
     source: CODEX_MANIFEST,
     at: CODEX_MANIFEST,
-    shared: &["version", "author", "license", "skills"],
+    shared: &["version", "author", "license"],
+    names_skills: true,
 };
 /// Codex's body of the entry skill, the one its review plugin carries (realm @nick/craft, node #854).
 const ENTRY_BODY: &str = "skills/craft/codex.md";
