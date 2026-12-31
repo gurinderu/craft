@@ -2,8 +2,8 @@
 //! one `skills/`, and each skill is marked by which carries it — review, developer, or both (realm @nick/craft, node
 //! #924). The mark is held whole — every skill marked exactly once, no name without its directory, no other group —
 //! and every skill the review loads by name ([`named`]) is marked review or both, so laying the plugins out by the
-//! marks ([`carried`], `cargo xtask materialize-claude-code --plugin` and `materialize-codex`) never drops a rubric
-//! silently.
+//! marks ([`carried`]; `--plugin` of `cargo xtask materialize-claude-code`, `materialize-codex` and
+//! `materialize-opencode`) never drops a rubric silently.
 
 use std::collections::BTreeMap;
 use std::io;

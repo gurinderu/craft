@@ -1,6 +1,6 @@
 //! What the trees of the two plugins craft splits into share on every host that lays them by the marks of
-//! `skills/deliveries.json` (realm @nick/craft, node #924): the skills, the entry skill's one body, and the developer
-//! plugin whole.
+//! `skills/deliveries.json` (realm @nick/craft, node #924): the skills, the entry skill's one body, the developer
+//! plugin whole, and the `--plugin` option of a host that also has a whole delivery to lay.
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -26,6 +26,33 @@ pub struct Manifest {
     pub at: &'static str,
     /// What the developer plugin's takes from it as it stands: one version for both.
     pub shared: &'static [&'static str],
+}
+
+/// Lays a checkout's delivery, or one plugin of it, under a directory; its root.
+pub type Lay = fn(&Path, &Path) -> Result<PathBuf, String>;
+
+/// The layout `argv` asks for — `whole`, or the one of `plugins` its `--plugin` names — and `argv` without that option.
+pub fn asked(
+    argv: &[String],
+    whole: Lay,
+    plugins: &[(&str, Lay)],
+) -> Result<(Lay, Vec<String>), String> {
+    let mut rest = argv.to_vec();
+    let Some(at) = argv.iter().step_by(2).position(|k| k == "--plugin") else {
+        return Ok((whole, rest));
+    };
+    let option: Vec<String> = rest.drain(at * 2..argv.len().min(at * 2 + 2)).collect();
+    if rest.iter().any(|a| a == "--branch") {
+        return Err("--plugin goes with --lay <dir>, not --branch: the two plugins' trees are not published yet".to_owned());
+    }
+    let named = plugins
+        .iter()
+        .find(|(name, _)| option.get(1).is_some_and(|v| v == name));
+    let Some((_, lay)) = named else {
+        let known: Vec<&str> = plugins.iter().map(|(name, _)| *name).collect();
+        return Err(format!("--plugin takes {}", known.join(" or ")));
+    };
+    Ok((*lay, rest))
 }
 
 /// The skills `plugin` carries, by marks that are the checkout's own.

@@ -95,4 +95,4 @@ fn scripts(root: &Path, copy: &Path) -> Result<Vec<String>, String> {
 }
 
 #[cfg(test)]
-mod tests;
+pub(super) mod tests;

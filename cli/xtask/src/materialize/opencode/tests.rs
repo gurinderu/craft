@@ -2,7 +2,9 @@ use std::fs;
 use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 
-use super::{PACKAGE_NAME, lay, package_files, package_json, release_version, scripts_named};
+use super::{
+    DESCRIPTION, PACKAGE_NAME, lay, package_files, package_json, release_version, scripts_named,
+};
 use crate::materialize::{OPENCODE, run_opencode};
 use crate::scratch::{self, Ran, dir, git, put};
 
@@ -120,20 +122,6 @@ fn lay_refuses_a_package_directory_that_is_a_link() {
 #[test]
 fn lay_refuses_linked_and_overlapping_output() {
     crate::materialize::output_tests::overlap(repo("1.2.3").path(), "opencode", run);
-}
-
-#[test]
-fn a_plugin_is_refused_and_nothing_laid() {
-    let into = dir();
-    let to = into.path().to_str().unwrap();
-    let ran = run(repo("1.2.3").path(), &["--lay", to, "--plugin", "review"]);
-    assert_eq!(ran.code, 1, "{}", ran.out);
-    assert!(
-        ran.err.starts_with(&format!("{OPENCODE}: usage: ")),
-        "{}",
-        ran.err
-    );
-    assert_eq!(fs::read_dir(into.path()).unwrap().count(), 0);
 }
 
 #[test]
@@ -320,7 +308,7 @@ fn the_package_json_has_its_entries_and_no_dependencies_overrides_or_scripts() {
     .iter()
     .map(|s| (*s).to_owned())
     .collect();
-    let text = package_json(&files, "9.9.9").unwrap();
+    let text = package_json(DESCRIPTION, &files, "9.9.9").unwrap();
     assert_eq!(
         text,
         r#"{

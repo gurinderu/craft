@@ -12,7 +12,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use super::inputs::{checkout_of, copy_dereferenced, names};
-use super::split::{self, Manifest, carried};
+use super::split::{self, Lay, Manifest, carried};
 use crate::plugins::{DEVELOPER, REVIEW};
 use crate::skills::{MANIFEST, SKILLS};
 
@@ -25,23 +25,10 @@ const PLUGIN: Manifest = Manifest {
     shared: &["$schema", "version", "author", "license"],
 };
 
-type Lay = fn(&Path, &Path) -> Result<PathBuf, String>;
-
 /// The layout `argv` asks for — the whole delivery, or the plugin `--plugin` names — and `argv` without that option.
 pub fn asked(argv: &[String]) -> Result<(Lay, Vec<String>), String> {
-    let mut rest = argv.to_vec();
-    let Some(at) = argv.iter().step_by(2).position(|k| k == "--plugin") else {
-        return Ok((lay, rest));
-    };
-    let option: Vec<String> = rest.drain(at * 2..argv.len().min(at * 2 + 2)).collect();
-    if rest.iter().any(|a| a == "--branch") {
-        return Err("--plugin goes with --lay <dir>, not --branch: the two plugins' trees are not published yet".to_owned());
-    }
-    match option.get(1).map(String::as_str) {
-        Some("review") => Ok((lay_review, rest)),
-        Some("developer") => Ok((lay_developer, rest)),
-        _ => Err("--plugin takes review or developer".to_owned()),
-    }
+    let plugins: [(&str, Lay); 2] = [("review", lay_review), ("developer", lay_developer)];
+    split::asked(argv, lay, &plugins)
 }
 
 /// A copy of `root`'s Claude Code delivery under `into` with every symlink dereferenced, as an install from a clone

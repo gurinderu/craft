@@ -1,15 +1,18 @@
 //! Which files the OpenCode package carries: the review's content, OpenCode's agents and commands, the skills
 //! OpenCode gets, the few files the binary needs to take the package as its plugin root, and every module the two
-//! entries and the scripts a shipped Markdown file names reach through their relative imports.
+//! entries and the scripts a shipped Markdown file names reach through their relative imports. The review plugin's
+//! package is the same less the skills only the developer plugin carries, and less the scripts only those name.
 
 use std::collections::BTreeSet;
 use std::fs;
 use std::path::Path;
 
+use super::super::split::carried;
 use super::{PLUGIN, TUI, scripts_named};
 #[cfg(test)]
 use crate::js::imports;
 use crate::js::imports::reach::{self, Edge, Follow, Target, is_relative};
+use crate::plugins::{DEVELOPER, REVIEW};
 
 /// The skills install.sh leaves out too: codex-review, codex-triage and codex-audit drive craft's runs through
 /// `codex exec`. OpenCode's triage is its `triage-findings` tool, its audit its `audit` tool (realm @nick/craft,
@@ -220,11 +223,30 @@ fn scripts_of(root: &Path, content: &[String]) -> Result<Vec<String>, String> {
 
 /// Every file the package carries, relative to `root`, sorted.
 pub fn package_files(root: &Path) -> Result<Vec<String>, String> {
+    files_without(root, &[])
+}
+
+/// Every file the review plugin's package carries: the package's, less the skills only the developer plugin carries.
+pub fn review_files(root: &Path) -> Result<Vec<String>, String> {
+    let (review, mut left_out) = (carried(root, REVIEW)?, carried(root, DEVELOPER)?);
+    left_out.retain(|skill| !review.contains(skill));
+    files_without(root, &left_out)
+}
+
+/// The skill whose directory holds the package's `file`.
+fn skill_of(file: &str) -> Option<&str> {
+    let (skill, _) = file.strip_prefix("skills/")?.split_once('/')?;
+    Some(skill)
+}
+
+/// The package's files without the skills `left_out`, and so without the scripts no other Markdown names.
+fn files_without(root: &Path, left_out: &[String]) -> Result<Vec<String>, String> {
     let mut content = Vec::new();
     for dir in TREES {
         files_under(root, dir, &mut content)?;
     }
     skill_files(root, &mut content, fs::DirEntry::file_type)?;
+    content.retain(|f| skill_of(f).is_none_or(|skill| !left_out.iter().any(|s| s == skill)));
     let mut entries: Vec<String> = super::entries().map(str::to_owned).to_vec();
     entries.extend(scripts_of(root, &content)?);
     let mut all: BTreeSet<String> = module_closure(root, &entries)?.into_iter().collect();

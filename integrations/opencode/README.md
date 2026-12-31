@@ -88,6 +88,13 @@ opencode. The links point into this checkout, but a checkout does not change wha
 
 `/craft-review` refuses to start when the `review-task` agent is missing and says to add the package (2.x) or rerun `install.sh`.
 
+## The two packages to come
+
+craft is to ship as two plugins, `craft-review` and `craft-developer` with the skills for writing code. For 2.x the
+review one can be laid out from a checkout already, for a look at it: `cargo xtask materialize-opencode --lay <dir>
+--plugin review`, run in `cli/`, writes `<dir>/craft-review` — the package above without the skills marked `developer` in
+`skills/deliveries.json`, under the same package name. Nothing publishes it; the command above installs the whole package.
+
 ## Use
 
 - **Skills** — auto-discovered; opencode's `skill` tool lists all of craft's skills and routes by description.
