@@ -1,7 +1,8 @@
 //! Which files the OpenCode package carries: the review's content, OpenCode's agents and commands, the skills
 //! OpenCode gets, the few files the binary needs to take the package as its plugin root, and every module the two
 //! entries and the scripts a shipped Markdown file names reach through their relative imports. The review plugin's
-//! package is the same less the skills only the developer plugin carries, and less the scripts only those name.
+//! package is the same less the skills only the developer plugin carries, and less the scripts only those name; the root
+//! README.md and LICENSE it adds are laid beside these files by `opencode.rs`.
 
 use std::collections::BTreeSet;
 use std::fs;
@@ -226,7 +227,8 @@ pub fn package_files(root: &Path) -> Result<Vec<String>, String> {
     files_without(root, &[])
 }
 
-/// Every file the review plugin's package carries: the package's, less the skills only the developer plugin carries.
+/// The review plugin's package files, beside which `opencode.rs` lays the root README.md and LICENSE: the package's,
+/// less the skills only the developer plugin carries.
 pub fn review_files(root: &Path) -> Result<Vec<String>, String> {
     let (review, mut left_out) = (carried(root, REVIEW)?, carried(root, DEVELOPER)?);
     left_out.retain(|skill| !review.contains(skill));

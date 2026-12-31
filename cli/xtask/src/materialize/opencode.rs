@@ -8,8 +8,9 @@
 //! (#854). 1.x keeps install.sh (#497, #498).
 //!
 //! `--lay <dir> --plugin review|developer` lays one of the two plugins' packages, by the marks of
-//! `skills/deliveries.json` (#924). The review's is the same package less the skills marked `developer` alone, under the
-//! same package name, in the directory of the tag the binary looks for it at (cli/bin/craft/src/run/package.rs). The
+//! `skills/deliveries.json` (#924). The review's is the same package less the skills marked `developer` alone, plus the
+//! root README and license, under the same package name, in the directory of the tag the binary looks for it at
+//! (cli/bin/craft/src/run/package.rs). The
 //! developer's is its skills, the entry that registers them (integrations/opencode/plugin/developer.ts), a README of
 //! its own and the license, under a name of its own, with nothing the binary would know craft's root by. `--branch
 //! <name> --message <text> --plugin both` commits the two as one commit under the one tag; no release does yet.
@@ -174,10 +175,14 @@ pub fn lay(root: &Path, into: &Path) -> Result<PathBuf, String> {
     })
 }
 
-/// The review plugin's package laid out under `into`; its root.
+/// The review plugin's package laid out under `into`; its root: beside its files the checkout's README and license,
+/// which npm packs whatever `files` lists.
 fn lay_review(root: &Path, into: &Path) -> Result<PathBuf, String> {
     let files = review_files(root)?;
     super::output::lay(root, into, REVIEW, |out| {
+        for doc in ["README.md", "LICENSE"] {
+            carry(root, out, doc)?;
+        }
         write_package(root, out, &REVIEW_ABOUT, &files)
     })
 }
