@@ -174,6 +174,6 @@ Minimal correct derivations for each builder with all required hash fields:
 - Wiring the derivation into a flake's `packages` output, pinning nixpkgs, `follows` →
   `nix-flakes`.
 - Review rubric for packaging quality, hash hygiene, meta completeness → `nix-review`, where
-  installed (consumes this skill's rules).
+  installed.
 - Dev shells, `mkShell`, `nix develop` patterns → `nix-dev-env`.
 - NixOS module options, `nixosConfigurations` → `nixos`.

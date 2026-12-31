@@ -176,7 +176,7 @@ that craft doesn't carry them.
 
 | Principle | Rust form | Owns it | What to avoid |
 |---|---|---|---|
-| **S** — Single Responsibility | module/type cohesion; flagged as god-modules and giant functions in review | `rust-idioms` — see [anti-patterns.md](anti-patterns.md); for a review, `rust-architecture-review` and `rust-review`, where installed | a `utils`/`manager` module that accretes unrelated responsibilities |
+| **S** — Single Responsibility | module/type cohesion; flagged as god-modules and giant functions in review | `rust-architecture` (module layout), `rust-idioms` — see [anti-patterns.md](anti-patterns.md) (giant functions); for a review, `rust-architecture-review` and `rust-review`, where installed | a `utils`/`manager` module that accretes unrelated responsibilities |
 | **O** — Open/Closed | the **expression problem**: an enum is closed to new types but open to new operations; a trait is open to new types but closed to new operations — pick by the axis you expect to extend | `rust-traits` (dispatch; ties to Visitor) | forcing `dyn` extensibility on a set that is actually closed, or vice-versa |
 | **L** — Liskov substitution | largely *dissolves* — Rust has no implementation inheritance; what remains is "honor the trait's documented contract/laws" (a total `Ord`, a `Hash` consistent with `Eq`) | `rust-traits`, `rust-idioms` | an impl that breaks the trait's laws (e.g. a partial order claiming to be total `Ord`) |
 | **I** — Interface Segregation | many small, focused traits (std splits `Read`/`Write`/`Seek`); object-safety pushes the same way | `rust-traits` | one fat trait forcing impls to stub methods they don't support |
