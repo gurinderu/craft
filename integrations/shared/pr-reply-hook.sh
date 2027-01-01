@@ -14,7 +14,7 @@
 # binary's output, and always exits 0.
 set -u
 
-version=0.72.0 # x-release-please-version
+version=0.73.0 # x-release-please-version
 
 input=$(cat)
 

@@ -33,7 +33,7 @@ this release, then run the commands above:
 <!-- x-release-please-start-version -->
 ```sh
 codex plugin marketplace remove craft
-codex plugin marketplace add gurinderu/craft --ref v0.72.0
+codex plugin marketplace add gurinderu/craft --ref v0.73.0
 ```
 <!-- x-release-please-end -->
 
