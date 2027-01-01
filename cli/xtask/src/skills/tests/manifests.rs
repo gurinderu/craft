@@ -134,7 +134,7 @@ fn todays_marketplaces_and_those_after_each_merge_agree_with_the_table() {
         }
         for (mut doc, shipped) in stages {
             assert_eq!(problems(rel, &doc.to_string(), shipped), [""; 0], "{doc}");
-            let foreign = json!({"name": "other", "source": {"source": "url", "url": "https://github.com/other/craft.git"}});
+            let foreign = json!({"name": "other", "source": {"source": "url", "url": "https://github.com/notgurinderu/craft.git"}});
             doc["plugins"].as_array_mut().unwrap().push(foreign);
             assert_eq!(problems(rel, &doc.to_string(), shipped), [""; 0], "{doc}");
         }
@@ -186,6 +186,8 @@ fn while_craft_ships_each_marketplace_offers_craft_alone_from_todays_source() {
         ("craft", "", Value::Null, whole),
         ("craft", "craft", foreign.clone(), whole),
         ("craft", "craft", url("main"), whole),
+        ("craft", "craft", json!({"source": "url", "url": "https://github.com/fork/craft.git", "ref": "claude-code-plugin"}), whole),
+        ("craft", "craft", json!({"source": "git", "url": URL, "ref": "claude-code-plugin"}), whole),
         ("craft", "craft", url("claude-code-review"), NOT_YET),
         ("craft", "craft", json!("./integrations/moved/claude-code"), NOT_YET),
         ("craft", "craft-review", url("claude-code-plugin"), CRAFTS),
@@ -195,7 +197,7 @@ fn while_craft_ships_each_marketplace_offers_craft_alone_from_todays_source() {
         ("", "other", json!("./integrations/pi"), NONE),
         ("", "other", json!({"source": "github", "repo": "gurinderu/craft"}), NONE),
         ("", "other", json!({"source": "url", "url": "https://github.com/Gurinderu/craft/"}), NONE),
-        ("", "other", json!({"source": "url", "url": "git@github.com:gurinderu/craft.git"}), NONE),
+        ("", "other", json!({"source": "url", "url": "git@github.com:gurinderu/craft.git#main"}), NONE),
     ]);
     refused(codex, &today(codex), CRAFT, &[
         ("craft", "", Value::Null, "\"path\":\".\""),
@@ -231,6 +233,7 @@ fn once_craft_review_ships_each_plugin_and_the_left_behind_one_stand_on_their_ow
             ("craft", "craft", url("v0.73.1"), older),
             ("craft", "craft", url("v0.100.0"), older),
             ("craft", "craft", url("v0.72"), older),
+            ("craft", "craft", url("v0.072.0"), older),
             ("craft", "craft", url("main"), older),
             ("craft-review", "craft-review", subdir("codex-v0.72.0", "craft-review"), tag),
             ("craft-review", "craft-review", subdir("codex-v0.73.0", "craft-developer"), tag),

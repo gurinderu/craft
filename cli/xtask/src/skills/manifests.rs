@@ -1,6 +1,6 @@
 //! Agreement of the plugin manifests, and of craft's entries in the two marketplaces, with the name and version the
 //! Claude Code manifest ships (realm @nick/craft, nodes #924, #1097, #1112). Each entry of craft's is held to
-//! [`TABLE`]; an entry with a foreign name and a foreign source is nobody's business here.
+//! [`TABLE`]; of an entry with a foreign name and a foreign source only this is asked, that its name stands once.
 
 use std::path::Path;
 
@@ -26,7 +26,8 @@ enum Source {
     /// Codex: a directory of the marketplace's own repository.
     Local(&'static str),
     /// Codex: a directory of the release commit tagged `codex-v<version>`, at the repository's own version: an entry
-    /// left at an older tag would install the last release without a word.
+    /// left at an older tag would install the last release without a word. So release-please has to move the ref of
+    /// these two entries, and not the pinned one's, from the rename on (`extra-files` in `release-please-config.json`).
     Release(&'static str),
     /// Codex: the repository at a release tag `v<version>`, its own version's or an older one's. Whether the root still
     /// says `craft` at that tag is not read here.
@@ -116,7 +117,13 @@ impl Row {
 /// Whether the release `tag` is `version` or an older one, both being three numbers.
 fn released_by(tag: &str, version: &str) -> bool {
     let numbers = |v: &str| {
-        let parts = v.split('.').map(|n| n.parse().ok());
+        // A spelling no tag has (`+1`, `07`) is no number here.
+        let number = |n: &str| {
+            n.parse()
+                .ok()
+                .filter(|number: &u64| number.to_string() == n)
+        };
+        let parts = v.split('.').map(number);
         let parts: Option<Vec<u64>> = parts.collect();
         parts.filter(|parts| parts.len() == 3)
     };
@@ -127,6 +134,7 @@ fn released_by(tag: &str, version: &str) -> bool {
 /// mirror's included.
 fn own(source: &Value) -> bool {
     let here = |address: &str| {
+        let address = address.split(['#', '?']).next().unwrap_or(address);
         let address = address.trim_end_matches('/').to_lowercase();
         let address = address.strip_suffix(".git").unwrap_or(&address);
         address
