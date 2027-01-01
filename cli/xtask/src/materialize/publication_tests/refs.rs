@@ -159,6 +159,7 @@ fn under_craft_opencodes_one_package_is_pushed_only_whole_and_at_the_tags_versio
         (",\"version\":\"1.2.2\"", "a", false, &*at("1.2.2")),
         (",\"version\":null", "a", false, &*at("null")),
         (",\"scripts\":{}", "a", false, "false"),
+        (",\"exports\":null", "a", false, "false"),
         ("", "b", false, "::error::no ./a"),
         ("", "a", true, link),
     ] {
@@ -232,8 +233,6 @@ fn opencodes_commit_is_pushed_only_with_its_two_packages_and_nothing_beside_them
         assert!(!passed && why.contains(said), "{said}: {why}");
     }
 }
-
-const CODEX: &[(&str, &str)] = &[("TAG", "codex-v1.2.3")];
 
 fn manifest(name: &str, version: &str) -> String {
     format!("{{\"name\":\"{name}\",\"version\":\"{version}\"}}")
@@ -410,7 +409,8 @@ fn codexs_commit_is_pushed_only_with_its_two_plugins_under_their_names_at_the_ta
             (more, ""),
         ];
         commit(root, "refs/tags/codex-v1.2.3", &files, linked);
-        step("codex", "validate the committed tree", root, CODEX)
+        let tag = [("TAG", "codex-v1.2.3")];
+        step("codex", "validate the committed tree", root, &tag)
     };
     let (own, more) = (
         ["craft-review 1.2.3", "craft-developer 1.2.3"],

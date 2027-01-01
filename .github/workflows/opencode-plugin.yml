@@ -69,7 +69,7 @@ jobs:
           tagged="$(git ls-remote --tags origin "refs/tags/$REF" "refs/tags/$REF^{}" | tail -n1 | cut -f1)"
           [ -n "$tagged" ] || fail "no tag '$REF' on origin"
           [ "$tagged" = "$(git rev-parse HEAD)" ] || fail "tag '$REF' ($tagged) is not the checked-out commit"
-          # cli/xtask's since the move; a tag from before it re-publishes with its own JavaScript.
+          # cli/xtask's since the move; a tag from before it has its own JavaScript, run only where no branch is yet.
           materializer=xtask
           [ -f cli/xtask/src/materialize/opencode.rs ] || materializer=integrations/shared/materialize-opencode.mjs
           [ "$materializer" = xtask ] || [ -f "$materializer" ] || materializer=lib/materialize-opencode.mjs
