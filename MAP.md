@@ -721,7 +721,7 @@ checkers left in `integrations/shared/check-*.mjs` wrap JavaScript tools — jsc
 (`check-workflow-types`), tsc (`check-workflows-tsc`) — and stay scripts, reached through `package.json`: each wraps
 JavaScript tools, which is the deliberate final state; gate-steps
 refuses any other (`cli/xtask/src/wrappers.rs`). xtask also carries the project's own release and maintenance tools,
-which no gate step runs (`cli/xtask/src/tools.rs`): the deliveries' materializers (`src/materialize.rs` and `materialize/`; Codex's lays or commits its two plugins alone, which nothing publishes yet) and `match-external-findings`
+which no gate step runs (`cli/xtask/src/tools.rs`): the deliveries' materializers (`src/materialize.rs` and `materialize/`; Codex's lays or commits its two plugins alone, which no release has published yet) and `match-external-findings`
 (`src/external.rs` and `external/`), run in `cli/` as
 `cargo xtask match-external-findings --repo <owner/name> --pr <n> [--decisions <file>]`, which compares an external reviewer's PR findings with the run store's ledgers on that branch, read
 through `craft-store`'s reader (candidates without `--decisions`, buckets and the craft-only side with it; it calls `gh`; its
@@ -887,11 +887,12 @@ own branch, Codex's and OpenCode's `--plugin both` the two in one commit, as the
 version is read from — Codex's manifest, release-please's `.release-please-manifest.json` for OpenCode — and the Claude
 Code manifest are at two versions. The name in the Claude Code manifest decides what may be committed: under `craft` only the
 whole deliveries, under `craft-review` only the two plugins, under any other neither; `--lay` does not ask it. Nothing
-has published these trees yet. The two release jobs choose by the same name in the release tag: under `craft` they publish the whole
-deliveries; under `craft-review` `claude-code-plugin.yml` commits Claude Code's two to `claude-code-review` and
-`claude-code-developer`, pushed together, and leaves `claude-code-plugin` as it is, and `opencode-plugin.yml` commits OpenCode's two
-to `opencode-plugin` under the release's one tag; under any other name they fail before a ref moves. No job publishes Codex's:
-Codex still installs the repository root, and no other delivery is laid out by the marks. `cargo xtask check-skills` (`cli/xtask/src/skills/deliveries.rs` and
+has published these trees yet. The three release jobs choose by the same name in the release tag: under `craft` Claude Code's and
+OpenCode's publish the whole deliveries, and Codex's succeeds and publishes nothing; under `craft-review` `claude-code-plugin.yml` commits Claude Code's two to `claude-code-review` and
+`claude-code-developer`, pushed together, and leaves `claude-code-plugin` as it is, `opencode-plugin.yml` commits OpenCode's two
+to `opencode-plugin` under the release's one tag, and `.github/workflows/codex-plugin.yml` commits Codex's two to a branch `codex-plugin` of
+their own, tagged `codex-v<version>`, and pushes the two refs only after reading in that commit each plugin's name and version in its Codex
+manifest, never an older release over a newer one; under any other name they fail before a ref moves. Codex still installs the repository root, and no other delivery is laid out by the marks. `cargo xtask check-skills` (`cli/xtask/src/skills/deliveries.rs` and
 `deliveries/`) holds every skill marked once, each group written once, `craft` marked `review`, and every skill the review loads by name marked `review` or `both`: the
 review's prompts and profiles, any prompt template, a string of the binary's non-test code, a shipped host script, a
 shipped agent body and every Markdown file of a `review` or `both` skill. A prompt names a whole skill ("the rust-review
