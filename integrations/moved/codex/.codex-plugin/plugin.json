@@ -1,0 +1,18 @@
+{
+  "name": "craft",
+  "version": "0.72.0",
+  "description": "craft is now two plugins, craft-review (the code review) and craft-developer (the skills for writing code); this one only says so.",
+  "author": {
+    "name": "gurinderu",
+    "email": "gurinderu@gmail.com"
+  },
+  "repository": "https://github.com/gurinderu/craft",
+  "license": "MIT",
+  "skills": "./skills/",
+  "interface": {
+    "displayName": "craft (moved)",
+    "shortDescription": "The review moved to the plugin craft-review",
+    "developerName": "gurinderu",
+    "category": "Developer Tools"
+  }
+}
