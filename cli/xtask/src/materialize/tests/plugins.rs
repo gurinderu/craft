@@ -360,6 +360,7 @@ fn the_launcher_and_a_shell_script_are_refused_under_their_own_names_alone() {
         ("sh \"$ROOT/bin/craft\" review", launcher),
         ("run `./bin/craft`", launcher),
         ("bin/crafty, then\nbin/craft.", launcher),
+        ("Run bin/craft. Then stop.", launcher),
         ("sh <root>/integrations/shared/run-it.sh --all", shell),
         ("See integrations/shared/run-it.sh.", shell),
         ("bin/crafty my-bin/craft .bin/craft xbin/craft", ""),
@@ -405,9 +406,15 @@ fn an_input_from_outside_the_checkout_refuses_the_lay() {
 }
 
 #[test]
-fn a_checkout_without_its_license_lays_no_review_tree() {
+fn a_checkout_without_a_trees_readme_or_license_lays_no_such_tree() {
+    let r = marked();
     let review = |root: &Path, args: &[&str]| run(root, &[args, &["--plugin", "review"]].concat());
-    retry(marked().path(), REVIEW, "LICENSE", "LICENSE", review);
+    retry(r.path(), REVIEW, "LICENSE", "LICENSE", review);
+    let developer =
+        |root: &Path, args: &[&str]| run(root, &[args, &["--plugin", "developer"]].concat());
+    for (needed, laid) in [(DEVELOPER_README, "README.md"), ("LICENSE", "LICENSE")] {
+        retry(r.path(), DEVELOPER, needed, laid, developer);
+    }
 }
 
 #[test]
@@ -446,17 +453,21 @@ fn the_command_lays_each_plugin_under_its_own_name() {
         skills_in(&into.path().join(REVIEW)),
         ["a", "craft"].map(str::to_owned).into()
     );
-    for bad in [
-        &["--lay", to, "--plugin", "craft"][..],
-        &["--lay", to, "--plugin"],
+    let commit = ["--branch", "b", "--message", "m", "--plugin"];
+    for (bad, with) in [
+        (vec!["--lay", to, "--plugin", "craft"], ""),
+        (vec!["--lay", to, "--plugin"], ""),
+        ([&commit[..], &["both"]].concat(), " with --branch"),
+        ([&commit[..], &["craft"]].concat(), " with --branch"),
     ] {
-        let ran = run(r.path(), bad);
+        let ran = run(r.path(), &bad);
         assert_eq!(ran.code, 1, "{bad:?}: {}", ran.out);
         assert_eq!(
             ran.err,
-            format!("{CLAUDE_CODE}: --plugin takes review or developer\n")
+            format!("{CLAUDE_CODE}: --plugin takes review or developer{with}\n")
         );
     }
+    assert_eq!(git(r.path(), &["branch", "--list", "b"]), "", "no branch");
 }
 
 #[test]

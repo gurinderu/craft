@@ -158,6 +158,12 @@ fn a_release_follows_the_last_an_unchanged_tree_commits_nothing_and_a_tag_stays(
         let root = r.path();
         let first = form.commits(root, "at", "1.2.3");
         assert_eq!(form.commits(root, "unchanged at", "1.2.3"), first);
+        if let Some(tag) = form.4 {
+            let refs = git(root, &["for-each-ref"]);
+            git(root, &["tag", "-d", &format!("{tag}1.2.3")]);
+            form.commits(root, "unchanged at", "1.2.3");
+            assert_eq!(git(root, &["for-each-ref"]), refs, "the tag alone is back");
+        }
         at_version(root, "1.2.4");
         let next = form.commits(root, "at", "1.2.4");
         assert_eq!(git(root, &["rev-parse", "b^"]), first);

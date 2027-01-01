@@ -27,13 +27,17 @@ fn hosts() -> [(&'static str, tempfile::TempDir, Run); 2] {
     ]
 }
 
-/// Every layout, as [`hosts`] gives them: both hosts' and the two plugins' trees.
+/// Every layout, as [`hosts`] gives them: both hosts' and, on each, the two plugins' trees.
 fn layouts() -> impl Iterator<Item = (&'static str, tempfile::TempDir, Run)> {
     let review: Run = |root, args| claude(root, &[args, &["--plugin", "review"]].concat());
     let developer: Run = |root, args| claude(root, &[args, &["--plugin", "developer"]].concat());
+    let open_review: Run = |root, args| open(root, &[args, &["--plugin", "review"]].concat());
+    let open_developer: Run = |root, args| open(root, &[args, &["--plugin", "developer"]].concat());
     hosts().into_iter().chain([
         (REVIEW, super::plugins::marked(), review),
         (DEVELOPER, super::plugins::marked(), developer),
+        (REVIEW, opencode::plugin_tests::marked(), open_review),
+        (DEVELOPER, opencode::plugin_tests::marked(), open_developer),
     ])
 }
 

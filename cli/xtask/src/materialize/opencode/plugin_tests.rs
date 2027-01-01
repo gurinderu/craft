@@ -181,12 +181,15 @@ fn the_review_tree_is_the_package_less_what_only_developer_skills_bring_plus_the
     let docs = ["LICENSE", "README.md"].map(|f| (f.to_owned(), fs::read(root.join(f)).unwrap(), 0));
     assert!(new == docs, "not the root's license and README alone");
     let developer = listed(&root, "developer");
+    let mut gone = BTreeSet::new();
     for (path, ..) in whole.difference(&tree) {
         let skill = path
             .strip_prefix("skills/")
             .and_then(|p| p.split('/').next());
         assert!(skill.is_some_and(|s| developer.contains(s)), "no {path}");
+        gone.extend(skill.map(str::to_owned));
     }
+    assert_eq!(gone, developer, "today's package has every developer skill");
 }
 
 #[test]
@@ -376,7 +379,8 @@ fn a_failed_lay_leaves_nothing_and_a_linked_destination_is_refused() {
     linked(r.path(), REVIEW, review);
     let developer =
         |root: &Path, args: &[&str]| run(root, &[args, &["--plugin", "developer"]].concat());
-    let manifest = ".release-please-manifest.json";
-    retry(r.path(), DEVELOPER, manifest, "package.json", developer);
+    for needed in [".release-please-manifest.json", DEVELOPER_README, "LICENSE"] {
+        retry(r.path(), DEVELOPER, needed, "package.json", developer);
+    }
     linked(r.path(), DEVELOPER, developer);
 }
