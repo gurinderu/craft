@@ -9,6 +9,7 @@ use crate::exe::write_executable;
 use crate::scratch::{dir, put};
 
 mod refs;
+mod wiring;
 
 const GUARD: &str = "require a release tag";
 const MANIFEST: &str = "integrations/claude-code/.claude-plugin/plugin.json";
@@ -19,14 +20,20 @@ fn workflow(plugin: &str) -> String {
     fs::read_to_string(crate::root().join(file)).unwrap()
 }
 
-/// Read the named step's `run: |` block or its one line.
-fn body(workflow: &str, name: &str) -> String {
+/// The text of the step `name`.
+fn named<'a>(workflow: &'a str, name: &str) -> &'a str {
     let header = format!("name: {name}");
-    let step = workflow
+    workflow
         .split("\n      - ")
         .find(|step| step.lines().next() == Some(&header))
-        .unwrap_or_else(|| panic!("missing step {name}"));
-    let (_, script) = step.split_once("\n        run: ").expect("a script");
+        .unwrap_or_else(|| panic!("missing step {name}"))
+}
+
+/// Read the named step's `run: |` block or its one line.
+fn body(workflow: &str, name: &str) -> String {
+    let (_, script) = named(workflow, name)
+        .split_once("\n        run: ")
+        .expect("a script");
     let Some(script) = script.strip_prefix("|\n") else {
         return script.lines().next().unwrap().to_owned();
     };
@@ -112,9 +119,7 @@ fn publish(plugin: &str, commit: &str, file: &str, name: &str) -> (bool, String)
             .current_dir(&root)
             .env_clear()
             .env("PATH", &bin)
-            .env("REF", "v1.2.3")
-            .env("BRANCH", &branch)
-            .env("TOKEN", "token")
+            .envs(wiring::given(&workflow, step))
             .env("GITHUB_REPOSITORY", "o/r")
             .env("RUNNER_TEMP", &runner)
             .env("LOG", runner.join("log"))

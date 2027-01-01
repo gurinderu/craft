@@ -833,7 +833,7 @@ scripts (2.x refuses a git package with a `prepare`), the plugin's two entries, 
 root by, and no dependencies — it refuses a shipped module that imports an npm package at run time, the TUI entry's host-supplied
 `@opentui/solid` and `solid-js` aside, the imports read from
 each module's tree-sitter syntax tree, JavaScript's grammar or TypeScript's, and walked as `check-js-scope` walks them (`cli/xtask/src/js/imports/`) —, commits and tags it, run by `.github/workflows/opencode-plugin.yml`, which release-please
-calls on each release, with the same release-tag guard as `claude-code-plugin.yml`; the branch is never edited by hand; `integrations/shared/laid-out.mjs` asks the same tool, `--lay`, for the copies the plugin validator and the package
+calls on each release, with the same release-tag guard as `claude-code-plugin.yml`, each package's version read back from the commit before the push, and an older release never put over a newer one; the branch is never edited by hand; `integrations/shared/laid-out.mjs` asks the same tool, `--lay`, for the copies the plugin validator and the package
 tests read). Each built delivery lays its own host's body of the entry skill as `skills/craft/SKILL.md`: the Claude Code
 branch `skills/craft/claude-code.md`, the OpenCode package (and `install.sh`'s link) `integrations/opencode/skills/craft/`; `integrations/codex/` explains the
 Codex delivery's place at the root, and `integrations/pi/` holds the pi package's `craft-review` skill and its body of the
