@@ -26,6 +26,7 @@ fn repo() -> tempfile::TempDir {
     )
     .unwrap();
     put(root, "README.md", "readme");
+    put(root, ".gitattributes", super::output_tests::RULE);
     put(
         root,
         "integrations/claude-code/.claude-plugin/plugin.json",
@@ -125,6 +126,7 @@ fn the_branchs_commit_holds_the_delivery_with_no_symlink_and_keeps_the_executabl
         paths,
         [
             ".claude-plugin/plugin.json",
+            ".gitattributes",
             "README.md",
             "integrations/shared/hook.mjs",
             "skills/a/SKILL.md",

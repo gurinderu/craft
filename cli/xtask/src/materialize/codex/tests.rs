@@ -8,7 +8,7 @@ use craft_review::prompts::skills::{named_skills, rel};
 use craft_review::prompts::{holds_skills, plugin_path, plugin_root_at};
 use serde_json::Value;
 
-use super::super::output_tests::{files_in, linked, moved_out, retry, snapshot};
+use super::super::output_tests::{RULE, files_in, linked, moved_out, retry, snapshot};
 use super::super::{CODEX, run_codex};
 use super::{lay_developer, lay_review};
 use crate::plugins::{DEVELOPER, REVIEW};
@@ -45,19 +45,20 @@ pub(in crate::materialize) fn checkout() -> tempfile::TempDir {
             r#"{"review": ["craft"], "both": ["a"], "developer": ["d"]}"#,
         ),
         ("skills/a/SKILL.md", "a"),
-        ("skills/a/run.sh", "#!/bin/sh"),
+        ("skills/a/run.sh", "#!/bin/sh\n"),
         ("skills/craft/SKILL.md", "switch"),
         ("skills/craft/codex.md", "codex body"),
         ("skills/d/SKILL.md", "d"),
-        ("skills/d/run.sh", "#!/bin/sh"),
+        ("skills/d/run.sh", "#!/bin/sh\n"),
         (
             MANIFEST,
             r#"{"name": "craft", "version": "1.2.3", "description": "whole", "author": {"name": "n"}, "license": "MIT", "skills": "./skills/", "hooks": "h", "interface": {}}"#,
         ),
         ("README.md", "readme"),
+        (".gitattributes", RULE),
         ("LICENSE", "license"),
         (DEVELOPER_README, "developer readme"),
-        ("bin/craft", "#!/bin/sh"),
+        ("bin/craft", "#!/bin/sh\n"),
         ("content/profiles/rust.json", "{}"),
         ("content/prompts/p.md", "p"),
         ("content/schemas/s.json", "{}"),
@@ -135,6 +136,7 @@ fn the_review_tree_holds_nothing_beside_what_it_is_laid_from() {
     name_a_module(r.path());
     let laid = [
         MANIFEST,
+        ".gitattributes",
         "LICENSE",
         "README.md",
         "bin/craft",
@@ -292,7 +294,7 @@ fn the_review_tree_holds_nothing_a_session_would_wrongly_list() {
     let into = dir();
     let tree = lay_review(&crate::root(), into.path()).unwrap();
     let names = |at: &str| super::super::inputs::names(&tree.join(at)).unwrap();
-    let top = ".codex-plugin LICENSE README.md bin content integrations skills";
+    let top = ".codex-plugin .gitattributes LICENSE README.md bin content integrations skills";
     assert_eq!(names("").join(" "), top);
     assert_eq!(names("integrations"), ["claude-code", "shared"]);
     let claude = [".claude-plugin", "agents", "hooks"];
@@ -309,6 +311,7 @@ fn the_developer_tree_is_skills_a_manifest_a_readme_and_the_license() {
     let tree = lay_developer(r.path(), into.path()).unwrap();
     let laid = [
         MANIFEST,
+        ".gitattributes",
         "LICENSE",
         "README.md",
         "skills/a/SKILL.md",

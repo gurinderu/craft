@@ -766,7 +766,7 @@ craft/
 ├── .codex-plugin/plugin.json      # the Codex plugin manifest (root skills/ and integrations/shared/, the Claude Code hooks file)
 ├── .agents/plugins/marketplace.json  # the Codex marketplace (source: .)
 ├── .claude/settings.json  # the repo's hooks (committed); role agents in .claude/agents/ are machine-local projections, not in git
-├── .gitattributes         # LF in a clone of this repository, whatever its user's core.autocrlf (integrations/shared/line-endings.test.mjs); the release's delivery branches carry no such rule yet
+├── .gitattributes         # LF in a clone of this repository, whatever its user's core.autocrlf (integrations/shared/line-endings.test.mjs), and of every delivery tree, each laid with a copy at its root (cli/xtask/src/materialize/output.rs)
 ├── .iskron.yaml           # the repo's binding to its realm (graph, repository, focus holon, agent role), committed; the Iskron delivery reads it
 ├── integrations/          # one directory per harness craft is delivered to
 │   ├── claude-code/       # the Claude Code plugin (what a marketplace install copies)
@@ -873,7 +873,7 @@ naming which of the two plugins craft is to ship from this one directory carries
 `cargo xtask materialize-claude-code --lay <dir> --plugin review|developer` (`cli/xtask/src/materialize/claude_code.rs`,
 the marks read by `deliveries::carried`, what the hosts' trees share in `materialize/split.rs`) lays Claude Code's two trees by them: `craft-review`, the whole delivery with its
 manifest as it is, less the skills marked `developer`, plus the `LICENSE`; `craft-developer`, the skills marked `developer` or `both`, a
-manifest of its own with the delivery's version and author, its README (`integrations/developer/README.md`, one for every host) and the `LICENSE`, nothing else. `cargo xtask materialize-codex --lay <dir>
+manifest of its own with the delivery's version and author, its README (`integrations/developer/README.md`, one for every host) and the `LICENSE`, nothing else but the root `.gitattributes`, which every tree laid for any host, today's whole ones too, holds at its own root. `cargo xtask materialize-codex --lay <dir>
 --plugin review|developer` (`materialize/codex.rs`) lays Codex's two: `craft-developer` the same way, those skills, that README, the `LICENSE` and a
 `.codex-plugin/plugin.json` of its own, with the root one's version, author and license, its own skills directory and no hooks;
 `craft-review` the skills marked `review` or `both`, the entry skill holding `skills/craft/codex.md` alone as its

@@ -5,6 +5,7 @@ use super::*;
 #[test]
 fn the_writer_uses_a_resolved_path() {
     let root = tempfile::tempdir().unwrap();
+    fs::write(root.path().join(ATTRIBUTES), "rule").unwrap();
     let scratch = tempfile::tempdir().unwrap();
     let alias = scratch.path().join("alias");
     symlink(scratch.path(), &alias).unwrap();

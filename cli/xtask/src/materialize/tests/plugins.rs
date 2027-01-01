@@ -158,6 +158,7 @@ fn the_developer_tree_is_skills_a_manifest_a_readme_and_the_license() {
         files,
         [
             ".claude-plugin/plugin.json",
+            ".gitattributes",
             "LICENSE",
             "README.md",
             "skills/a/SKILL.md",

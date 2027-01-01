@@ -1,6 +1,6 @@
 // A clone of this repository holds LF whatever its user's core.autocrlf: with CRLF `sh` fails on the hooks and on
-// bin/craft, and the hooks end in `|| true`, so nobody is told (realm @nick/craft, node #1124). The branches a release
-// writes for Claude Code and OpenCode are trees of their own, with no such rule yet: nothing here speaks for them.
+// bin/craft, and the hooks end in `|| true`, so nobody is told (realm @nick/craft, node #1124). The trees a release
+// commits for its hosts hold the same file, each at its own root: cli/xtask/src/materialize/line_endings_tests.rs.
 // `git ls-files --eol` prints, per tracked file, the line endings in the index and the attributes git resolves; a
 // symlink, an empty and a binary file have none to hold.
 import { test } from 'vitest'

@@ -16,6 +16,8 @@
 //! Before the rename to `craft-review` these are refused ([`publishable`]). The release jobs above and Codex's
 //! (.github/workflows/codex-plugin.yml) make them once the tag's manifest has that name, so no release has yet.
 //!
+//! Every tree holds the checkout's `.gitattributes` at its own root ([`output`]).
+//!
 //! The package child of `--lay <dir>` stays outside the checkout and must be absent or an empty directory: anything
 //! else there, a package laid before included, is refused untouched.
 
@@ -188,6 +190,8 @@ fn said(
 
 #[cfg(test)]
 mod commit_tests;
+#[cfg(test)]
+mod line_endings_tests;
 #[cfg(test)]
 mod output_tests;
 #[cfg(test)]
