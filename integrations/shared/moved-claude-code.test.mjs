@@ -30,6 +30,16 @@ test('the manifest is `craft` at the version of the whole delivery, the two plug
   assert.deepEqual(moved, [{ type: 'json', path: 'integrations/moved/claude-code/.claude-plugin/plugin.json', jsonpath: '$.version' }])
 })
 
+test('every JSON manifest release-please rewrites is left out of the format check, which its own serializer would turn red', () => {
+  const ignored = fs.readFileSync(path.join(ROOT, '.prettierignore'), 'utf8').split('\n')
+  /** @type {{ type: string, path: string }[]} */
+  const moved = json(ROOT, 'release-please-config.json').packages['.']['extra-files']
+  assert.deepEqual(
+    moved.filter(f => f.type === 'json' && !ignored.includes(f.path)),
+    [],
+  )
+})
+
 test('the one hook runs at a session start and names a script that is there', () => {
   assert.deepEqual(
     STARTS.map(s => [s.matcher, s.hooks.length]),
@@ -48,7 +58,7 @@ test('the line gives the person both install commands and the model the one of t
 
 let T = ''
 beforeEach(() => {
-  T = fs.mkdtempSync(path.join(os.tmpdir(), 'craft-moved-'))
+  T = fs.mkdtempSync(path.join(os.tmpdir(), 'craft moved '))
   onTestFinished(() => {
     fs.rmSync(T, { recursive: true, force: true })
   })
@@ -69,7 +79,7 @@ function settings(dir, text, file = 'settings.json') {
   fs.mkdirSync(path.join(T, dir), { recursive: true })
   fs.writeFileSync(path.join(T, dir, file), text)
 }
-const named = (/** @type {boolean} */ on) => JSON.stringify({ enabledPlugins: { 'craft@craft': true, 'craft-review@craft': on } }, null, 2)
+const named = (/** @type {boolean} */ on, indent = 2) => JSON.stringify({ enabledPlugins: { 'craft@craft': true, 'craft-review@craft': on } }, null, indent)
 const cached = () => fs.mkdirSync(path.join(T, 'cache/craft/craft-review/0.0.0'), { recursive: true })
 
 /** What the hook says in a session of `dir`, held to exit 0 and to the whole line or nothing. @param {string} [dir] @param {Record<string, string | undefined>} [env] */
@@ -107,6 +117,7 @@ test('on by the committed project settings: silent in that project alone, for a 
     ['project', 'project/sub', 'worktree', 'other'].map(dir => says(dir)),
     [false, true, true, true],
   )
+  assert.equal(says('project', { CLAUDE_PROJECT_DIR: undefined }), false, 'the project is the working directory')
 })
 
 test('on by the local project settings: silent there, in a subdirectory and in a worktree, with or without a home', () => {
@@ -123,7 +134,7 @@ test('on by the local project settings: silent there, in a subdirectory and in a
 
 test("on by a worktree's own local settings: silent in that worktree alone", () => {
   cached()
-  settings('worktree/.claude', named(true), 'settings.local.json')
+  settings('worktree/.claude', named(true, 0), 'settings.local.json')
   assert.deepEqual(
     ['worktree', 'project'].map(dir => says(dir)),
     [false, true],
@@ -135,6 +146,10 @@ test('turned off by its user: silent, whether or not it is still in the cache', 
   assert.equal(says(), false)
   cached()
   assert.equal(says(), false)
+  settings('home/.claude', named(true))
+  settings('project/.claude', named(false), 'settings.local.json')
+  fs.rmSync(path.join(T, 'cache/craft/craft-review'), { recursive: true })
+  assert.equal(says(), false, 'off in this project alone')
 })
 
 test('never installed, or uninstalled and still in the cache: the line', () => {

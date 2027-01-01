@@ -829,7 +829,7 @@ run there. Working from a checkout, `claude --plugin-dir integrations/claude-cod
 through its symlinks (Linux, macOS). `integrations/moved/claude-code/` is the plugin to be left behind under the name `craft`
 once the two plugins are out: four real files, so the marketplace will name the directory itself and nothing lays or commits
 it. Its manifest, at the repository's version (release-please moves it), names `craft-review` and `craft-developer` in
-`optionalDependencies`, which an update brings and whose absence leaves the plugin loading; its SessionStart hook,
+`optionalDependencies`, which an update brings (Claude Code 2.1.331 and later) and whose absence leaves the plugin loading; its SessionStart hook,
 `hooks/moved.sh` (`sh`, no network, no Node, no binary), prints `hooks/moved.json`, the line with the install commands, unless
 the settings files and the plugin cache show `craft-review` installed or its user turned it off. No marketplace entry names it
 yet, so nobody receives it. `validate-plugin.mjs` validates it where it lies, `integrations/shared/moved-claude-code.test.mjs`
