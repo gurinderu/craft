@@ -101,6 +101,8 @@ fn a_clone_with_autocrlf_of_each_committed_tree_keeps_lf_in_its_shell_files() {
         args.extend(["-c", "core.attributesFile=/dev/null", "."]);
         args.push(clone.to_str().unwrap());
         git(root, &args);
+        // Not the tree's: git's template puts sample hooks there, on some machines with the same first line.
+        fs::remove_dir_all(clone.join(".git")).unwrap();
         let tree = clone.join(if *word == "both" { laid } else { "" });
         let mut shell = files_in(&tree);
         shell.retain(|(_, text, _)| text.starts_with(b"#!/bin/sh"));
