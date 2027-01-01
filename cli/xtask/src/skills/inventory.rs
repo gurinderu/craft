@@ -80,11 +80,16 @@ pub fn workflow_names(dir: &Path, meta_name: &Regex) -> io::Result<Vec<String>> 
 
 /// The plugin's name from its manifest, empty when it has none.
 pub fn plugin_name(root: &Path) -> String {
+    plugin_field(root, "name")
+}
+
+/// The string `field` of the plugin's manifest, empty when it has none.
+pub fn plugin_field(root: &Path, field: &str) -> String {
     let manifest = js::read(&root.join(MANIFEST)).ok();
     let value = manifest.and_then(|m| serde_json::from_str::<serde_json::Value>(&m).ok());
-    let name = value
+    let text = value
         .as_ref()
-        .and_then(|v| v.get("name"))
+        .and_then(|v| v.get(field))
         .and_then(|n| n.as_str());
-    name.unwrap_or_default().to_owned()
+    text.unwrap_or_default().to_owned()
 }

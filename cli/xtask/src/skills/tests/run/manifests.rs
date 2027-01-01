@@ -6,6 +6,7 @@ use std::path::Path;
 use serde_json::{Value, json};
 
 use super::super::super::{MANIFEST, run};
+use super::super::manifests::split;
 use super::prefixes::switched;
 use super::{SHIPPED, copy_of};
 use crate::cli::{FAILED, PASSED};
@@ -21,66 +22,50 @@ fn document(root: &Path, rel: &str) -> Value {
     serde_json::from_str(&fs::read_to_string(root.join(rel)).unwrap()).unwrap()
 }
 
-fn with_unrelated(mut doc: Value, rel: &str, name: &str, first: bool) -> Value {
-    let source = if rel == MARKETS[0] {
-        json!({"source": "url", "url": "https://example.invalid/unrelated.git"})
-    } else {
-        json!({"source": "local", "path": "./unrelated"})
-    };
+fn with_unrelated(mut doc: Value, name: &str, first: bool) -> Value {
+    let source = json!({"source": "url", "url": "https://example.invalid/unrelated.git"});
     let entries = doc["plugins"].as_array_mut().unwrap();
     let position = if first { 0 } else { entries.len() };
     entries.insert(position, json!({"name": name, "source": source}));
     doc
 }
 
-fn disagreements(rel: &str) {
-    let mut got = Vec::new();
-    let mut want = Vec::new();
+#[test]
+fn each_manifest_is_judged_by_the_name_and_version_of_the_claude_code_one() {
     for (root, shipped, stale) in [
         (copy_of(&SHIPPED), "craft", "craft-review"),
         (switched(), "craft-review", "craft"),
     ] {
         let p = root.path();
-        let original = document(p, rel);
+        let codex = document(p, CODEX);
         for wrong in [stale, "crafted"] {
-            let mut doc = original.clone();
-            if rel == CODEX {
-                doc["name"] = wrong.into();
-            } else {
-                doc["plugins"][0]["name"] = wrong.into();
-            }
-            let mut cases = vec![doc.clone()];
-            if rel != CODEX {
-                for first in [false, true] {
-                    cases.push(with_unrelated(doc.clone(), rel, shipped, first));
-                }
-            }
-            for case in cases {
-                put(p, rel, &case.to_string());
-                let r = check(run, p, &[]);
-                got.push((r.code, r.err));
-                want.push((FAILED, format!(
-                    "FAIL  {rel} :: does not name the plugin `{shipped}`, which {MANIFEST} ships\n"
-                )));
-            }
+            let mut doc = codex.clone();
+            doc["name"] = wrong.into();
+            put(p, CODEX, &doc.to_string());
+            let r = check(run, p, &[]);
+            let want = format!(
+                "FAIL  {CODEX} :: does not name the plugin `{shipped}`, which {MANIFEST} ships\n"
+            );
+            assert_eq!((r.code, r.err), (FAILED, want));
         }
+        put(p, CODEX, &codex.to_string());
     }
-    assert_eq!(got, want, "{rel}");
-}
-
-#[test]
-fn codex_name_must_match() {
-    disagreements(CODEX);
-}
-
-#[test]
-fn claude_marketplace_must_match_its_source_entry() {
-    disagreements(MARKETS[0]);
-}
-
-#[test]
-fn codex_marketplace_must_match_its_source_entry() {
-    disagreements(MARKETS[1]);
+    let root = switched();
+    let p = root.path();
+    for rel in MARKETS {
+        put(p, rel, &split(rel, "0.0.1", true).to_string());
+    }
+    let r = check(run, p, &[]);
+    assert_eq!(r.code, FAILED);
+    let lines: Vec<&str> = r.err.lines().collect();
+    assert_eq!(lines.len(), 2, "{lines:#?}");
+    for (line, plugin) in lines.iter().zip(["craft-review", "craft-developer"]) {
+        let start = format!("FAIL  {} :: entry `{plugin}` takes", MARKETS[1]);
+        assert!(
+            line.starts_with(&start) && line.contains("codex-v0.0.1"),
+            "{line}"
+        );
+    }
 }
 
 #[test]
@@ -89,7 +74,7 @@ fn consistent_old_and_new_trees_allow_unrelated_marketplace_names_and_entries() 
         let originals = MARKETS.map(|rel| document(root.path(), rel));
         for first in [false, true] {
             for (rel, original) in MARKETS.into_iter().zip(&originals) {
-                let mut doc = with_unrelated(original.clone(), rel, "unrelated-plugin", first);
+                let mut doc = with_unrelated(original.clone(), "unrelated-plugin", first);
                 doc["name"] = "unrelated-marketplace".into();
                 put(root.path(), rel, &doc.to_string());
             }
