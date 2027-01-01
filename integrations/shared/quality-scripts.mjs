@@ -5,11 +5,13 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { failed, notMeasured, ok, scriptsOf, tail } from './quality-result.mjs'
+import { failedTestsFromVitest } from './quality-failed-tests.mjs'
 
 /** @typedef {import('./quality-result.mjs').RunResult} RunResult */
 /** @typedef {import('./quality-result.mjs').Deps} Deps */
 /** @template T @typedef {import('./quality-result.mjs').Result<T>} Result */
-/** @typedef {{ passed: number, failed: number, skipped: number }} Tests */
+/** @typedef {{ passed: number, failed: number, skipped: number }} TestCounts */
+/** @typedef {TestCounts & { failures: import('./quality-failed-tests.mjs').FailedTest[] }} Tests */
 
 /** The script whose "N problem(s)" total also counts the engines' non-type problems (any ceiling, no-unsafe-*). */
 const ENGINE_SCRIPT = 'check:types:workflows'
@@ -93,7 +95,7 @@ export function measureTypes(dir, deps) {
   return { types: broken.length ? failed(broken.join('; ')) : ok(keys.size), engineChecks }
 }
 
-/** Vitest's JSON report → counts; null when it is not one. @param {unknown} report @returns {Tests | null} */
+/** Vitest's JSON report → counts; null when it is not one. @param {unknown} report @returns {TestCounts | null} */
 export function testsFromVitest(report) {
   if (!report || typeof report !== 'object') return null
   const r = /** @type {Record<string, unknown>} */ (report)
@@ -122,7 +124,7 @@ export function measureTests(dir, deps) {
       /* no report: reported below */
     }
     const counts = testsFromVitest(report)
-    return counts ? ok(counts) : failed(`npm test exited ${r.status} without a JSON report: ${tail(r)}`)
+    return counts ? ok({ ...counts, failures: failedTestsFromVitest(report, dir) }) : failed(`npm test exited ${r.status} without a JSON report: ${tail(r)}`)
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true })
   }

@@ -52,7 +52,7 @@ const DEV: [(&str, &str); 7] = [
     ),
     (
         "audit-count.mjs mutation-issue.mjs mutation-score.mjs quality-delta.mjs quality-diff.mjs \
-         quality-engines.mjs quality-eslint.mjs quality-measure.mjs quality-readers.mjs quality-render.mjs \
+         quality-engines.mjs quality-eslint.mjs quality-failed-tests.mjs quality-measure.mjs quality-readers.mjs quality-render.mjs \
          quality-render-complexity.mjs quality-result.mjs quality-scripts.mjs quality-tally.mjs \
          quality-thresholds.mjs layout-paths.mjs",
         "CI's reports: the development audit's count, the quality-delta job and the weekly mutation run's issue",
