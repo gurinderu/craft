@@ -766,7 +766,7 @@ craft/
 ├── .codex-plugin/plugin.json      # the Codex plugin manifest (root skills/ and integrations/shared/, the Claude Code hooks file)
 ├── .agents/plugins/marketplace.json  # the Codex marketplace (source: .)
 ├── .claude/settings.json  # the repo's hooks (committed); role agents in .claude/agents/ are machine-local projections, not in git
-├── .gitattributes         # LF in every clone, whatever its user's core.autocrlf; held by integrations/shared/line-endings.test.mjs
+├── .gitattributes         # LF in a clone of this repository, whatever its user's core.autocrlf (integrations/shared/line-endings.test.mjs); the release's delivery branches carry no such rule yet
 ├── .iskron.yaml           # the repo's binding to its realm (graph, repository, focus holon, agent role), committed; the Iskron delivery reads it
 ├── integrations/          # one directory per harness craft is delivered to
 │   ├── claude-code/       # the Claude Code plugin (what a marketplace install copies)
