@@ -5,6 +5,7 @@ use std::path::Path;
 use super::{
     PACKAGE_NAME, WHOLE, lay, package_files, package_json, release_version, scripts_named,
 };
+use crate::materialize::output_tests::RULE;
 use crate::materialize::{OPENCODE, run_opencode};
 use crate::scratch::{self, Ran, dir, git, put};
 
@@ -63,6 +64,7 @@ pub(in crate::materialize) fn repo(version: &str) -> tempfile::TempDir {
         ),
         ("skills/no-skill/notes.md", "no SKILL.md here".to_owned()),
         ("bin/craft", "#!/bin/sh\n".to_owned()),
+        (".gitattributes", RULE.to_owned()),
         ("integrations/shared/craft-cli.sh", "#!/bin/sh\n".to_owned()),
         ("integrations/shared/craft-fetch.sh", String::new()),
         ("integrations/shared/craft-fetch-http.sh", String::new()),
@@ -144,6 +146,7 @@ fn the_branchs_commit_is_the_package_tagged_with_the_release_version() {
     assert_eq!(
         paths,
         [
+            ".gitattributes",
             "bin/craft",
             "content/profiles/rust.json",
             "integrations/claude-code/.claude-plugin/plugin.json",
