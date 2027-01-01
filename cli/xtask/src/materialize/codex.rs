@@ -2,7 +2,7 @@
 //! `skills/deliveries.json` (realm @nick/craft, node #924). Codex installs the repository root as it stands today, so
 //! there is no whole delivery to lay; and it leaves every symlink out of the plugin root it copies, so each tree holds
 //! real files only. `--branch <name> --message <text> --plugin both` commits the two as one commit, tagged
-//! `codex-v<version>`. Nothing publishes these trees yet.
+//! `codex-v<version>`, as a release does once it names `craft-review` (.github/workflows/codex-plugin.yml): none has yet.
 
 use std::path::{Path, PathBuf};
 

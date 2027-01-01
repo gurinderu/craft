@@ -38,6 +38,13 @@ fn body(workflow: &str, name: &str) -> String {
         .join("\n")
 }
 
+/// What the step `name` runs under alone, its `if:`; none when it always runs.
+fn condition(workflow: &str, name: &str) -> Option<String> {
+    let (_, step) = workflow.split_once(&format!("name: {name}\n"))?;
+    let said = step.lines().next()?.strip_prefix("        if: ")?;
+    Some(said.to_owned())
+}
+
 /// The stand-ins, `name` what the tag's manifest calls the plugin.
 fn tools(bin: &Path, name: &str) {
     fs::create_dir(bin).unwrap();
@@ -94,6 +101,12 @@ fn publish(plugin: &str, commit: &str, file: &str, name: &str) -> (bool, String)
     put(&runner, "handed", "");
     for step in [GUARD, commit, "push"] {
         let env = fs::read_to_string(&handed).unwrap();
+        if let Some(said) = condition(&workflow, step) {
+            assert_eq!(said, TWO_PLUGINS, "{step}");
+            if !env.lines().any(|l| l == "NAME=craft-review") {
+                continue;
+            }
+        }
         let ran = Command::new(bin.join("bash"))
             .args(["-e", "-c", &body(&workflow, step)])
             .current_dir(&root)
@@ -120,7 +133,7 @@ fn publish(plugin: &str, commit: &str, file: &str, name: &str) -> (bool, String)
             return (false, said);
         }
     }
-    let log = fs::read_to_string(runner.join("log")).unwrap();
+    let log = fs::read_to_string(runner.join("log")).unwrap_or_default();
     (true, log.replace(runner.to_str().unwrap(), "@"))
 }
 
@@ -146,6 +159,14 @@ const OPENCODE: [&str; 4] = [
     "cli/xtask/src/materialize/opencode.rs",
     "craft v1.2.3 (abcd): the OpenCode 2.x package",
 ];
+const CODEX: [&str; 4] = [
+    "codex",
+    "commit and tag the two plugins",
+    "cli/xtask/src/materialize/codex.rs",
+    "craft v1.2.3 (abcd): the two Codex plugins",
+];
+/// The condition of a Codex step that only the two plugins need.
+const TWO_PLUGINS: &str = "env.NAME == 'craft-review'";
 
 /// The whole delivery's one commit, by the materializer of each layout, and its `push`.
 fn check_layouts([plugin, commit, rust_file, message]: [&str; 4], push: &[&str]) {
@@ -242,8 +263,47 @@ fn under_craft_review_opencodes_two_plugins_go_to_its_one_branch_and_tag() {
 }
 
 #[test]
+fn under_craft_review_codexs_two_plugins_go_to_one_branch_and_tag_at_once() {
+    let [plugin, commit, file, message] = CODEX;
+    assert_eq!(
+        publish(plugin, commit, file, "craft-review"),
+        (
+            true,
+            asked(&[
+                &["cargo", "@/release checkout/cli", "@/target", "xtask"],
+                &["materialize-codex", "--branch", "codex-plugin"],
+                &["--message", message, "--plugin", "both"],
+                &["git", "push", "--atomic", TO],
+                &[
+                    "refs/heads/codex-plugin:refs/heads/codex-plugin",
+                    "refs/tags/codex-v1.2.3:refs/tags/codex-v1.2.3",
+                ],
+            ])
+        )
+    );
+}
+
+/// Codex installs the repository root under `craft`: nothing is built, fetched or pushed, for a tag with no cli/xtask too.
+#[test]
+fn under_craft_codexs_job_succeeds_and_every_step_after_the_guard_is_skipped() {
+    let [plugin, commit, ..] = CODEX;
+    assert_eq!(
+        publish(plugin, commit, "README.md", "craft"),
+        (true, String::new())
+    );
+    let workflow = workflow(plugin);
+    let (_, after) = workflow.split_once(&format!("name: {GUARD}\n")).unwrap();
+    let steps: Vec<&str> = after.split("\n      - ").skip(1).collect();
+    assert_eq!(steps.len(), 5);
+    for step in steps {
+        let only = format!("\n        if: {TWO_PLUGINS}\n");
+        assert!(step.contains(&only), "{step}");
+    }
+}
+
+#[test]
 fn a_tag_that_names_the_plugin_otherwise_publishes_nothing() {
-    for [plugin, commit, file, _] in [CLAUDE_CODE, OPENCODE] {
+    for [plugin, commit, file, _] in [CLAUDE_CODE, OPENCODE, CODEX] {
         for name in ["", "craft-developer", "craft-review2"] {
             assert_eq!(
                 publish(plugin, commit, file, name),

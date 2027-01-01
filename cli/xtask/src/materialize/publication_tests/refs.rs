@@ -1,11 +1,12 @@
 //! The steps that read real refs: the fetch before the commit, and what each job refuses to push. git, tar and jq are
 //! the machine's; only the plugin validator is replaced.
+use std::fs;
 use std::os::unix::fs::symlink;
 use std::path::Path;
 use std::process::Command;
 
 use super::super::opencode::PACKAGE_NAME;
-use super::{body, workflow};
+use super::{GUARD, MANIFEST, body, workflow};
 use crate::exe::write_executable;
 use crate::scratch::{commit_all, dir, git, put};
 
@@ -162,5 +163,126 @@ fn opencodes_commit_is_pushed_only_with_its_two_packages_and_nothing_beside_them
     ] {
         let (passed, why) = holds(name, says, more, linked);
         assert!(!passed && why.contains(said), "{said}: {why}");
+    }
+}
+
+const CODEX: &[(&str, &str)] = &[("BRANCH", "codex-plugin"), ("TAG", "codex-v1.2.3")];
+
+fn manifest(name: &str, version: &str) -> String {
+    format!("{{\"name\":\"{name}\",\"version\":\"{version}\"}}")
+}
+
+#[test]
+fn codexs_guard_takes_a_release_tag_on_origin_at_this_commit_and_at_its_version() {
+    let (repo, handed) = (dir(), dir());
+    let root = repo.path();
+    let handed = handed.path().join("env");
+    // `tag` set at a new commit of this manifest, in a repository that is its own origin; the guard asked for `REF`.
+    let guard = |name, version, tag: &str, reference| {
+        put(root, MANIFEST, &manifest(name, version));
+        commit_all(root);
+        git(root, &["config", "remote.origin.url", "."]);
+        git(root, &["tag", "-f", tag]);
+        fs::write(&handed, "").unwrap();
+        let env = [("REF", reference), ("GITHUB_ENV", handed.to_str().unwrap())];
+        let (passed, said) = step("codex", GUARD, root, &env);
+        (
+            passed,
+            [said, fs::read_to_string(&handed).unwrap()].concat(),
+        )
+    };
+    let two = "NAME=craft-review\nTAG=codex-v1.2.3\n".to_owned();
+    assert_eq!(
+        guard("craft-review", "1.2.3", "v1.2.3", "v1.2.3"),
+        (true, two)
+    );
+    let none = "tag 'v1.2.3' names the plugin 'craft': nothing to publish for Codex".to_owned();
+    assert_eq!(guard("craft", "1.2.3", "v1.2.3", "v1.2.3"), (true, none));
+    let other = "::error::tag 'v1.2.3' carries plugin.json version '1.2.2', not '1.2.3'";
+    for (version, tag, reference, why) in [
+        ("1.2.2", "v1.2.3", "v1.2.3", other),
+        (
+            "1.2.3",
+            "v1.2.3-rc",
+            "v1.2.3-rc",
+            "::error::ref 'v1.2.3-rc' is not",
+        ),
+        (
+            "1.2.3",
+            "v1.2.3",
+            "v1.2.4",
+            "::error::no tag 'v1.2.4' on origin",
+        ),
+        ("1.2.3 ", "later", "v1.2.3", "::error::tag 'v1.2.3' ("),
+    ] {
+        let (passed, said) = guard("craft-review", version, tag, reference);
+        assert!(!passed && said.starts_with(why), "{why}: {said}");
+    }
+}
+
+#[test]
+fn codexs_published_head_and_tag_are_fetched_and_a_remote_that_fails_is_no_new_branch() {
+    let (origin, checkout) = (dir(), dir());
+    let (from, root) = (origin.path(), checkout.path());
+    git(from, &["init", "-q", "--bare"]);
+    git(root, &["init", "-q"]);
+    let at = |url| git(root, &["config", "remote.origin.url", url]);
+    at(from.to_str().unwrap());
+    let fetch = || step("codex", "fetch the branch head and the tag", root, CODEX);
+    commit(from, "refs/heads/feat/codex-plugin", &[("b", "")], false);
+    let none = "no codex-plugin yet: its first commit has no parent";
+    assert_eq!(fetch(), (true, none.to_owned()));
+    git(from, &["update-ref", "-d", "refs/heads/feat/codex-plugin"]);
+    for reference in ["refs/heads/codex-plugin", "refs/tags/codex-v1.2.3"] {
+        commit(from, reference, &[("a", reference)], false);
+    }
+    assert_eq!(fetch(), (true, String::new()));
+    assert_eq!(git(root, &["show-ref"]), git(from, &["show-ref"]));
+    at("absent");
+    assert_eq!(fetch(), (false, String::new()));
+}
+
+#[test]
+fn codexs_commit_is_pushed_only_with_its_two_plugins_under_their_names_at_the_tags_version() {
+    let repo = dir();
+    let root = repo.path();
+    git(root, &["init", "-q"]);
+    // The `<name> <version>` of each manifest, and the one file more in the tree.
+    let holds = |plugins: [&str; 2], more, linked| {
+        let [review, developer] = plugins.map(|says| {
+            let (name, version) = says.split_once(' ').unwrap();
+            manifest(name, version)
+        });
+        let files = [
+            ("craft-review/.codex-plugin/plugin.json", &*review),
+            ("craft-developer/.codex-plugin/plugin.json", &*developer),
+            (more, ""),
+        ];
+        commit(root, "refs/tags/codex-v1.2.3", &files, linked);
+        step("codex", "validate the committed tree", root, CODEX)
+    };
+    let (own, more) = (
+        ["craft-review 1.2.3", "craft-developer 1.2.3"],
+        "craft-review/a",
+    );
+    assert_eq!(holds(own, more, false), (true, String::new()));
+    let refused = |(passed, said): (bool, String), why: &str| {
+        assert!(!passed && said.contains(why), "{why}: {said}");
+    };
+    refused(holds(own, more, true), "link\n::error::not a regular file");
+    refused(
+        holds(own, "a", false),
+        "::error::the commit's root holds: a craft-developer craft-review",
+    );
+    for (at, says) in [
+        (0, "craft 1.2.3"),
+        (0, "craft-review 1.2.2"),
+        (1, "craft-review 1.2.3"),
+        (1, "craft-developer 1.2.2"),
+    ] {
+        let mut plugins = own;
+        plugins[at] = says;
+        let why = format!("says '{says}', not '{}'", own[at]);
+        refused(holds(plugins, more, false), &why);
     }
 }

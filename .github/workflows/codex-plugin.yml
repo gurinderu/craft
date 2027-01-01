@@ -1,0 +1,124 @@
+name: codex-plugin
+
+# Codex's two plugins of one release, once the release names them (realm @nick/craft, node #1112). The name in the
+# tag's Claude Code manifest decides. `craft`: nothing, and the job succeeds; Codex installs the repository root. No tag
+# names craft-review yet. `craft-review`: craft's two plugins in the directories craft-review and craft-developer, and
+# nothing beside them, as the next commit of the codex-plugin branch, tagged codex-vX.Y.Z (`cargo xtask
+# materialize-codex`, cli/xtask/src/materialize/codex.rs); the first such release creates the branch. Any other name is
+# refused.
+#
+# release-please.yml calls this with the tag of each release it cuts. By hand (`gh workflow run codex-plugin.yml -f
+# ref=vX.Y.Z`) it only re-publishes from a release tag once this file is on main: for the newest published tag nothing
+# moves, and an older one is refused, since its codex-vX.Y.Z already names another commit. Either way the ref must be a
+# release tag (vX.Y.Z) at the manifest's version, the same guard as claude-code-plugin.yml's.
+on:
+  workflow_call:
+    inputs:
+      ref:
+        description: the release tag (vX.Y.Z) whose two plugins are materialized
+        required: true
+        type: string
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: the release tag (vX.Y.Z) whose two plugins are re-published
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  codex-plugin:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    concurrency:
+      group: codex-plugin
+      cancel-in-progress: false
+    env:
+      BRANCH: codex-plugin
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      # Only a release tag is published: vX.Y.Z, a tag on the remote at the checked-out commit, and the plugin.json it
+      # carries at that version. Anything else fails here, before a ref is touched. NAME, which the steps below run
+      # under, is handed on for craft-review alone.
+      - name: require a release tag
+        env:
+          REF: ${{ inputs.ref }}
+        run: |
+          fail() { echo "::error::$1"; exit 1; }
+          [[ "$REF" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || fail "ref '$REF' is not a release tag (vX.Y.Z)"
+          tagged="$(git ls-remote --tags origin "refs/tags/$REF" "refs/tags/$REF^{}" | tail -n1 | cut -f1)"
+          [ -n "$tagged" ] || fail "no tag '$REF' on origin"
+          [ "$tagged" = "$(git rev-parse HEAD)" ] || fail "tag '$REF' ($tagged) is not the checked-out commit"
+          manifest=integrations/claude-code/.claude-plugin/plugin.json
+          [ -f "$manifest" ] || fail "tag '$REF' has no $manifest"
+          version="$(node -p "require('./$manifest').version")"
+          [ "$version" = "${REF#v}" ] || fail "tag '$REF' carries plugin.json version '$version', not '${REF#v}'"
+          name="$(node -p "require('./$manifest').name ?? ''")"
+          case "$name" in
+            craft) echo "tag '$REF' names the plugin 'craft': nothing to publish for Codex" ;;
+            craft-review) printf '%s\n' "NAME=$name" "TAG=codex-$REF" >> "$GITHUB_ENV" ;;
+            *) fail "tag '$REF' names the plugin '$name', neither craft nor craft-review: nothing is published" ;;
+          esac
+      # The materializer is cli/xtask, so the job needs the CLI's toolchain — the same pin as ci.yml's rust job, which
+      # cli/rust-toolchain.toml names, with the components it lists, which rustup would otherwise have to add itself.
+      - uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc
+        if: env.NAME == 'craft-review'
+        with:
+          toolchain: '1.100.1'
+          components: rustfmt, clippy
+      # The whole refs: a bare name would also match a branch that ends in it, such as feat/codex-plugin. The listing is
+      # read before it is used, so a remote that cannot be asked fails the step and is not taken for one with no branch.
+      - name: fetch the branch head and the tag
+        if: env.NAME == 'craft-review'
+        run: |
+          found="$(git ls-remote origin "refs/heads/$BRANCH" "refs/tags/$TAG")"
+          [ -n "$found" ] || echo "no $BRANCH yet: its first commit has no parent"
+          while read -r _ ref; do
+            [ -z "$ref" ] || git fetch --no-tags origin "$ref:$ref"
+          done <<< "$found"
+      # The build goes outside the checkout: the materializer refuses a checkout with an untracked or ignored file, and
+      # cli/target would be one.
+      - name: commit and tag the two plugins
+        if: env.NAME == 'craft-review'
+        env:
+          REF: ${{ inputs.ref }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          message="craft $REF ($(git rev-parse HEAD)): the two Codex plugins"
+          cd cli
+          CARGO_TARGET_DIR="$RUNNER_TEMP/target" cargo xtask materialize-codex --branch "$BRANCH" --message "$message" --plugin both
+      # What is about to be pushed, read out of the commit itself: regular files only (Codex drops a symlink without
+      # a word), the two plugins and nothing beside them, and each plugin under its own name at the tag's version in
+      # Codex's manifest, whose name the materializer does not ask. A failure here pushes nothing.
+      - name: validate the committed tree
+        if: env.NAME == 'craft-review'
+        env:
+          REF: ${{ inputs.ref }}
+        run: |
+          fail() { echo "::error::$1"; exit 1; }
+          files="$(git ls-tree -r "refs/tags/$TAG")"
+          if grep -v '^100' <<< "$files"; then fail "not a regular file, listed above"; fi
+          held="$(git ls-tree --name-only "refs/tags/$TAG")"
+          [ "$held" = $'craft-developer\ncraft-review' ] || fail "the commit's root holds: ${held//$'\n'/ }"
+          for plugin in craft-review craft-developer; do
+            manifest="$(git show "refs/tags/$TAG:$plugin/.codex-plugin/plugin.json")"
+            says="$(jq -r '"\(.name) \(.version)"' <<< "$manifest")"
+            [ "$says" = "$plugin ${REF#v}" ] || fail "the manifest in $plugin says '$says', not '$plugin ${REF#v}'"
+          done
+      # The checkout keeps no credential; the token reaches git for this push alone. --atomic: both refs land or neither,
+      # since a tag that landed without its branch makes every retry refuse (realm @nick/craft, node #1116).
+      - name: push
+        if: env.NAME == 'craft-review'
+        env:
+          TOKEN: ${{ github.token }}
+        run: git push --atomic "https://x-access-token:${TOKEN}@github.com/${GITHUB_REPOSITORY}.git" "refs/heads/$BRANCH:refs/heads/$BRANCH" "refs/tags/$TAG:refs/tags/$TAG"
