@@ -780,6 +780,7 @@ craft/
 │   ├── opencode/          # the OpenCode adapter layer (agents, commands, plugin, scripts, its own craft entry skill, install.sh)
 │   ├── codex/             # where the Codex delivery lives, and why its manifest stays at the root
 │   ├── developer/         # the README every host's craft-developer tree is laid with
+│   ├── moved/claude-code/ # the plugin to be left under the name craft on Claude Code: a manifest, a hook, one line; no marketplace names it yet
 │   ├── agy/               # local Antigravity CLI package and its three entry skills
 │   └── pi/                # the pi package's craft-review and craft entry skills; its craft_review, craft_triage and craft_audit tools are integrations/pi/pi-extension.mjs over run-tool.mjs (new)
 ├── bin/craft              # the sh wrapper Codex, pi, agy and OpenCode run the craft binary of this version through
@@ -825,7 +826,14 @@ the plugin installs with all its files. It has not been observed on Windows, whe
 commands run by Claude Code's shell; the released binary covers x86_64 Windows too
 (`craft-x86_64-pc-windows-msvc.tar.gz`, unpacked with the system's `tar.exe`), built by the release but not yet
 run there. Working from a checkout, `claude --plugin-dir integrations/claude-code` loads the delivery in place
-through its symlinks (Linux, macOS). `integrations/opencode/` is the OpenCode adapter; on 2.x it
+through its symlinks (Linux, macOS). `integrations/moved/claude-code/` is the plugin to be left behind under the name `craft`
+once the two plugins are out: four real files, so the marketplace will name the directory itself and nothing lays or commits
+it. Its manifest, at the repository's version (release-please moves it), names `craft-review` and `craft-developer` in
+`optionalDependencies`, which an update brings and whose absence leaves the plugin loading; its SessionStart hook,
+`hooks/moved.sh` (`sh`, no network, no Node, no binary), prints `hooks/moved.json`, the line with the install commands, unless
+the settings files and the plugin cache show `craft-review` installed or its user turned it off. No marketplace entry names it
+yet, so nobody receives it. `validate-plugin.mjs` validates it where it lies, `integrations/shared/moved-claude-code.test.mjs`
+runs the hook. `integrations/opencode/` is the OpenCode adapter; on 2.x it
 installs as a package from the `opencode-plugin` branch, each release's commit tagged `opencode-v<version>`
 (`cargo xtask materialize-opencode`, `cli/xtask/src/materialize/opencode.rs`, lays it out — the checkout's relative layout, OpenCode's own skills (`integrations/opencode/skills/`, the entry skill `craft`)
 laid at `skills/<name>/` in place of the checkout's, as `install.sh` links them, its own `package.json` with no

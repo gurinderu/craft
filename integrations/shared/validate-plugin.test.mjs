@@ -5,6 +5,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { ROOT } from './repo-root.mjs'
 import { run } from './validate-plugin.mjs'
 
 /** A stand-in for the layout: a copy with a manifest and one skill, under the directory it is given, named by its plugin. */
@@ -17,40 +18,47 @@ const lay = (/** @type {string} */ into, /** @type {string | undefined} */ plugi
   return copy
 }
 
+/** The left-behind `craft`, validated where it lies. */
+const MOVED = path.join(ROOT, 'integrations', 'moved', 'claude-code')
+
 /** The tree a validator call reads: the directory its manifest argument is under. */
 const treeOf = (/** @type {string[]} */ args) => path.dirname(path.dirname(args[4] ?? ''))
 
-test("the validator reads each laid-out copy's manifest: the whole delivery and the two plugins; the copies are removed", () => {
+test("the validator reads each laid-out copy's manifest: the whole delivery and the two plugins, then the left-behind one in place; the copies are removed", () => {
   /** @type {string[][]} */
   const calls = []
   const exec = (/** @type {string} */ cmd, /** @type {string[]} */ args) => {
     calls.push([cmd, ...args])
-    assert.ok(fs.existsSync(path.join(treeOf(args), 'skills', 'a', 'SKILL.md')), 'the validator reads the laid-out copy')
+    assert.ok(fs.existsSync(args[4] ?? ''), 'the validator reads a tree that is there')
     return 0
   }
   assert.equal(run([], {}, { exec, lay }).exitCode, 0)
+  const read = calls.map(([, ...args]) => treeOf(args))
+  assert.equal(read.pop(), MOVED)
   assert.deepEqual(
-    calls.map(([, ...args]) => path.basename(treeOf(args))),
+    read.map(tree => path.basename(tree)),
     ['claude-code', 'review', 'developer'],
   )
   for (const call of calls) {
     assert.deepEqual(call.slice(0, 5), ['npx', '--yes', '@anthropic-ai/claude-code', 'plugin', 'validate'])
     assert.deepEqual(call.slice(6), ['--strict'])
     assert.match(call[5] ?? '', /\/\.claude-plugin\/plugin\.json$/)
-    assert.equal(fs.existsSync(call[5] ?? ''), false, 'the temporary copy is removed')
   }
+  for (const tree of read) assert.equal(fs.existsSync(tree), false, 'the temporary copy is removed')
 })
 
 test('a refusal of any one tree fails the run and names that tree', () => {
   for (const [bad, what] of [
-    ['claude-code', 'integrations/claude-code'],
-    ['review', 'integrations/claude-code (--plugin review)'],
-    ['developer', 'integrations/claude-code (--plugin developer)'],
+    ['claude-code', 'the materialized integrations/claude-code'],
+    ['review', 'the materialized integrations/claude-code (--plugin review)'],
+    ['developer', 'the materialized integrations/claude-code (--plugin developer)'],
+    [MOVED, 'integrations/moved/claude-code'],
   ]) {
-    const exec = (/** @type {string} */ _cmd, /** @type {string[]} */ args) => (path.basename(treeOf(args)) === bad ? 1 : 0)
+    const named = (/** @type {string} */ tree) => (tree === MOVED ? MOVED : path.basename(tree))
+    const exec = (/** @type {string} */ _cmd, /** @type {string[]} */ args) => (named(treeOf(args)) === bad ? 1 : 0)
     const r = run([], {}, { exec, lay })
     assert.equal(r.exitCode, 1, bad)
-    assert.deepEqual(r.stderr, [`validate-plugin: the validator failed on the materialized ${what} (exit 1)`])
+    assert.deepEqual(r.stderr, [`validate-plugin: the validator failed on ${what} (exit 1)`])
   }
 })
 
@@ -79,6 +87,7 @@ test("the default layout is the release's own: the checkout's delivery with no s
   const exec = (/** @type {string} */ _cmd, /** @type {string[]} */ args) => {
     const manifest = args[4] ?? ''
     const copy = treeOf(args)
+    if (copy === MOVED) return 0
     trees.push(path.basename(copy))
     for (const e of fs.readdirSync(copy, { recursive: true, withFileTypes: true })) if (e.isSymbolicLink()) links.push(e.name)
     if (trees.length > 1) return 0
