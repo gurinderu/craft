@@ -8,8 +8,9 @@ name: opencode-plugin
 #
 # release-please.yml calls this with the tag of each release it cuts; the first release to carry this file creates the
 # branch. By hand (`gh workflow run opencode-plugin.yml -f ref=vX.Y.Z`) it only re-publishes from a release tag once
-# this file is on main. Either way the ref must be a release tag (vX.Y.Z) at the manifest's version, the same guard as
-# claude-code-plugin.yml's: a branch or a commit would ship unreleased content under a release's version.
+# this file is on main: for the newest published tag nothing moves, and one older than the branch's head is refused,
+# published before or not. Either way the ref must be a release tag (vX.Y.Z) at the manifest's version, the same guard
+# as claude-code-plugin.yml's: a branch or a commit would ship unreleased content under a release's version.
 #
 # The name in the tag's Claude Code manifest decides what the commit holds (realm @nick/craft, node #1112). `craft`:
 # the package, at the root. `craft-review`: craft's two plugins, a package each, in the directories craft-review and
@@ -68,7 +69,7 @@ jobs:
           tagged="$(git ls-remote --tags origin "refs/tags/$REF" "refs/tags/$REF^{}" | tail -n1 | cut -f1)"
           [ -n "$tagged" ] || fail "no tag '$REF' on origin"
           [ "$tagged" = "$(git rev-parse HEAD)" ] || fail "tag '$REF' ($tagged) is not the checked-out commit"
-          # cli/xtask's since the move; a tag from before it re-publishes with its own JavaScript.
+          # cli/xtask's since the move; a tag from before it has its own JavaScript, run only where no branch is yet.
           materializer=xtask
           [ -f cli/xtask/src/materialize/opencode.rs ] || materializer=integrations/shared/materialize-opencode.mjs
           [ "$materializer" = xtask ] || [ -f "$materializer" ] || materializer=lib/materialize-opencode.mjs
@@ -82,16 +83,24 @@ jobs:
             *) fail "tag '$REF' names the plugin '$name', neither craft nor craft-review: nothing is published" ;;
           esac
           echo "TAG=opencode-$REF" >> "$GITHUB_ENV"
+      # The whole refs: a bare name would also match a branch that ends in it, such as feat/opencode-plugin. The listing
+      # is read before it is used, so a remote that cannot be asked fails the step and is not taken for one with no
+      # branch. A head at a newer version is refused: an older release on top of it would take the branch back until the
+      # next one, since the newer one's tag keeps it from being published again. The head's version is its review
+      # package's once it holds the two plugins, the package's at its root before; a head none can be read from is refused too.
       - name: fetch the branch head and the package tag
         run: |
-          if git ls-remote --exit-code --heads origin "$BRANCH" >/dev/null; then
-            git fetch --no-tags origin "refs/heads/$BRANCH:refs/heads/$BRANCH"
-          else
-            echo "no $BRANCH yet: its first commit has no parent"
-          fi
-          if git ls-remote --exit-code --tags origin "refs/tags/$TAG" >/dev/null; then
-            git fetch --no-tags origin "refs/tags/$TAG:refs/tags/$TAG"
-          fi
+          fail() { echo "::error::$1"; exit 1; }
+          found="$(git ls-remote origin "refs/heads/$BRANCH" "refs/tags/$TAG")"
+          while read -r _ ref; do [ -z "$ref" ] || git fetch --no-tags origin "$ref:$ref"; done <<< "$found"
+          [[ "$found" == *"refs/heads/$BRANCH"* ]] || { echo "no $BRANCH yet: its first commit has no parent"; exit 0; }
+          at="$(git ls-tree --name-only "refs/heads/$BRANCH" craft-review/package.json package.json)"
+          head="$(git show "refs/heads/$BRANCH:${at%%$'\n'*}" | jq -r .version)" || head=""
+          own="${TAG#opencode-v}"
+          [[ "$head" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] ||
+            fail "the head of $BRANCH gives no version X.Y.Z in a package.json but '$head': nothing is published"
+          [ "$(printf '%s\n' "$head" "$own" | sort -V | tail -n1)" = "$own" ] ||
+            fail "$BRANCH is already at $head, newer than $TAG: nothing is published"
       - name: commit and tag the package
         env:
           REF: ${{ inputs.ref }}
@@ -108,9 +117,9 @@ jobs:
           else
             node "$MATERIALIZER" --branch "$BRANCH" --message "$message"
           fi
-      # What is about to be pushed, read back out of the commit: no symlink, no scripts (2.x refuses a `prepare`), and
-      # every entry the package.json exports is in the tree; of the two plugins, each package under its own name and
-      # nothing beside the two. A failure here pushes nothing.
+      # What is about to be pushed, read back out of the commit: no symlink, no scripts (2.x refuses a `prepare`), each
+      # package.json at the tag's version and every entry it exports in the tree; of the two plugins, each package under
+      # its own name and nothing beside the two. A failure here pushes nothing.
       - name: validate the committed tree
         run: |
           fail() { echo "::error::$1"; exit 1; }
@@ -121,6 +130,9 @@ jobs:
           [ -z "$links" ] || { echo "::error::symlinks in the materialized tree:"; echo "$links"; exit 1; }
           package() {
             jq -e '(.scripts | not) and (.exports | type == "object")' "$1/package.json"
+            name="$(jq -r .name "$1/package.json")"
+            version="$(jq -r .version "$1/package.json")"
+            [ "$version" = "${TAG#opencode-v}" ] || fail "the package '$name' is at version '$version', not '${TAG#opencode-v}'"
             while IFS= read -r entry; do
               [ -f "$1/$entry" ] || fail "no $entry"
             done < <(jq -r '.exports[]' "$1/package.json")
@@ -132,7 +144,6 @@ jobs:
             [ "$held" = "craft-developer craft-review" ] || fail "the commit's root holds: $held"
             for plugin in craft-review=craft-opencode craft-developer=craft-opencode-developer; do
               package "$tree/${plugin%%=*}"
-              name="$(jq -r .name "$tree/${plugin%%=*}/package.json")"
               [ "$name" = "${plugin#*=}" ] || fail "${plugin%%=*} holds the package '$name', not ${plugin#*=}"
             done
           fi

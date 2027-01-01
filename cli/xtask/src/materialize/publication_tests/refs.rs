@@ -6,7 +6,8 @@ use std::path::Path;
 use std::process::Command;
 
 use super::super::opencode::PACKAGE_NAME;
-use super::{GUARD, MANIFEST, body, workflow};
+use super::wiring::given;
+use super::{CLAUDE_CODE, GUARD, MANIFEST, OPENCODE, body, workflow};
 use crate::exe::write_executable;
 use crate::scratch::{commit_all, dir, git, put};
 
@@ -33,21 +34,23 @@ fn commit(root: &Path, reference: &str, files: &[(&str, &str)], linked: bool) {
     git(root, &["fetch", "-q", from, &format!("+HEAD:{reference}")]);
 }
 
-/// The step `name` of the job of `plugin`, run in `root`: whether it passed, and what it said.
+/// The step `name` of the job of `plugin`, run in `root` with what the workflow gives it and `env`: whether it passed,
+/// and what it said. The plugin validator only asks that the manifest it is given is there.
 fn step(plugin: &str, name: &str, root: &Path, env: &[(&str, &str)]) -> (bool, String) {
     let runner = dir();
-    write_executable(&runner.path().join("npx"), "#!/bin/sh\n").unwrap();
+    write_executable(&runner.path().join("npx"), "#!/bin/sh\n[ -f \"$5\" ]\n").unwrap();
+    let workflow = workflow(plugin);
     let own = [runner.path().to_owned()];
     let path = std::env::var_os("PATH").unwrap();
     let ran = Command::new("bash")
-        .args(["-e", "-c", &body(&workflow(plugin), name)])
+        .args(["-e", "-c", &body(&workflow, name)])
         .current_dir(root)
         .env(
             "PATH",
             std::env::join_paths(own.into_iter().chain(std::env::split_paths(&path))).unwrap(),
         )
         .env("RUNNER_TEMP", runner.path())
-        .env("REF", "v1.2.3")
+        .envs(given(&workflow, name))
         .envs(env.iter().copied())
         .output()
         .unwrap();
@@ -112,19 +115,70 @@ fn claude_codes_two_plugins_are_pushed_only_under_their_names_at_the_tags_versio
 }
 
 #[test]
+fn under_craft_claude_codes_delivery_is_pushed_only_with_its_manifest_and_no_symlink() {
+    let repo = dir();
+    let root = repo.path();
+    git(root, &["init", "-q"]);
+    let holds = |file, linked| {
+        let branch = "refs/heads/claude-code-plugin";
+        commit(root, branch, &[(file, "{}")], linked);
+        let trees = [("TREES", "craft=claude-code-plugin")];
+        step("claude-code", "validate the committed trees", root, &trees)
+    };
+    let own = ".claude-plugin/plugin.json";
+    assert_eq!(holds(own, false), (true, String::new()));
+    assert_eq!(holds("plugin.json", false), (false, String::new()));
+    let (passed, why) = holds(own, true);
+    assert!(!passed && why.starts_with("::error::symlinks"), "{why}");
+}
+
+/// A package.json of OpenCode's at the tag's version, unless what else it `says` gives another.
+fn package(name: &str, says: &str) -> String {
+    format!(
+        "{{\"name\":\"{name}\",\"version\":\"1.2.3\",\"exports\":{{\"./server\":\"./a\"}}{says}}}"
+    )
+}
+
+#[test]
+fn under_craft_opencodes_one_package_is_pushed_only_whole_and_at_the_tags_version() {
+    let repo = dir();
+    let root = repo.path();
+    git(root, &["init", "-q"]);
+    let holds = |says: &str, entry, linked| {
+        let files = [("package.json", &*package(PACKAGE_NAME, says)), (entry, "")];
+        commit(root, "refs/tags/opencode-v1.2.3", &files, linked);
+        let env = [("NAME", "craft"), ("TAG", "opencode-v1.2.3")];
+        step("opencode", "validate the committed tree", root, &env)
+    };
+    assert_eq!(holds("", "a", false), (true, "true".to_owned()));
+    let at = |version| {
+        format!("::error::the package 'craft-opencode' is at version '{version}', not '1.2.3'")
+    };
+    let link = "::error::symlinks in the materialized tree:";
+    for (says, entry, linked, said) in [
+        (",\"version\":\"1.2.2\"", "a", false, &*at("1.2.2")),
+        (",\"version\":null", "a", false, &*at("null")),
+        (",\"scripts\":{}", "a", false, "false"),
+        (",\"exports\":null", "a", false, "false"),
+        ("", "b", false, "::error::no ./a"),
+        ("", "a", true, link),
+    ] {
+        let (passed, why) = holds(says, entry, linked);
+        assert!(!passed && why.contains(said), "{said}: {why}");
+    }
+}
+
+#[test]
 fn opencodes_commit_is_pushed_only_with_its_two_packages_and_nothing_beside_them() {
     let repo = dir();
     let root = repo.path();
     git(root, &["init", "-q"]);
-    // The developer package's name and what else its package.json says, and the one file more in the tree.
-    let holds = |name: &str, says: &str, more: &str, linked| {
-        let package = |name: &str, says: &str| {
-            format!("{{\"name\":\"{name}\",\"exports\":{{\"./server\":\"./a\"}}{says}}}")
-        };
+    // The developer package's name, what else each package.json says, and the one file more in the tree.
+    let holds = |name: &str, [review, developer]: [&str; 2], more: &str, linked| {
         let files = [
-            ("craft-review/package.json", &*package(PACKAGE_NAME, "")),
+            ("craft-review/package.json", &*package(PACKAGE_NAME, review)),
             ("craft-review/a", ""),
-            ("craft-developer/package.json", &*package(name, says)),
+            ("craft-developer/package.json", &*package(name, developer)),
             ("craft-developer/b", ""),
             (more, ""),
         ];
@@ -133,29 +187,43 @@ fn opencodes_commit_is_pushed_only_with_its_two_packages_and_nothing_beside_them
     };
     let (own, entry) = ("craft-opencode-developer", "craft-developer/a");
     assert_eq!(
-        holds(own, "", entry, false),
+        holds(own, ["", ""], entry, false),
         (true, "true\ntrue".to_owned())
     );
     for (name, says, more, linked, said) in [
         (
             PACKAGE_NAME,
-            "",
+            ["", ""],
             entry,
             false,
             "craft-developer holds the package 'craft-opencode', not craft-opencode-developer",
         ),
-        (own, ",\"scripts\":{}", entry, false, "false"),
-        (own, "", "craft-developer/c", false, "::error::no ./a"),
         (
             own,
-            "",
+            [",\"version\":\"1.2.2\"", ""],
+            entry,
+            false,
+            "::error::the package 'craft-opencode' is at version '1.2.2', not '1.2.3'",
+        ),
+        (
+            own,
+            ["", ",\"version\":\"1.2.2\""],
+            entry,
+            false,
+            "::error::the package 'craft-opencode-developer' is at version '1.2.2', not '1.2.3'",
+        ),
+        (own, ["", ",\"scripts\":{}"], entry, false, "false"),
+        (own, ["", ""], "craft-developer/c", false, "::error::no ./a"),
+        (
+            own,
+            ["", ""],
             "package.json",
             false,
             "::error::the commit's root holds: craft-developer craft-review package.json",
         ),
         (
             own,
-            "",
+            ["", ""],
             entry,
             true,
             "::error::symlinks in the materialized tree:",
@@ -166,30 +234,62 @@ fn opencodes_commit_is_pushed_only_with_its_two_packages_and_nothing_beside_them
     }
 }
 
-const CODEX: &[(&str, &str)] = &[("BRANCH", "codex-plugin"), ("TAG", "codex-v1.2.3")];
-
 fn manifest(name: &str, version: &str) -> String {
     format!("{{\"name\":\"{name}\",\"version\":\"{version}\"}}")
 }
 
+/// The guard of `plugin` asked for `reference` once `tag` is set at a new commit of `root`, a repository that is its own
+/// origin, with `file` in it: whether it passed, and what it said and handed on.
+fn guard(
+    root: &Path,
+    plugin: &str,
+    file: (&str, &str),
+    tag: &str,
+    reference: &str,
+) -> (bool, String) {
+    let handed = dir();
+    let handed = handed.path().join("env");
+    put(root, file.0, file.1);
+    commit_all(root);
+    git(root, &["config", "remote.origin.url", "."]);
+    git(root, &["tag", "-f", tag]);
+    fs::write(&handed, "").unwrap();
+    let env = [("REF", reference), ("GITHUB_ENV", handed.to_str().unwrap())];
+    let (passed, said) = step(plugin, GUARD, root, &env);
+    let handed = fs::read_to_string(&handed).unwrap();
+    (passed, [said, handed].concat())
+}
+
+#[test]
+fn a_tag_whose_manifest_is_at_another_version_is_refused() {
+    for ([plugin, _, materializer, _], file, key, says) in [
+        (CLAUDE_CODE, MANIFEST, "version", "plugin.json"),
+        (OPENCODE, ".release-please-manifest.json", ".", "manifest"),
+    ] {
+        let repo = dir();
+        put(repo.path(), materializer, "");
+        put(repo.path(), MANIFEST, &manifest("craft", "1.2.3"));
+        let at = |version| {
+            let holds = format!("{{\"name\":\"craft\",\"{key}\":\"{version}\"}}");
+            guard(repo.path(), plugin, (file, &holds), "v1.2.3", "v1.2.3")
+        };
+        assert!(at("1.2.3").0, "{plugin}");
+        let why = format!("::error::tag 'v1.2.3' carries {says} version '1.2.2', not '1.2.3'");
+        let (passed, said) = at("1.2.2");
+        assert!(!passed && said.starts_with(&why), "{said}");
+    }
+}
+
 #[test]
 fn codexs_guard_takes_a_release_tag_on_origin_at_this_commit_and_at_its_version() {
-    let (repo, handed) = (dir(), dir());
-    let root = repo.path();
-    let handed = handed.path().join("env");
-    // `tag` set at a new commit of this manifest, in a repository that is its own origin; the guard asked for `REF`.
-    let guard = |name, version, tag: &str, reference| {
-        put(root, MANIFEST, &manifest(name, version));
-        commit_all(root);
-        git(root, &["config", "remote.origin.url", "."]);
-        git(root, &["tag", "-f", tag]);
-        fs::write(&handed, "").unwrap();
-        let env = [("REF", reference), ("GITHUB_ENV", handed.to_str().unwrap())];
-        let (passed, said) = step("codex", GUARD, root, &env);
-        (
-            passed,
-            [said, fs::read_to_string(&handed).unwrap()].concat(),
-        )
+    let bare = dir();
+    let none = format!("::error::tag 'v1.2.3' has no {MANIFEST}");
+    let without = guard(bare.path(), "codex", ("a", ""), "v1.2.3", "v1.2.3");
+    assert_eq!(without, (false, none));
+    let repo = dir();
+    let guard = |name, version, tag, reference| {
+        let holds = manifest(name, version);
+        guard(repo.path(), "codex", (MANIFEST, &holds), tag, reference)
     };
     let two = "NAME=craft-review\nTAG=codex-v1.2.3\n".to_owned();
     assert_eq!(
@@ -220,36 +320,76 @@ fn codexs_guard_takes_a_release_tag_on_origin_at_this_commit_and_at_its_version(
     }
 }
 
+const FETCH: &str = "fetch the branch head and the package tag";
+
 #[test]
-fn codexs_published_head_and_tag_are_fetched_and_a_head_newer_than_the_tag_is_refused() {
+fn a_published_head_and_tag_are_fetched_and_a_head_newer_than_the_tag_is_refused() {
+    let codex = "fetch the branch head and the tag";
+    // The file that gives the version of the branch's head.
+    for (plugin, name, file) in [
+        ("codex", codex, "craft-review/.codex-plugin/plugin.json"),
+        ("opencode", FETCH, "package.json"),
+        ("opencode", FETCH, "craft-review/package.json"),
+    ] {
+        let (origin, checkout) = (dir(), dir());
+        let (from, root) = (origin.path(), checkout.path());
+        git(from, &["init", "-q", "--bare"]);
+        git(root, &["init", "-q"]);
+        let at = |url| git(root, &["config", "remote.origin.url", url]);
+        at(from.to_str().unwrap());
+        let tag = format!("{plugin}-v1.2.3");
+        let fetch = || step(plugin, name, root, &[("TAG", &tag)]);
+        let branch = format!("refs/heads/{plugin}-plugin");
+        let near = format!("refs/heads/feat/{plugin}-plugin");
+        commit(from, &near, &[("b", "")], false);
+        let none = format!("no {plugin}-plugin yet: its first commit has no parent");
+        assert_eq!(fetch(), (true, none));
+        git(from, &["update-ref", "-d", &near]);
+        let head = |version| {
+            let says = manifest("craft-review", version);
+            commit(from, &branch, &[(file, &says)], false);
+        };
+        commit(from, &format!("refs/tags/{tag}"), &[("a", "")], false);
+        // The newest release run again finds the head at its own version.
+        for version in ["1.2.2", "1.2.3"] {
+            head(version);
+            assert_eq!(fetch(), (true, String::new()), "{file} {version}");
+            assert_eq!(git(root, &["show-ref"]), git(from, &["show-ref"]));
+            git(root, &["update-ref", "-d", &branch]);
+        }
+        head("1.10.0");
+        let newer = format!(
+            "::error::{plugin}-plugin is already at 1.10.0, newer than {tag}: nothing is published"
+        );
+        assert_eq!(fetch(), (false, newer));
+        // A remote that cannot be asked is not one with no branch.
+        at("absent");
+        assert_eq!(fetch(), (false, String::new()));
+    }
+}
+
+#[test]
+fn an_opencode_head_whose_version_cannot_be_read_is_refused() {
     let (origin, checkout) = (dir(), dir());
     let (from, root) = (origin.path(), checkout.path());
     git(from, &["init", "-q", "--bare"]);
     git(root, &["init", "-q"]);
-    let at = |url| git(root, &["config", "remote.origin.url", url]);
-    at(from.to_str().unwrap());
-    let fetch = || step("codex", "fetch the branch head and the tag", root, CODEX);
-    commit(from, "refs/heads/feat/codex-plugin", &[("b", "")], false);
-    let none = "no codex-plugin yet: its first commit has no parent";
-    assert_eq!(fetch(), (true, none.to_owned()));
-    git(from, &["update-ref", "-d", "refs/heads/feat/codex-plugin"]);
-    let head = |version| {
-        let says = manifest("craft-review", version);
-        let files = [("craft-review/.codex-plugin/plugin.json", &*says)];
-        commit(from, "refs/heads/codex-plugin", &files, false);
-    };
-    head("1.2.2");
-    commit(from, "refs/tags/codex-v1.2.3", &[("a", "")], false);
-    assert_eq!(fetch(), (true, String::new()));
-    assert_eq!(git(root, &["show-ref"]), git(from, &["show-ref"]));
-    git(root, &["update-ref", "-d", "refs/heads/codex-plugin"]);
-    head("1.10.0");
-    let newer =
-        "::error::codex-plugin is already at 1.10.0, newer than codex-v1.2.3: nothing is published";
-    assert_eq!(fetch(), (false, newer.to_owned()));
-    // A remote that cannot be asked is not one with no branch.
-    at("absent");
-    assert_eq!(fetch(), (false, String::new()));
+    let at = from.to_str().unwrap();
+    git(root, &["config", "remote.origin.url", at]);
+    for (file, text, read) in [
+        ("a", "", ""),
+        ("package.json", "not JSON", ""),
+        ("package.json", "{}", "null"),
+        ("craft-review/package.json", "{\"version\":\"1\"}", "1"),
+    ] {
+        commit(from, "refs/heads/opencode-plugin", &[(file, text)], false);
+        let why = format!(
+            "::error::the head of opencode-plugin gives no version X.Y.Z in a package.json but '{read}': nothing is published"
+        );
+        let env = [("TAG", "opencode-v1.2.3")];
+        assert_eq!(step("opencode", FETCH, root, &env), (false, why));
+        git(root, &["update-ref", "-d", "refs/heads/opencode-plugin"]);
+    }
 }
 
 #[test]
@@ -269,7 +409,8 @@ fn codexs_commit_is_pushed_only_with_its_two_plugins_under_their_names_at_the_ta
             (more, ""),
         ];
         commit(root, "refs/tags/codex-v1.2.3", &files, linked);
-        step("codex", "validate the committed tree", root, CODEX)
+        let tag = [("TAG", "codex-v1.2.3")];
+        step("codex", "validate the committed tree", root, &tag)
     };
     let (own, more) = (
         ["craft-review 1.2.3", "craft-developer 1.2.3"],

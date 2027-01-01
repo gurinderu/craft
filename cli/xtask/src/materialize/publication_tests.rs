@@ -9,6 +9,7 @@ use crate::exe::write_executable;
 use crate::scratch::{dir, put};
 
 mod refs;
+mod wiring;
 
 const GUARD: &str = "require a release tag";
 const MANIFEST: &str = "integrations/claude-code/.claude-plugin/plugin.json";
@@ -19,14 +20,20 @@ fn workflow(plugin: &str) -> String {
     fs::read_to_string(crate::root().join(file)).unwrap()
 }
 
-/// Read the named step's `run: |` block or its one line.
-fn body(workflow: &str, name: &str) -> String {
+/// The text of the step `name`.
+fn named<'a>(workflow: &'a str, name: &str) -> &'a str {
     let header = format!("name: {name}");
-    let step = workflow
+    workflow
         .split("\n      - ")
         .find(|step| step.lines().next() == Some(&header))
-        .unwrap_or_else(|| panic!("missing step {name}"));
-    let (_, script) = step.split_once("\n        run: ").expect("a script");
+        .unwrap_or_else(|| panic!("missing step {name}"))
+}
+
+/// Read the named step's `run: |` block or its one line.
+fn body(workflow: &str, name: &str) -> String {
+    let (_, script) = named(workflow, name)
+        .split_once("\n        run: ")
+        .expect("a script");
     let Some(script) = script.strip_prefix("|\n") else {
         return script.lines().next().unwrap().to_owned();
     };
@@ -88,7 +95,6 @@ esac
 /// What the job of `plugin` asked of cargo, node and git for a tag that holds `file` and names the plugin `name`, the
 /// runner's directory written `@`; or, when a step failed, false, its name and what it said.
 fn publish(plugin: &str, commit: &str, file: &str, name: &str) -> (bool, String) {
-    let branch = format!("{plugin}-plugin");
     let workflow = workflow(plugin);
     let temp = dir();
     let runner = temp.path().canonicalize().unwrap();
@@ -112,9 +118,7 @@ fn publish(plugin: &str, commit: &str, file: &str, name: &str) -> (bool, String)
             .current_dir(&root)
             .env_clear()
             .env("PATH", &bin)
-            .env("REF", "v1.2.3")
-            .env("BRANCH", &branch)
-            .env("TOKEN", "token")
+            .envs(wiring::given(&workflow, step))
             .env("GITHUB_REPOSITORY", "o/r")
             .env("RUNNER_TEMP", &runner)
             .env("LOG", runner.join("log"))
@@ -129,7 +133,7 @@ fn publish(plugin: &str, commit: &str, file: &str, name: &str) -> (bool, String)
             let (out, err) = (ran.stdout, ran.stderr);
             let said = [out, err].map(|s| String::from_utf8_lossy(&s).into_owned());
             let said = format!("{step}: {}", said.concat().trim());
-            assert!(!runner.join("log").exists(), "{branch}: {said}");
+            assert!(!runner.join("log").exists(), "{plugin}: {said}");
             return (false, said);
         }
     }
@@ -309,6 +313,27 @@ fn under_craft_codexs_job_succeeds_and_every_step_after_the_guard_is_skipped() {
         let only = format!("\n        if: {TWO_PLUGINS}\n");
         assert!(step.contains(&only), "{step}");
     }
+}
+
+/// An older release is refused before a commit is made, and a wrong commit before the push; no step has a condition.
+#[test]
+fn opencodes_steps_run_always_and_in_the_order_their_refusals_need() {
+    let workflow = workflow("opencode");
+    let (_, steps) = workflow.split_once(&format!("name: {GUARD}\n")).unwrap();
+    let names: Vec<_> = steps
+        .lines()
+        .filter_map(|l| l.strip_prefix("      - "))
+        .collect();
+    assert_eq!(
+        names,
+        [
+            "name: fetch the branch head and the package tag",
+            "name: commit and tag the package",
+            "name: validate the committed tree",
+            "name: push",
+        ]
+    );
+    assert!(!workflow.contains("\n        if: ") && !workflow.contains("continue-on-error"));
 }
 
 #[test]
