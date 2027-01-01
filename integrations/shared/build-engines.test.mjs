@@ -171,6 +171,7 @@ test('release-please bumps every stamped engine in integrations/claude-code/src/
     'README.md',
     'integrations/opencode/README.md',
     'integrations/pi/README.md',
+    'integrations/moved/codex/skills/review-moved-to-craft-review/SKILL.md',
     'MAP.md',
   ])
   const generic = new Set(extra.filter(e => e.type === 'generic' && !notEngines.has(e.path)).map(e => e.path))

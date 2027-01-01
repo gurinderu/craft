@@ -706,6 +706,13 @@ the `codex-review` skill has the session run `bin/craft review run --backend cod
 runs each task as its own `codex exec --ephemeral -s read-only` process, with the prompt body of the craft agent the
 task names (`integrations/claude-code/agents/`) before the task's prompt.
 
+`integrations/moved/codex/` is the plugin to be left behind under the name `craft` once the two plugins are out: a manifest
+at the repository's version, with no hooks, and one skill, `review-moved-to-craft-review`. Codex lists a skill by its name
+alone and before any trust step, so the name says where the review went; its text gives the commands that install
+`craft-review` and `craft-developer`, and for an older copy of the marketplace the tag to add it at, which release-please moves.
+Two real files, so the marketplace will name the directory itself and nothing lays or commits it; no marketplace entry names it
+yet, so nobody receives it. `integrations/shared/moved-codex.test.mjs` holds it, `install-pin.test.mjs` the tag.
+
 ## Gate
 
 `just gate` runs the root `justfile`'s `gate` group, every step in order, a failed one included, and exits non-zero
@@ -781,6 +788,7 @@ craft/
 │   ├── codex/             # where the Codex delivery lives, and why its manifest stays at the root
 │   ├── developer/         # the README every host's craft-developer tree is laid with
 │   ├── moved/claude-code/ # the plugin to be left under the name craft on Claude Code: a manifest, a hook, one line; no marketplace names it yet
+│   ├── moved/codex/       # the same on Codex: a manifest and one skill, whose name says where the review went; no marketplace names it yet
 │   ├── agy/               # local Antigravity CLI package and its three entry skills
 │   └── pi/                # the pi package's craft-review and craft entry skills; its craft_review, craft_triage and craft_audit tools are integrations/pi/pi-extension.mjs over run-tool.mjs (new)
 ├── bin/craft              # the sh wrapper Codex, pi, agy and OpenCode run the craft binary of this version through
