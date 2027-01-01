@@ -15,7 +15,7 @@ const measure = (over = {}) => ({
   lint: { status: 'ok', value: 1 },
   types: { status: 'ok', value: 2 },
   engineChecks: { status: 'ok', value: 3 },
-  tests: { status: 'ok', value: { passed: 4, failed: 5, skipped: 0 } },
+  tests: { status: 'ok', value: { passed: 4, failed: 5, skipped: 0, failures: [] } },
   knip: { status: 'ok', value: knip },
   cycles: { status: 'ok', value: 6 },
   ...over,
@@ -29,7 +29,7 @@ const TRAILER =
 const tailOf = out => out.slice(out.lastIndexOf('none\n') + 'none\n'.length, out.indexOf(TRAILER))
 
 test('renderSummary: all measured, nothing changed in Knip — the whole summary, exactly', () => {
-  const head = measure({ tests: { status: 'ok', value: { passed: 7, failed: 1, skipped: 0 } } })
+  const head = measure({ tests: { status: 'ok', value: { passed: 7, failed: 1, skipped: 0, failures: [] } } })
   assert.equal(
     renderSummary(measure(), head, { seconds: 0 }),
     [
@@ -72,6 +72,18 @@ test('renderSummary: all measured, nothing changed in Knip — the whole summary
       '',
     ].join('\n'),
   )
+})
+
+test('renderSummary: the failed tests of each side that has any follow the table, base first', () => {
+  const failing = (/** @type {string} */ name) =>
+    measure({ tests: { status: 'ok', value: { passed: 4, failed: 1, skipped: 0, failures: [{ file: 'a.test.mjs', name, error: 'Error: x' }] } } })
+  const clean = renderSummary(measure(), measure())
+  const block = (/** @type {string} */ side, /** @type {string} */ name) =>
+    `\n**Failed tests on ${side}** (the first line of each error)\n\n\`\`\`text\n› a.test.mjs › ${name}\n  ↳ Error: x\n\`\`\`\n`
+  const between = (/** @type {string} */ out) => out.slice(out.indexOf('| Import cycles'), out.indexOf('**Cyclomatic'))
+  const last = between(clean).trimEnd()
+  assert.equal(between(renderSummary(failing('b'), failing('h'))), `${last}\n${block('base', 'b')}${block('head', 'h')}\n`)
+  assert.equal(between(renderSummary(measure(), failing('h'))), `${last}\n${block('head', 'h')}\n`)
 })
 
 test('renderSummary: no time given, no "Measured in" line', () => {
