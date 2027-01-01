@@ -22,6 +22,7 @@ fn the_developer_tree_is_skills_docs_its_entry_and_what_that_imports() {
     assert_eq!(
         names,
         [
+            ".gitattributes",
             "LICENSE",
             "README.md",
             ENTRY,
@@ -40,7 +41,7 @@ fn the_developer_tree_is_skills_docs_its_entry_and_what_that_imports() {
     }
     // Walked in the tree itself: an import of what is not there is refused.
     let modules = module_closure(&tree, &[ENTRY.to_owned()]).unwrap();
-    assert_eq!(modules, names[2..]);
+    assert_eq!(modules, names[3..]);
     // The binary knows craft's root by the Claude Code manifest: a tree without one is never taken for it.
     assert_eq!(plugin_root_at(&tree), None);
 }

@@ -136,7 +136,8 @@ pub fn lay_entry(root: &Path, copy: &Path, body: &str) -> Result<(), String> {
     copy_dereferenced(&checkout_of(root)?, &root.join(body), &dir.join("SKILL.md"))
 }
 
-/// The developer plugin's tree: the skills it carries, a manifest and a README of its own and the license, nothing else.
+/// The developer plugin's tree: the skills it carries, a manifest and a README of its own, the license and what every
+/// tree holds ([`super::output`]), nothing else.
 pub fn lay_developer(root: &Path, into: &Path, manifest: &Manifest) -> Result<PathBuf, String> {
     let skills = carried(root, DEVELOPER)?;
     let own = developer_manifest(root, manifest)?;

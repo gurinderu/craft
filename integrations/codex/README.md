@@ -28,9 +28,9 @@ codex`, the `codex-audit` skill `bin/craft audit run --backend codex`.
 craft is to ship as two plugins, `craft-review` and `craft-developer` with the skills for writing code. Both can be laid
 out from a checkout already, for a look at them: `cargo xtask materialize-codex --lay <dir> --plugin review` (or
 `developer`), run in `cli/`, writes `<dir>/craft-review` (or `<dir>/craft-developer`), every file a real one. The
-developer tree is the skills marked `developer` or `both` in `skills/deliveries.json`, a manifest and a README of its own
-and the license, no hooks. The review tree is the skills marked `review` or `both`, the manifest as it stands here —
-still named `craft` —, the root `README.md` and `LICENSE`, and what the review, the triage, the audit and the hooks read
+developer tree is the skills marked `developer` or `both` in `skills/deliveries.json`, a manifest and a README of its own,
+the license and the root `.gitattributes`, no hooks. The review tree is the skills marked `review` or `both`, the manifest as it stands here —
+still named `craft` —, the root `README.md`, `LICENSE` and `.gitattributes`, and what the review, the triage, the audit and the hooks read
 at run time, at the paths they have in this repository. With `--branch <name> --message <text> --plugin both` in place
 of `--lay`, the same tool commits the two to a branch, once the plugin is renamed `craft-review`. From
 then on each release publishes them on the `codex-plugin` branch, tagged `codex-v<version>`; none has yet, and the

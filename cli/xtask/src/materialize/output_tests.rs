@@ -5,6 +5,9 @@ use std::path::Path;
 
 use crate::scratch::{Ran, dir};
 
+/// This repository's own line-ending rule, which the fixtures' checkouts hold as it does.
+pub(super) const RULE: &str = include_str!("../../../../.gitattributes");
+
 type Run = fn(&Path, &[&str]) -> Ran;
 
 fn refused(run: Run, root: &Path, into: &Path) {

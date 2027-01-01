@@ -1,10 +1,16 @@
 //! Build each host's package in a private stage beside its destination, then put it in the destination's place: the
 //! destination may be absent or an empty directory, anything else is refused untouched, and a failed layout leaves
-//! nothing behind.
+//! nothing behind. Every tree of every host is laid here, so here each gets the checkout's line-ending rule.
 
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
+
+use super::inputs::copy_dereferenced;
+
+/// The rule that keeps LF in a clone whatever its user's `core.autocrlf` (realm @nick/craft, node #1124). A host clones
+/// a tree from a branch or a tag of its own, where the repository's rule does not reach.
+const ATTRIBUTES: &str = ".gitattributes";
 
 /// Resolve existing ancestors (including links and `..`) before creating any missing parents.
 fn prospective_dir(dir: &Path) -> io::Result<PathBuf> {
@@ -54,6 +60,7 @@ fn vacant(package: &Path) -> Result<(), String> {
     }
 }
 
+/// What `write` writes, and the checkout's [`ATTRIBUTES`] at the root of it, laid at `host` under `into`; the tree's root.
 pub(super) fn lay(
     root: &Path,
     into: &Path,
@@ -82,6 +89,7 @@ pub(super) fn lay(
     let staged = stage.path().join(host);
     fs::create_dir(&staged).map_err(|e| format!("{}: {e}", staged.display()))?;
     write(&staged)?;
+    copy_dereferenced(&checkout, &root.join(ATTRIBUTES), &staged.join(ATTRIBUTES))?;
     publish(&staged, &package)?;
     Ok(into.join(host))
 }

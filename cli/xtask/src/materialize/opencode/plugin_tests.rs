@@ -53,7 +53,7 @@ pub(in crate::materialize) fn marked() -> tempfile::TempDir {
     for (rel, text) in [
         (MARKS, marks),
         ("skills/b/SKILL.md", "b"),
-        ("skills/b/run.sh", "#!/bin/sh"),
+        ("skills/b/run.sh", "#!/bin/sh\n"),
         ("skills/d/SKILL.md", "d"),
         ("integrations/shared/tool.mjs", "import './lib.mjs'\n"),
         ("integrations/shared/lib.mjs", ""),
@@ -141,6 +141,7 @@ fn the_review_tree_is_the_package_less_what_only_developer_skills_bring_plus_the
     let (r, into) = (marked(), dir());
     name_modules(r.path());
     let laid = [
+        ".gitattributes",
         "LICENSE",
         "README.md",
         "bin/craft",
