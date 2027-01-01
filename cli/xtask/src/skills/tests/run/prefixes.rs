@@ -8,8 +8,10 @@ use std::path::Path;
 use tempfile::TempDir;
 
 use super::super::super::exceptions::EXCEPTIONS;
-use super::super::super::inventory::names;
+use super::super::super::inventory::{names, plugin_field};
+use super::super::super::manifests::MARKETPLACES;
 use super::super::super::run;
+use super::super::manifests::split;
 use super::{SHIPPED, append, copy_of};
 use crate::cli::{FAILED, PASSED};
 use crate::scratch::{put, run as check};
@@ -34,28 +36,19 @@ fn rename(root: &Path, rel: &str, from: &str, to: &str) {
     }
 }
 
-/// Every manifest of the copy at `p` naming the plugin `name`.
+/// Both plugin manifests of the copy at `p` naming the plugin `name`.
 fn name_plugin(p: &Path, name: &str) {
-    for rel in [
-        MANIFEST,
-        ".codex-plugin/plugin.json",
-        ".claude-plugin/marketplace.json",
-        ".agents/plugins/marketplace.json",
-    ] {
+    for rel in [MANIFEST, ".codex-plugin/plugin.json"] {
         let text = fs::read_to_string(p.join(rel)).unwrap();
         let mut manifest: serde_json::Value = serde_json::from_str(&text).unwrap();
-        let plugin = if rel.ends_with("marketplace.json") {
-            &mut manifest["plugins"][0]["name"]
-        } else {
-            &mut manifest["name"]
-        };
-        assert_eq!(plugin, "craft", "premise: {rel} names craft");
-        *plugin = name.into();
+        assert_eq!(manifest["name"], "craft", "premise: {rel} names craft");
+        manifest["name"] = name.into();
         put(p, rel, &manifest.to_string());
     }
 }
 
-/// A copy of this checkout as the switch leaves it: the manifests name `craft-review`, and no text says `craft:` or
+/// A copy of this checkout as the switch leaves it: the manifests name `craft-review`, the marketplaces
+/// offer the two plugins beside `craft`, and no text says `craft:` or
 /// `craft@craft` but the exceptions.
 pub(super) fn switched() -> TempDir {
     let root = copy_of(&SHIPPED);
@@ -66,6 +59,10 @@ pub(super) fn switched() -> TempDir {
     }
     keep_exceptions(p, "craft-review:");
     name_plugin(p, "craft-review");
+    let version = plugin_field(p, "version");
+    for rel in MARKETPLACES {
+        put(p, rel, &split(rel, &version, false).to_string());
+    }
     root
 }
 
