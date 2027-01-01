@@ -222,6 +222,13 @@ jobs:
                 tail -n 20 install.log
               fi
             done
+            # The tests start cargo from several files at once, and concurrent rustup installs break each other: this
+            # one call installs the side's pinned toolchain first, and fetches the crates its offline test needs.
+            [ -f "$side/cli/Cargo.toml" ] || continue
+            if ! (cd "$side/cli" && cargo fetch --locked) > install.log 2>&1; then
+              echo "> **$side**: \`cargo fetch --locked\` in cli/ failed; tests that run cargo may fail because of it." >> "$GITHUB_STEP_SUMMARY"
+              tail -n 20 install.log
+            fi
           done
           if ! node head/integrations/shared/quality-delta.mjs --base base --head head > quality-delta.md 2> quality-delta.err; then
             { echo '### Quality delta: the measuring tool itself failed (not blocking)'; echo '```'; tail -n 20 quality-delta.err; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
