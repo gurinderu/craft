@@ -79,7 +79,7 @@ test('renderSummary: the failed tests of each side that has any follow the table
     measure({ tests: { status: 'ok', value: { passed: 4, failed: 1, skipped: 0, failures: [{ file: 'a.test.mjs', name, error: 'Error: x' }] } } })
   const clean = renderSummary(measure(), measure())
   const block = (/** @type {string} */ side, /** @type {string} */ name) =>
-    `\n**Failed tests on ${side}** (the first line of each error)\n\n\`\`\`text\n› a.test.mjs › ${name}\n  ↳ Error: x\n\`\`\`\n`
+    `\n**Failed tests on ${side}** (the first line of each error, and its \`error:\` line)\n\n\`\`\`text\n› a.test.mjs › ${name}\n  ↳ Error: x\n\`\`\`\n`
   const between = (/** @type {string} */ out) => out.slice(out.indexOf('| Import cycles'), out.indexOf('**Cyclomatic'))
   const last = between(clean).trimEnd()
   assert.equal(between(renderSummary(failing('b'), failing('h'))), `${last}\n${block('base', 'b')}${block('head', 'h')}\n`)

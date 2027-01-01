@@ -71,10 +71,34 @@ test('measureTests: the counts as before, and each failed test with its file fro
 })
 
 test('failedTestsFromVitest: colour codes, control characters and line breaks leave one plain line; a report of another form, none', () => {
-  const noisy = failure('a\r\n```\u2028b\u0007c', '\u001b[31mred\u001b[39m\ttail\u2029next')
+  const noisy = failure('a\r\n  ```\u2028b\u0007c', '\u001b[31mred\u001b[39m\ttail\u2029next')
   const [one] = failedTestsFromVitest({ testResults: [file('a', '', [noisy])] }, ROOT)
   assert.deepEqual([one?.name, one?.error], ['a ``` b c', 'red tail'])
   for (const odd of [null, {}, { testResults: [null, { name: 1, assertionResults: 'x' }] }]) assert.deepEqual(failedTestsFromVitest(odd, ROOT), [])
+})
+
+test('failedTestsFromVitest: a first line that does not say the error is followed by the first later line that does', () => {
+  const step = 'Error: cargo xtask materialize-opencode --lay: info: syncing channel updates for 1.100.1-x86_64-unknown-linux-gnu'
+  const why = 'component download failed for clippy-x86_64-unknown-linux-gnu: could not rename'
+  const rustup = `${step}\ninfo: downloading 6 components\ninfo: rolling back changes\n\u001b[31merror:\u001b[39m ${why}\t'${ROOT}/rh/x'\nerror: later\n    at layOut (${ROOT}/a.mjs:29:27)`
+  const says = 'Error: cargo xtask: error: no matching package named `anyhow` found'
+  /** @type {[string, string][]} a message, and what is kept of it */
+  const cases = [
+    [rustup, `${step}\nerror: ${why} 'rh/x'`],
+    ['Error: build\nwarning: w\nerror[E0432]: unresolved import', 'Error: build\nerror[E0432]: unresolved import'],
+    ['Error: Command failed: git fetch\nfatal: not a repository', 'Error: Command failed: git fetch\nfatal: not a repository'],
+    [`${says}\nerror: later`, says],
+    ['error[E0432]: unresolved\nerror: later', 'error[E0432]: unresolved'],
+    ['Error: git: fatal: gone\nerror: later', 'Error: git: fatal: gone'],
+    ["Error: x\n  error: 'a field of a printed object',\nerrors: 3\nan error: inside\nError: y\n    at error: (a.mjs:1:1)", 'Error: x'],
+  ]
+  for (const [message, error] of cases) {
+    const found = failedTestsFromVitest({ testResults: [file('a', message, [failure('t', message)])] }, ROOT)
+    assert.deepEqual(found, [
+      { file: 'a', name: null, error },
+      { file: 'a', name: 't', error },
+    ])
+  }
 })
 
 test('failedTestsSection: names and messages stand in a code block no line of theirs can close', () => {
@@ -84,7 +108,7 @@ test('failedTestsSection: names and messages stand in a code block no line of th
   ])
   assert.deepEqual(lines, [
     '',
-    '**Failed tests on base** (the first line of each error)',
+    '**Failed tests on base** (the first line of each error, and its `error:` line)',
     '',
     '```text',
     '› ``` › ``` | `b` <b>x</b>',
@@ -102,5 +126,7 @@ test('failedTestsSection: 20 tests and no more, the rest counted; a long line cu
   assert.deepEqual(section(many(22)).slice(-4), ['› a › t19', '  ↳ e', '… and 2 more', '```'])
   const long = section([{ file: 'a', name: 'n'.repeat(300), error: `${'e'.repeat(199)}😀 tail` }])
   assert.deepEqual(long.slice(4, 6), [`› a › ${'n'.repeat(196)}…`, `  ↳ ${'e'.repeat(199)}…`])
+  const two = section([{ file: 'a', name: null, error: `${'e'.repeat(300)}\nerror: ${'w'.repeat(300)}` }])
+  assert.deepEqual(two.slice(5), [`  ↳ ${'e'.repeat(200)}…`, `  ↳ error: ${'w'.repeat(193)}…`, '```'])
   assert.equal(section([{ file: 'a', name: null, error: 'e'.repeat(200) }])[5], `  ↳ ${'e'.repeat(200)}`)
 })
