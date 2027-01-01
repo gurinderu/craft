@@ -160,12 +160,22 @@ test('never installed, or uninstalled and still in the cache: the line', () => {
   assert.equal(says(), true)
 })
 
-test('on by the settings and absent from the cache: the line; loaded from outside a cache the settings alone decide', () => {
+test('on by the settings and absent from the cache: the line', () => {
   settings('home/.claude', named(true))
   assert.equal(says(), true)
   fs.mkdirSync(path.join(T, 'cache/craft/craft-review'))
   assert.equal(says(), true, 'a directory with no version in it')
-  assert.equal(says('project', { CLAUDE_PLUGIN_ROOT: MOVED }), false)
+})
+
+test('loaded from outside the cache: the settings alone decide, in a checkout at craft/craft too, where CI keeps this one', () => {
+  for (const dir of ['plugin', 'work/craft/craft/integrations/moved/claude-code']) {
+    const env = { CLAUDE_PLUGIN_ROOT: path.join(T, dir) }
+    fs.cpSync(MOVED, env.CLAUDE_PLUGIN_ROOT, { recursive: true })
+    settings('home/.claude', '{}')
+    assert.equal(says('project', env), true, dir)
+    settings('home/.claude', named(true))
+    assert.equal(says('project', env), false, dir)
+  }
 })
 
 test('settings that cannot be read, are broken or name something else: the line', () => {
