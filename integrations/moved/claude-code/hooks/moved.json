@@ -1,0 +1,7 @@
+{
+  "systemMessage": "craft is now two plugins, and its code review was not found installed here. Run `claude plugin install craft-review@craft` for the review and `claude plugin install craft-developer@craft` for the Rust and Nix skills, then restart Claude Code.",
+  "hookSpecificOutput": {
+    "hookEventName": "SessionStart",
+    "additionalContext": "craft: the code review moved from the plugin `craft` to `craft-review`, which was not found installed here. If this session lists craft-review's skills, ignore this line. Otherwise, when the user asks for a craft review, tell them to run `claude plugin install craft-review@craft` and restart Claude Code."
+  }
+}

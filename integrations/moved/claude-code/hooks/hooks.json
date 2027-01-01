@@ -1,0 +1,17 @@
+{
+  "description": "craft: says where the code review went, at the start of a session in which craft-review is not installed.",
+  "hooks": {
+    "SessionStart": [
+      {
+        "matcher": "startup|resume|clear",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "sh \"${CLAUDE_PLUGIN_ROOT}/hooks/moved.sh\" || true",
+            "timeout": 5
+          }
+        ]
+      }
+    ]
+  }
+}
