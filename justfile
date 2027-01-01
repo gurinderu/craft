@@ -117,8 +117,9 @@ check-dup:
 check-mutation-floor base="":
     cd cli && cargo xtask check-mutation-floor ${1:+--base "$1"}
 
-# `validate .` reads only the marketplace manifest; check-plugin validates the plugin manifest with its hooks on a
-# copy of integrations/claude-code with its symlinks dereferenced, as an install lays it out.
+# `validate .` reads only the marketplace manifest; check-plugin validates the plugin manifest with its hooks of four
+# trees: a copy of integrations/claude-code with its symlinks dereferenced, as an install lays it out, the two that
+# `--plugin review` and `--plugin developer` lay, and integrations/moved/claude-code where it lies.
 [group('gate')]
 plugin-validate:
     npm run --silent check:marketplace

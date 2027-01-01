@@ -77,7 +77,7 @@ const MEASURE = /** @type {import('./quality-measure.mjs').Measure} */ ({
   lint: { status: 'ok', value: 0 },
   types: { status: 'ok', value: 0 },
   engineChecks: { status: 'ok', value: 0 },
-  tests: { status: 'ok', value: { passed: 5, failed: 0, skipped: 0 } },
+  tests: { status: 'ok', value: { passed: 5, failed: 0, skipped: 0, failures: [] } },
   knip: { status: 'ok', value: { files: [], exports: [], dependencies: [], other: [] } },
   cycles: { status: 'not-measured', reason: 'x' },
 })
