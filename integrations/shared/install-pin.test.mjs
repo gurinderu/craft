@@ -16,6 +16,7 @@ const blocks = text => [...text.matchAll(/<!-{2} x-release-please-start-version 
 /** @type {Array<[string, RegExp]>} */
 const pins = [
   ['README.md', /^codex plugin marketplace add gurinderu\/craft --ref v(\S+)$/gm],
+  ['integrations/moved/codex/skills/review-moved-to-craft-review/SKILL.md', /^codex plugin marketplace add gurinderu\/craft --ref v(\S+)$/gm],
   ['integrations/opencode/README.md', /^git clone --branch v(\S+) https:\/\/github\.com\/gurinderu\/craft /gm],
   ['integrations/opencode/README.md', /^opencode plugin add git\+https:\/\/github\.com\/gurinderu\/craft#opencode-v(\S+)$/gm],
   ['README.md', /^opencode plugin add git\+https:\/\/github\.com\/gurinderu\/craft#opencode-v(\S+)$/gm],
