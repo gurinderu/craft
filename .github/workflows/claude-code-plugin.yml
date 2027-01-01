@@ -11,6 +11,11 @@ name: claude-code-plugin
 # claude-code-plugin.yml -f ref=vX.Y.Z`) it only re-publishes the branch from a release tag once this file is on
 # main. Either way the ref must be a release tag (vX.Y.Z) whose plugin.json carries that version: a branch or a
 # commit would ship unreleased content under the last release's version, so the job refuses it before materializing.
+#
+# The name in the tag's plugin.json decides what is published (realm @nick/craft, node #1112). `craft`: the whole
+# delivery, as above. `craft-review`: craft's two plugins, each as the next commit of a branch of its own,
+# claude-code-review and claude-code-developer, pushed together or not at all; claude-code-plugin is not written then
+# and stays as it is for those who have `craft` installed. No tag names craft-review yet. Any other name is refused.
 on:
   workflow_call:
     inputs:
@@ -37,6 +42,7 @@ jobs:
       group: claude-code-plugin
       cancel-in-progress: false
     env:
+      # The whole delivery's branch, which the marketplace entry `craft` installs.
       BRANCH: claude-code-plugin
     steps:
       - uses: actions/checkout@v4
@@ -54,7 +60,8 @@ jobs:
           toolchain: '1.100.1'
           components: rustfmt, clippy
       # Only a release tag is published: vX.Y.Z, a tag on the remote at the checked-out commit, and the plugin.json
-      # it carries at that version. Anything else fails here, before the branch is touched.
+      # it carries at that version. Anything else fails here, before a branch is touched. TREES, for the steps below: the
+      # plugins the tag publishes, each `<name>=<branch>`.
       - name: require a release tag
         env:
           REF: ${{ inputs.ref }}
@@ -68,13 +75,24 @@ jobs:
           [ -f "$manifest" ] || fail "tag '$REF' has no $manifest"
           version="$(node -p "require('./$manifest').version")"
           [ "$version" = "${REF#v}" ] || fail "tag '$REF' carries plugin.json version '$version', not '${REF#v}'"
-      - name: fetch the branch head
+          name="$(node -p "require('./$manifest').name ?? ''")"
+          case "$name" in
+            craft) trees="craft=$BRANCH" ;;
+            craft-review) trees="craft-review=claude-code-review craft-developer=claude-code-developer" ;;
+            *) fail "tag '$REF' names the plugin '$name', neither craft nor craft-review: nothing is published" ;;
+          esac
+          echo "TREES=$trees" >> "$GITHUB_ENV"
+      # The whole ref: a bare name would also match a branch that ends in it, such as feat/claude-code-review.
+      - name: fetch the branch heads
         run: |
-          if git ls-remote --exit-code --heads origin "$BRANCH" >/dev/null; then
-            git fetch --no-tags origin "refs/heads/$BRANCH:refs/heads/$BRANCH"
-          else
-            echo "no $BRANCH yet: its first commit has no parent"
-          fi
+          for tree in $TREES; do
+            branch="${tree#*=}"
+            if git ls-remote --exit-code --heads origin "refs/heads/$branch" >/dev/null; then
+              git fetch --no-tags origin "refs/heads/$branch:refs/heads/$branch"
+            else
+              echo "no $branch yet: its first commit has no parent"
+            fi
+          done
       - name: commit the materialized delivery
         env:
           REF: ${{ inputs.ref }}
@@ -85,24 +103,44 @@ jobs:
           # The build goes outside the checkout: the materializer refuses a checkout with an untracked or ignored
           # file, and cli/target would be one. A tag from before the move re-publishes with its own JavaScript.
           if [ -f cli/xtask/src/materialize.rs ]; then
-            (cd cli && CARGO_TARGET_DIR="$RUNNER_TEMP/target" cargo xtask materialize-claude-code --branch "$BRANCH" --message "$message")
+            for tree in $TREES; do
+              name="${tree%%=*}"
+              plugin=()
+              [ "$name" = craft ] || plugin=(--plugin "${name#craft-}")
+              (cd cli && CARGO_TARGET_DIR="$RUNNER_TEMP/target" cargo xtask materialize-claude-code --branch "${tree#*=}" --message "$message" "${plugin[@]}")
+            done
           else
             materializer=integrations/shared/materialize-claude-code.mjs
             [ -f "$materializer" ] || materializer=lib/materialize-claude-code.mjs
             node "$materializer" --branch "$BRANCH" --message "$message"
           fi
-      # What is about to be pushed, read back out of the commit: no symlink in it, and the plugin manifest with its
-      # hooks valid as the harness reads them. A failure here pushes nothing.
-      - name: validate the committed tree
+      # What is about to be pushed, read back out of each commit: no symlink in it, the plugin manifest with its hooks
+      # valid as the harness reads them, and each of the two plugins under its own name at the tag's version. A failure
+      # here pushes nothing.
+      - name: validate the committed trees
+        env:
+          REF: ${{ inputs.ref }}
         run: |
-          tree="$RUNNER_TEMP/claude-code-plugin"
-          mkdir -p "$tree"
-          git archive "refs/heads/$BRANCH" | tar -x -C "$tree"
-          links="$(find "$tree" -type l)"
-          [ -z "$links" ] || { echo "::error::symlinks in the materialized tree:"; echo "$links"; exit 1; }
-          npx --yes @anthropic-ai/claude-code@2.1.319 plugin validate "$tree/.claude-plugin/plugin.json" --strict
-      # The checkout keeps no credential; the token reaches git for this push alone.
+          for tree in $TREES; do
+            name="${tree%%=*}" branch="${tree#*=}"
+            dir="$RUNNER_TEMP/$branch"
+            mkdir -p "$dir"
+            git archive "refs/heads/$branch" | tar -x -C "$dir"
+            links="$(find "$dir" -type l)"
+            [ -z "$links" ] || { echo "::error::symlinks in the materialized tree:"; echo "$links"; exit 1; }
+            manifest="$dir/.claude-plugin/plugin.json"
+            npx --yes @anthropic-ai/claude-code@2.1.319 plugin validate "$manifest" --strict
+            [ "$name" = craft ] || [ "$(jq -r '"\(.name) \(.version)"' "$manifest")" = "$name ${REF#v}" ] ||
+              { echo "::error::$branch does not hold $name at ${REF#v}"; exit 1; }
+          done
+      # The checkout keeps no credential; the token reaches git for this push alone. Two branches go with --atomic: both
+      # land or neither, so no release leaves the two plugins at different versions.
       - name: push
         env:
           TOKEN: ${{ github.token }}
-        run: git push "https://x-access-token:${TOKEN}@github.com/${GITHUB_REPOSITORY}.git" "refs/heads/$BRANCH:refs/heads/$BRANCH"
+        run: |
+          refs=()
+          for tree in $TREES; do refs+=("refs/heads/${tree#*=}:refs/heads/${tree#*=}"); done
+          together=()
+          [ "${#refs[@]}" = 1 ] || together=(--atomic)
+          git push "${together[@]}" "https://x-access-token:${TOKEN}@github.com/${GITHUB_REPOSITORY}.git" "${refs[@]}"

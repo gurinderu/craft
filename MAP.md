@@ -887,8 +887,11 @@ own branch, Codex's and OpenCode's `--plugin both` the two in one commit, as the
 version is read from — Codex's manifest, release-please's `.release-please-manifest.json` for OpenCode — and the Claude
 Code manifest are at two versions. The name in the Claude Code manifest decides what may be committed: under `craft` only the
 whole deliveries, under `craft-review` only the two plugins, under any other neither; `--lay` does not ask it. Nothing
-publishes these trees yet: no release job makes such a commit, Codex still installs the repository root, OpenCode's
-release still carries the one package, and no other delivery is laid out by the marks. `cargo xtask check-skills` (`cli/xtask/src/skills/deliveries.rs` and
+has published these trees yet. The two release jobs choose by the same name in the release tag: under `craft` they publish the whole
+deliveries; under `craft-review` `claude-code-plugin.yml` commits Claude Code's two to `claude-code-review` and
+`claude-code-developer`, pushed together, and leaves `claude-code-plugin` as it is, and `opencode-plugin.yml` commits OpenCode's two
+to `opencode-plugin` under the release's one tag; under any other name they fail before a ref moves. No job publishes Codex's:
+Codex still installs the repository root, and no other delivery is laid out by the marks. `cargo xtask check-skills` (`cli/xtask/src/skills/deliveries.rs` and
 `deliveries/`) holds every skill marked once, each group written once, `craft` marked `review`, and every skill the review loads by name marked `review` or `both`: the
 review's prompts and profiles, any prompt template, a string of the binary's non-test code, a shipped host script, a
 shipped agent body and every Markdown file of a `review` or `both` skill. A prompt names a whole skill ("the rust-review

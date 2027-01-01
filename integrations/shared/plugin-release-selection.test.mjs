@@ -27,7 +27,7 @@ function runStep(kind, name, extra = {}) {
     git() { case "$1" in ls-remote|rev-parse) echo abc123;; config) :;; *) return 1;; esac; }
     record() { printf '%s\\0' "$@" >> "$LOG"; }
     cargo() { record cargo "$PWD" "$CARGO_TARGET_DIR" "$@"; }
-    node() { if [[ $1 == -p ]]; then echo 1.2.3; else record node "$PWD" "$@"; fi; }
+    node() { case "$1 $2" in "-p "*.name*) echo craft;; "-p "*) echo 1.2.3;; *) record node "$PWD" "$@";; esac; }
   `
   return spawnSync('bash', ['-e', '-c', stubs + body.replace(/^ {10}/gm, '')], {
     cwd: repo,
@@ -63,15 +63,11 @@ for (const kind of ['claude-code', 'opencode']) {
   // Older implementations coexist with newer ones here so a change in precedence is observable.
   for (const [i, selected] of ['xtask', shared, lib].entries()) {
     test(`${kind} runs ${selected} from the release checkout`, () => {
-      for (const file of [rust, shared, lib].slice(i)) touch(file)
-      /** @type {NodeJS.ProcessEnv} */
-      let nextEnv = {}
-      if (open) {
-        const guard = runStep(kind, 'require a release tag')
-        assert.equal(guard.status, 0, guard.stderr + guard.stdout)
-        nextEnv = parseEnv(fs.readFileSync(path.join(temp, 'env'), 'utf8'))
-        assert.equal(nextEnv['MATERIALIZER'], selected)
-      }
+      for (const file of ['integrations/claude-code/.claude-plugin/plugin.json', ...[rust, shared, lib].slice(i)]) touch(file)
+      const guard = runStep(kind, 'require a release tag')
+      assert.equal(guard.status, 0, guard.stderr + guard.stdout)
+      const nextEnv = parseEnv(fs.readFileSync(path.join(temp, 'env'), 'utf8'))
+      if (open) assert.equal(nextEnv['MATERIALIZER'], selected)
       const run = runStep(kind, step, nextEnv)
       assert.equal(run.status, 0, run.stderr + run.stdout)
       const call = selected === 'xtask' ? ['cargo', path.join(repo, 'cli'), path.join(temp, 'target'), 'xtask', tool] : ['node', repo, selected]

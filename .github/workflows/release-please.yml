@@ -155,7 +155,7 @@ jobs:
 
   # The Claude Code plugin without symlinks, rebuilt from the release's tag as the next commit of the
   # claude-code-plugin branch (the first such release creates it) — claude-code-plugin.yml. The marketplace entry
-  # installs the plugin from this branch.
+  # installs the plugin from this branch. Once the tag names the plugin craft-review, its two plugins on two branches.
   claude-code-plugin:
     needs: [release-please, cli-binaries]
     if: ${{ needs.release-please.outputs.release_created == 'true' }}
@@ -167,7 +167,8 @@ jobs:
 
   # The OpenCode 2.x package, rebuilt from the release's tag as the next commit of the opencode-plugin branch and
   # tagged opencode-vX.Y.Z (the first such release creates both) — opencode-plugin.yml. `opencode plugin add` installs
-  # the package from that tag; its review runs the release binaries the job above uploads.
+  # the package from that tag; its review runs the release binaries the job above uploads. Once the tag names the plugin
+  # craft-review, the same branch and tag carry its two packages.
   opencode-plugin:
     needs: [release-please, cli-binaries]
     if: ${{ needs.release-please.outputs.release_created == 'true' }}
