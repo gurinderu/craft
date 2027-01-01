@@ -891,8 +891,8 @@ has published these trees yet. The three release jobs choose by the same name in
 OpenCode's publish the whole deliveries, and Codex's succeeds and publishes nothing; under `craft-review` `claude-code-plugin.yml` commits Claude Code's two to `claude-code-review` and
 `claude-code-developer`, pushed together, and leaves `claude-code-plugin` as it is, `opencode-plugin.yml` commits OpenCode's two
 to `opencode-plugin` under the release's one tag, and `.github/workflows/codex-plugin.yml` commits Codex's two to a branch `codex-plugin` of
-their own, tagged `codex-v<version>`, once it has read in the commit each plugin's name and version in its Codex manifest; under any other
-name they fail before a ref moves. Codex still installs the repository root, and no other delivery is laid out by the marks. `cargo xtask check-skills` (`cli/xtask/src/skills/deliveries.rs` and
+their own, tagged `codex-v<version>`, and pushes the two refs only after reading in that commit each plugin's name and version in its Codex
+manifest, never an older release over a newer one; under any other name they fail before a ref moves. Codex still installs the repository root, and no other delivery is laid out by the marks. `cargo xtask check-skills` (`cli/xtask/src/skills/deliveries.rs` and
 `deliveries/`) holds every skill marked once, each group written once, `craft` marked `review`, and every skill the review loads by name marked `review` or `both`: the
 review's prompts and profiles, any prompt template, a string of the binary's non-test code, a shipped host script, a
 shipped agent body and every Markdown file of a `review` or `both` skill. A prompt names a whole skill ("the rust-review

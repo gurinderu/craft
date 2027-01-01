@@ -221,7 +221,7 @@ fn codexs_guard_takes_a_release_tag_on_origin_at_this_commit_and_at_its_version(
 }
 
 #[test]
-fn codexs_published_head_and_tag_are_fetched_and_a_remote_that_fails_is_no_new_branch() {
+fn codexs_published_head_and_tag_are_fetched_and_a_head_newer_than_the_tag_is_refused() {
     let (origin, checkout) = (dir(), dir());
     let (from, root) = (origin.path(), checkout.path());
     git(from, &["init", "-q", "--bare"]);
@@ -233,11 +233,21 @@ fn codexs_published_head_and_tag_are_fetched_and_a_remote_that_fails_is_no_new_b
     let none = "no codex-plugin yet: its first commit has no parent";
     assert_eq!(fetch(), (true, none.to_owned()));
     git(from, &["update-ref", "-d", "refs/heads/feat/codex-plugin"]);
-    for reference in ["refs/heads/codex-plugin", "refs/tags/codex-v1.2.3"] {
-        commit(from, reference, &[("a", reference)], false);
-    }
+    let head = |version| {
+        let says = manifest("craft-review", version);
+        let files = [("craft-review/.codex-plugin/plugin.json", &*says)];
+        commit(from, "refs/heads/codex-plugin", &files, false);
+    };
+    head("1.2.2");
+    commit(from, "refs/tags/codex-v1.2.3", &[("a", "")], false);
     assert_eq!(fetch(), (true, String::new()));
     assert_eq!(git(root, &["show-ref"]), git(from, &["show-ref"]));
+    git(root, &["update-ref", "-d", "refs/heads/codex-plugin"]);
+    head("1.10.0");
+    let newer =
+        "::error::codex-plugin is already at 1.10.0, newer than codex-v1.2.3: nothing is published";
+    assert_eq!(fetch(), (false, newer.to_owned()));
+    // A remote that cannot be asked is not one with no branch.
     at("absent");
     assert_eq!(fetch(), (false, String::new()));
 }

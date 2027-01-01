@@ -294,7 +294,17 @@ fn under_craft_codexs_job_succeeds_and_every_step_after_the_guard_is_skipped() {
     let workflow = workflow(plugin);
     let (_, after) = workflow.split_once(&format!("name: {GUARD}\n")).unwrap();
     let steps: Vec<&str> = after.split("\n      - ").skip(1).collect();
-    assert_eq!(steps.len(), 5);
+    let names: Vec<_> = steps.iter().filter_map(|s| s.lines().next()).collect();
+    assert!(names[0].starts_with("uses: dtolnay/rust-toolchain@"));
+    assert_eq!(
+        names[1..],
+        [
+            "name: fetch the branch head and the tag",
+            &format!("name: {commit}"),
+            "name: validate the committed tree",
+            "name: push",
+        ]
+    );
     for step in steps {
         let only = format!("\n        if: {TWO_PLUGINS}\n");
         assert!(step.contains(&only), "{step}");
