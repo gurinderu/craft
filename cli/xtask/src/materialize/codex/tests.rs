@@ -430,6 +430,9 @@ fn only_a_lay_of_a_named_plugin_or_a_commit_of_both_is_taken() {
             &committed,
         ),
         (&["--lay", to, "--plugin", "both", "--branch", "b"], &usage),
+        // `--branch` as a value is no option.
+        (&["--lay", "--branch", "--plugin", "craft"], &named),
+        (&["--message", "--branch", "--plugin", "review"], &usage),
     ] {
         let ran = run(r.path(), bad);
         assert_eq!(ran.code, 1, "{bad:?}: {}", ran.out);
@@ -452,11 +455,15 @@ fn only_a_lay_of_a_named_plugin_or_a_commit_of_both_is_taken() {
 fn a_failed_lay_leaves_nothing_and_a_linked_destination_is_refused() {
     let r = checkout();
     let review = |root: &Path, args: &[&str]| run(root, &[args, &["--plugin", "review"]].concat());
-    retry(r.path(), REVIEW, "bin/craft", MANIFEST, review);
+    for needed in ["bin/craft", "README.md", "LICENSE"] {
+        retry(r.path(), REVIEW, needed, MANIFEST, review);
+    }
     linked(r.path(), REVIEW, review);
     let developer =
         |root: &Path, args: &[&str]| run(root, &[args, &["--plugin", "developer"]].concat());
-    // The file the developer skill links to: the lay stops at it, one skill already copied.
-    retry(r.path(), DEVELOPER, "README.md", MANIFEST, developer);
+    // The first is the file the developer skill links to: the lay stops at it, one skill already copied.
+    for needed in ["README.md", DEVELOPER_README, "LICENSE"] {
+        retry(r.path(), DEVELOPER, needed, MANIFEST, developer);
+    }
     linked(r.path(), DEVELOPER, developer);
 }

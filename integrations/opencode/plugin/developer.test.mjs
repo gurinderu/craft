@@ -2,6 +2,7 @@
 // lays, against a context that refuses every surface but the skill editor.
 import { onTestFinished, test } from 'vitest'
 import assert from 'node:assert/strict'
+import { spawnSync } from 'node:child_process'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -17,8 +18,9 @@ async function laid() {
   const tree = layOut('opencode', dir, 'developer')
   const { exports } = JSON.parse(fs.readFileSync(path.join(tree, 'package.json'), 'utf8'))
   assert.deepEqual(Object.keys(exports), ['./server'], 'no TUI plugin, no RPC')
-  const { default: plugin } = await import(pathToFileURL(path.join(tree, exports['./server'])).href)
-  return { tree, plugin }
+  const entry = pathToFileURL(path.join(tree, exports['./server'])).href
+  const { default: plugin } = await import(entry)
+  return { tree, plugin, entry }
 }
 
 /** An object that has `parts` alone: anything else asked of it fails the test. @param {string} name @param {Record<string, unknown>} parts */
@@ -56,12 +58,22 @@ test('the developer entry registers exactly the skills laid beside it and touche
     assert.equal(s.path, path.join(tree, 'skills', s.id, 'SKILL.md'))
     const text = fs.readFileSync(path.join(ROOT, 'skills', s.id, 'SKILL.md'), 'utf8')
     assert.equal(s.name, s.id)
-    assert.ok(s.description.length > 0, s.id)
-    assert.ok(s.content.length > 0 && text.trimEnd().endsWith(s.content), s.id)
+    const end = text.indexOf('\n---\n')
+    const front = text.slice(0, end).replace(/\s+/g, ' ')
+    assert.equal(front, `--- name: ${s.id} description: >- ${s.description}`)
+    assert.equal(s.content, text.slice(end + '\n---\n'.length).trim(), s.id)
   }
   assert.equal(disposed, 0)
   await dispose()
   assert.equal(disposed, 1)
+})
+
+test('the developer entry does nothing when it is imported', async () => {
+  const { tree, entry } = await laid()
+  // Node lets this process read the tree's modules alone: no skill, no write, no child process.
+  const allowed = ['--permission', `--allow-fs-read=${path.join(tree, 'integrations')}`]
+  const r = spawnSync(process.execPath, [...allowed, '--input-type=module', '-e', 'await import(process.argv[1])', entry], { encoding: 'utf8' })
+  assert.deepEqual([r.status, r.stdout, r.stderr], [0, '', ''])
 })
 
 test('a host that refuses the registration fails the setup, which OpenCode reports as a failed plugin', async () => {
