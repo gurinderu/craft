@@ -22,6 +22,8 @@ const records = x => (Array.isArray(x) ? /** @type {unknown[]} */ (x).map(asReco
 /** What matches the checkout's own path, as given or as resolved, bare or in a file: URL. @param {string} root */
 function rootPattern(root) {
   const roots = [fs.realpathSync(root), root].map(r => r.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'))
+  // False positive: both roots are escaped above and match literally, and they are the measured checkout's own path.
+  // nosemgrep: javascript.lang.security.audit.detect-non-literal-regexp.detect-non-literal-regexp
   return new RegExp(`(?<![\\w.-])(?:file://)?(?:${roots.join('|')})(?:(/)|(?![\\w.-]))`, 'g')
 }
 
