@@ -1,0 +1,10 @@
+
+STATED SPEC
+as asked
+FILES (2)
+src/a.rs
+src/b.rs
+FINDINGS:
+FINDING: [High] src/a.rs:3
+SCOPE: src
+Verdict
