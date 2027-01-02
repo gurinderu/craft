@@ -53,6 +53,16 @@ pub fn marked(mark: &str, body: &str) -> String {
 /// # Errors
 /// When `/proc` could not be read for a reason other than the process being gone: unknown.
 pub fn seen(pid: i32, mark: &str) -> std::io::Result<Seen> {
+    seen_through(pid, mark, |environ| environ)
+}
+
+/// [`seen`], the process's environment read through what `through` makes of its open file: a test
+/// puts an exec amid the reading there.
+fn seen_through<R: Read>(
+    pid: i32,
+    mark: &str,
+    through: impl Fn(std::fs::File) -> R,
+) -> std::io::Result<Seen> {
     let gone = |e: &std::io::Error| {
         e.kind() == std::io::ErrorKind::NotFound || e.raw_os_error() == Some(ESRCH)
     };
@@ -72,7 +82,7 @@ pub fn seen(pid: i32, mark: &str) -> std::io::Result<Seen> {
     // reads empty for that moment: read again, up to a bound past which it is unknown.
     let until = std::time::Instant::now() + std::time::Duration::from_secs(2);
     let environ = loop {
-        match whole(|| std::fs::File::open(format!("/proc/{pid}/environ"))) {
+        match whole(|| std::fs::File::open(format!("/proc/{pid}/environ")).map(&through)) {
             Ok(e) if !e.is_empty() => break e,
             Ok(_) if std::time::Instant::now() < until => {
                 std::thread::sleep(std::time::Duration::from_millis(5));
@@ -119,12 +129,18 @@ fn whole<R: Read>(open: impl Fn() -> std::io::Result<R>) -> std::io::Result<Vec<
 const ONE_READ: usize = 256 * 1024;
 
 /// Whether `environ` has the variable with this very mark, its closing NUL included: another mark
-/// this one only begins is not it, wherever the bytes end.
+/// this one only begins is not it, wherever the bytes end. A bash that is starting writes NUL over
+/// the `=` of each variable while it takes it in, so the mark after a NUL counts as well (realm
+/// @nick/craft, node #1127): known at once, where reading again would need the same shape told
+/// apart first. The mark itself is compared whole either way.
 fn carries(environ: &[u8], mark: &str) -> bool {
     let want = format!("{MARK}={mark}\0");
-    environ
-        .split_inclusive(|b| *b == 0)
-        .any(|v| v == want.as_bytes())
+    let (name, value) = (format!("{MARK}\0"), format!("{mark}\0"));
+    let vars: Vec<&[u8]> = environ.split_inclusive(|b| *b == 0).collect();
+    vars.contains(&want.as_bytes())
+        || vars
+            .windows(2)
+            .any(|v| v == [name.as_bytes(), value.as_bytes()])
 }
 
 /// `ESRCH`, which `/proc` answers for a process that went while it was read.
@@ -281,12 +297,16 @@ impl Read for ExecsAfterARead<'_> {
 
 /// An exec that lands amid the reading of an environment takes nothing off it: the test's process
 /// still reads as its own, and one under another mark as another's (realm @nick/craft, node #1125).
+/// The process is given an environment of its own, whatever the tests run in, so that one read takes
+/// all of it.
 #[test]
 fn an_exec_amid_the_reading_leaves_each_process_what_it_is() {
     let (mark, others) = (fresh(), fresh());
-    for (carried, ours) in [(&mark, true), (&others, false)] {
+    for (carried, expected) in [(&mark, Seen::Ours), (&others, Seen::Other)] {
         let mut child = Command::new("sh")
             .args(["-c", "echo ready; read -r _; exec sleep 30"])
+            .env_clear()
+            .env("PATH", std::env::var_os("PATH").unwrap_or_default())
             // Before the mark, as the environment is laid in name order: a first short read ends
             // inside it.
             .env("A", "a".repeat(64 * 1024))
@@ -299,21 +319,18 @@ fn an_exec_amid_the_reading_leaves_each_process_what_it_is() {
         let mut ready = [0; 6];
         let said = child.stdout.take().expect("piped").read_exact(&mut ready);
         let child = std::cell::RefCell::new(child);
-        let environ = whole(|| {
-            Ok(ExecsAfterARead {
-                environ: std::fs::File::open(format!("/proc/{pid}/environ"))?,
-                child: &child,
-            })
+        let amid = seen_through(pid, &mark, |environ| ExecsAfterARead {
+            environ,
+            child: &child,
         });
         let mut child = child.into_inner();
         let execed = child.stdin.is_none();
-        let now = seen(pid, &mark);
+        let after = seen(pid, &mark);
         let _ended = (child.kill(), child.wait());
         said.expect("the shell says it runs");
         assert!(execed, "no exec landed amid the reading");
-        let environ = environ.expect("readable");
-        assert_eq!(carries(&environ, &mark), ours, "{} bytes", environ.len());
-        assert_eq!(now.expect("readable") == Seen::Ours, ours);
+        assert_eq!(amid.expect("readable"), expected, "read amid the exec");
+        assert_eq!(after.expect("readable"), expected, "read after it");
     }
 }
 
@@ -327,13 +344,33 @@ fn an_environment_larger_than_one_read_is_read_whole() {
     assert!(carries(&read, &mark));
 }
 
-/// Another's mark that this one begins is not taken for it, whole or with its end missing.
+/// Another's mark that this one begins or ends is not taken for it, whole or with its end missing,
+/// nor is the mark in a variable whose name only ends in the mark's: so too where a starting bash
+/// has the `=` hidden.
 #[test]
-fn a_mark_that_only_begins_another_s_is_not_carried() {
-    let environ = format!("A=1\0{MARK}=7-9-12\0B=2\0");
-    assert!(carries(environ.as_bytes(), "7-9-12"));
-    assert!(!carries(environ.as_bytes(), "7-9-1"));
-    let cut = environ.find("2\0B").expect("the mark's last digit");
-    assert!(!carries(&environ.as_bytes()[..cut], "7-9-1"));
-    assert!(!carries(format!("X{environ}").as_bytes(), "9-12"));
+fn a_mark_or_a_name_only_partly_the_same_is_not_carried() {
+    for sign in ['=', '\0'] {
+        let environ = format!("A=1\0{MARK}{sign}7-9-12\0B=2\0");
+        assert!(carries(environ.as_bytes(), "7-9-12"), "{environ:?}");
+        assert!(!carries(environ.as_bytes(), "7-9-1"), "{environ:?}");
+        assert!(!carries(environ.as_bytes(), "9-12"), "{environ:?}");
+        let cut = environ.find("2\0B").expect("the mark's last digit");
+        assert!(!carries(&environ.as_bytes()[..cut], "7-9-1"), "{environ:?}");
+        let longer = format!("A=1\0X{MARK}{sign}7-9-12\0B=2\0");
+        assert!(!carries(longer.as_bytes(), "7-9-12"), "{longer:?}");
+    }
+}
+
+/// A process whose mark a starting bash has hidden is still told by it: the test's as its own, one
+/// under another mark as another's (realm @nick/craft, node #1127).
+#[test]
+fn a_mark_hidden_by_a_starting_bash_still_tells_whose_the_process_is() {
+    let (mark, others) = (fresh(), fresh());
+    for (carried, expected) in [(&mark, Seen::Ours), (&others, Seen::Other)] {
+        let environ = format!("A=1\0{MARK}\0{carried}\0B=2\0");
+        // Any live process: what is read of it is the text above.
+        let pid = std::process::id().cast_signed();
+        let now = seen_through(pid, &mark, |_| environ.as_bytes());
+        assert_eq!(now.expect("readable"), expected);
+    }
 }
