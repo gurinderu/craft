@@ -1,5 +1,61 @@
 # Changelog
 
+## [0.73.0](https://github.com/gurinderu/craft/compare/v0.72.0...v0.73.0) (2027-01-01)
+
+
+### Features
+
+* accept legacy and review plugin names ([7f3292d](https://github.com/gurinderu/craft/commit/7f3292daa15d67f9c12d04f6c1857e6040a8e910))
+* check plugin names across manifests ([80f96f9](https://github.com/gurinderu/craft/commit/80f96f9c8e8f70698f2c201eff0bc6ff73b9c0c8))
+* **cli:** find OpenCode's copy of the review package at a path inside the tag ([4bdd5ce](https://github.com/gurinderu/craft/commit/4bdd5cebb2b69c8a6aa306b2830447b7178a8b69))
+* **cli:** find OpenCode's copy of the review package at a path inside the tag ([844bc21](https://github.com/gurinderu/craft/commit/844bc21a1e89e4171555f47a5ee19da27cb9c9ff))
+* **cli:** know the review's agents and engines under both plugin names ([f18b544](https://github.com/gurinderu/craft/commit/f18b54474585bb0773835cb443e2eadc91490f50))
+* **gate:** hold each reference to the plugin that carries it ([76626f9](https://github.com/gurinderu/craft/commit/76626f9ec919225147a6d4ef9d79886b61e0fd3e))
+* **gate:** judge craft's plugin name in install commands ([c03e26f](https://github.com/gurinderu/craft/commit/c03e26f8d603524c6ae7af9cb6eba525051cd1b2))
+* **gate:** judge the plugin prefixes in the docs, evals and review data ([3649b13](https://github.com/gurinderu/craft/commit/3649b1348e735ce575724e4209b163d8c40a5ad3))
+* **gate:** judge the plugin prefixes in the docs, evals and review data ([4a86293](https://github.com/gurinderu/craft/commit/4a862937ff26b2c81826fff3edc6c6289b689a01))
+* **gate:** judge the plugin's name in install commands ([602c53a](https://github.com/gurinderu/craft/commit/602c53a524a0b075564290da4aa93cf3a2398c33))
+* **gate:** refuse a half-done plugin rename in literal names ([4cfcfe4](https://github.com/gurinderu/craft/commit/4cfcfe4b0590147eabc99c453d8ce72cf11704e3))
+* **gate:** refuse a half-done plugin rename in literal names ([daed533](https://github.com/gurinderu/craft/commit/daed53342dbceaaa2134d9b76931934f58fd6db2))
+* **gate:** refuse a plugin prefix with no literal name left by a half-done rename ([8732e20](https://github.com/gurinderu/craft/commit/8732e2074079c1e1dc5cc23e39bb0b037b3bd70a))
+* **gate:** refuse a plugin prefix with no literal name left by a half-done rename ([d8305a2](https://github.com/gurinderu/craft/commit/d8305a2f55b3d64bb3a2d15f2d762873054edca6))
+* **review:** take the installed copy that holds the review, under either name ([2d11065](https://github.com/gurinderu/craft/commit/2d11065c6ab9bff6d55ba5392c3cf399164fcb54))
+* **xtask:** commit the two plugins' trees to a release branch ([5fb5b5f](https://github.com/gurinderu/craft/commit/5fb5b5f38df40f34e737a4b5be065902aa5265f8))
+* **xtask:** commit the two plugins' trees to a release branch ([42efbc8](https://github.com/gurinderu/craft/commit/42efbc8a1c3e1680b934ba20d84208f897cb5cc4))
+* **xtask:** give the laid plugins a README and a license ([a3dcf3c](https://github.com/gurinderu/craft/commit/a3dcf3c773e73a04ef70583871c809e51dbf26b6))
+* **xtask:** give the laid plugins a README and a license ([e26388c](https://github.com/gurinderu/craft/commit/e26388c38a38cfb2a8b015b295396b8621528831))
+* **xtask:** give the laid review plugins their README and license ([c92bf9d](https://github.com/gurinderu/craft/commit/c92bf9d544de8f255789dfbca01f57bbd9497302))
+* **xtask:** give the review plugins the license and the README they lack ([2a8f896](https://github.com/gurinderu/craft/commit/2a8f896e1401fb3f17c6471d8283ba41780ae862))
+* **xtask:** lay Codex's developer plugin by the delivery marks ([bc16a4d](https://github.com/gurinderu/craft/commit/bc16a4db6556a728ed255c4ab51e68ff9af40bc0))
+* **xtask:** lay Codex's developer plugin by the delivery marks ([79fe48f](https://github.com/gurinderu/craft/commit/79fe48fe3ce3b0fcb8f7ed8949072693c2e9b353))
+* **xtask:** lay Codex's review plugin by the delivery marks ([6e1300e](https://github.com/gurinderu/craft/commit/6e1300ed27ec186a522d164d138deb6a890d8269))
+* **xtask:** lay Codex's review plugin by the delivery marks ([51c63a2](https://github.com/gurinderu/craft/commit/51c63a21b127292c2c2796461f09480be7c8b9ce))
+* **xtask:** lay OpenCode's developer package by the delivery marks ([8c4c43e](https://github.com/gurinderu/craft/commit/8c4c43ee2a6dfca4008e5162f106c8f7e57da64b))
+* **xtask:** lay OpenCode's developer package by the delivery marks ([951235c](https://github.com/gurinderu/craft/commit/951235cf4f5521ac2555a7d9af70e460b94f1ca1))
+* **xtask:** lay OpenCode's review package by the delivery marks ([694f326](https://github.com/gurinderu/craft/commit/694f326f1c92e5abdc03e0ca380108fb3686f412))
+* **xtask:** lay OpenCode's review package by the delivery marks ([fef1f9e](https://github.com/gurinderu/craft/commit/fef1f9e99007f12ea4fe450445e7bc2deb4efab9))
+* **xtask:** lay the review and developer trees by the delivery marks ([153b8b0](https://github.com/gurinderu/craft/commit/153b8b0d232da606fa5ac4f6b70bc342cf151328))
+* **xtask:** lay the review and developer trees by the delivery marks ([a088757](https://github.com/gurinderu/craft/commit/a088757e8ee77a9af79cec53af1ba85e7f5de08f))
+* **xtask:** refuse a developer tree whose skill names a shell script it lacks ([69c9026](https://github.com/gurinderu/craft/commit/69c90263beaf6a3cbbb337e09d8e6879c414b497))
+* **xtask:** refuse a plugin lay that would go wrong unsaid ([00c3db5](https://github.com/gurinderu/craft/commit/00c3db59ed6d42b48bbd433ae3b2206f78468b1b))
+* **xtask:** refuse a plugin lay that would go wrong unsaid ([323ba33](https://github.com/gurinderu/craft/commit/323ba33efc74e455011c5e435fe0e8c5d14ec875))
+
+
+### Bug Fixes
+
+* allow canonical rubric paths in audit prompt test ([85a477c](https://github.com/gurinderu/craft/commit/85a477cfa2b47f6d13c2f6c57fd722bbaa0a2e23))
+* bind marketplace names to their delivery sources ([207c95f](https://github.com/gurinderu/craft/commit/207c95ff65c1229542b5e5a3a59e2a9963f0fa6d))
+* **ci:** push the OpenCode branch and its tag together or not at all ([08dba55](https://github.com/gurinderu/craft/commit/08dba5591a3e418e62944201a4d8ddd4e08e9fa0))
+* **ci:** push the OpenCode branch and its tag together or not at all ([01620b9](https://github.com/gurinderu/craft/commit/01620b9bba377974633f3293d0d6dc9e8b1fddfa))
+* **cli:** pass over a found root that holds none of the review's skills ([9e7a333](https://github.com/gurinderu/craft/commit/9e7a333c2c40557dd421204e5e6dad879be49373))
+* **cli:** read a root's skills where its review rules are ([2cf7bba](https://github.com/gurinderu/craft/commit/2cf7bbab5678b7d34ac7e5f29d6e0dcfe041d972))
+* **gate:** read an install command that stands alone in a text ([7a1ab17](https://github.com/gurinderu/craft/commit/7a1ab17e7d57c5d0aeef33715d7c356d99535cd7))
+* **gate:** read the binary's help text for literal names ([aa5aa90](https://github.com/gurinderu/craft/commit/aa5aa90372f402379653d504a5cf4412abda1fc3))
+* keep LF line endings in clones of craft and its plugins ([624f48f](https://github.com/gurinderu/craft/commit/624f48f20b51907436f9ab5525f52fd3ac8ec70c))
+* keep LF line endings in every clone ([863e70e](https://github.com/gurinderu/craft/commit/863e70e064b2936c3ddb4537f1f638bfbfe446a6))
+* keep LF line endings in the delivery branches too ([87b5c44](https://github.com/gurinderu/craft/commit/87b5c44b078d2365c1c916c5d560d04d750d8def))
+* validate source-bound plugin manifest names ([f9ef77a](https://github.com/gurinderu/craft/commit/f9ef77af4998958fbac5540e2120910d91d46b1d))
+
 ## [0.72.0](https://github.com/gurinderu/craft/compare/v0.71.2...v0.72.0) (2026-12-27)
 
 

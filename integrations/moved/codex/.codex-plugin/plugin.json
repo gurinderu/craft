@@ -1,6 +1,6 @@
 {
   "name": "craft",
-  "version": "0.72.0",
+  "version": "0.73.0",
   "description": "craft is now two plugins, craft-review (the code review) and craft-developer (the skills for writing code); this one only says so.",
   "author": {
     "name": "gurinderu",
