@@ -6,9 +6,9 @@ predicates and Kani bounded model-checking harnesses for [`craft-kernel`](../cra
 ## Layout
 
 - `src/specs/` — what each kernel rule must answer, written out and never read back from the rule
-  it judges: `pace` (the whole lane state after each step, and the bounds of a wait), `harm` (the
-  ceiling table, the demotion, the rank, the test-strength hold), `quorum` (a panel's decision) and
-  `verdict` (the verdict table and the guarantees a reader relies on).
+  it judges: `pace` (the whole lane state after each step, and the exact wait its jitter draws),
+  `harm` (the ceiling table, the demotion, a severity's rank, the test-strength hold), `quorum` (a
+  panel's decision) and `verdict` (the verdict table and the guarantees a reader relies on).
 - `src/composed.rs` — the harm rules in the order `craft-review` calls them; not a specification.
 - `src/proofs/` — `#[cfg(kani)] #[kani::proof]` harnesses holding `craft-kernel` to the
   specifications, a module per specification. A harness over a slice names its largest length and
@@ -25,9 +25,11 @@ function no production crate calls is not proved here: it leaves the kernel.
 - `harm` — every input: the domains are finite.
 - `pace` — one step from any lane state, for any first wait and any ceiling, none among them; the
   other fields of the config are production's constants, not symbolic. A lane's life of any length
-  is a sequence of such steps. The bounds of a wait are proved on `wait_ms` itself
-  (`a_wait_never_leaves_its_bounds`); the three harnesses of a refusal replace `wait_ms` by any
-  answer within those bounds, so they rest on that proof.
+  is a sequence of such steps. A wait is proved exact: half the backoff, or the hint, plus what the
+  jitter draws for the rest of it, and the longer of the two, for any answers of the jitter. That is
+  proved on `wait_ms` itself (`a_wait_is_the_longer_of_its_two`); the three harnesses of a refusal
+  put the specification's wait in its place, asked with the jitter the step hands over, so they rest
+  on that proof and catch a step that hands over another.
 - `quorum` — the majority over every pair of counts; a panel's decision for panels of up to five
   votes. The property test in `craft-kernel` samples panels of up to twelve.
 - `verdict` — runs of up to four findings under every combination of caps. The property test samples

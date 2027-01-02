@@ -1,11 +1,11 @@
 //! `craft_kernel::pace`: one step from any lane state, so every sequence of steps with it. The
 //! config is production's with any ceiling, none among them, and any first wait; jitter answers
-//! anything, above its span too.
+//! anything, above its span too ([`mixed_jitter`]).
 //!
-//! A backoff multiplies any first wait by any doubling, which costs the solver minutes, so it is
-//! proved once: `wait_ms` by itself, over every input, never leaves the bounds its specification
-//! names. The steps that wait are then proved with [`any_wait_in_bounds`] in its place, which may
-//! answer anything within those bounds — whatever `wait_ms` answers among it.
+//! A backoff multiplies any first wait by any doubling, which costs the solver, so it is proved
+//! once: `wait_ms` by itself, over every input, is the wait its specification names
+//! (`a_wait_is_the_longer_of_its_two`). The steps that wait are then proved with that specification
+//! in its place, asking the jitter the step hands over: a step that handed over another is caught.
 
 use craft_kernel::pace::{LaneConfig, LaneState, backoff_ms, clamp_hint_ms, wait_ms};
 
@@ -32,8 +32,16 @@ fn any_lane() -> LaneState {
     }
 }
 
-fn any_jitter(_span: u64) -> u64 {
-    kani::any()
+/// The jitter that answers its first ask with `draws[0]` and its second with `draws[1]`, each mixed
+/// with the span asked for. Over all `draws` that is every pair of answers to the two spans a wait
+/// should ask for; an ask for another span, or in another turn, is answered otherwise by some.
+fn mixed_jitter(draws: [u64; 2]) -> impl FnMut(u64) -> u64 {
+    let mut asked = 0;
+    move |span| {
+        let draw = draws[asked % 2];
+        asked += 1;
+        draw ^ span
+    }
 }
 
 #[kani::proof]
@@ -52,54 +60,31 @@ fn a_new_lane_is_within_its_ceiling() {
 
 #[kani::proof]
 #[kani::solver(kissat)]
-fn a_backoff_reaches_both_its_bounds_and_passes_neither() {
-    let (cfg, refusals) = (any_config(), kani::any());
-    let backoff = |jitter: fn(u64) -> u64| {
-        backoff_ms(
-            refusals,
-            cfg.base_wait,
-            cfg.backoff_cap,
-            cfg.cap_in_bases,
-            jitter,
-        )
-    };
-    let bounds = spec::backoff_bounds(&cfg, refusals);
-    assert!(backoff(|_| 0) == bounds.least);
-    assert!(backoff(|_| u64::MAX) == bounds.most);
-    let any = backoff(any_jitter);
-    assert!(bounds.least <= any && any <= bounds.most);
+fn a_backoff_is_its_half_and_the_draw() {
+    let (cfg, refusals, draws) = (any_config(), kani::any(), kani::any());
+    let backoff = backoff_ms(
+        refusals,
+        cfg.base_wait,
+        cfg.backoff_cap,
+        cfg.cap_in_bases,
+        mixed_jitter(draws),
+    );
+    assert!(backoff == spec::backoff(&cfg, refusals, mixed_jitter(draws)));
 }
 
 #[kani::proof]
-fn a_hint_reaches_both_its_bounds_and_passes_neither() {
-    let (cfg, hint) = (any_config(), kani::any());
-    let bounds = spec::hint_bounds(&cfg, hint);
-    assert!(clamp_hint_ms(hint, cfg.hint_cap, |_| 0) == bounds.least);
-    assert!(clamp_hint_ms(hint, cfg.hint_cap, |_| u64::MAX) == bounds.most);
-    let any = clamp_hint_ms(hint, cfg.hint_cap, any_jitter);
-    assert!(bounds.least <= any && any <= bounds.most);
+fn a_hint_is_what_was_asked_and_the_draw() {
+    let (cfg, hint, draws) = (any_config(), kani::any(), kani::any());
+    let hinted = clamp_hint_ms(hint, cfg.hint_cap, mixed_jitter(draws));
+    assert!(hinted == spec::hinted(&cfg, hint, mixed_jitter(draws)));
 }
 
 #[kani::proof]
 #[kani::solver(kissat)]
-fn a_wait_never_leaves_its_bounds() {
-    let (cfg, refusals, hint) = (any_config(), kani::any(), kani::any());
-    let bounds = spec::wait_bounds(&cfg, refusals, hint);
-    let wait = wait_ms(&cfg, refusals, hint, any_jitter);
-    assert!(bounds.least <= wait && wait <= bounds.most);
-}
-
-/// Stands for `wait_ms` in the steps below: any answer `a_wait_never_leaves_its_bounds` allows it.
-fn any_wait_in_bounds(
-    cfg: &LaneConfig,
-    refusals: u32,
-    hint: Option<u64>,
-    _jitter: impl FnMut(u64) -> u64,
-) -> u64 {
-    let bounds = spec::wait_bounds(cfg, refusals, hint);
-    let wait = kani::any();
-    kani::assume(bounds.least <= wait && wait <= bounds.most);
-    wait
+fn a_wait_is_the_longer_of_its_two() {
+    let (cfg, refusals, hint, draws) = (any_config(), kani::any(), kani::any(), kani::any());
+    let wait = wait_ms(&cfg, refusals, hint, mixed_jitter(draws));
+    assert!(wait == spec::wait(&cfg, refusals, hint, mixed_jitter(draws)));
 }
 
 #[kani::proof]
@@ -142,6 +127,7 @@ fn refuse(before: LaneState, cfg: &LaneConfig, epoch: u64) {
         hint: kani::any(),
         now: kani::any(),
     };
+    let draws = kani::any();
     let mut lane = before;
     let outcome = lane.on_refusal(
         cfg,
@@ -149,16 +135,21 @@ fn refuse(before: LaneState, cfg: &LaneConfig, epoch: u64) {
         refused.in_flight,
         refused.hint,
         refused.now,
-        any_jitter,
+        mixed_jitter(draws),
     );
     assert!(spec::refusal_is_exact(
-        &before, cfg, refused, &lane, outcome
+        &before,
+        cfg,
+        refused,
+        &lane,
+        outcome,
+        mixed_jitter(draws)
     ));
     assert!(epoch < before.epoch || spec::width_in_bounds(&lane, cfg));
 }
 
 #[kani::proof]
-#[kani::stub(craft_kernel::pace::wait_ms, any_wait_in_bounds)]
+#[kani::stub(craft_kernel::pace::wait_ms, spec::wait)]
 fn a_refusal_of_an_earlier_epoch_only_holds() {
     let (before, epoch) = (any_lane(), kani::any());
     kani::assume(epoch < before.epoch);
@@ -166,7 +157,7 @@ fn a_refusal_of_an_earlier_epoch_only_holds() {
 }
 
 #[kani::proof]
-#[kani::stub(craft_kernel::pace::wait_ms, any_wait_in_bounds)]
+#[kani::stub(craft_kernel::pace::wait_ms, spec::wait)]
 fn a_refusal_at_the_lanes_rate_slows_it_or_gives_up() {
     let (before, epoch) = (any_lane(), kani::any());
     kani::assume(epoch >= before.epoch);
@@ -174,12 +165,20 @@ fn a_refusal_at_the_lanes_rate_slows_it_or_gives_up() {
 }
 
 #[kani::proof]
-#[kani::stub(craft_kernel::pace::wait_ms, any_wait_in_bounds)]
+#[kani::stub(craft_kernel::pace::wait_ms, spec::wait)]
 fn a_refusal_past_the_free_asks_only_holds() {
     let (cfg, before) = (any_config(), any_lane());
-    let (mut lane, hint, now) = (before, kani::any(), kani::any());
-    let said = lane.on_held(&cfg, hint, now, any_jitter);
-    assert!(spec::held_is_exact(&before, &cfg, hint, now, &lane, said));
+    let (mut lane, hint, now, draws) = (before, kani::any(), kani::any(), kani::any());
+    let said = lane.on_held(&cfg, hint, now, mixed_jitter(draws));
+    assert!(spec::held_is_exact(
+        &before,
+        &cfg,
+        hint,
+        now,
+        &lane,
+        said,
+        mixed_jitter(draws)
+    ));
 }
 
 #[kani::proof]

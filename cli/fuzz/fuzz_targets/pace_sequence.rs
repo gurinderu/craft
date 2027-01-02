@@ -13,11 +13,12 @@ enum Op {
         behind: u8,
         in_flight: u8,
         hint: Option<u64>,
-        jitter: u64,
+        /// What the jitter answers by turn, in parts of its span (`spec::jitter_of`).
+        jitter: [u8; 2],
     },
     Held {
         hint: Option<u32>,
-        jitter: u32,
+        jitter: [u8; 2],
     },
     Accept,
     BeginBatch,
@@ -42,13 +43,29 @@ fn step(cfg: &LaneConfig, before: LaneState, op: &Op, now: u64) -> LaneState {
                 now,
             };
             let (epoch, in_flight) = (refused.epoch, refused.in_flight);
-            let outcome = lane.on_refusal(cfg, epoch, in_flight, hint, now, |_| jitter);
-            spec::refusal_is_exact(&before, cfg, refused, &lane, outcome)
+            let outcome =
+                lane.on_refusal(cfg, epoch, in_flight, hint, now, spec::jitter_of(jitter));
+            spec::refusal_is_exact(
+                &before,
+                cfg,
+                refused,
+                &lane,
+                outcome,
+                spec::jitter_of(jitter),
+            )
         }
         Op::Held { hint, jitter } => {
             let hint = hint.map(u64::from);
-            let said = lane.on_held(cfg, hint, now, |_| u64::from(jitter));
-            spec::held_is_exact(&before, cfg, hint, now, &lane, said)
+            let said = lane.on_held(cfg, hint, now, spec::jitter_of(jitter));
+            spec::held_is_exact(
+                &before,
+                cfg,
+                hint,
+                now,
+                &lane,
+                said,
+                spec::jitter_of(jitter),
+            )
         }
         Op::Accept => {
             let widened = lane.on_accept(cfg);
