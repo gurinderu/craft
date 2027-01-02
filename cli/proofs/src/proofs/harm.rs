@@ -56,6 +56,12 @@ fn a_demotion_is_one_step() {
 }
 
 #[kani::proof]
+fn a_severity_is_ranked_worst_first() {
+    let severity = any_severity();
+    assert!(severity.worst_first_rank() == spec::expected_rank(severity));
+}
+
+#[kani::proof]
 fn the_hold_lowers_test_strength_alone() {
     let (from, held) = (any_severity(), any_held());
     let to = hold_test_strength(from, held.test_strength_only, held.kept_harm, held.missing);

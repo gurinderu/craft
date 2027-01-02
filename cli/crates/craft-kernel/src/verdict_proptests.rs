@@ -114,6 +114,7 @@ proptest! {
         let to = hold_test_strength(severity, test_strength_only, kept_harm, missing);
         prop_assert!(spec::harm::hold_is_exact(severity, held, to), "{severity:?} {held:?} -> {to:?}");
         prop_assert_eq!(severity.demote(), spec::harm::expected_demotion(severity));
+        prop_assert_eq!(severity.worst_first_rank(), spec::harm::expected_rank(severity));
         if let Some(level) = harm {
             prop_assert_eq!(level.is_never_held(), spec::harm::expected_never_held(level));
         }

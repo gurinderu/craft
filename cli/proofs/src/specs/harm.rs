@@ -56,6 +56,18 @@ pub const fn expected_demotion(from: Severity) -> Severity {
     }
 }
 
+/// Worst first, so that the larger rank is the less severe.
+#[must_use]
+pub const fn expected_rank(severity: Severity) -> usize {
+    match severity {
+        Severity::Critical => 0,
+        Severity::High => 1,
+        Severity::Medium => 2,
+        Severity::Low => 3,
+        Severity::Info => 4,
+    }
+}
+
 /// What the test-strength hold reads of a finding.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Held {

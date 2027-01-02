@@ -39,8 +39,9 @@ fn every_ceiling_is_the_tables_and_only_two_harms_are_never_held() {
 }
 
 #[test]
-fn every_hold_and_demotion_is_the_one_specified() {
+fn every_hold_demotion_and_rank_is_the_one_specified() {
     for from in SEVERITIES {
+        assert_eq!(from.worst_first_rank(), spec::expected_rank(from));
         assert_eq!(from.demote(), spec::expected_demotion(from));
         for held in holds() {
             let to =
