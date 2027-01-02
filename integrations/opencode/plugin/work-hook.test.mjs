@@ -23,11 +23,13 @@ const tmp = () => {
   return d
 }
 
-// Each call's arguments and input as one JSON line; the lines for a prompt that names a review.
+// Each call's arguments and input as one JSON line; the lines for a prompt that names a review — the prompt alone, up
+// to its closing quote, for the input also holds the temporary directory's path (realm @nick/craft, node #1128).
 const FAKE = `#!/bin/sh
 input=$(cat)
 printf '{"args":"%s","input":%s}\\n' "$*" "$input" >> "$CALLS"
-case $input in *review*) printf 'craft: lines\\n' ;; esac
+prompt=\${input#*'"prompt":"'}
+case \${prompt%%'"'*} in *review*) printf 'craft: lines\\n' ;; esac
 `
 
 /** @param {Record<string, string>} [env] @param {Set<string>} [engine] */
