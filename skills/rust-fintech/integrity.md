@@ -59,8 +59,8 @@ fn validate(tx: &Transaction) -> Result<(), LedgerError> {
 
 Record who/what/when for every money movement: actor, reason, idempotency key, timestamps
 (`time::OffsetDateTime`, store UTC), and the resulting entries. It's append-only and immutable —
-regulators and incident response depend on it. Don't log raw card numbers / PII (see secret
-handling in `rust-security`).
+regulators and incident response depend on it. Don't log raw card numbers / PII (`secrecy`
+types redact them in `Debug`; → `rust-security`, where installed).
 
 ## Consistency & exactness end-to-end
 

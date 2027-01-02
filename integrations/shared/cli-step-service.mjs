@@ -20,6 +20,8 @@ const FETCHER = 'integrations/shared/craft-cli.sh'
 // What marks the plugin root a run's records are stamped with (their craftCommit), located beside a given binary: the
 // fetcher, which every Claude Code plugin copy holds. The binary files without it (cli/crates/craft-review/src/filing/store.rs).
 const ROOT_MARK = FETCHER
+// What marks a plugin as the review's, as the binary tells one (`holds_skills`, cli/crates/craft-review/src/prompts.rs).
+const REVIEW_RULES = 'skills/review-rules/SKILL.md'
 
 /** What a service step returns: the command's exit status and its output, copied whole. */
 export const RUN_SCHEMA = {
@@ -40,7 +42,8 @@ Return {exitCode, stdout, stderr}: the last command's exit status, and its stdou
 /**
  * The step that gets the binary of this plugin version: integrations/shared/craft-cli.sh, located like the logger (craftRoot,
  * then CLAUDE_PLUGIN_ROOT, then this version's installed copy), fetches the version it is stamped with, so a candidate
- * stamped with another is skipped like an unusable one and the next tried; the fetch's environment is pinned — CRAFT_BIN
+ * stamped with another is skipped like an unusable one and the next tried, as is one whose plugin holds no review rules
+ * (an empty plugin, or the developer skills' alone: realm @nick/craft, node #924); the fetch's environment is pinned — CRAFT_BIN
  * emptied because this step gets the released binary, CRAFT_REPO because the locating shell holds the reviewed repo's
  * path in it, CRAFT_RELEASE_BASE, CRAFT_API_BASE and CRAFT_TARGET so no stray setting changes which binary runs. The step prints the plugin root it found the fetcher in and the
  * binary's path, so the binary — which, fetched under ~/.craft/bin, finds no plugin root above itself — is handed the
@@ -52,8 +55,13 @@ export function resolvePrompt(o, version) {
   CRAFT_WHY="not stamped with craft ${version} ($1)"
   grep -q ${shq(`^version=${version} `)} "$1"
 }
+craft_reviews() {
+  CRAFT_WHY="its plugin holds no ${REVIEW_RULES} ($1)"
+  [ -f "$(dirname "$(dirname "$(dirname "$1")")")/${REVIEW_RULES}" ]
+}
 `
-  const locate = stamped + pluginScriptPrelude(o.craftRoot || undefined, version, o.repo, FETCHER, 'CRAFT_FETCHER', 'craft_stamped "$CRAFT_REAL"')
+  const accepts = 'craft_stamped "$CRAFT_REAL" && craft_reviews "$CRAFT_REAL"'
+  const locate = stamped + pluginScriptPrelude(o.craftRoot || undefined, version, o.repo, FETCHER, 'CRAFT_FETCHER', accepts)
   return servicePrompt(
     `Run this ONCE, exactly as written, in one Bash call:
 

@@ -1,6 +1,7 @@
 // The shell an agent runs a plugin script through: a value single-quoted for it (shq), and the plugin script
 // located without ever trusting the reviewed repository (pluginScriptPrelude): cli-review locates
 // integrations/shared/craft-cli.sh this way.
+import { PLUGIN_NAMES } from './plugin-names.mjs'
 
 // POSIX single-quote shell-escaper for a model-authored value that lands in a shell command a
 // sub-agent will RUN (the logger's `cd <repo>`, review.js's carry/adjudicate `git diff -- <path>`).
@@ -47,7 +48,8 @@ export function pluginScriptPrelude(craftRoot, version, repo, script, varName, a
   //     the reviewed repository, so any relative path resolves THERE. Refused outright rather than
   //     normalized: guessing what the caller meant is how this class keeps coming back.
   //   PRESENT — a path that names no file is not a logger.
-  //   ORDERED — explicit root, then the environment, then this engine's own installed copy. The
+  //   ORDERED — explicit root, then the environment, then this engine's own installed copy, under
+  //     each name its plugin goes by (integrations/shared/plugin-names.mjs). The
   //     search is a fallback, never an override: written the other way round it overwrote a good
   //     path with whatever the cache held, so a launch from a checkout logged through another build.
   //
@@ -107,7 +109,9 @@ fi
 ${tryCandidate('CLAUDE_PLUGIN_ROOT', `"\${CLAUDE_PLUGIN_ROOT:-}/${script}"`)}fi
 `
   const installed = version
-    ? tryCandidate(`installed copy ${version}`, `"\${CLAUDE_CONFIG_DIR:-$HOME/.claude}/plugins/cache/craft/craft/"${shq(version)}"/${script}"`)
+    ? PLUGIN_NAMES.map(name =>
+        tryCandidate(`installed copy ${version}`, `"\${CLAUDE_CONFIG_DIR:-$HOME/.claude}/plugins/cache/craft/${name}/"${shq(version)}"/${script}"`),
+      ).join('')
     : noteWhy('installed copy', 'no version to look up')
   return `${preamble}${explicit}${fromEnv}${installed}`
 }

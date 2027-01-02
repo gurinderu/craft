@@ -48,7 +48,7 @@ A tensor is not a `Vec<f32>` you clone freely; it can be gigabytes. The ownershi
 - Pass tensors by reference; slice/view instead of copying. `ndarray` has `.view()`/`.slice()`;
   candle ops borrow. A stray `.to_vec()` / `.clone()` in a hot path can copy hundreds of MB.
 - Load weights **zero-copy** with `safetensors` (memory-maps the file) — never deserialize a pickle
-  (`.pt`/`.bin`) from an untrusted source: pickle is arbitrary code execution (→ `rust-security`).
+  (`.pt`/`.bin`) from an untrusted source: pickle is arbitrary code execution.
 - Move a model to the device **once**, at load; don't re-upload per request.
 
 ## Dtype and determinism are explicit decisions
@@ -101,4 +101,4 @@ exact bytes (→ `rust-testing`):
 - Avoiding tensor copies / view semantics → `rust-ownership`; rayon vs async → `rust-concurrency`.
 - Profiling a slow pipeline, dtype/alloc tuning → `rust-performance`.
 - Choosing/pinning crates, features, MSRV → `rust-ecosystem`.
-- Untrusted model files / pickle RCE / dependency vulns → `rust-security`.
+- Untrusted model files / pickle RCE / dependency vulns → `rust-security`, where installed.

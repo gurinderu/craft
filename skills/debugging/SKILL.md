@@ -27,7 +27,8 @@ patching. Count the strikes — it's what stops you thrashing at attempt seven.
 | 3 | the approach itself is wrong | escalate — question the design, not the line |
 
 A bug that took the third strike taught something the code does not say — once the root cause is
-known, keep it with `memory` record-lesson (scope = the module, body = cause and the trap).
+known, keep it (scope = the module, body = cause and the trap): with `memory` record-lesson where
+that skill is installed, else in the project's own notes.
 
 Escalating means handing the problem to the skill that owns that design decision:
 
@@ -46,17 +47,19 @@ Escalating means handing the problem to the skill that owns that design decision
   `RUST_BACKTRACE=1` for the panic path. Remove `dbg!`/`eprintln!` before committing; keep
   `tracing` (→ `rust-cloud-native`).
 - **Heisenbugs** — non-determinism is shared state / ordering / timing: run under **Miri** (data
-  races — the `craft:rust-miri` agent) or `loom`; `cargo nextest`'s process isolation surfaces
-  test-order leaks; inject the clock with `tokio::time::pause` (→ `rust-concurrency`).
+  races — `cargo +nightly miri test`, or the `craft:rust-miri` agent where installed) or `loom`;
+  `cargo nextest`'s process isolation surfaces test-order leaks; inject the clock with
+  `tokio::time::pause` (→ `rust-concurrency`).
 - **Heavy tools** — `rust-gdb`/`rust-lldb`, and `rr` for deterministic record/replay of rare
   failures.
 
 ## Boundaries
 
 - Full technique detail → [techniques.md](techniques.md).
-- Confirming the fix — the Rust "what proves what" commands → `rust-review`.
+- Confirming the fix — re-run the case that reproduced the bug, and see its regression test red
+  without the fix; the other Rust "what proves what" commands → `rust-review`, where installed.
 - A panic-where-a-`Result`-belonged / error-design issue → `rust-errors`.
-- Intermittent / ordering / data-race bugs → `rust-concurrency` (and Miri via the `craft:rust-miri`
-  agent).
+- Intermittent / ordering / data-race bugs → `rust-concurrency` (and Miri, above).
 - "Slow", not "wrong" → `rust-performance` (profile, don't guess).
-- Symptom-patching (e.g. `unwrap_or_default()` to hide a `None`) is a finding in → `rust-review`.
+- Symptom-patching (e.g. `unwrap_or_default()` to hide a `None`) is a review finding, not a
+  fix → `rust-review`, where installed.

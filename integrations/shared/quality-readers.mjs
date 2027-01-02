@@ -23,7 +23,7 @@ const KNIP_KINDS = [
 ]
 
 /** @param {unknown} x @returns {Record<string, unknown> | null} */
-const asRecord = x => (x && typeof x === 'object' && !Array.isArray(x) ? /** @type {Record<string, unknown>} */ (x) : null)
+export const asRecord = x => (x && typeof x === 'object' && !Array.isArray(x) ? /** @type {Record<string, unknown>} */ (x) : null)
 
 /** A reported symbol's name; a duplicates entry is a group of names. @param {unknown} x @returns {string} */
 function symbolName(x) {

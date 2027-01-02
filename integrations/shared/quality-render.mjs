@@ -2,6 +2,7 @@
 // and Δ, the top risers, what Knip saw change, and every metric not measured or failed to measure named
 // with its reason — never shown as 0. The CLI is integrations/shared/quality-delta.mjs.
 import { md, row, setDelta } from './quality-diff.mjs'
+import { failedTestsSection } from './quality-failed-tests.mjs'
 import { complexityRows, riserSection } from './quality-render-complexity.mjs'
 
 /** @typedef {import('./quality-measure.mjs').Measure} Measure */
@@ -106,6 +107,8 @@ export function renderSummary(base, head, info = {}) {
         ' as the engine checks wrap them); lint problems count every linted file.',
       '',
       ...table(base, head),
+      ...failedTestsSection('base', base.tests),
+      ...failedTestsSection('head', head.tests),
       ...riserSection('Cyclomatic', base.complexity, head.complexity),
       ...riserSection('Cognitive', base.cognitive, head.cognitive),
       ...knipChanges(base, head),

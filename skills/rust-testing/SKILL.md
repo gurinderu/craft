@@ -119,4 +119,4 @@ This skill covers writing and running Rust tests. Adjacent concerns belong elsew
 - Fake-port unit tests and hexagonal adapter layering (what to fake vs. integrate) → `rust-architecture`.
 - Deriving BDD scenarios from requirements → `specs`.
 - Reporting and owning skipped-test status (don't let "no Docker" pass as "covered").
-- Flagging weak or missing tests in a diff → `rust-review`.
+- Flagging weak or missing tests in a diff → `rust-review`, where installed.

@@ -5,14 +5,16 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { parseJson } from './json-object.mjs'
+import { PLUGIN_NAMES } from './plugin-names.mjs'
 
 /** Where the engines ship under `root`, relative to it: workflows/ in an installed copy, the delivery's in a checkout. */
 const CHECKOUT_WORKFLOWS = path.join('integrations', 'claude-code', 'workflows')
 /** @param {string} root @returns {string} */
 const workflowsDir = root => (fs.existsSync(path.join(root, 'workflows')) ? 'workflows' : CHECKOUT_WORKFLOWS)
 const B64 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/'
-/** The engine's file name: `review`, `craft:review` and `review.js` are one. @param {string} engine */
-const engineName = engine => engine.replace(/^craft:/, '').replace(/\.js$/, '')
+const PREFIX = new RegExp(`^(?:${PLUGIN_NAMES.join('|')}):`)
+/** The engine's file name: `review`, `review.js` and `craft:review`, under either of the plugin's names, are one. @param {string} engine */
+const engineName = engine => engine.replace(PREFIX, '').replace(/\.js$/, '')
 
 /** @typedef {{ sources: string[], mappings: string, sourceRoot?: string }} SourceMap */
 /** @typedef {[number] | [number, number, number, number]} Segment  generated column and, unless generated-only, source index, source line, source column — 0-based */
