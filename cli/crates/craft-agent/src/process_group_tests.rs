@@ -1,22 +1,25 @@
 use std::io::{self, Read as _};
 use std::os::unix::process::CommandExt;
 use std::process::{Child, Command, Stdio};
-use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
 use nix::unistd::Pid;
+use tokio::sync::{Mutex, MutexGuard};
 
 use nix::sys::signal::killpg;
 
 use super::{GroupGuard, settle_stops, stops_pending, unix};
 
-/// The stop list is the process's own: the tests that stop a group take turns, so one test's
-/// grace is not another's pending stop.
-static TURN: Mutex<()> = Mutex::new(());
+/// Every test of this binary that settles or reads the stop list, in whatever module, takes its
+/// turn here, from before it stops anything until its settle is over: the list is the process's own,
+/// so a settle elsewhere joins this test's grace, and a stop elsewhere is listed beside it (realm
+/// @nick/craft, node #1119). Tokio's lock, for an async test holds it across its awaits; a test that
+/// fails with it does not poison it.
+pub(crate) static TURN: Mutex<()> = Mutex::const_new(());
 
 /// Takes this test's turn, with nothing left listed by the test before it.
 fn turn() -> MutexGuard<'static, ()> {
-    let turn = TURN.lock().unwrap_or_else(PoisonError::into_inner);
+    let turn = TURN.blocking_lock();
     settle_stops();
     turn
 }

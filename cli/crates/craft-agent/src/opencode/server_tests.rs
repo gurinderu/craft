@@ -9,6 +9,8 @@ use super::{
     ServerError,
 };
 use crate::opencode::OpenCode;
+#[cfg(unix)]
+use crate::process_group::tests::TURN;
 use crate::{AgentBackend, AgentRequest, settle_stops};
 
 // The workspace's one way to write an executable a test then runs (realm @nick/craft, node #489).
@@ -264,6 +266,7 @@ async fn server_starts_passes_flags_to_every_command_and_shuts_down_cleanly() {
 #[cfg(unix)]
 #[tokio::test]
 async fn dropping_server_without_shutdown_terminates_process() {
+    let _turn = TURN.lock().await;
     let dir = tempfile::tempdir().unwrap();
     let script = write_script(
         dir.path(),
@@ -307,6 +310,7 @@ async fn early_server_exit_returns_diagnostic_with_stderr_without_hanging() {
 #[cfg(unix)]
 #[tokio::test]
 async fn startup_timeout_kills_hung_server_cleanly() {
+    let _turn = TURN.lock().await;
     let dir = tempfile::tempdir().unwrap();
     let script = write_script(
         dir.path(),
