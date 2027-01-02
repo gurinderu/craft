@@ -16,7 +16,9 @@ fn a_severity_is_read_back_from_its_name_and_in_any_case_only_where_asked() {
         for cased in [name.to_owned(), name.to_lowercase(), name.to_uppercase()] {
             assert_eq!(Severity::parse_ascii_ci(&cased), Some(severity));
         }
-        assert_eq!(Severity::parse(&name.to_lowercase()), None);
+        for near in [name.to_lowercase(), format!("{name} ")] {
+            assert_eq!(Severity::parse(&near), None, "{near:?}");
+        }
     }
     for unknown in ["", "critical ", "Severe"] {
         assert_eq!(Severity::parse(unknown), None);
@@ -43,6 +45,9 @@ fn a_harm_is_read_back_from_its_name_and_ranked_worst_first() {
         assert_eq!(harm.as_str(), name);
         assert_eq!(HarmLevel::parse(name), Some(harm));
         assert_eq!(harm.rank(), rank);
+        for near in [name.to_uppercase(), format!("{name} ")] {
+            assert_eq!(HarmLevel::parse(&near), None, "{near:?}");
+        }
     }
     assert_eq!(HarmLevel::parse("Security"), None);
 }
