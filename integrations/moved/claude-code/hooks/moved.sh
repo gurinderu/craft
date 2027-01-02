@@ -5,7 +5,8 @@
 # settings.json) and by a copy in the plugin cache this plugin itself runs from, not by what Claude Code loaded. A name
 # or a copy it does not find counts as not installed: a line too many is better than a review gone without a word. Where
 # it finds both it is silent, loaded or not: say, the file with the name is rejected whole for a trailing comma, or the
-# project's committed settings name craft-review and the copy is another project's or left over.
+# project's committed settings name craft-review and the copy is another project's or left over. It is never run, so
+# silent too, in the first session of a fresh home whose plugins come from a seed directory (seen on Claude Code 2.1.358).
 root=${0%/hooks/*}
 project=${CLAUDE_PROJECT_DIR:-.}
 main=$(git -C "$project" rev-parse --path-format=absolute --git-common-dir 2>/dev/null)
@@ -16,7 +17,8 @@ says() {
 }
 
 # The cache is <any directory>/cache/<marketplace>/<plugin>/<version>; run from anywhere else, a checkout at craft/craft
-# too, the plugin has the settings alone to go by.
+# or the temporary directory Claude Code unpacks its zip cache into, the plugin has the settings alone to go by:
+# craft-review turned on there and installed nowhere keeps it silent.
 cached() {
   case $root in */cache/craft/craft/*) ;; *) return 0 ;; esac
   set -- "${root%/craft/*}"/craft-review/*/
