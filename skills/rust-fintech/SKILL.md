@@ -42,7 +42,7 @@ The separate `rust_decimal_macros` crate still works (`use rust_decimal_macros::
 `macros` feature keeps everything under one crate.
 
 Treating money as a float is the #1 fintech bug — flag it in review like an `unwrap` on a hot
-path (→ `rust-review`).
+path.
 
 ## Model money as a type, not a number
 

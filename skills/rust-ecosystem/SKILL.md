@@ -27,8 +27,8 @@ A dependency is a long-term liability — vet before adding:
 | Adoption | downloads / reverse-deps; widely-used crates are battle-tested |
 | API surface & semver | post-1.0? churny pre-1.0 APIs cost you upgrades |
 | Dependency weight | how many transitive deps + compile-time it drags in |
-| License | compatible with yours (→ `rust-security`) |
-| `unsafe` / soundness | audited? unsafe-surface scan → `rust-security` |
+| License | compatible with yours (`cargo deny check licenses`) |
+| `unsafe` / soundness | audited? unsafe-surface scan with `cargo geiger` |
 
 Prefer the ecosystem's de-facto crates (serde, tokio, clap, …) over novelty — they're
 documented, supported, and what reviewers expect. Don't pull a crate for a few lines you can
@@ -82,8 +82,8 @@ cargo tree -d --locked   # find duplicate/conflicting versions; no Cargo.lock (a
 ```
 
 Trim what you don't use and de-duplicate the graph to keep the dependency liability in check.
-Vulnerability/advisory scanning and license/supply-chain policy (`cargo-audit`/`cargo-deny`) →
-`rust-security` (ties into `rust-review`'s and `rust-security`'s gates).
+Scan for vulnerabilities and advisories with `cargo audit`, and hold license and supply-chain policy
+with `cargo deny check`; how to configure and judge both → `rust-security`, where installed.
 
 ## Boundaries
 
@@ -91,7 +91,7 @@ Vulnerability/advisory scanning and license/supply-chain policy (`cargo-audit`/`
   [libraries.md](libraries.md) (drawing on the Rust API Guidelines and Microsoft's Pragmatic
   Rust Guidelines).
 - Dependency vulnerabilities, license/supply-chain policy, and unsafe-surface scanning
-  (cargo-audit/deny/geiger) → `rust-security`.
+  (cargo-audit/deny/geiger) → `rust-security`, where installed.
 - *Build* profiles for speed/size (LTO, codegen-units) → `rust-performance`.
 - Build scripts (`build.rs`), `no_std`, and cross-compilation → [build-and-targets.md](build-and-targets.md).
 - Naming and visibility idioms → `rust-idioms`.

@@ -32,8 +32,8 @@ string-literal examples above compile as-is, but non-literal SQL must be wrapped
 
 The `query!`/`query_as!` **macros check your SQL against the database at compile time** — set
 `DATABASE_URL`, or run `cargo sqlx prepare` to cache schema in `.sqlx/` for offline/CI builds.
-Always use **bind parameters** (`$1`), never string interpolation — that's the SQL-injection
-finding in `rust-review`.
+Always use **bind parameters** (`$1`), never string interpolation — that's SQL injection,
+and a review blocks on it.
 
 ### Migrations
 

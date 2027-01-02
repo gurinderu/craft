@@ -37,7 +37,7 @@ Start from the nature of the failure, not the syntax.
 - **`unwrap`/`expect` are fine in tests, benches, examples, and prototypes** — there a broken
   assumption *should* fail loudly and immediately.
 - On a reachable production path, both are a bug: return `Result`/`?`, or handle the
-  `None`/`Err`. See `rust-review` (CRITICAL — Safety).
+  `None`/`Err`. A review rates it critical (`rust-review`, where installed).
 
 ```rust
 // tests — fine: a broken fixture should blow up the test
@@ -155,7 +155,7 @@ anyhow::ensure!(cond, "must hold");  // bail unless cond (app)
 
 - *Recovery* (retry/backoff/circuit-breaker/fallback) → [recovery.md](recovery.md).
 - *Is this idiomatic?* / "unwrap everywhere" as a smell → `rust-idioms`.
-- *Flagging* bad error handling in a diff → `rust-review`.
+- *Flagging* bad error handling in a diff → `rust-review`, where installed.
 - Errors that cross threads (`Send + Sync` bounds on error types) → `rust-concurrency`.
 - Translating domain errors into transport responses at a service boundary → `rust-architecture`
   / `rust-web`.
