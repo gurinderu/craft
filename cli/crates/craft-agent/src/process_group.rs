@@ -154,4 +154,4 @@ mod unix;
 #[cfg(test)]
 #[cfg(unix)]
 #[path = "process_group_tests.rs"]
-mod tests;
+pub(crate) mod tests;

@@ -4,6 +4,7 @@
 //! only while `/proc` shows that mark on it ([`stop_if_ours`]); a `/proc` it cannot read is
 //! unknown, never gone. Linux only: the mark is read in `/proc`.
 
+use std::io::Read;
 use std::process::Command;
 use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -46,7 +47,8 @@ pub fn marked(mark: &str, body: &str) -> String {
 
 /// What `pid` names now, for a test whose processes carry `mark`. A child between its fork and its
 /// exec shows its parent's environment: read a process once it ran, as a pid it wrote says; one
-/// inside its exec, whose environment reads empty, is read again.
+/// inside its exec, whose environment reads empty, is read again, and an exec that lands on the
+/// read cuts nothing off it ([`whole`]).
 ///
 /// # Errors
 /// When `/proc` could not be read for a reason other than the process being gone: unknown.
@@ -70,7 +72,7 @@ pub fn seen(pid: i32, mark: &str) -> std::io::Result<Seen> {
     // reads empty for that moment: read again, up to a bound past which it is unknown.
     let until = std::time::Instant::now() + std::time::Duration::from_secs(2);
     let environ = loop {
-        match std::fs::read(format!("/proc/{pid}/environ")) {
+        match whole(|| std::fs::File::open(format!("/proc/{pid}/environ"))) {
             Ok(e) if !e.is_empty() => break e,
             Ok(_) if std::time::Instant::now() < until => {
                 std::thread::sleep(std::time::Duration::from_millis(5));
@@ -86,14 +88,43 @@ pub fn seen(pid: i32, mark: &str) -> std::io::Result<Seen> {
             Err(e) => return Err(e),
         }
     };
-    let want = format!("{MARK}={mark}");
-    Ok(
-        if environ.split(|b| *b == 0).any(|v| v == want.as_bytes()) {
-            Seen::Ours
-        } else {
-            Seen::Other
-        },
-    )
+    Ok(if carries(&environ, mark) {
+        Seen::Ours
+    } else {
+        Seen::Other
+    })
+}
+
+/// An environment in one read of what `open` gives. The descriptor is of the memory the process had
+/// when it was opened, and once an exec replaces that memory it reads as ended: taken by several
+/// reads, as `std::fs::read` takes it, an environment an exec lands amid comes back cut, its mark
+/// gone, and the test's process would pass for another's (realm @nick/craft, node #1125). One read
+/// keeps that memory until it is done, so it gives all of it or nothing; one that fills the buffer
+/// may have left some, and is made again on a fresh open with a larger buffer, which the kernel's
+/// own limit on an environment bounds.
+fn whole<R: Read>(open: impl Fn() -> std::io::Result<R>) -> std::io::Result<Vec<u8>> {
+    let mut size = ONE_READ;
+    loop {
+        let mut environ = vec![0; size];
+        let given = open()?.read(&mut environ)?;
+        if given < size {
+            environ.truncate(given);
+            return Ok(environ);
+        }
+        size *= 4;
+    }
+}
+
+/// What [`whole`] asks for at first: more than most environments hold.
+const ONE_READ: usize = 256 * 1024;
+
+/// Whether `environ` has the variable with this very mark, its closing NUL included: another mark
+/// this one only begins is not it, wherever the bytes end.
+fn carries(environ: &[u8], mark: &str) -> bool {
+    let want = format!("{MARK}={mark}\0");
+    environ
+        .split_inclusive(|b| *b == 0)
+        .any(|v| v == want.as_bytes())
 }
 
 /// `ESRCH`, which `/proc` answers for a process that went while it was read.
@@ -221,4 +252,88 @@ fn only_a_process_carrying_the_mark_is_signalled() {
     assert!(other_ran, "a process without the mark was signalled");
     assert!(!ours_ended.success(), "the marked process was killed");
     assert_eq!(seen(m, &mark).expect("readable"), Seen::Gone);
+}
+
+/// The environment of a process that execs as soon as the first read of it is done.
+struct ExecsAfterARead<'a> {
+    environ: std::fs::File,
+    child: &'a std::cell::RefCell<std::process::Child>,
+}
+
+impl Read for ExecsAfterARead<'_> {
+    fn read(&mut self, into: &mut [u8]) -> std::io::Result<usize> {
+        let given = self.environ.read(into)?;
+        let mut child = self.child.borrow_mut();
+        // Its stdin closed, the shell goes on to its exec.
+        if child.stdin.take().is_some() {
+            let comm = format!("/proc/{}/comm", child.id());
+            let until = std::time::Instant::now() + std::time::Duration::from_secs(10);
+            while std::fs::read_to_string(&comm)?.trim() != "sleep" {
+                if std::time::Instant::now() > until {
+                    return Err(std::io::Error::other("the shell never execed"));
+                }
+                std::thread::sleep(std::time::Duration::from_millis(1));
+            }
+        }
+        Ok(given)
+    }
+}
+
+/// An exec that lands amid the reading of an environment takes nothing off it: the test's process
+/// still reads as its own, and one under another mark as another's (realm @nick/craft, node #1125).
+#[test]
+fn an_exec_amid_the_reading_leaves_each_process_what_it_is() {
+    let (mark, others) = (fresh(), fresh());
+    for (carried, ours) in [(&mark, true), (&others, false)] {
+        let mut child = Command::new("sh")
+            .args(["-c", "echo ready; read -r _; exec sleep 30"])
+            // Before the mark, as the environment is laid in name order: a first short read ends
+            // inside it.
+            .env("A", "a".repeat(64 * 1024))
+            .env(MARK, carried)
+            .stdin(std::process::Stdio::piped())
+            .stdout(std::process::Stdio::piped())
+            .spawn()
+            .expect("sh starts");
+        let pid = child.id().cast_signed();
+        let mut ready = [0; 6];
+        let said = child.stdout.take().expect("piped").read_exact(&mut ready);
+        let child = std::cell::RefCell::new(child);
+        let environ = whole(|| {
+            Ok(ExecsAfterARead {
+                environ: std::fs::File::open(format!("/proc/{pid}/environ"))?,
+                child: &child,
+            })
+        });
+        let mut child = child.into_inner();
+        let execed = child.stdin.is_none();
+        let now = seen(pid, &mark);
+        let _ended = (child.kill(), child.wait());
+        said.expect("the shell says it runs");
+        assert!(execed, "no exec landed amid the reading");
+        let environ = environ.expect("readable");
+        assert_eq!(carries(&environ, &mark), ours, "{} bytes", environ.len());
+        assert_eq!(now.expect("readable") == Seen::Ours, ours);
+    }
+}
+
+/// An environment past the first read's size is read whole: the mark at its end is found.
+#[test]
+fn an_environment_larger_than_one_read_is_read_whole() {
+    let mark = fresh();
+    let environ = format!("A={}\0{MARK}={mark}\0", "a".repeat(ONE_READ * 5));
+    let read = whole(|| Ok(environ.as_bytes())).expect("readable");
+    assert_eq!(read.len(), environ.len());
+    assert!(carries(&read, &mark));
+}
+
+/// Another's mark that this one begins is not taken for it, whole or with its end missing.
+#[test]
+fn a_mark_that_only_begins_another_s_is_not_carried() {
+    let environ = format!("A=1\0{MARK}=7-9-12\0B=2\0");
+    assert!(carries(environ.as_bytes(), "7-9-12"));
+    assert!(!carries(environ.as_bytes(), "7-9-1"));
+    let cut = environ.find("2\0B").expect("the mark's last digit");
+    assert!(!carries(&environ.as_bytes()[..cut], "7-9-1"));
+    assert!(!carries(format!("X{environ}").as_bytes(), "9-12"));
 }
