@@ -46,7 +46,7 @@ fn drawn(least: u64, span: u64, jitter: impl FnOnce(u64) -> u64) -> u64 {
 }
 
 /// A backoff: the first wait doubled per refusal in a row after the first, at most sixteen times,
-/// cut at both caps. Half of it always stands; the jitter is asked, once, how much of the rest does.
+/// cut at both caps. Half of it always stands; the jitter is asked how much of the rest does.
 #[must_use]
 pub fn backoff(cfg: &LaneConfig, refusals: u32, jitter: impl FnOnce(u64) -> u64) -> u64 {
     let doublings = refusals.clamp(1, 17) - 1;
@@ -58,16 +58,16 @@ pub fn backoff(cfg: &LaneConfig, refusals: u32, jitter: impl FnOnce(u64) -> u64)
     drawn(most / 2, most - most / 2, jitter)
 }
 
-/// A provider's hint: what it asked up to the cap, and over it what the jitter, asked once, draws
-/// of a quarter of that.
+/// A provider's hint: what it asked up to the cap, and over it what the jitter draws of a quarter of
+/// that.
 #[must_use]
 pub fn hinted(cfg: &LaneConfig, hint: u64, jitter: impl FnOnce(u64) -> u64) -> u64 {
     let least = hint.min(cfg.hint_cap);
     drawn(least, least / 4, jitter)
 }
 
-/// The longer of the backoff and the hint, each with a draw of its own: the backoff's first, and a
-/// second only when there is a hint.
+/// The longer of the backoff and the hint, each with a draw of its own: the backoff's from the
+/// jitter's first answer, the hint's from its second.
 #[must_use]
 pub fn wait(
     cfg: &LaneConfig,
@@ -79,14 +79,16 @@ pub fn wait(
     hint.map_or(backoff, |hint| backoff.max(hinted(cfg, hint, jitter)))
 }
 
-/// A jitter for the tests on these specifications: it answers its asks in turn with `parts`
-/// two-hundredths of the span asked for, above the span from 201 on. An answer that follows its span
-/// tells an ask for another span, and one that differs by turn an ask too many.
+/// A jitter for the tests on these specifications.
+///
+/// Its first two answers are `parts` of the span asked for, in two-hundredths: the whole span at 200,
+/// over it above, and the most there is at 255. Any later answer is none. So a wait that asked for
+/// another span, or once more before a draw it uses, comes out different.
 pub fn jitter_of(parts: [u8; 2]) -> impl FnMut(u64) -> u64 {
-    let mut turns = parts.into_iter().cycle();
-    move |span| {
-        let part = turns.next().unwrap_or_default();
-        narrow(u128::from(span) * u128::from(part) / 200)
+    let mut turns = parts.into_iter();
+    move |span| match turns.next().unwrap_or(0) {
+        u8::MAX => u64::MAX,
+        part => narrow(u128::from(span) * u128::from(part) / 200),
     }
 }
 

@@ -25,11 +25,12 @@ function no production crate calls is not proved here: it leaves the kernel.
 - `harm` — every input: the domains are finite.
 - `pace` — one step from any lane state, for any first wait and any ceiling, none among them; the
   other fields of the config are production's constants, not symbolic. A lane's life of any length
-  is a sequence of such steps. A wait is proved exact: half the backoff, or the hint, plus what the
-  jitter draws for the rest of it, and the longer of the two, for any answers of the jitter. That is
-  proved on `wait_ms` itself (`a_wait_is_the_longer_of_its_two`); the three harnesses of a refusal
-  put the specification's wait in its place, asked with the jitter the step hands over, so they rest
-  on that proof and catch a step that hands over another.
+  is a sequence of such steps. A wait is proved exact for any answers of the jitter: half the
+  backoff and what the jitter draws of its other half, or the hint up to its cap and what it draws
+  of a quarter more, whichever is longer. That is proved on `wait_ms` itself
+  (`a_wait_is_the_longer_of_its_two`); the three harnesses of a refusal put the specification's wait
+  in its place, asked with the jitter the step hands over, so they rest on that proof and catch a
+  step that hands over another.
 - `quorum` — the majority over every pair of counts; a panel's decision for panels of up to five
   votes. The property test in `craft-kernel` samples panels of up to twelve.
 - `verdict` — runs of up to four findings under every combination of caps. The property test samples

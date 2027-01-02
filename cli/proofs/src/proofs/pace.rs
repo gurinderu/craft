@@ -33,12 +33,13 @@ fn any_lane() -> LaneState {
 }
 
 /// The jitter that answers its first ask with `draws[0]` and its second with `draws[1]`, each mixed
-/// with the span asked for. Over all `draws` that is every pair of answers to the two spans a wait
-/// should ask for; an ask for another span, or in another turn, is answered otherwise by some.
+/// with the span asked for, and any later one with the span alone. Over all `draws` that is every pair
+/// of answers to the two spans a wait should ask for; an ask for another span, or in another turn, is
+/// answered otherwise by some.
 fn mixed_jitter(draws: [u64; 2]) -> impl FnMut(u64) -> u64 {
     let mut asked = 0;
     move |span| {
-        let draw = draws[asked % 2];
+        let draw = if asked < 2 { draws[asked] } else { 0 };
         asked += 1;
         draw ^ span
     }

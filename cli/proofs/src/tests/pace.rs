@@ -6,8 +6,8 @@ use craft_kernel::pace::{
 use crate::specs::pace as spec;
 
 const TICKS: [u64; 5] = [0, 1_000, 2_000_000, 700_000_000, u64::MAX];
-/// None of its span, more than the whole of it, and parts of it that differ by turn.
-const JITTERS: [[u8; 2]; 4] = [[0, 0], [255, 255], [90, 30], [20, 150]];
+/// None of its span, the most there is, and parts of it that differ by turn, over the whole too.
+const JITTERS: [[u8; 2]; 4] = [[0, 0], [255, 255], [90, 30], [20, 240]];
 const HINTS: [Option<u64>; 4] = [None, Some(0), Some(5_000_000), Some(u64::MAX)];
 
 fn configs() -> impl Iterator<Item = LaneConfig> {
