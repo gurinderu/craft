@@ -45,7 +45,8 @@ cargo +nightly fuzz run --fuzz-dir cli/fuzz pace_sequence -- -max_total_time=60
 `seeds/<target>/` holds a few inputs a target, named for what they show; `dict/<target>.dict` the
 pieces the fuzzer puts together. Each of the three targets takes its input as UTF-8 text, so a seed
 is a plain file with that text and nothing more — in `vlq_decode` a final newline is part of the
-mappings, and no digit:
+mappings, and no digit. The repository checks text files out with LF, so a CRLF is a dictionary's
+piece and never a seed's:
 
 ```sh
 printf '%s' '+///////////P,C' > cli/fuzz/seeds/vlq_decode/columns-overflow
