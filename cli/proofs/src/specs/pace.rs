@@ -3,13 +3,6 @@
 
 use craft_kernel::pace::{LaneConfig, LaneState, PaceOutcome};
 
-/// The least and the most a wait may be, whatever its jitter answers.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Bounds {
-    pub least: u64,
-    pub most: u64,
-}
-
 /// One refusal as the lane is told of it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Refused {
@@ -46,42 +39,56 @@ pub const fn production_config(ceiling: usize, base_us: u64) -> LaneConfig {
     }
 }
 
+/// `least` and what the jitter draws for `span` over it, cut at the whole span.
+fn drawn(least: u64, span: u64, jitter: impl FnOnce(u64) -> u64) -> u64 {
+    let most = least.saturating_add(span);
+    least.saturating_add(jitter(span)).min(most)
+}
+
 /// A backoff: the first wait doubled per refusal in a row after the first, at most sixteen times,
-/// cut at both caps; jitter takes off at most its half.
+/// cut at both caps. Half of it always stands; the jitter is asked how much of the rest does.
 #[must_use]
-pub fn backoff_bounds(cfg: &LaneConfig, refusals: u32) -> Bounds {
+pub fn backoff(cfg: &LaneConfig, refusals: u32, jitter: impl FnOnce(u64) -> u64) -> u64 {
     let doublings = refusals.clamp(1, 17) - 1;
     let base = u128::from(cfg.base_wait);
     let full = (base << doublings)
         .min(base * u128::from(cfg.cap_in_bases))
         .min(u128::from(cfg.backoff_cap));
     let most = narrow(full);
-    Bounds {
-        least: most / 2,
-        most,
-    }
+    drawn(most / 2, most - most / 2, jitter)
 }
 
-/// A provider's hint: never less than it asked up to the cap, and at most a quarter over.
+/// A provider's hint: what it asked up to the cap, and over it what the jitter draws of a quarter of
+/// that.
 #[must_use]
-pub fn hint_bounds(cfg: &LaneConfig, hint: u64) -> Bounds {
+pub fn hinted(cfg: &LaneConfig, hint: u64, jitter: impl FnOnce(u64) -> u64) -> u64 {
     let least = hint.min(cfg.hint_cap);
-    Bounds {
-        least,
-        most: least.saturating_add(least / 4),
-    }
+    drawn(least, least / 4, jitter)
 }
 
-/// The longer of the backoff and the hint.
+/// The longer of the backoff and the hint, each with a draw of its own: the backoff's from the
+/// jitter's first answer, the hint's from its second.
 #[must_use]
-pub fn wait_bounds(cfg: &LaneConfig, refusals: u32, hint: Option<u64>) -> Bounds {
-    let backoff = backoff_bounds(cfg, refusals);
-    let Some(hint) = hint.map(|h| hint_bounds(cfg, h)) else {
-        return backoff;
-    };
-    Bounds {
-        least: backoff.least.max(hint.least),
-        most: backoff.most.max(hint.most),
+pub fn wait(
+    cfg: &LaneConfig,
+    refusals: u32,
+    hint: Option<u64>,
+    mut jitter: impl FnMut(u64) -> u64,
+) -> u64 {
+    let backoff = backoff(cfg, refusals, &mut jitter);
+    hint.map_or(backoff, |hint| backoff.max(hinted(cfg, hint, jitter)))
+}
+
+/// A jitter for the tests on these specifications.
+///
+/// Its first two answers are `parts` of the span asked for, in two-hundredths: the whole span at 200,
+/// over it above, and the most there is at 255. Any later answer is none. So a wait that asked for
+/// another span, or once more before a draw it uses, comes out different.
+pub fn jitter_of(parts: [u8; 2]) -> impl FnMut(u64) -> u64 {
+    let mut turns = parts.into_iter();
+    move |span| match turns.next().unwrap_or(0) {
+        u8::MAX => u64::MAX,
+        part => narrow(u128::from(span) * u128::from(part) / 200),
     }
 }
 
@@ -160,17 +167,15 @@ pub fn shift_is_exact(before: &LaneState, delta: u64, after: &LaneState) -> bool
         }
 }
 
-/// Whether the hold in force after a wait within `wait` begun at `now` ends where it may: never
-/// before the one in force already.
-fn held_within(before: &LaneState, now: u64, wait: Bounds, end: u64) -> bool {
-    let earlier = before.resume_at.unwrap_or(0);
-    end >= earlier.max(now.saturating_add(wait.least))
-        && end <= earlier.max(now.saturating_add(wait.most))
+/// The end of the hold in force after a wait begun at `now`: never before the one in force already.
+fn held_until(before: &LaneState, now: u64, wait: u64) -> u64 {
+    before.resume_at.unwrap_or(0).max(now.saturating_add(wait))
 }
 
 /// A refusal within its request's free asks. One of a run started before the lane last slowed only
 /// holds it. One at the lane's rate halves what was in flight, or, at one run at a time, gives up
-/// once the refusals or the time held for them reach their bound; above one it never gives up.
+/// once the refusals or the time held for them reach their bound; above one it never gives up. `jitter`
+/// answers as the one the lane was given did, from its first ask.
 #[must_use]
 pub fn refusal_is_exact(
     before: &LaneState,
@@ -178,6 +183,7 @@ pub fn refusal_is_exact(
     refused: Refused,
     after: &LaneState,
     outcome: PaceOutcome,
+    jitter: impl FnMut(u64) -> u64,
 ) -> bool {
     let Refused {
         epoch,
@@ -186,16 +192,13 @@ pub fn refusal_is_exact(
         now,
     } = refused;
     if epoch < before.epoch {
-        let wait = wait_bounds(cfg, before.refusals, hint);
+        let end = held_until(before, now, wait(cfg, before.refusals, hint, jitter));
         return outcome == PaceOutcome::Again
-            && after.resume_at.is_some_and(|end| {
-                held_within(before, now, wait, end)
-                    && *after
-                        == LaneState {
-                            resume_at: Some(end),
-                            ..*before
-                        }
-            });
+            && *after
+                == LaneState {
+                    resume_at: Some(end),
+                    ..*before
+                };
     }
     let from = width_within(cfg, before.width);
     let mut expected = LaneState {
@@ -211,9 +214,7 @@ pub fn refusal_is_exact(
             return outcome == PaceOutcome::GaveUp && *after == expected;
         }
     }
-    let Some(end) = after.resume_at else {
-        return false;
-    };
+    let end = held_until(before, now, wait(cfg, expected.refusals, hint, jitter));
     if from == 1 {
         expected = counted(expected, now, end);
     }
@@ -221,8 +222,7 @@ pub fn refusal_is_exact(
     expected.width = to;
     expected.epoch = before.epoch.saturating_add(1);
     expected.resume_at = Some(end);
-    held_within(before, now, wait_bounds(cfg, expected.refusals, hint), end)
-        && *after == expected
+    *after == expected
         && outcome
             == PaceOutcome::Slowed {
                 from,
@@ -232,7 +232,7 @@ pub fn refusal_is_exact(
 }
 
 /// A refusal past the free asks: the lane is held and says for how long, neither slowed nor counted
-/// toward giving up.
+/// toward giving up. `jitter` answers as the one the lane was given did, from its first ask.
 #[must_use]
 pub fn held_is_exact(
     before: &LaneState,
@@ -241,19 +241,18 @@ pub fn held_is_exact(
     now: u64,
     after: &LaneState,
     said: u64,
+    jitter: impl FnMut(u64) -> u64,
 ) -> bool {
     let refusals = before.refusals.saturating_add(1);
-    after.resume_at.is_some_and(|end| {
-        held_within(before, now, wait_bounds(cfg, refusals, hint), end)
-            && said == end.saturating_sub(now)
-            && *after
-                == LaneState {
-                    refusals,
-                    streak: 0,
-                    resume_at: Some(end),
-                    ..*before
-                }
-    })
+    let end = held_until(before, now, wait(cfg, refusals, hint, jitter));
+    said == end.saturating_sub(now)
+        && *after
+            == LaneState {
+                refusals,
+                streak: 0,
+                resume_at: Some(end),
+                ..*before
+            }
 }
 
 /// An accepted request ends the refusals in a row and the counts toward giving up, and widens the

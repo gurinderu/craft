@@ -1,12 +1,13 @@
 use craft_kernel::pace::{
     GIVE_UP_REFUSALS, GIVE_UP_WAIT_MS, LaneConfig, LaneState, PROBE_WINDOWS, backoff_ms,
-    clamp_hint_ms,
+    clamp_hint_ms, wait_ms,
 };
 
 use crate::specs::pace as spec;
 
 const TICKS: [u64; 5] = [0, 1_000, 2_000_000, 700_000_000, u64::MAX];
-const JITTERS: [u64; 3] = [0, 500_000, u64::MAX];
+/// None of its span, the most there is, and parts of it that differ by turn, over the whole too.
+const JITTERS: [[u8; 2]; 4] = [[0, 0], [255, 255], [90, 30], [20, 240]];
 const HINTS: [Option<u64>; 4] = [None, Some(0), Some(5_000_000), Some(u64::MAX)];
 
 fn configs() -> impl Iterator<Item = LaneConfig> {
@@ -63,25 +64,33 @@ fn the_production_config_is_the_one_written_out() {
 }
 
 #[test]
-fn every_wait_reaches_both_its_bounds() {
+fn every_wait_is_the_one_its_specification_names() {
     for cfg in configs() {
-        for refusals in [0, 1, 2, 3, 5, 6, 17, 18, u32::MAX] {
-            let backoff = |draw| {
-                backoff_ms(
-                    refusals,
-                    cfg.base_wait,
-                    cfg.backoff_cap,
-                    cfg.cap_in_bases,
-                    |_| draw,
-                )
-            };
-            let bounds = spec::backoff_bounds(&cfg, refusals);
-            assert_eq!((backoff(0), backoff(u64::MAX)), (bounds.least, bounds.most));
-        }
-        for hint in [0, 3, 1_000_000, u64::MAX] {
-            let hinted = |draw| clamp_hint_ms(hint, cfg.hint_cap, |_| draw);
-            let bounds = spec::hint_bounds(&cfg, hint);
-            assert_eq!((hinted(0), hinted(u64::MAX)), (bounds.least, bounds.most));
+        for (refusals, parts) in [0, 1, 2, 3, 5, 6, 17, 18, u32::MAX]
+            .into_iter()
+            .flat_map(|r| JITTERS.map(|parts| (r, parts)))
+        {
+            let jitter = || spec::jitter_of(parts);
+            let (base, cap, bases) = (cfg.base_wait, cfg.backoff_cap, cfg.cap_in_bases);
+            assert_eq!(
+                backoff_ms(refusals, base, cap, bases, jitter()),
+                spec::backoff(&cfg, refusals, jitter()),
+                "{cfg:?} refusals={refusals} jitter={parts:?}"
+            );
+            for hint in HINTS {
+                assert_eq!(
+                    wait_ms(&cfg, refusals, hint, jitter()),
+                    spec::wait(&cfg, refusals, hint, jitter()),
+                    "{cfg:?} refusals={refusals} {hint:?} jitter={parts:?}"
+                );
+            }
+            for hint in [0, 3, 1_000_000, u64::MAX] {
+                assert_eq!(
+                    clamp_hint_ms(hint, cfg.hint_cap, jitter()),
+                    spec::hinted(&cfg, hint, jitter()),
+                    "hint={hint} jitter={parts:?}"
+                );
+            }
         }
     }
 }
@@ -103,10 +112,18 @@ fn every_refusal_does_what_its_specification_says() {
                         now,
                     };
                     let mut lane = before;
-                    let out = lane.on_refusal(&cfg, epoch, in_flight, hint, now, |_| jitter);
+                    let out =
+                        lane.on_refusal(&cfg, epoch, in_flight, hint, now, spec::jitter_of(jitter));
                     assert!(
-                        spec::refusal_is_exact(&before, &cfg, refused, &lane, out),
-                        "{cfg:?} {refused:?} jitter={jitter}: {before:?} -> {lane:?} {out:?}"
+                        spec::refusal_is_exact(
+                            &before,
+                            &cfg,
+                            refused,
+                            &lane,
+                            out,
+                            spec::jitter_of(jitter)
+                        ),
+                        "{cfg:?} {refused:?} jitter={jitter:?}: {before:?} -> {lane:?} {out:?}"
                     );
                 }
             }
@@ -129,12 +146,24 @@ fn every_other_step_does_what_its_specification_says() {
                 "{cfg:?}: {before:?} -> {lane:?} {widened:?}"
             );
             assert!(spec::width_in_bounds(&lane, &cfg));
-            for (hint, now) in HINTS.into_iter().flat_map(|h| TICKS.map(|t| (h, t))) {
+            for (hint, now, jitter) in HINTS
+                .into_iter()
+                .flat_map(|h| TICKS.map(|t| (h, t)))
+                .flat_map(|(h, t)| JITTERS.map(|j| (h, t, j)))
+            {
                 let mut lane = before;
-                let said = lane.on_held(&cfg, hint, now, |span| span / 2);
+                let said = lane.on_held(&cfg, hint, now, spec::jitter_of(jitter));
                 assert!(
-                    spec::held_is_exact(&before, &cfg, hint, now, &lane, said),
-                    "{cfg:?} {hint:?} at {now}: {before:?} -> {lane:?} {said}"
+                    spec::held_is_exact(
+                        &before,
+                        &cfg,
+                        hint,
+                        now,
+                        &lane,
+                        said,
+                        spec::jitter_of(jitter)
+                    ),
+                    "{cfg:?} {hint:?} at {now} jitter={jitter:?}: {before:?} -> {lane:?} {said}"
                 );
             }
         }
