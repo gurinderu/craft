@@ -3,7 +3,7 @@
 //! Mappings held to numbers this file works out its own way: read back from a number's last digit
 //! in a wider type, and written by an encoder from numbers known beforehand.
 
-use craft_engine_map::vlq::{decode_mappings, decode_vlq};
+use craft_engine_map::vlq::{Segment, decode_mappings, decode_vlq};
 use libfuzzer_sys::fuzz_target;
 
 const DIGITS: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
@@ -23,9 +23,6 @@ fn digit(c: char) -> Option<u8> {
 
 /// The base-32 digits of 64 bits, the most a number may take.
 const LONGEST: usize = 13;
-
-/// A generated column and, unless the segment has none, its source, line and column.
-type Place = (i64, Option<[i64; 3]>);
 
 /// The numbers `segment` spells; none where a character is no digit, the last number is cut short
 /// or one takes more than 64 bits.
@@ -63,7 +60,7 @@ fn spelled(number: i64) -> String {
 
 /// Every segment of `mappings` where its fields sum to; none where one does not read or has no
 /// known count of fields, or a sum leaves 64 bits.
-fn places(mappings: &str) -> Option<Vec<Vec<Place>>> {
+fn places(mappings: &str) -> Option<Vec<Vec<Segment>>> {
     // The generated column starts each line over; the source's three run through all of them.
     let mut source = [0i128; 3];
     let mut lines = Vec::new();
@@ -84,7 +81,8 @@ fn places(mappings: &str) -> Option<Vec<Vec<Place>>> {
                 }
                 _ => return None,
             };
-            read.push((i64::try_from(column).ok()?, origin));
+            let column = i64::try_from(column).ok()?;
+            read.push(Segment { column, origin });
         }
         lines.push(read);
     }
@@ -92,12 +90,11 @@ fn places(mappings: &str) -> Option<Vec<Vec<Place>>> {
 }
 
 fn maps(mappings: &str) {
-    let decoded = decode_mappings(mappings).ok().map(|lines| {
-        let place = |s: craft_engine_map::vlq::Segment| (s.column, s.origin);
-        let read = |line: Vec<_>| line.into_iter().map(place).collect::<Vec<_>>();
-        lines.into_iter().map(read).collect::<Vec<_>>()
-    });
-    assert_eq!(decoded, places(mappings), "{mappings:?}");
+    assert_eq!(
+        decode_mappings(mappings).ok(),
+        places(mappings),
+        "{mappings:?}"
+    );
 }
 
 /// Numbers of every size and either sign, three of the input's first bytes to each.

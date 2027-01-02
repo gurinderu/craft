@@ -103,8 +103,11 @@ fn silent(picks: &mut Picks, word: &str) -> String {
     match picks.below(5) {
         0 => whole_sequence(picks, word),
         1 => open_string(picks, word) + picks.one(&STRING_ENDS),
-        // An ESC that begins another escape ends the string as well.
-        2 => open_string(picks, word) + "\u{1b}[1m",
+        // An ESC that begins another escape ends the string as well, another string among them.
+        2 => {
+            let cut = (0..=picks.below(3)).map(|_| open_string(picks, word));
+            cut.collect::<String>() + "\u{1b}[1m"
+        }
         3 => picks.one(&SHORT_ESCAPES).to_owned(),
         _ => picks.one(&ALONE).to_string(),
     }

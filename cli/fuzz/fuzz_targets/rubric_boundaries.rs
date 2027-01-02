@@ -74,10 +74,12 @@ fn defangs(text: &str) {
     assert_eq!(inlined_skills(&harmless), NONE);
 }
 
-/// From the line `boundary` begins, nothing of a prompt is craft's own.
+/// From the line `boundary` begins, nothing of a prompt is craft's own, a whole fence included.
 fn bounds(boundary: &str, untrusted: &str) {
     let prompt = format!("{boundary}{untrusted}");
     assert_eq!(trusted_rubric_prefix(&prompt), ("", prompt.as_str()));
+    let spoofed = format!("{boundary}\n{}", block("review-rules", "body"));
+    assert_eq!(inlined_skills(&spoofed), NONE, "{boundary:?}");
 }
 
 /// Of a prompt, the rubrics craft fenced are named and stripped, and only they: its other text

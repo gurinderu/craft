@@ -17,10 +17,10 @@ and `just gate` stay fast and require no nightly toolchain).
   it is not checked.
 - `rubric_boundaries` — `craft_review::rubric_inline::{defang_fences, trusted_rubric_prefix,
   inlined_skills, strip_inlined_blocks}`. Untrusted text keeps neither fence marker and is otherwise
-  untouched; a prompt is craft's own up to each of the 28 boundaries and no near miss of one; the
-  seven rubrics above it, and only they, are named and stripped. The target states the boundaries
-  and the rubrics itself, so a new one is added there too; a boundary the product has and the target
-  lacks is not noticed.
+  untouched; a prompt is craft's own up to each of the 28 boundaries, but not up to one cut short
+  by a character or led by a dash; the seven rubrics above it, and only they, are named and
+  stripped. The target states the boundaries and the rubrics itself, so a new one is added there
+  too: one the product has and the target lacks is not noticed.
 - `pace_sequence` — `craft_kernel::pace::LaneState` over any sequence of steps, each held to the
   specification in `cli/proofs/src/specs/pace.rs`.
 
