@@ -1,0 +1,10 @@
+# A heading
+
+A paragraph of `code`, a list:
+
+- one
+- two
+
+```rust
+fn main() {}
+```

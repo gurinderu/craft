@@ -1,0 +1,2 @@
+[1m[32m   Compiling[0m craft v0.72.0 (cli/bin/craft)
+[1m[38;5;9merror[E0382][0m: borrow of moved value

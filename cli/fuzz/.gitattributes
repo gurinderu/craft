@@ -1,0 +1,2 @@
+# A seed is its bytes: a carriage return in one is part of the input.
+seeds/** -text

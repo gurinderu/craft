@@ -1,0 +1,13 @@
+# Separators, a zero, one and minus one.
+","
+";"
+"A"
+"C"
+"D"
+# A whole segment of each arity.
+"AAAA"
+"CACED"
+# The widest number, its negative, and a zero padded to the most digits.
+"+///////////P"
+"////////////P"
+"ggggggggggggA"
